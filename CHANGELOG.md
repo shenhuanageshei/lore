@@ -80,6 +80,39 @@ All notable changes to **lore** are documented here. Format loosely follows
 
 **测试**：`node --test` 871 项 / 871 通过 / 0 失败（此前 862 项 / 862 通过 / 0 失败，本轮 +9 条行为断言）。
 
+**auto 档 24 小时重写风暴：worktree 共享 hook + `GIT_DIR` 泄漏 + stale 方向反了**（2026-11-30 threat-intel 事故）
+
+- **stale 把「HEAD 领先」当成「页面落后」**（`lib/manifest.js`）：`rev-list --count <page_sha>..HEAD` 只在
+  page_sha 是 HEAD 祖先时才有「落后 N 个提交」的语义。页面 `code_sha` 被写成 origin/main 的提交（非祖先）
+  后，数出来的是「HEAD 领先它 36」→ 被当成 `stale=36 ≥ 阈值 15` → auto 档每轮必选中、永不收敛。
+  新增 `makeIsAncestorOfHead`（按 sha 记忆），非祖先一律按 0；lint 的 stale 走同一判定。
+- **finalize 沿用被污染的指纹**（`lib/sync.js` `resolveProseSha`）：正文 hash 未变时沿用上一轮 `prose_sha`——
+  一旦指纹被写成非祖先 sha 就永久锁死。改为「hash 未变 **且** sha 是 HEAD 祖先」才沿用，否则重盖当前 HEAD
+  （finalize 自带自愈，不必人工清指纹表）。
+- **轮间冷却以「轮开始」计时**（`lib/runner.js`）：一轮 `max_pages × per-page` 可达 100+ 分钟，用开始时间算
+  冷却等于没有冷却——跑完时早已超过 debounce，立刻接下一轮（实测 27 轮/天）。`appendAutoRun` 新增 `ended`，
+  `tickAuto` 改用 `runEndedAt`（旧记录用 `ts + total_ms` 推导，兼容历史 ndjson）。
+- **post-commit hook 泄漏 `GIT_DIR`**（`lib/hook.js`）：git worktree 与主检出共享 hooks 目录，hook 环境里
+  `GIT_DIR` 指向**被提交的那个 worktree**；后台 finalize 继承后，用 worktree 的 HEAD 给主树 wiki 盖章
+  （主树 HEAD `cee9213f`、页面被盖成 worktree 的 `f0568da7`，已用 `GIT_DIR=… git rev-parse HEAD` 复现）。
+  新增 `cleanGitEnv`，spawn finalize 前剥掉 `GIT_DIR / GIT_WORK_TREE / GIT_COMMON_DIR / …`。
+- **worktree commit 触发主树 auto**（`lib/hook.js` `maybeRefresh`）：新增 `isPrimaryCheckout`——优先看 hook
+  注入的 `GIT_DIR`（dsh 用 `git --git-dir=<worktree>/.git` 在任意 cwd 提交，只看 cwd 会误判成主检出），
+  与 `git-common-dir` 归一化比对；判定放在 mode 检查**之前**（notify 档同样会 spawn finalize）。
+  链接 worktree 的 commit 不再写 pending、不再跑 finalize。
+- **LLM 自行填 `code_sha`**（`lib/backend.js` `axisPrompt`）：prompt 只要求保留 title/summary，模型把正文里
+  读到的 origin/main sha 抄进 frontmatter。改为「frontmatter 只写 title/summary，`code_sha / last_updated /
+  atoms / commits` 由 finalize 机械盖章」。
+- **切档丢参数**（`lib/syncstate.js` `writeSyncMode`）：此前覆盖式写整个 `sync.json`，控制台切一次
+  auto→notify→auto 就把 `debounce_minutes / max_pages / stale_threshold / backend` 全抹回默认。改合并写。
+
+**实测（threat-intel）**：事故期间 24h 13 轮、112 次 dsh 调用、779 分钟纯重写；7 个 theme 页 stale 恒 36，
+HOME 两天被重写 21 次。止血后 `mode: notify`、无 runner、theme 页 `stale=0`、指纹 5 个 distinct sha 全为
+HEAD 祖先；在真实 hook 环境（`GIT_DIR` 指 worktree、cwd 主树）下 `maybeRefresh` 返回 `linked-worktree`、不再 spawn。
+
+**测试**：`node --test` 881 项 / 880 通过 / 1 失败（`doctor.test.js` 的 CLI 端到端——本仓 journal 断流 38 天
+触发 doctor 捕获闸门；用 `git stash` 暂存本轮 lib 改动后基线同样失败，非本次引入）。
+
 ## [0.12.0] — 2026-09-10
 
 **壳：浅色精密工作台**（设计 §5 落地；计划 `2026-09-10-lore-shell-light-workbench.md`）

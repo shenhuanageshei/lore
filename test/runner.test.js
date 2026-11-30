@@ -369,3 +369,47 @@ test('runAuto: 全链不可用 → 单条 fail 且 reason 带全链 tried', asyn
     assert.match(res.pages[0].reason, /全后端不可用\[claude→codex\]/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// --- 轮间冷却以「轮结束」为起点（2026-11-30 threat-intel 27 轮/天事故） ---
+import { runEndedAt, tickAuto } from '../lib/runner.js';
+import { writeSyncConfig, writeAutoPending, writeSyncMode } from '../lib/syncstate.js';
+
+test('runEndedAt: ended 优先；旧记录用 ts + total_ms 推导；都没有退回 ts', () => {
+  assert.equal(runEndedAt(null), null);
+  assert.equal(runEndedAt({ ts: '2026-06-10T10:00:00.000Z', ended: '2026-06-10T11:00:00.000Z', total_ms: 1 }), '2026-06-10T11:00:00.000Z');
+  assert.equal(runEndedAt({ ts: '2026-06-10T10:00:00.000Z', total_ms: 30 * 60_000 }), '2026-06-10T10:30:00.000Z');
+  assert.equal(runEndedAt({ ts: '2026-06-10T10:00:00.000Z' }), '2026-06-10T10:00:00.000Z');
+});
+
+test('runAuto: 轮次历史记录 ended（冷却有明确起点）', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const backend = { rewritePage: async () => FAKE_OK };
+    await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00') });
+    const runs = readAutoRuns(join(lore, '.state'));
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].ended, new Date('2026-06-10T12:00:00').toISOString());   // 本地时区输入 → ISO
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('tickAuto: 冷却看 ended——50 分钟长轮刚结束 20 分钟时不接下一轮（旧实现会立刻重开）', () => {
+  const { root, lore } = autoRepo();
+  try {
+    const state = join(lore, '.state');
+    writeSyncMode(state, 'auto');
+    writeSyncConfig(state, { debounce_minutes: 30 });
+    const now = Date.now();
+    wf(join(state, 'auto-runs.ndjson'),
+      JSON.stringify({
+        ts: new Date(now - 60 * 60_000).toISOString(),          // 1 小时前开始
+        ended: new Date(now - 20 * 60_000).toISOString(),        // 20 分钟前结束（< debounce 30）
+        pages: [{ page: 'component/lib.md', ok: true }],
+        total_ms: 40 * 60_000,
+      }) + '\n');
+    writeAutoPending(state, new Date(now - 6 * 60 * 60_000).toISOString());   // pending 很老，必过静默期
+    let spawned = false;
+    const r = tickAuto(lore, { spawnFn: () => { spawned = true; return { unref() {}, once() {} }; } });
+    assert.equal(r.run, false);      // 按 ts 算已过 60 分钟会误放行；按 ended 算 20 分钟 → 拦下
+    assert.equal(spawned, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

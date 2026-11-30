@@ -46,6 +46,19 @@ test('writeSyncMode: 非法值 throw；auto 自 B2 起合法', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('writeSyncMode: 切档保留既有参数（不把 debounce/max_pages 抹回默认）', () => {
+  const dir = tmp();
+  try {
+    writeSyncMode(dir, 'auto');
+    writeSyncConfig(dir, { debounce_minutes: 30, max_pages: 6 });
+    writeSyncMode(dir, 'notify');
+    const cfg = readSyncConfig(dir);
+    assert.equal(cfg.mode, 'notify');
+    assert.equal(cfg.debounce_minutes, 30);   // 覆盖式写会丢成默认 10
+    assert.equal(cfg.max_pages, 6);           // 覆盖式写会丢成默认 5
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 import { readSyncConfig, writeSyncConfig, writeAutoPending, readAutoPending, clearAutoPending,
   writeRunnerPid, readRunnerPid, clearRunnerPid, runnerAlive, appendAutoRun, readAutoRuns } from '../lib/syncstate.js';
 

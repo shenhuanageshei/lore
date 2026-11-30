@@ -1571,3 +1571,38 @@ test('buildIndex nests theme children under parents with group labels', () => {
   const flat = buildIndex({ theme: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] });
   assert.match(flat, /- \[\[a\]\]\n- \[\[b\]\]/);
 });
+
+test('finalizeSync 自愈：指纹里的 sha 不是 HEAD 祖先 → 重盖成 HEAD（不再永 stale）', () => {
+  // 2026-11-30 threat-intel 事故的防线：即使有人（或 LLM）把远端 main 的 sha 写进
+  // frontmatter / fingerprints，下一次 finalize 也必须把它拉回当前 HEAD，而不是沿用。
+  const root = gitRepo();
+  try {
+    const lore = join(root, '.lore');
+    const themeDir = join(lore, 'wiki', 'theme');
+    mkdirSync(themeDir, { recursive: true });
+    const pagePath = join(themeDir, 'quality.md');
+    writeFileSync(pagePath, tokenPage('Quality', 'q'));
+    finalizeSync(lore, '2026-06-02T00:00:00Z');
+    const head = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
+
+    // 造一个非祖先 sha：side 分支上的提交（HEAD 看不到）
+    const mainBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root }).toString().trim();
+    execFileSync('git', ['checkout', '-q', '-b', 'side'], { cwd: root });
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'remote-only'], { cwd: root });
+    const sideSha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
+    execFileSync('git', ['checkout', '-q', mainBranch], { cwd: root });
+
+    // 污染：页面与指纹都指向 side，正文不动（prose_hash 保持上一轮）
+    const fpPath = join(lore, '.state', 'fingerprints.json');
+    const fps = JSON.parse(readFileSync(fpPath, 'utf8'));
+    assert.ok(fps['theme/quality.md'], 'first finalize must write fingerprints');
+    fps['theme/quality.md'].prose_sha = sideSha;
+    writeFileSync(fpPath, JSON.stringify(fps, null, 2) + '\n');
+    writeFileSync(pagePath, readFileSync(pagePath, 'utf8').replace(/^code_sha: .*$/m, `code_sha: ${sideSha}`));
+
+    finalizeSync(lore, '2026-06-03T00:00:00Z');
+
+    assert.match(readFileSync(pagePath, 'utf8'), new RegExp(`code_sha: ${head}`));   // 页面盖回 HEAD
+    assert.equal(JSON.parse(readFileSync(fpPath, 'utf8'))['theme/quality.md'].prose_sha, head);   // 指纹自愈
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

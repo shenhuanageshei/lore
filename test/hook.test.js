@@ -277,3 +277,81 @@ test('maybeRefresh: mode=auto → 写 pending 时间戳 + 照旧 spawn finalize�
     rmSync(root2, { recursive: true, force: true });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// --- 链接 worktree 不得触发主树 auto（2026-11-30 threat-intel：82 个 worktree 共享 hook，
+// 主树 HEAD 停在 11-03 却 24h 跑掉 27 轮重写）---
+import { isPrimaryCheckout, cleanGitEnv } from '../lib/hook.js';
+
+test('cleanGitEnv: 剥掉 GIT_DIR 等提交环境变量（finalize 不得读 worktree HEAD）', () => {
+  const out = cleanGitEnv({ GIT_DIR: 'x', GIT_WORK_TREE: 'y', GIT_COMMON_DIR: 'z', GIT_INDEX_FILE: 'i', PATH: '/p', HOME: '/h' });
+  assert.equal(out.GIT_DIR, undefined);
+  assert.equal(out.GIT_WORK_TREE, undefined);
+  assert.equal(out.GIT_COMMON_DIR, undefined);
+  assert.equal(out.GIT_INDEX_FILE, undefined);
+  assert.equal(out.PATH, '/p');       // 无关变量原样保留
+  assert.equal(out.HOME, '/h');
+});
+
+test('maybeRefresh: spawn finalize 时清掉继承来的 GIT_DIR（主树 wiki 不被 worktree HEAD 污染）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lore-mr-env-'));
+  try {
+    const lore = join(root, '.lore');
+    mkdirSync(join(lore, 'wiki'), { recursive: true });
+    writeFileSync(join(lore, 'wiki', '.manifest.json'), '{"axes":[]}');
+    const prev = process.env.GIT_DIR;
+    process.env.GIT_DIR = 'D:/fake/.git/worktrees/branch';   // 模拟 post-commit hook 环境
+    let opts;
+    try {
+      maybeRefresh({ loreDir: lore, spawnFn: (cmd, args, o) => { opts = o; return { unref() {} }; } });
+    } finally {
+      if (prev === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = prev;
+    }
+    assert.ok(opts, 'finalize should spawn');
+    assert.equal(opts.env.GIT_DIR, undefined);   // 泄漏被剥掉
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('isPrimaryCheckout: 主检出 true / 链接 worktree false / git 不可用 true', () => {
+  const fake = (gitDir, commonDir) => (cmd, args) => {
+    if (args[1] === '--git-dir') return gitDir;
+    if (args[1] === '--git-common-dir') return commonDir;
+    throw new Error('unexpected args');
+  };
+  assert.equal(isPrimaryCheckout('/repo', { exec: fake('.git', '.git'), env: {} }), true);
+  assert.equal(isPrimaryCheckout('/repo', { exec: fake('.git/worktrees/w1', '.git'), env: {} }), false);
+  assert.equal(isPrimaryCheckout('/repo', { exec: () => { throw new Error('no git'); }, env: {} }), true);
+});
+
+test('isPrimaryCheckout: hook 注入 GIT_DIR 指 worktree → false（cwd 是主树也拦得住）', () => {
+  // dsh 用 `git --git-dir=<worktree>/.git ...` 在任意 cwd 提交——只看 cwd 会误判成主检出。
+  const exec = (cmd, args) => args[1] === '--git-common-dir' ? 'D:/repo/.git' : 'D:/repo/.git';
+  assert.equal(isPrimaryCheckout('D:/repo', { exec, env: { GIT_DIR: 'D:/repo/.git/worktrees/dsh-x' } }), false);
+  assert.equal(isPrimaryCheckout('D:/repo', { exec, env: { GIT_DIR: 'D:/repo/.git' } }), true);
+  assert.equal(isPrimaryCheckout('D:/repo', { exec, env: {} }), true);
+});
+
+test('maybeRefresh: 链接 worktree 的 commit 不写 pending、不 spawn finalize', () => {
+  const root = gitRepo();
+  const wt = join(tmpdir(), `lore-hook-wt-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  try {
+    commitFile(root, 'a.txt', '1', 'init');
+    execFileSync('git', ['worktree', 'add', '-q', '--detach', wt], { cwd: root, stdio: 'pipe' });
+    const lore = join(wt, '.lore');
+    mkdirSync(join(lore, 'wiki'), { recursive: true });
+    writeFileSync(join(lore, 'wiki', '.manifest.json'), '{"axes":[]}');
+    // notify 档：finalize 也必须拦（2026-11-30 18:25 实测 worktree commit 触发了主树 finalize）
+    writeSyncMode(join(lore, '.state'), 'notify');
+    const rNotify = maybeRefresh({ loreDir: lore, cwd: wt, spawnFn: () => { throw new Error('must not spawn'); } });
+    assert.equal(rNotify.reason, 'linked-worktree');
+    // auto 档：既不 spawn 也不写 pending
+    writeSyncMode(join(lore, '.state'), 'auto');
+    const r = maybeRefresh({ loreDir: lore, cwd: wt, spawnFn: () => { throw new Error('must not spawn'); } });
+    assert.equal(r.spawned, false);
+    assert.equal(r.reason, 'linked-worktree');
+    assert.equal(readAutoPending(join(lore, '.state')), null);
+  } finally {
+    try { execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: root, stdio: 'pipe' }); } catch { /* best-effort */ }
+    rmSync(root, { recursive: true, force: true });
+    rmSync(wt, { recursive: true, force: true });
+  }
+});

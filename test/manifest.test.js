@@ -518,3 +518,24 @@ test('emitManifest: theme-deep inactive → theme pages alphabetical, no exclusi
     assert.deepEqual(ids, ['p--c1', 'p']);      // 字母序：'-'(0x2D) < '.'(0x2E) → 'p--c1' 在前
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('countCommitsSince: 非 HEAD 祖先的 sha 一律 0（不把 HEAD 领先数当成页面落后数）', () => {
+  // 2026-11-30 threat-intel 自锁事故：页面 code_sha 写成 origin/main 的提交（不是本地 HEAD 祖先），
+  // 旧实现下 rev-list --count sha..HEAD 数出「HEAD 领先它 36」→ 被当作 stale=36 → auto 档无限重写。
+  const root = mkdtempSync(join(tmpdir(), 'lore-ccs-diverged-'));
+  try {
+    const git = (...a) => execFileSync('git', a, { cwd: root, stdio: 'pipe' });
+    git('init', '-q');
+    git('config', 'user.email', 't@t');
+    git('config', 'user.name', 't');
+    git('commit', '--allow-empty', '-q', '-m', 'base');
+    const mainBranch = git('rev-parse', '--abbrev-ref', 'HEAD').toString().trim();
+    git('checkout', '-q', '-b', 'side');
+    git('commit', '--allow-empty', '-q', '-m', 'side-only');
+    const sideSha = git('rev-parse', '--short', 'HEAD').toString().trim();
+    git('checkout', '-q', mainBranch);
+    git('commit', '--allow-empty', '-q', '-m', 'main-only');
+    const count = makeCountCommitsSince(root);
+    assert.equal(count(sideSha), 0);   // 分叉：不可比 → 0（旧实现会返回 1）
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

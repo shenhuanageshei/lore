@@ -1,0 +1,349 @@
+# lore 页面重设计：地图册式阅读台（设计规格）
+
+> 状态：设计已与 owner 逐节确认（2026-12-03 → 12-04），本文待评审；评审通过后写实施计划。
+> 视觉参考稿：`docs/superpowers/notes/2026-12-03-lore-wiki-redesign/`（四个网页 + `atlas.css` + `atlas.js`）
+> 术语对照见 §18。
+
+## 0. 一句话
+
+让程序先把"地图"画出来（哪几块、谁用谁、从哪读起），AI 只负责把每页最关键的四小段用人话写好。页面因此变薄、能被检查、能进 git。
+
+## 1. 为什么重做
+
+### 1.1 现象
+
+很多页面看了也看不懂：不说人话，也没有一个整体框架让人从头或从全局去理解。
+
+### 1.2 三个根因（都有代码证据）
+
+| # | 根因 | 证据 |
+|---|---|---|
+| 1 | 每页由 AI 从头写到尾（实测 400–950 行），没有统一词表，也没有跨页上下文 | `commands/sync.md` §内容质量标准；`lib/backend.js` `axisPrompt` |
+| 2 | "概览零黑话"只是文档里的一句话，没有任何检查在守 | `commands/sync.md` §内容质量标准；`lib/lint.js` 的检查项里没有术语 / 黑话相关条目 |
+| 3 | 没有框架层：首页兜底形态 = 英文套话 + 占位符 + 三列链接 | `lib/home.js` `defaultHomePage` |
+
+### 1.3 连带问题
+
+- 生成贵：单页实测 245.8 秒，超时上限 1200 秒；大仓 679 页。
+- 保鲜脆弱：过期判定、指纹污染、worktree 共享 hook 各出过一次事故（2026-11-30：实测 27 轮/天；事故期间 24 小时 13 轮、112 次调用、779 分钟纯重写）。
+- 交互弱：agent 端只按标题 / 摘要关键词命中；人读端没有路线、没有地图。
+
+## 2. 目标与非目标
+
+### 2.1 目标（可验收）
+
+1. 新人 5 分钟：只读首页 + 路线前 3 步的人（或冷读者）能说出"由哪几块组成 / 怎么协作 / 从哪读起"，复述里不含未解释术语。
+2. 每页可读：全部页通过术语闸、类比闸、长度闸、结构闸、冷读者小测。
+3. 成本：单页 AI 输出只有四段（≤ 300 字 + 类比 + 清单）；六类触发里只有四类会调用 AI，地图变了、术语变了都不调用（见 §10）。
+4. 保鲜：连改无关文件 N 次 → 零 AI 调用；改某模块源文件 → 只重写该页。
+5. 零越界：一次全量 sync 后 `.lore/` 之外零改动。
+6. 决策史不回归：journal 原子数不减、决策史段非空、`lore confirm` / `lore evidence` 仍可用。
+7. fresh clone：删掉 wiki 与 `.state` 后 clone 出来，首页 / 路线 / 术语表 / 页面直接可读，MCP 可用。
+
+### 2.2 非目标（本期不做）
+
+- theme / flow 轴（flow 将来可由地图的依赖路径派生；theme 是 AI 叙事，属高风险区）。
+- 翻译层 / 双语 sidecar。
+- 多宿主（只写 `AGENTS.md`，不再生成 `CLAUDE.md`）。
+- 图谱的缩放、拖拽、力导向布局（先做静态分层地图 + 点选）。
+- 照片配图（页面里的图是代码画的 SVG）。
+
+## 3. 约束（owner 拍板）
+
+| 代号 | 约束 | 含义 |
+|---|---|---|
+| A | 决策史与证据链必须留 | journal / atom / confirm / evidence / noise 一行不动 |
+| D | 成本不能涨，最好明显下降 | 框架零 AI；单页 AI 输出从 400–950 行降到几百字 |
+| E | 旧页可以作废 | 不要求迁移现有 wiki |
+| F | 框架层进 git | 地图、术语表、页面都入库 |
+| B | 零依赖可以破 | 首版仍不引依赖（抽取器插件化 + 内置解析） |
+| C | 多宿主可以砍 | 后端只留 dsh + mcode；claude / codex / opencode 代码保留、默认不启用 |
+
+## 4. 产物布局
+
+```
+.lore/
+  config.yml      结构：code_roots / deep / map（层与入口覆盖）/ writer 缺省 / 闸门阈值
+  journal/        账本（不动）
+  map.json        新增 · 进 git · 零 AI
+  glossary.json   新增 · 进 git · AI 只写 plain
+  wiki/           页面 · 进 git（原来被 .gitignore 忽略）
+  .state/         不进 git：sync.json（写手 / 模型 / 强度 / 档位 / 预算）、队列、runner 状态
+  cache/          新增 · 不进 git：抽取缓存
+```
+
+`.gitignore` 改动：删掉 `.lore/wiki/`；新增 `.lore/cache/`。
+
+## 5. 页面结构
+
+每页 = 标题区 + 统计数字条 + 8 个编号节 + 右栏。顺序固定，AI 不能增删节。
+
+| 编号 | 节 | 谁写 | 闸门 |
+|---|---|---|---|
+| — | 面包屑 / 标题 / 一句话 lede | 程序（lede = AI 的 summary） | summary ≤ 40 字、禁术语 |
+| — | 统计数字条 | 程序 | 与 map / 页面数据一致 |
+| 01 | 一句话 | AI | 长度闸 |
+| 02 | 可以把它想成（类比 + 哪里不成立 + 可选小插画） | AI | 类比闸 |
+| 03 | 30 秒看懂 | AI | ≤ 300 字 · 术语闸 |
+| 04 | 它在全局里的位置 | 程序 | 结构闸 |
+| 05 | 入口与约定 | 程序 | 结构闸（抽不出的必须列出） |
+| 06 | 坑与边界 | AI | 每条以 `符号 @ 文件` 结尾 |
+| 07 | 决策史（默认收起） | 程序 | 沿用现有闸门 |
+| 08 | 本页用到的词 | 程序 | 术语闸 |
+
+右栏：本页目录 · 这一页在哪（上下游小图）· 改这里会影响谁 · 过关检查 · 谁写的 · 改这一页。
+
+## 6. 地图 `map.json`
+
+### 6.1 字段
+
+```json
+{
+  "version": 1,
+  "generated": { "at": "2026-12-04T00:20:00+08:00", "sha": "8b2c39a", "extractor": "builtin-1" },
+  "modules": [
+    { "id": "lib/hook.js", "sources": ["lib/hook.js"], "layer": 0, "layerName": "入口层",
+      "depth": 0, "fanIn": 1, "fanOut": 2, "upstream": ["git"], "downstream": ["lib/journal.js", "lib/atom.js"],
+      "entryScore": 6, "reasons": ["文件名命中入口词", "根级", "扇出前 10%"] }
+  ],
+  "edges": [ { "from": "lib/hook.js", "to": "lib/journal.js", "kind": "import", "evidence": ["captureHead @ lib/hook.js"] } ],
+  "entryPoints": [ { "module": "lib/cli.js", "score": 6, "reasons": ["…"] } ],
+  "tour": [ { "step": 1, "module": "lib/cli.js", "why": "入口层 · 全仓被依赖最少 · 从这里顺着依赖读" } ],
+  "unresolved": [ { "file": "lib/hook.js", "specifier": "./x", "reason": "找不到对应文件" } ]
+}
+```
+
+- `evidence` 只到"文件 + 符号"，**不写行号**（2026-10-19 定案：全库带行号的锚点实测 100% 漂移）。
+- `unresolved` 有多少列多少，不静默丢弃。
+
+### 6.2 怎么算
+
+1. **抽取**：逐文件抽 import 与顶层符号（抽取器接口见 §6.3）。
+2. **解析**：把 import 解析到文件（相对路径、目录 index 折叠）；解析不到进 `unresolved`。
+3. **聚合**：文件 → 模块（模块 = `code_roots` 末段或 `deep` 声明的源文件集合；跨 root 同基名合并，源范围取并集）。
+4. **拓扑**：从入口 BFS 得 `depth`；`fanIn` / `fanOut`。
+5. **分层**：按 depth 分桶 → 入口层（最浅）/ 编排层（中间）/ 基础层（最深）；`config.map.layers` 可覆盖命名与归属。
+6. **入口打分**：文件名命中 `index|main|app|server|cli|__main__` +3；根级或一层深 +1；扇出前 10% +1；扇入后 25% +1。
+7. **路线**：从最高分入口顺着 import 边 BFS，按深度分组、组内按扇入降序，取 5–15 步；`why` 是模板句，不让 AI 写。
+
+### 6.3 抽取器
+
+接口：`extract(absPath) → { imports: [{ specifier, line? }], symbols: [{ name, kind }], exports: [...] }`。
+
+- 首版内置解析：JS / TS / Python / Go / Rust / Java（只用 Node 内置模块，正则 + 轻量词法）。
+- 抽不出的语言降级为"只认文件级依赖"，并在该模块上标 `extracted: false`。
+- 插件化：`config.map.extractors` 可挂外部实现（后续可接 `web-tree-sitter`，WASM、无本地编译）。
+- 缓存：`.lore/cache/`，键 = 路径 + 大小 + mtime。
+
+## 7. 术语表 `glossary.json`
+
+```json
+{ "version": 1,
+  "terms": [ { "term": "原子", "plain": "一条最小的记录：什么时候、因为什么、改了哪个文件。",
+               "appearsIn": ["component/journal", "component/atom"], "source": "symbol", "sourceHash": "…", "metaphor": null } ] }
+```
+
+- **候选**（确定性）：跨页重复出现的标识符 / 反引号词 / config 键；滤掉语言关键字、路径、通用词。
+- **plain**（AI 写）：每批 ≤ 30 个候选，一次调用；已有词条 `sourceHash` 未变不重写。
+- **metaphor**：仓库级比喻（如 journal = 账本），写页时作为约束，避免各页各比。
+- 术语闸白名单 = `terms[].term` + 页面内就地解释的词。
+
+## 8. 生成管线
+
+| 阶段 | 做什么 | 用不用 AI |
+|---|---|---|
+| `lore map` | 扫源码 → 边 → 扇入扇出 → 分层 → 入口 → 路线 | 不用 |
+| `lore glossary` | 给候选术语写一句人话 | 用（每批一次，低频） |
+| `sync plan` | 算哪些页要动、为什么 | 不用 |
+| `sync write` | 只写四段 | 用（每页一次） |
+| `sync finalize` | 组装页面 + 物化决策史 + 重建首页 / manifest / graph | 不用 |
+
+### 8.1 四段输出契约（单一真源 = 这份 JSON Schema）
+
+```json
+{
+  "type": "object",
+  "required": ["summary", "analogy", "thirtySeconds", "pitfalls"],
+  "additionalProperties": false,
+  "properties": {
+    "summary": { "type": "string", "maxLength": 40 },
+    "analogy": { "type": "object", "required": ["metaphor", "breaksAt"], "additionalProperties": false,
+                 "properties": { "metaphor": { "type": "string" }, "breaksAt": { "type": "string" } } },
+    "thirtySeconds": { "type": "string", "maxLength": 300 },
+    "pitfalls": { "type": "array", "items": { "type": "string", "pattern": "@ .+" } }
+  }
+}
+```
+
+- mcode：`--output-schema` 强约束（校验失败不自动修复 → fail-closed）。
+- dsh：没有这个能力，走文本块解析兜底；**两个后端的结果都用同一份 schema 校验**，口径不漂。
+- 引擎只解析这四块，其余内容丢弃并报告。
+
+### 8.2 后端
+
+| 后端 | 调用 | 关键点 |
+|---|---|---|
+| mcode（默认） | `mcode exec --input - --cwd <repo> --file <源文件…> --output-schema <schema> --model <m> --effort <e> --permission off --timeout <t> --output-format json --diagnostics-dir <空目录>` | prompt 走 stdin；源码用 `--file` 附送；机读输出含 `requestedModel` / `modelReplacement` |
+| dsh | `dsh --profile headless -` | prompt 走 stdin、答案走 stdout、诊断走 stderr |
+
+- `--effort` / `--model` 走旗标，**不走 `model#xhigh` 后缀**（mcode README：后缀的强度会被静默丢弃）。
+- **模型被替换必须可见**：`requested ≠ actual` 时页面 frontmatter 记两个值，lint 出警告。
+- 诊断目录只落 `.lore/.state/`（mcode README 提醒诊断可能含业务代码）。
+- 后端命令路径可配置（`LORE_MCODE_BIN` / `LORE_DSH_BIN`）；`doctor` 体检后端可用性，不可用就明确报错，不静默换写手。
+- claude / codex / opencode 三条链保留代码，默认不启用。
+
+### 8.3 越界闸（只读靠侦探，不靠后端权限）
+
+写页前后对 `.lore/` 之外的所有跟踪文件做指纹比对（`git status --porcelain` + `code_roots` 内容 hash）；有差异 → 本页失败 + 报告 + 不写页。`--permission off` 是"不询问"而不是"只读"，不能当只读用。
+
+### 8.4 写页输入
+
+prompt = 框架切片（层、路线第几步、上下游、**允许使用的术语表条目**、仓库级比喻）+ 该模块源文件（`--file`）+ 上一版坑清单（让模型增删而不是重写）+ 用户 instruction（如有）。源码超限时截断，**必须标注"本模块 N 个文件未附"**。
+
+### 8.5 hook
+
+post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检出判定与 `GIT_DIR` 清理。
+
+## 9. 闸门
+
+| 闸门 | 谁判 | 判红条件 | 处置 |
+|---|---|---|---|
+| 结构闸 | 确定性 | 自动段与 `map.json` 切片不一致 / 机械戳缺失 / 入口表与抽取结果不符 | 重跑 finalize；仍不一致 → 红 |
+| 术语闸 | 确定性 | 概览段出现不在术语表、未就地解释、也不在白名单的候选术语 | 带术语清单重写该页 |
+| 类比闸 | 确定性 | `metaphor` 或 `breaksAt` 为空 / 与仓库级比喻冲突 | 重写该页 |
+| 长度闸 | 确定性 | `summary` > 40 字 或 `thirtySeconds` > 300 字 | 重写该页 |
+| 决策史闸 | 确定性 | 哨兵 token 未折叠 / trailer-only 落页 | 沿用现有处置 |
+| 越界闸 | 运行时 | 写页前后 `.lore` 之外指纹变了 | 本页失败 + 报告 + 不写页 |
+| 模型替换 | 确定性 | `writer.requested ≠ writer.actual` | 警告（绝不静默） |
+| 冷读者小测 | AI 复述 + 确定性判 | 复述里冒出本页术语表之外的词 / `confusing` 非空 / `analogyRisk` 与 `breaksAt` 矛盾 | 进重写队列并把 `confusing` 喂回 |
+
+- **冷读者小测不引入"裁判 AI"**：只让一个不带源码的读者读"框架切片 + 本页四段"，输出 `{"recap": "≤100 字复述", "confusing": [...], "analogyRisk": "…或 none"}`；判红由确定性规则做，理由可解释、可复现。
+- **首版只报 warn 不阻断**（收集误报率后再升 error），避免又造一个"闸门逼着 auto 档无限重写"的循环。
+- 同一页连续 2 次冷读者失败 → 标 `blocked`，停下来等人。
+
+## 10. stale 新口径
+
+| reason | 触发 | 叫不叫 AI |
+|---|---|---|
+| `new` | 页不存在 | 叫 |
+| `source-changed` | 该模块源文件在页的 `code_sha` 之后动过（沿用已修好的祖先判定，非祖先一律算 0） | 叫 |
+| `user-requested` | 壳里排队 / 带 instruction | 叫 |
+| `cold-reader-failed` | 冷读者小测没过 | 叫 |
+| `map-changed` | 层 / 路线第几步 / 上下游集合变了 | **不叫**，只重算「位置」段 |
+| `glossary-changed` | 本页用到的某个词的 `plain` 改了 | **不叫**，只重摘「本页用到的词」 |
+
+`code_sha` 永远由 finalize 盖；LLM 不写 frontmatter 的机械字段（2026-11-30 事故的入口）。
+
+## 11. 消费端
+
+- **首页「从零开始」**：由 `map.json` + `tour` 渲染（零 AI，除一句仓库定位）；含路线、统计数字、分层地图、术语入口、"变了什么"。
+- **页面视图**：8 个编号节 + 右栏；「概览 / 深入」切换（深入才显示 05–07）。
+- **术语表页**：词 / 人话 / 出现在 / 来源；按来源筛选。
+- **设置页**：写手（mcode / dsh，另三个标未启用）、模型、思考强度、额外规则、测试连接、档位与预算、"什么时候花 AI 的钱"表。存 `.lore/.state/sync.json`，凭证不归 lore 管。
+- **MCP 五工具**：`lore_tour` · `lore_map` · `lore_glossary` · `lore_page` · `lore_ask`（`lore_neighbors` 被 `lore_map` 覆盖，删）。
+- **AGENTS.md 指引**：先 `lore_tour` + `lore_map` 建框架 → `lore_glossary` 统一词汇 → `lore_page` 下钻 → 决策史按需取。
+
+## 12. 视觉规范
+
+### 12.1 主题
+
+- 默认：**深色 + 电光蓝**；可切 **浅色**；强调色三选：电光蓝 / 琥珀金 / 青绿。
+- 结构：`html[data-theme][data-accent]` + CSS 变量；选择存浏览器 localStorage；支持 `?theme=light&accent=gold` 直接指定。
+- 规矩：一个强调色 + 灰阶；不用纯白纯黑；卡片用底色；等宽字体放元信息。
+
+| 变量 | 深色 | 浅色 |
+|---|---|---|
+| `--paper` | `#0B0E13` | `#F4F6F9` |
+| `--card` | `#141A23` | `#FCFDFE` |
+| `--ink` | `#E8EEF6` | `#0E1520` |
+| `--muted` | `#7F8C9D` | `#5F6B7C` |
+| `--accent` | `#4C8DFF` | `#2563EB` |
+| 层色 | 蓝 / 青 / 灰蓝 | 蓝 / 青 / 灰 |
+
+### 12.2 布局
+
+- ≥ 2000px：左栏 320 + 正文 980 + 右栏 ≥ 420，整体最大 2080。
+- 1440–1999px：正文 980（可收缩）+ 右栏 ≥ 400，整体最大 1560。
+- < 1120px：单栏（**本期未设计窄屏**）。
+
+### 12.3 组件
+
+路线带（顶部，贯穿每页）· 统计数字 · 章节号（01–08）· 节点卡片（左侧色条 + 文件名 + 摘要）· 虚线层容器 · 带标签的边 · 反白表头表格 · 类比卡（+ 小插画）· 决策时间线 · 上下游小图 · 点阵纹理 · 发光路线头图。
+
+### 12.4 图清单
+
+| 位置 | 图 | 来源 |
+|---|---|---|
+| 首页头图 | 发光的路线图（代码 → 扫描 → 画地图 → 讲人话 → 分层 / 路线 / 术语表） | 程序生成 SVG |
+| 首页主体 | 可点选的分层地图 | 程序生成 |
+| 页面 | 类比小插画 | 写手顺手画的小 SVG 或内置小图库（**未定，见 §16**） |
+| 页面右栏 | 上下游小图 | 程序生成 |
+
+## 13. 范围
+
+| 保留（不动） | 重写 | 删除 |
+|---|---|---|
+| `journal` / `atom` / `hook` / `mine` / `confirm` / `evidence` / `noise` / `cost` / `doctor` / `serve` / `portal` / `server.js`（只做适配） | `sync.js`（新 plan / write / finalize + 组装器）· `lint.js`（闸门）· `ask.js` / `section.js` / `graph.js` / `mcp.js`（五工具）· `manifest.js`（新字段）· `backend.js`（mcode + dsh） | `i18n.js` / `translate.js` / 双语 sidecar · `host.js` 多宿主层 · `resident.js` 的双 instruction file 渲染 · theme / flow 轴 · `lintMissingDiagram` / `lintMissingMechanism` / `mermaidIssues` |
+
+## 14. 迁移
+
+1. 旧 `.lore/wiki/` 整个删除重建；`journal/` 一行不动。
+2. `config.yml`：新增 `map:`（层命名、入口覆盖、extractor）与 `writer:`（缺省写手 / 模型 / 强度）；删 `axes.theme` / `axes.flow` / `language`。
+3. `.gitignore`：删 `.lore/wiki/`；加 `.lore/cache/`。
+4. `.mcp.json`：现在写死 `D:\workspace\lore\lib\mcp.js`（已失效），改为 `lore init` 刷新或相对路径。
+5. 页面进 git 后，两个分支同时改同一页的冲突 → `lore sync --regen <page>` 重新生成，不手工合并。
+
+## 15. 分期与验收
+
+| 期 | 内容 | 验收 |
+|---|---|---|
+| P1 骨架（零 AI） | 抽取器 + 拓扑 + 分层 + 路线 → `map.json` 入库；新首页渲染；术语候选抽取 | 人工核对若干模块的上下游 / 层 / 路线顺序 |
+| P2 写页与组装 | 新 plan / write / finalize；四段 schema；mcode + dsh；组装器；provenance；越界闸 | 全量重写本仓 wiki，实测单页成本对比 |
+| P3 闸门与术语表 | glossary；术语 / 类比 / 长度 / 结构闸；冷读者小测；新 stale 口径；lint 重写 | lint 全绿；变异对照（故意塞未解释术语 → 必红） |
+| P4 消费端与清理 | 壳（路线 / 地图 / 术语 / 设置）；MCP 五工具；AGENTS.md 改写；删旧模块；文档；发 v1.0.0 | §2.1 七条全部通过 |
+
+## 16. 风险与开放问题
+
+1. **抽取质量决定地图质量**：多语言仓库降级为文件级依赖；缓解 = `unresolved` 必须可见 + `config.map.overrides` 可人工钉边 / 钉层。
+2. **冷读者小测的确定性判法会误报**：首版只 warn。
+3. **类比可能编造**：缓解 = `breaksAt` 强制非空 + 类比闸查与仓库级比喻冲突 + 冷读者 `analogyRisk`。
+4. **`--file` 附源码有上限**：截断必须显式标注。
+5. **类比小插画的来源未定**：写手顺手画 SVG（成本约几百 token、风格不统一）还是内置小图库（覆盖有限）——P2 前定。
+6. **窄屏未设计**。
+7. **正文 980px** 是 owner 在"太窄"与"一行 59 字偏长"之间的折中；可再调。
+
+## 17. 决策记录（owner 拍板）
+
+| 日期 | 决策 | 理由 |
+|---|---|---|
+| 12-03 | 重做动机是技术评估；根因是"不说人话 + 没有整体框架" | 其余问题（贵、脆弱、交互弱）也存在 |
+| 12-03 | 读者场景全都要，主轴是"从零建立全局认知" | — |
+| 12-03 | 不可丢：A 决策史 / D 成本 / E 旧页可作废 / F 框架进 git | — |
+| 12-03 | 方向选 ③ 确定性骨架 + 薄 prose | 框架零 AI、不会漂移、成本最低 |
+| 12-03 | 零依赖可破、多宿主可砍 | 首版仍不引依赖；后端只留 dsh + mcode |
+| 12-03 | 页面进 git | fresh clone 直接可读 |
+| 12-03 | 抽取器插件化 + 首版内置解析 | 先验证"算出来的框架对不对" |
+| 12-03 | 四段契约（summary / analogy / thirtySeconds / pitfalls） | 原三段太薄；类比必须写明哪里不成立 |
+| 12-03 | mcode 为主；配置页可指定 agent / model / effort；不 patch 钉模型 | — |
+| 12-03 | mcode 用 `--output-schema` 强约束；dsh 文本兜底；同一 schema 校验 | 口径不漂 |
+| 12-03 | 只读靠跑前跑后指纹比对 | 后端权限档不是只读 |
+| 12-03 | 设置存 `.lore/.state/sync.json`；凭证不归 lore | 机器本地偏好不进仓库 |
+| 12-03 | 冷读者 = 复述 + 确定性判，不引入裁判 AI | 省一次调用、判红可解释 |
+| 12-03 | `map-changed` / `glossary-changed` 不叫 AI | 框架变了不必重写 prose |
+| 12-03 | claude / codex / opencode 链保留、默认不启用 | 以后要开只是勾一下 |
+| 12-04 | 默认深色 + 电光蓝；浅色主题 + 琥珀金可切 | 科技感；白天读长文用浅色 |
+| 12-04 | 正文 980px | 1180 偏长（59 字 / 行），更窄又回到"太窄" |
+
+## 18. 术语对照
+
+| 本文用词 | 代码 / 文件里的名字 |
+|---|---|
+| 账本 | `.lore/journal/`（`lib/journal.js`） |
+| 原子 | `lib/atom.js` 的六类原子 |
+| 地图 | `.lore/map.json` |
+| 术语表 | `.lore/glossary.json` |
+| 路线 | `map.json` 的 `tour[]` |
+| 写手 | `lib/backend.js` 的后端（mcode / dsh） |
+| 闸门 | `lib/lint.js` 的检查 |
+| 冷读者 | 冷读者小测（§9） |
+| 过期 | `stale` |

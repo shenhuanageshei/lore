@@ -1,0 +1,86 @@
+<!doctype html><html lang="zh-CN" data-theme="dark" data-accent="blue"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lore · 术语表（设计稿 v3）</title><link rel="stylesheet" href="atlas.css"></head><body>
+<header class="bar"><div class="wrap">
+  <span class="logo">lore<i>.</i></span>
+  <button class="tab">从零开始</button><button class="tab">地图</button><button class="tab on">术语表</button><button class="tab">决策史</button>
+  <label class="search"><input placeholder="搜一个词、一个问题、一个文件名…"><kbd>/</kbd></label>
+  <span class="sync"><i class="dot"></i>自动同步</span>
+  <div class="appear">
+    <button class="btn" data-appear>外观</button>
+    <div class="popover" data-popover>
+      <div class="grp"><h4>主题</h4><div class="seg"><button data-set-theme="dark">深色</button><button data-set-theme="light">浅色</button></div></div>
+      <div class="grp"><h4>强调色</h4><div class="swatches">
+        <button data-set-accent="blue" style="background:#4C8DFF" title="电光蓝"></button>
+        <button data-set-accent="gold" style="background:#E0A94A" title="琥珀金"></button>
+        <button data-set-accent="teal" style="background:#2DD4BF" title="青绿"></button>
+      </div></div>
+      <p class="note" style="margin:0">选择记在这台电脑的浏览器里；也可以用 <code>?theme=light&amp;accent=gold</code> 直接指定。</p>
+    </div>
+  </div>
+</div></header>
+<main class="wrap"><div class="main">
+  <aside class="left">
+    <section class="card"><h3>按来源看</h3>
+      <div class="filters" style="margin:0;flex-direction:column;align-items:stretch">
+        <button class="on" data-filter="all">全部 38</button>
+        <button data-filter="code">代码里的名字 24</button>
+        <button data-filter="config">配置项 9</button>
+        <button data-filter="metaphor">我们自己的比喻 5</button>
+      </div>
+    </section>
+    <section class="card"><h3>为什么要有这张表</h3>
+      <p class="note" style="margin:0">页面里出现的每个专业词，都必须能在这张表里找到一句人话。找不到的词，页面不许直接用——要么换成人话，要么当场解释。</p>
+    </section>
+  </aside>
+
+  <article class="prose">
+    <p class="eyebrow">LORE 仓库 · 术语表</p>
+    <h1>术语表</h1>
+    <p class="lede">38 个词。每个词一句人话：它是什么、为什么存在、在哪些页面出现。页面里出现这张表里没有、又没当场解释的词，算不合格。</p>
+    <div class="tiles">
+      <div class="tile"><b>38</b><span>个词</span><small>全部有人话</small></div>
+      <div class="tile"><b>24</b><span>代码里的名字</span><small>函数 · 文件 · 变量</small></div>
+      <div class="tile"><b>9</b><span>配置项</span><small>config.yml 里的键</small></div>
+      <div class="tile"><b>5</b><span>我们自己的比喻</span><small>冷读者 · 路线 …</small></div>
+    </div>
+    <div class="tw" style="margin-top:22px"><table>
+      <thead><tr><th style="width:170px">词</th><th>人话</th><th style="width:230px">出现在</th><th style="width:90px">来源</th></tr></thead>
+      <tbody>
+<tr data-src="code"><td><code>原子</code></td><td>一条最小的记录：什么时候、因为什么、改了哪个文件。</td><td><div class="where"><a href="#">journal</a> · <a href="#">atom</a> · <a href="#">hook</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>journal</code></td><td>存原子的账本，只追加、不改写，是所有页面的原料。</td><td><div class="where"><a href="#">journal</a> · <a href="#">sync</a> · <a href="#">hook</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>决策史</code></td><td>按时间倒着排的「为什么这么改」。每页都有，点了才展开。</td><td><div class="where">全部页面</div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>层</code></td><td>离用户的命令有多远：入口层 → 编排层 → 基础层。</td><td><div class="where">全部页面</div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>指纹</code></td><td>给每页记下「我是照着哪个版本的代码写的」，代码变了就知道它过期了。</td><td><div class="where"><a href="#">manifest</a> · <a href="#">sync</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>stale</code></td><td>过期：页面写的还是旧代码的样子，该重写了。</td><td><div class="where"><a href="#">lint</a> · <a href="#">runner</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>finalize</code></td><td>写完页之后的收尾：把决策史填进去、盖上版本戳、生成目录。</td><td><div class="where"><a href="#">sync</a> · <a href="#">hook</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="config"><td><code>深度页</code></td><td>给一个具体文件单独写的一页，比整个目录的概览更细。</td><td><div class="where"><a href="#">sync</a> · <a href="#">lint</a></div></td><td><span class="src prog">配置</span></td></tr>
+<tr data-src="code"><td><code>断流</code></td><td>好几天没记了。超过上限，体检会报警。</td><td><div class="where"><a href="#">doctor</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>failover</code></td><td>一个写手（AI）挂了，自动换另一个写。</td><td><div class="where"><a href="#">backend</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="code"><td><code>闸门</code></td><td>页面写完要过的一组检查，不过关就不算合格。</td><td><div class="where"><a href="#">lint</a></div></td><td><span class="src prog">代码</span></td></tr>
+<tr data-src="config"><td><code>code_roots</code></td><td>配置里声明的「哪些目录算一个模块」。</td><td><div class="where"><a href="#">init</a> · <a href="#">sync</a></div></td><td><span class="src prog">配置</span></td></tr>
+<tr data-src="metaphor"><td><code>冷读者</code></td><td>一个完全不了解这个仓库的人（由 AI 扮演），读不懂就说明这页没写好。</td><td><div class="where"><a href="#">—</a></div></td><td><span class="src ai">比喻</span></td></tr>
+<tr data-src="metaphor"><td><code>路线</code></td><td>从入口顺着依赖排出来的阅读顺序，5–15 步。</td><td><div class="where"><a href="#">首页</a> · <a href="#">全部页面</a></div></td><td><span class="src ai">比喻</span></td></tr>
+      </tbody>
+    </table></div>
+  </article>
+
+  <aside class="rail">
+    <section class="card"><h3>这张表怎么长大</h3>
+      <ul class="checks">
+        <li><span class="ic">1</span><span><b>程序</b>从代码里找出「反复出现的专业词」，当候选。</span></li>
+        <li><span class="ic">2</span><span><b>AI</b> 给每个新候选写一句人话。</span></li>
+        <li><span class="ic">3</span><span><b>程序</b>已经有的词，源没变就不重写——所以这张表很少花钱。</span></li>
+      </ul>
+    </section>
+    <section class="card"><h3>和以前有什么不同</h3>
+      <p class="note" style="margin:0">以前「概览不许用术语」只是文档里的一句话，没有任何检查，所以必然腐化。现在：页面里出现表里没有的词，会被拦下来重写。</p>
+    </section>
+    <section class="card"><h3>为什么值得做</h3>
+      <p class="note" style="margin:0">AI 写第 17 页时不知道第 3 页解释过什么。给它一张统一的词表，它就没法各写各的。</p>
+    </section>
+  </aside>
+</div></main>
+<span class="badge">屏 3 / 4 · 术语表</span>
+<script src="atlas.js"></script>
+</body></html>

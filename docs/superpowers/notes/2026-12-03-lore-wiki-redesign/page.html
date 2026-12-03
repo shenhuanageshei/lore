@@ -1,0 +1,209 @@
+<!doctype html><html lang="zh-CN" data-theme="dark" data-accent="blue"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lore · 页面（设计稿 v3）</title><link rel="stylesheet" href="atlas.css"></head><body class="deep">
+<header class="bar"><div class="wrap">
+  <span class="logo">lore<i>.</i></span>
+  <button class="tab on">从零开始</button><button class="tab">地图</button><button class="tab">术语表</button><button class="tab">决策史</button>
+  <label class="search"><input placeholder="搜一个词、一个问题、一个文件名…"><kbd>/</kbd></label>
+  <span class="sync"><i class="dot"></i>自动同步</span>
+  <div class="appear">
+    <button class="btn" data-appear>外观</button>
+    <div class="popover" data-popover>
+      <div class="grp"><h4>主题</h4><div class="seg"><button data-set-theme="dark">深色</button><button data-set-theme="light">浅色</button></div></div>
+      <div class="grp"><h4>强调色</h4><div class="swatches">
+        <button data-set-accent="blue" style="background:#4C8DFF" title="电光蓝"></button>
+        <button data-set-accent="gold" style="background:#E0A94A" title="琥珀金"></button>
+        <button data-set-accent="teal" style="background:#2DD4BF" title="青绿"></button>
+      </div></div>
+      <p class="note" style="margin:0">选择记在这台电脑的浏览器里；也可以用 <code>?theme=light&amp;accent=gold</code> 直接指定。</p>
+    </div>
+  </div>
+</div></header>
+<nav class="route"><div class="wrap">
+  <span class="lbl">阅读路线</span>
+  <div class="stops"><button class="stop done" data-title="首页"><i class="d"></i>首页</button><i class="leg done"></i><button class="stop done" data-title="lib/cli.js"><i class="d"></i>lib/cli.js</button><i class="leg done"></i><button class="stop now" data-title="lib/hook.js"><i class="d"></i>lib/hook.js</button><i class="leg"></i><button class="stop" data-title="lib/journal.js"><i class="d"></i>lib/journal.js</button><i class="leg"></i><button class="stop" data-title="lib/sync.js"><i class="d"></i>lib/sync.js</button><i class="leg"></i><button class="stop" data-title="lib/serve.js"><i class="d"></i>lib/serve.js</button></div>
+  <div class="rnav"><button class="rbtn" data-route="-1">← 上一步</button><button class="rbtn" data-route="1">下一步 →</button></div>
+</div></nav>
+<main class="wrap"><div class="main">
+  <aside class="left">
+    <section class="card"><h3>阅读路线 · 每步一句话</h3><ol class="vroute"><li class="done"><span class="d"></span><div><b>lib/cli.js</b><em>你敲的每一条 lore 命令都从这里进来。</em></div></li><li class="now"><span class="d"></span><div><b>lib/hook.js</b><em>每次提交，它悄悄记一笔。</em></div></li><li class=""><span class="d"></span><div><b>lib/journal.js</b><em>记下来的东西都存这里，只追加。</em></div></li><li class=""><span class="d"></span><div><b>lib/sync.js</b><em>把记录和源码合成页面。</em></div></li><li class=""><span class="d"></span><div><b>lib/serve.js</b><em>开一个本地网页给人读。</em></div></li></ol></section>
+    <section class="card"><h3>三层 · 全部模块</h3><div class="navmods">
+  <div class="mb l0">入口层<div class="chips"><a class="">lib/cli.js</a><a class="here">lib/hook.js</a><a class="">lib/serve.js</a><a class="">lib/mine.js</a></div></div>
+  <div class="mb l1">编排层<div class="chips"><a class="">lib/sync.js</a><a class="">lib/runner.js</a><a class="">lib/portal.js</a></div></div>
+  <div class="mb l2">基础层<div class="chips"><a class="">lib/journal.js</a><a class="">lib/atom.js</a><a class="">lib/manifest.js</a><a class="">lib/lint.js</a></div></div>
+</div></section>
+  </aside>
+
+  <article class="prose">
+    <div class="crumbs">入口层 <span>›</span> lib <span>›</span> <b>hook.js</b><span class="chip l0">入口层</span><span class="chip step">路线第 2 步</span></div>
+    <h1>lib/hook.js</h1>
+    <p class="lede">每次你提交代码，它悄悄记一笔：改了什么、什么时候改的、涉及哪些文件。</p>
+    <div class="meta">
+      <span>最后更新 2026-12-03 22:41</span><span>对应代码版本 8b2c39a</span>
+      <div class="modes"><button data-mode="ov">概览</button><button data-mode="deep" class="on">深入</button></div>
+    </div>
+    <div class="tiles">
+      <div class="tile"><b>47</b><span>条决策</span><small>按时间倒序</small></div>
+      <div class="tile"><b>4</b><span>个入口</span><small>对外提供的函数</small></div>
+      <div class="tile"><b>3</b><span>处没认出来</span><small>已列出，不假装没有</small></div>
+      <div class="tile"><b>286</b><span>字大白话</span><small>上限 300 字</small></div>
+    </div>
+
+    <section class="sec" id="one">
+      <div class="sec-h"><span class="sec-n">01</span><h2>一句话</h2><span class="src ai">AI 写</span></div>
+      <p>「提交完自动记一笔」这件事全靠这个文件；它不问你、也不拦你。</p>
+    </section>
+
+    <section class="sec" id="analogy">
+      <div class="sec-h"><span class="sec-n">02</span><h2>可以把它想成</h2><span class="src ai">AI 写</span></div>
+      <div class="analogy">
+        <div>
+          <p class="metaphor"><b>超市收银条。</b> 你买完东西出门，机器自动打一张小票：买了什么、几点、多少钱。它不负责记账，也不负责管库存——它只保证「每一笔都有条」。</p>
+          <div class="breaks"><b>这个比方在哪里不成立：</b>收银条不会自己把账汇总成报表，而 hook 后面还接着 <code>sync</code> 把这些小票整理成页面；而且小票是给人看的，hook 的记录是给程序读的，格式严格得多。</div>
+        </div>
+        <svg class="spot" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="收银条插画">
+  <path d="M30 12h60v86l-10-7-10 7-10-7-10 7-10-7-10 7z"/>
+  <path d="M42 32h36M42 46h36M42 60h20"/>
+  <path d="M42 80h8"/>
+  <path d="M62 80l6 6 13-15" stroke-width="2.8"/>
+  <path d="M18 108h84" stroke-dasharray="3 6" opacity=".45"/>
+</svg>
+      </div>
+    </section>
+
+    <section class="sec" id="thirty">
+      <div class="sec-h"><span class="sec-n">03</span><h2>30 秒看懂</h2><span class="src ai">AI 写</span></div>
+      <p>你敲 <code>git commit</code> 之后，git 会顺手执行一段脚本，这段脚本就是 <button class="term" data-term="hook" data-plain="git 提交后自动跑的一小段脚本。">hook</button>。这个文件只做三件事：读出「这次提交改了什么」，把这件事写进账本 <code>.lore/journal/</code>，然后就退出。它<strong>从不失败、也从不拦你</strong>——就算它自己出错，提交照样成功。</p>
+      <p>为什么这么设计？因为记录这件事一旦会「卡住提交」或「偶尔失败」，人就会想办法把它关掉；一旦关掉，账本就断了，而断流常常几个月没人发现。所以它宁可少记，也不添乱。</p>
+      <p>它自己判断两类情况：提交来自这个仓库的正式目录，才记；来自临时分支目录的提交，不记——否则临时分支会连累主目录的页面被反复重写（2026-11-30 真的发生过，24 小时里重写了 27 轮）。</p>
+    </section>
+
+    <section class="sec" id="where">
+      <div class="sec-h"><span class="sec-n">04</span><h2>它在全局里的位置</h2><span class="src prog">程序算的</span></div>
+      <div class="tw"><table>
+        <thead><tr><th style="width:120px">关系</th><th style="width:38%">模块</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="k">它用谁</td><td><code>lib/journal.js</code></td><td>把记录写进账本（只追加）</td></tr>
+          <tr><td class="k">它用谁</td><td><code>lib/atom.js</code></td><td>决定一条记录必须长什么样</td></tr>
+          <tr><td class="k">谁用它</td><td>git 本身</td><td>每次提交后自动调用</td></tr>
+          <tr><td class="k">同一层</td><td><code>lib/cli.js</code> · <code>lib/serve.js</code> · <code>lib/mine.js</code></td><td>都是「东西从这里进来」</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section class="sec dp" id="api">
+      <div class="sec-h"><span class="sec-n">05</span><h2>入口与约定</h2><span class="src prog">程序算的</span></div>
+      <div class="tw"><table>
+        <thead><tr><th style="width:26%">对外提供</th><th style="width:40%">签名</th><th>读写什么</th></tr></thead>
+        <tbody>
+          <tr><td class="k">记一次提交</td><td><code>captureHead({ repoRoot, journalDir, codeRoots })</code></td><td>读 git 历史；写 <code>.lore/journal/</code></td></tr>
+          <tr><td class="k">判断是不是正式目录</td><td><code>isPrimaryCheckout(repoRoot)</code></td><td>不读写文件</td></tr>
+          <tr><td class="k">清掉 git 环境变量</td><td><code>cleanGitEnv(env)</code></td><td>不读写文件</td></tr>
+          <tr><td class="k">提交后顺便刷新页面</td><td><code>maybeRefresh({ loreDir, cwd })</code></td><td>后台启动 <code>sync finalize</code></td></tr>
+        </tbody>
+      </table></div>
+      <p class="note">有 3 处引用，程序没能从代码里认出来指向谁——它们列在地图文件 <code>.lore/map.json</code> 的「没认出来」清单里，不会假装没有。</p>
+    </section>
+
+    <section class="sec dp" id="pit">
+      <div class="sec-h"><span class="sec-n">06</span><h2>坑与边界</h2><span class="src ai">AI 写</span></div>
+      <ul class="pit">
+        <li><span class="n">1</span><div>没装 hook 就完全不记，而且不会有任何人知道——账本悄悄断流。<br><code>doctor @ lib/doctor.js</code></div></li>
+        <li><span class="n">2</span><div>配置里写着「hook 已装」其实没人读这句，它给不了任何保障。<br><code>config.yml @ .lore/config.yml</code></div></li>
+        <li><span class="n">3</span><div>在临时分支目录提交时，环境变量会指错仓库，不清掉就会盖错版本。<br><code>cleanGitEnv @ lib/hook.js</code></div></li>
+        <li><span class="n">4</span><div>它自己的报错被丢掉了，真实提交时看不见，只有手动跑才看得见。<br><code>captureHead @ lib/hook.js</code></div></li>
+      </ul>
+    </section>
+
+    <section class="sec dp" id="decisions">
+      <div class="sec-h"><span class="sec-n">07</span><h2>决策史</h2><span class="src prog">程序算的</span><span class="note">点一个节点看完整原因 · 共 47 条</span></div>
+      <div class="tl">
+        <button class="tl-i on" data-date="2026-11-30" data-sha="8b2c39a" data-why="临时分支的提交不再触发主目录刷新。事故当天 24 小时跑了 13 轮、112 次 AI 调用、779 分钟纯重写；7 个主题页的过期数恒为 36，首页两天被重写 21 次。"><div class="date">11-30</div><div class="t">临时分支的提交不再触发主目录刷新</div></button>
+        <button class="tl-i" data-date="2026-11-30" data-sha="8b2c39a" data-why="提交后启动后台任务前，先清掉 git 留下的环境变量。否则后台任务会用临时分支的版本号给主目录的页面盖章，页面就永远显示过期。"><div class="date">11-30</div><div class="t">启动后台任务前先清掉 git 环境变量</div></button>
+        <button class="tl-i" data-date="2026-10-20" data-sha="4788d14" data-why="装 hook 的脚本改用「安装时记下的仓库路径」。原先运行时才猜仓库根，在子目录里执行就会装到另一个地方——记录没断，但页面读的是另一份账本，决策史永远是空的。"><div class="date">10-20</div><div class="t">装 hook 的脚本改用安装时的仓库路径</div></button>
+        <button class="tl-i" data-date="2026-10-23" data-sha="08b09f4" data-why="给 AI 的写页要求里，把「机制档」改成检查程序认的那个标题字面量。之前两边对不上，AI 每次重写都把这一节削掉，检查又报缺这一节，于是无限重写。"><div class="date">10-23</div><div class="t">写页要求的标题与检查程序对齐</div></button>
+        <button class="tl-i" data-date="2026-10-19" data-sha="904df39" data-why="给体检加了「断流超过 30 天就报警」的闸门。此前捕获断了 38 天没人知道——因为配置里一直写着「已装」。"><div class="date">10-19</div><div class="t">体检加了「断流就报警」的闸门</div></button>
+      </div>
+      <div class="tl-detail" data-tl-detail><div class="hd">2026-11-30 · 8b2c39a</div>临时分支的提交不再触发主目录刷新。事故当天 24 小时跑了 13 轮、112 次 AI 调用、779 分钟纯重写；7 个主题页的过期数恒为 36，首页两天被重写 21 次。</div>
+    </section>
+
+    <section class="sec" id="terms">
+      <div class="sec-h"><span class="sec-n">08</span><h2>本页用到的词</h2><span class="src prog">程序算的</span></div>
+      <div class="terms">
+        <div class="termcard"><b>hook</b><p>git 提交后自动跑的一小段脚本。</p></div>
+        <div class="termcard"><b>原子</b><p>一条最小的记录：什么时候、因为什么、改了哪个文件。</p></div>
+        <div class="termcard"><b>journal</b><p>存原子的账本，只追加、不改写。</p></div>
+        <div class="termcard"><b>断流</b><p>好几天没记了；超过上限，体检会报警。</p></div>
+      </div>
+    </section>
+  </article>
+
+  <aside class="rail">
+    <section class="card"><h3>本页目录</h3>
+      <ul class="toc">
+        <li><a href="#one" class="on">一句话</a></li>
+        <li><a href="#analogy">可以把它想成</a></li>
+        <li><a href="#thirty">30 秒看懂</a></li>
+        <li><a href="#where">它在全局里的位置</a></li>
+        <li><a href="#api">入口与约定</a></li>
+        <li><a href="#pit">坑与边界</a></li>
+        <li><a href="#decisions">决策史</a></li>
+        <li><a href="#terms">本页用到的词</a></li>
+      </ul>
+    </section>
+    <section class="card"><h3>这一页在哪</h3><svg class="nb" viewBox="0 0 320 170" role="img" aria-label="谁用它、它用谁">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" style="fill:var(--line-2)"/></marker></defs>
+  <text x="6" y="14" style="font:600 10px var(--font-mono);fill:var(--dim);letter-spacing:.08em">谁用它</text>
+  <text x="314" y="14" text-anchor="end" style="font:600 10px var(--font-mono);fill:var(--dim);letter-spacing:.08em">它用谁</text>
+  <rect x="6" y="62" width="86" height="34" rx="4" style="fill:var(--card-2);stroke:var(--line-2)"/>
+  <text x="49" y="83" text-anchor="middle" style="font:600 10.5px var(--font-mono);fill:var(--ink-2)">git 本身</text>
+  <rect x="116" y="55" width="88" height="48" rx="4" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+  <text x="160" y="83" text-anchor="middle" style="font:700 11px var(--font-mono);fill:var(--ink)">lib/hook.js</text>
+  <rect x="228" y="28" width="86" height="32" rx="4" style="fill:var(--card-2);stroke:var(--line-2)"/>
+  <text x="271" y="48" text-anchor="middle" style="font:600 10px var(--font-mono);fill:var(--ink-2)">lib/journal.js</text>
+  <rect x="228" y="98" width="86" height="32" rx="4" style="fill:var(--card-2);stroke:var(--line-2)"/>
+  <text x="271" y="118" text-anchor="middle" style="font:600 10px var(--font-mono);fill:var(--ink-2)">lib/atom.js</text>
+  <g style="stroke:var(--line-2);fill:none;stroke-width:1.3">
+    <path d="M92 79 L114 79" marker-end="url(#ar)"/>
+    <path d="M204 72 C216 72 216 44 226 44" marker-end="url(#ar)"/>
+    <path d="M204 86 C216 86 216 114 226 114" marker-end="url(#ar)"/>
+  </g>
+</svg>
+      <p class="note" style="margin:10px 0 0">在 <a href="home.html">首页地图</a> 里点这个模块，会看到同样的上下游。</p>
+    </section>
+    <section class="card"><h3>改这里会影响谁</h3>
+      <ul class="checks">
+        <li><span class="ic">→</span><span><code>lib/journal.js</code> 的页面要重算「位置」</span></li>
+        <li><span class="ic">→</span><span><code>lib/atom.js</code> 的页面要重算「位置」</span></li>
+        <li><span class="ic">→</span><span>首页地图重画一条连线</span></li>
+        <li><span class="ic w">!</span><span>不触发任何 AI 重写（只有本页要）</span></li>
+      </ul>
+    </section>
+    <section class="card"><h3>这一页过关了吗</h3>
+      <ul class="checks">
+        <li><span class="ic">✓</span><span>没有未解释的术语</span></li>
+        <li><span class="ic">✓</span><span>类比写明了哪里不成立</span></li>
+        <li><span class="ic">✓</span><span>长度在范围内（32 / 286 字）</span></li>
+        <li><span class="ic">✓</span><span>「位置」与地图一致</span></li>
+        <li><span class="ic">✓</span><span>冷读者能复述</span></li>
+        <li><span class="ic w">!</span><span>有 3 处引用没认出来（不影响阅读）</span></li>
+      </ul>
+    </section>
+    <section class="card"><h3>谁写的</h3>
+      <dl class="kv">
+        <dt>AI 段落</dt><dd>mcode · MiniMax-M4 · 高</dd>
+        <dt>程序段落</dt><dd>引擎生成</dd>
+        <dt>写于</dt><dd>2026-12-03 22:41</dd>
+      </dl>
+      <p class="note" style="margin-top:9px">请求的模型和实际跑的如果不是同一个，这里会亮红字，不假装一样。</p>
+    </section>
+    <section class="card wide"><h3>改这一页</h3>
+      <input class="ask" placeholder="写一句要求，例：把类比换成快递驿站">
+      <div class="row" style="margin-top:9px"><button class="btn primary">排队重写</button><button class="btn">自己改</button></div>
+    </section>
+  </aside>
+</div></main>
+<button class="btn rail-toggle" data-rail-toggle>收起侧栏</button>
+<span class="badge">屏 2 / 4 · 页面</span>
+<script src="atlas.js"></script>
+</body></html>

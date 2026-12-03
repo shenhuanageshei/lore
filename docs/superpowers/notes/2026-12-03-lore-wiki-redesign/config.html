@@ -1,0 +1,94 @@
+<!doctype html><html lang="zh-CN" data-theme="dark" data-accent="blue"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lore · 设置（设计稿 v3）</title><link rel="stylesheet" href="atlas.css"></head><body>
+<header class="bar"><div class="wrap">
+  <span class="logo">lore<i>.</i></span>
+  <button class="tab">从零开始</button><button class="tab">地图</button><button class="tab">术语表</button><button class="tab">决策史</button>
+  <label class="search"><input placeholder="搜一个词、一个问题、一个文件名…"><kbd>/</kbd></label>
+  <span class="sync"><i class="dot"></i>自动同步</span>
+  <div class="appear">
+    <button class="btn" data-appear>外观</button>
+    <div class="popover" data-popover>
+      <div class="grp"><h4>主题</h4><div class="seg"><button data-set-theme="dark">深色</button><button data-set-theme="light">浅色</button></div></div>
+      <div class="grp"><h4>强调色</h4><div class="swatches">
+        <button data-set-accent="blue" style="background:#4C8DFF" title="电光蓝"></button>
+        <button data-set-accent="gold" style="background:#E0A94A" title="琥珀金"></button>
+        <button data-set-accent="teal" style="background:#2DD4BF" title="青绿"></button>
+      </div></div>
+      <p class="note" style="margin:0">选择记在这台电脑的浏览器里；也可以用 <code>?theme=light&amp;accent=gold</code> 直接指定。</p>
+    </div>
+  </div>
+</div></header>
+<main class="wrap"><div class="main">
+  <aside class="left">
+    <section class="card"><h3>设置</h3>
+      <ul class="toc">
+        <li><a href="#" class="on">谁来写页面</a></li>
+        <li><a href="#">什么时候自动写</a></li>
+        <li><a href="#">花多少钱</a></li>
+        <li><a href="#">检查有多严</a></li>
+      </ul>
+    </section>
+    <section class="card"><h3>这些设置存在哪</h3>
+      <p class="note" style="margin:0">只存在你这台电脑上（<code>.lore/.state/sync.json</code>），不会跟着仓库提交去影响别人。仓库里只共享结构：哪些目录算一个模块、层怎么分、检查阈值。</p>
+    </section>
+  </aside>
+
+  <article class="prose">
+    <p class="eyebrow">设置 · 谁来写页面</p>
+    <h1>谁来写页面</h1>
+    <p class="lede">每页只有四小段由 AI 写：一句话、类比、300 字大白话、坑清单。其余全是程序算的。这里选让哪个程序来写。</p>
+
+    <div class="form" style="margin-top:26px">
+      <div class="field">
+        <label>写手</label>
+        <div class="seg"><button class="on">mcode</button><button>dsh</button><button class="off">claude（未启用）</button><button class="off">codex（未启用）</button><button class="off">opencode（未启用）</button></div>
+        <div class="hint">后三个先留着不启用——它们按同一套接口写，哪天要开只是点一下。</div>
+      </div>
+      <div class="field">
+        <label>模型</label>
+        <input class="input" value="minimax-cn/MiniMax-M4">
+        <div class="hint">mcode 支持；选 dsh 时这一项会灰掉，不会假装生效。</div>
+      </div>
+      <div class="field">
+        <label>思考强度</label>
+        <input class="input" value="high">
+        <div class="hint">留空 = 用模型默认。填了不合法会在开跑前直接报错，不会悄悄降级。</div>
+      </div>
+      <div class="field">
+        <label>额外规则（可选）</label>
+        <textarea class="input" rows="3" placeholder="例：所有页面里的例子都用中文变量名…"></textarea>
+        <div class="hint">会附在每次写页的要求后面。</div>
+      </div>
+      <div class="row"><button class="btn primary">保存</button><button class="btn">测试连接</button><span class="note">上次测试 22:30 通过 · 响应 3.2 秒</span></div>
+    </div>
+
+    <section class="sec" id="when">
+      <div class="sec-h"><span class="sec-n">01</span><h2>什么时候花 AI 的钱</h2><span class="src prog">程序判定</span></div>
+      <div class="tw"><table>
+        <thead><tr><th style="width:30%">情况</th><th>会做什么</th><th style="width:120px">花不花 AI</th></tr></thead>
+        <tbody>
+          <tr><td class="k">某个模块的代码改了</td><td>只重写那一页的四个段落</td><td><span class="src ai">花</span></td></tr>
+          <tr><td class="k">地图变了（层、上下游、路线）</td><td>只重算那一页的「位置」段</td><td><span class="src prog">不花</span></td></tr>
+          <tr><td class="k">术语表里某个词改了</td><td>只更新那一页的「本页用到的词」</td><td><span class="src prog">不花</span></td></tr>
+          <tr><td class="k">检查没过 / 你点名要改</td><td>带着原因重写那一页</td><td><span class="src ai">花</span></td></tr>
+        </tbody>
+      </table></div>
+    </section>
+  </article>
+
+  <aside class="rail">
+    <section class="card"><h3>连不上会怎样</h3>
+      <p class="note" style="margin:0">会明确报错并停下，绝不悄悄换一个写手、也绝不假装成功。选中的写手不可用时，体检里会有一条红色提示。</p>
+    </section>
+    <section class="card"><h3>账号密码在哪</h3>
+      <p class="note" style="margin:0">lore 不碰、不存你的账号和密钥。mcode 用 <code>mcode login</code> 自己管；dsh 用它自己的登录。</p>
+    </section>
+    <section class="card"><h3>为什么只能选一个</h3>
+      <p class="note" style="margin:0">同时让两个写手写同一页会打架，而且没人知道哪一版是对的。要换就换，不搞自动接力。</p>
+    </section>
+  </aside>
+</div></main>
+<span class="badge">屏 4 / 4 · 设置</span>
+<script src="atlas.js"></script>
+</body></html>

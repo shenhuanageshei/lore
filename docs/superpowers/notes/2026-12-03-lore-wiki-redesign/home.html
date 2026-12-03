@@ -1,0 +1,146 @@
+<!doctype html><html lang="zh-CN" data-theme="dark" data-accent="blue"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lore · 从零开始（设计稿 v3）</title><link rel="stylesheet" href="atlas.css"></head><body>
+<header class="bar"><div class="wrap">
+  <span class="logo">lore<i>.</i></span>
+  <button class="tab on">从零开始</button><button class="tab">地图</button><button class="tab">术语表</button><button class="tab">决策史</button>
+  <label class="search"><input placeholder="搜一个词、一个问题、一个文件名…"><kbd>/</kbd></label>
+  <span class="sync"><i class="dot"></i>自动同步</span>
+  <div class="appear">
+    <button class="btn" data-appear>外观</button>
+    <div class="popover" data-popover>
+      <div class="grp"><h4>主题</h4><div class="seg"><button data-set-theme="dark">深色</button><button data-set-theme="light">浅色</button></div></div>
+      <div class="grp"><h4>强调色</h4><div class="swatches">
+        <button data-set-accent="blue" style="background:#4C8DFF" title="电光蓝"></button>
+        <button data-set-accent="gold" style="background:#E0A94A" title="琥珀金"></button>
+        <button data-set-accent="teal" style="background:#2DD4BF" title="青绿"></button>
+      </div></div>
+      <p class="note" style="margin:0">选择记在这台电脑的浏览器里；也可以用 <code>?theme=light&amp;accent=gold</code> 直接指定。</p>
+    </div>
+  </div>
+</div></header>
+<nav class="route"><div class="wrap">
+  <span class="lbl">阅读路线</span>
+  <div class="stops"><button class="stop now" data-title="首页"><i class="d"></i>首页</button><i class="leg"></i><button class="stop" data-title="lib/cli.js"><i class="d"></i>lib/cli.js</button><i class="leg"></i><button class="stop" data-title="lib/hook.js"><i class="d"></i>lib/hook.js</button><i class="leg"></i><button class="stop" data-title="lib/journal.js"><i class="d"></i>lib/journal.js</button><i class="leg"></i><button class="stop" data-title="lib/sync.js"><i class="d"></i>lib/sync.js</button><i class="leg"></i><button class="stop" data-title="lib/serve.js"><i class="d"></i>lib/serve.js</button></div>
+  <div class="rnav"><button class="rbtn" data-route="-1">← 上一步</button><button class="rbtn" data-route="1">下一步 →</button></div>
+</div></nav>
+<main class="wrap">
+  <section class="hero-band">
+    <div class="hb">
+      <div>
+        <p class="eyebrow">LORE 仓库 · 活文档</p>
+        <h1>从零开始读懂这个仓库</h1>
+        <p class="lede">lore 把「为什么代码要这样写」记下来，并自动整理成一份能读懂的活文档。下面 5 步，每步只讲一件事。</p>
+        <div class="intents">
+          <button class="intent"><span class="k">第一次来 · 5 分钟</span><b>顺着路线读</b><em>从入口开始，每步只讲一件事。</em></button>
+          <button class="intent"><span class="k">隔了一段时间回来</span><b>先看变了什么</b><em>再从你上次读到的那一步接着读。</em></button>
+          <button class="intent"><span class="k">带着问题来查</span><b>直接搜</b><em>不知道该搜什么，就先看术语表。</em></button>
+        </div>
+      </div>
+      <svg class="hb-art" viewBox="0 0 620 300" role="img" aria-label="从一团代码到三张图：扫描、画地图、讲人话">
+  <text x="26" y="30" style="font:600 11px var(--font-mono);fill:var(--dim);letter-spacing:.1em">你的代码</text>
+  <text x="600" y="30" text-anchor="end" style="font:600 11px var(--font-mono);fill:var(--dim);letter-spacing:.1em">读得懂的活文档</text>
+  <g style="stroke:var(--line-2);fill:none;stroke-width:1">
+    <path d="M40 90 C90 60 120 140 70 170 S110 230 60 250"/>
+    <path d="M70 60 C130 100 60 160 120 200 S80 260 110 280"/>
+    <path d="M30 150 C80 120 100 200 50 220"/>
+  </g>
+  <g style="fill:var(--card-2);stroke:var(--line-2)">
+    <rect x="26" y="62" width="34" height="42" rx="3"/><rect x="72" y="46" width="34" height="42" rx="3"/>
+    <rect x="112" y="78" width="34" height="42" rx="3"/><rect x="42" y="122" width="34" height="42" rx="3"/>
+    <rect x="92" y="136" width="34" height="42" rx="3"/><rect x="28" y="190" width="34" height="42" rx="3"/>
+    <rect x="78" y="206" width="34" height="42" rx="3"/>
+  </g>
+  <g style="stroke:var(--dim);stroke-width:1.5;stroke-linecap:round">
+    <path d="M32 74h22M32 82h16M78 58h22M78 66h14M118 90h22M118 98h18M48 134h22M48 142h14M98 148h22M98 156h16M34 202h22M34 210h14M84 218h22M84 226h18"/>
+  </g>
+  <path class="glow" d="M150 150 L198 150 M232 150 L288 150 M322 150 L378 150 M412 150 C452 150 462 78 500 78 M412 150 L500 150 M412 150 C452 150 462 222 500 222" style="fill:none;stroke:var(--accent);stroke-width:2"/>
+  <g class="glow" style="fill:var(--accent)"><circle cx="215" cy="150" r="16"/><circle cx="305" cy="150" r="16"/><circle cx="395" cy="150" r="16"/></g>
+  <g style="fill:var(--accent-on);font:700 13px var(--font-mono);text-anchor:middle"><text x="215" y="155">1</text><text x="305" y="155">2</text><text x="395" y="155">3</text></g>
+  <g style="fill:var(--ink-2);font:600 11px var(--font-mono);text-anchor:middle"><text x="215" y="122">扫描</text><text x="305" y="122">画地图</text><text x="395" y="122">讲人话</text></g>
+  <g class="glow" style="stroke:var(--accent);stroke-width:1.4;fill:var(--accent)">
+    <path d="M508 78 L538 66 L538 90 Z M538 66 L570 78 L538 90" style="fill:none"/>
+    <circle cx="508" cy="78" r="5"/><circle cx="538" cy="66" r="5"/><circle cx="538" cy="90" r="5"/><circle cx="570" cy="78" r="5"/>
+    <path d="M508 150 L538 150 L570 150" style="fill:none"/>
+    <circle cx="508" cy="150" r="5"/><circle cx="538" cy="150" r="5"/><circle cx="570" cy="150" r="5"/>
+    <path d="M508 222 L538 210 L570 222 L538 234 Z" style="fill:none"/>
+    <circle cx="508" cy="222" r="5"/><circle cx="538" cy="210" r="5"/><circle cx="570" cy="222" r="5"/><circle cx="538" cy="234" r="5"/>
+  </g>
+  <g style="fill:var(--ink-2);font:600 11px var(--font-mono);text-anchor:middle"><text x="538" y="108">分层</text><text x="538" y="176">路线</text><text x="538" y="258">术语表</text></g>
+</svg>
+    </div>
+  </section>
+
+  <div class="main">
+    <aside class="left">
+      <section class="card"><h3>阅读路线 · 每步一句话</h3><ol class="vroute"><li class=""><span class="d"></span><div><b>lib/cli.js</b><em>你敲的每一条 lore 命令都从这里进来。</em></div></li><li class=""><span class="d"></span><div><b>lib/hook.js</b><em>每次提交，它悄悄记一笔。</em></div></li><li class=""><span class="d"></span><div><b>lib/journal.js</b><em>记下来的东西都存这里，只追加。</em></div></li><li class=""><span class="d"></span><div><b>lib/sync.js</b><em>把记录和源码合成页面。</em></div></li><li class=""><span class="d"></span><div><b>lib/serve.js</b><em>开一个本地网页给人读。</em></div></li></ol></section>
+      <section class="card"><h3>三层 · 全部模块</h3><div class="navmods">
+  <div class="mb l0">入口层<div class="chips"><a class="">lib/cli.js</a><a class="">lib/hook.js</a><a class="">lib/serve.js</a><a class="">lib/mine.js</a></div></div>
+  <div class="mb l1">编排层<div class="chips"><a class="">lib/sync.js</a><a class="">lib/runner.js</a><a class="">lib/portal.js</a></div></div>
+  <div class="mb l2">基础层<div class="chips"><a class="">lib/journal.js</a><a class="">lib/atom.js</a><a class="">lib/manifest.js</a><a class="">lib/lint.js</a></div></div>
+</div></section>
+      <section class="card"><h3>这份文档怎么来的</h3>
+        <p class="note" style="margin:0 0 8px"><span class="src prog">程序算的</span> 分层、路线、连线、每页的「位置」和「入口表」、决策史</p>
+        <p class="note" style="margin:0"><span class="src ai">AI 写</span> 每页的一句话、类比、300 字大白话、坑清单</p>
+      </section>
+    </aside>
+
+    <article class="prose">
+      <div class="tiles">
+        <div class="tile"><b>42</b><span>页面</span><small>全部通过检查</small></div>
+        <div class="tile"><b>11</b><span>模块</span><small>分三层</small></div>
+        <div class="tile"><b>5</b><span>步路线</span><small>从入口读到出口</small></div>
+        <div class="tile"><b>38</b><span>术语</span><small>每个都有人话</small></div>
+      </div>
+
+      <section class="sec" id="map">
+        <div class="sec-h"><span class="sec-n">01</span><h2>这个仓库由哪几块组成</h2><span class="src prog">程序算的</span></div>
+        <p class="note">每个方框是一块代码，连线表示「谁用谁」。颜色 = 所在的层，层的意思是「离用户的命令有多远」。<b>点一个方框</b>，只看它用谁、谁用它；在上面搜索框里打字，会直接高亮匹配的模块。</p>
+        <div class="mapwrap" data-edges='[["lib/cli.js","lib/sync.js"],["lib/hook.js","lib/journal.js"],["lib/hook.js","lib/atom.js"],["lib/mine.js","lib/journal.js"],["lib/serve.js","lib/manifest.js"],["lib/sync.js","lib/journal.js"],["lib/sync.js","lib/manifest.js"],["lib/sync.js","lib/lint.js"],["lib/runner.js","lib/sync.js"],["lib/portal.js","lib/serve.js"]]' data-meta='{"lib/cli.js":{"layer":"入口层","step":1,"uses":["lib/sync.js"],"usedBy":[]},"lib/hook.js":{"layer":"入口层","step":2,"uses":["lib/journal.js","lib/atom.js"],"usedBy":["git 本身"]},"lib/serve.js":{"layer":"入口层","step":5,"uses":["lib/manifest.js"],"usedBy":["lib/portal.js"]},"lib/mine.js":{"layer":"入口层","step":0,"uses":["lib/journal.js"],"usedBy":[]},"lib/sync.js":{"layer":"编排层","step":4,"uses":["lib/journal.js","lib/manifest.js","lib/lint.js"],"usedBy":["lib/cli.js","lib/runner.js"]},"lib/runner.js":{"layer":"编排层","step":0,"uses":["lib/sync.js"],"usedBy":[]},"lib/portal.js":{"layer":"编排层","step":0,"uses":["lib/serve.js"],"usedBy":[]},"lib/journal.js":{"layer":"基础层","step":3,"uses":[],"usedBy":["lib/hook.js","lib/mine.js","lib/sync.js"]},"lib/atom.js":{"layer":"基础层","step":0,"uses":[],"usedBy":["lib/hook.js"]},"lib/manifest.js":{"layer":"基础层","step":0,"uses":[],"usedBy":["lib/sync.js","lib/serve.js"]},"lib/lint.js":{"layer":"基础层","step":0,"uses":[],"usedBy":["lib/sync.js"]}}'>
+          <svg></svg>
+          <div class="strata">
+            <div class="band" data-layer="0"><div class="band-h"><b>入口层</b><span>你敲的命令、你提交的代码，从这里进来</span><span class="bm">4 个模块 · 路线第 1、2、5 步</span></div>
+              <div class="nodes"><button class="node" data-id="lib/cli.js"><span class="n-top"><i>入口</i><i>模块</i></span><b>lib/cli.js</b><span class="n-sum">所有 lore 命令的总入口</span></button><button class="node" data-id="lib/hook.js"><span class="n-top"><i>入口</i><i>模块</i></span><b>lib/hook.js</b><span class="n-sum">每次提交悄悄记一笔</span></button><button class="node" data-id="lib/serve.js"><span class="n-top"><i>入口</i><i>模块</i></span><b>lib/serve.js</b><span class="n-sum">开本地网页给人读</span></button><button class="node" data-id="lib/mine.js"><span class="n-top"><i>入口</i><i>模块</i></span><b>lib/mine.js</b><span class="n-sum">回填历史提交</span></button></div></div>
+            <div class="band" data-layer="1"><div class="band-h"><b>编排层</b><span>把活分给下面的模块，自己不存东西</span><span class="bm">3 个模块 · 路线第 4 步</span></div>
+              <div class="nodes"><button class="node" data-id="lib/sync.js"><span class="n-top"><i>编排</i><i>模块</i></span><b>lib/sync.js</b><span class="n-sum">把记录和源码合成页面</span></button><button class="node" data-id="lib/runner.js"><span class="n-top"><i>编排</i><i>模块</i></span><b>lib/runner.js</b><span class="n-sum">后台自动重写页面</span></button><button class="node" data-id="lib/portal.js"><span class="n-top"><i>编排</i><i>模块</i></span><b>lib/portal.js</b><span class="n-sum">一个端口聚合多个仓库</span></button></div></div>
+            <div class="band" data-layer="2"><div class="band-h"><b>基础层</b><span>被很多人依赖、很少变、谁都要用</span><span class="bm">4 个模块 · 路线第 3 步</span></div>
+              <div class="nodes"><button class="node" data-id="lib/journal.js"><span class="n-top"><i>基础</i><i>模块</i></span><b>lib/journal.js</b><span class="n-sum">存记录的账本，只追加</span></button><button class="node" data-id="lib/atom.js"><span class="n-top"><i>基础</i><i>模块</i></span><b>lib/atom.js</b><span class="n-sum">一条记录必须长什么样</span></button><button class="node" data-id="lib/manifest.js"><span class="n-top"><i>基础</i><i>模块</i></span><b>lib/manifest.js</b><span class="n-sum">页面目录与版本戳</span></button><button class="node" data-id="lib/lint.js"><span class="n-top"><i>基础</i><i>模块</i></span><b>lib/lint.js</b><span class="n-sum">页面写完要过的检查</span></button></div></div>
+          </div>
+          <div class="mapinfo" data-mapinfo><span class="note">点任意一个方框：只看它用谁、谁用它。</span></div>
+          <div class="legend"><span><i></i>跨层：上层用下层</span><span><i class="dash"></i>同层：互相调用</span><span>没连线的两块不代表没关系，只代表程序没能从代码里直接看出来——这种情况会明确列出来。</span></div>
+        </div>
+      </section>
+    </article>
+
+    <aside class="rail">
+      <section class="card wide"><h3>先看这几个词</h3>
+        <div class="terms">
+          <div class="termcard"><b>原子</b><p>一条最小的记录：什么时候、因为什么、改了哪个文件。</p></div>
+          <div class="termcard"><b>journal</b><p>存原子的账本，只追加、不改写，是所有页面的原料。</p></div>
+          <div class="termcard"><b>决策史</b><p>按时间倒着排的「为什么这么改」，每页都有。</p></div>
+          <div class="termcard"><b>层</b><p>离用户的命令有多远：入口层 → 编排层 → 基础层。</p></div>
+        </div>
+        <p class="note" style="margin-top:12px"><a href="glossary.html">术语表里全部 38 个 →</a></p>
+      </section>
+      <section class="card"><h3>变了什么</h3>
+        <ul class="feed">
+          <li><time>22:41</time><span>地图重算：<code>sync</code> 的下游多了 <code>lint</code></span></li>
+          <li><time>昨天</time><span>术语「指纹」改成了人话</span></li>
+          <li><time>11-30</time><span>修掉「重复重写」事故：24 小时 27 轮 → 0</span></li>
+          <li><time>10-23</time><span>修掉「机制档被削掉」的自我破坏循环</span></li>
+        </ul>
+      </section>
+      <section class="card"><h3>现在什么状态</h3>
+        <dl class="kv">
+          <dt>版本</dt><dd>v0.12.0（+22 次提交未发版）</dd>
+          <dt>地图</dt><dd>更新于 22:41</dd>
+          <dt>本页</dt><dd>程序生成，没调用 AI</dd>
+          <dt>检查</dt><dd>5 项通过 · 1 项提醒</dd>
+        </dl>
+      </section>
+    </aside>
+  </div>
+</main>
+<span class="badge">屏 1 / 4 · 首页</span>
+<script src="atlas.js"></script>
+</body></html>

@@ -33,7 +33,7 @@
 ### 2.1 目标（可验收）
 
 1. 新人 5 分钟：只读首页 + 路线前 3 步的人（或冷读者）能说出"由哪几块组成 / 怎么协作 / 从哪读起"，复述里不含未解释术语。
-2. 每页可读：全部页通过术语闸、类比闸、长度闸、结构闸、冷读者小测。
+2. 每页可读：全部页通过术语闸、类比闸、长度闸、结构闸；冷读者小测 v1 只报 warn，**通过 = 无未处理 warning（每条 warning 必须记录处置：修复 / 豁免并写理由）且无 `blocked` 页**（见 §9）。
 3. 成本：单页 AI 输出只有四段（≤ 300 字 + 类比 + 清单）；六类触发里只有四类会调用 AI，地图变了、术语变了都不调用（见 §10）。
 4. 保鲜：连改无关文件 N 次 → 零 AI 调用；改某模块源文件 → 只重写该页。
 5. 零越界：一次全量 sync 后 `.lore/` 之外零改动。
@@ -104,7 +104,7 @@
   "modules": [
     { "id": "lib/hook.js", "sources": ["lib/hook.js"], "layer": 0, "layerName": "入口层",
       "depth": 0, "fanIn": 1, "fanOut": 2, "upstream": ["git"], "downstream": ["lib/journal.js", "lib/atom.js"],
-      "entryScore": 6, "reasons": ["文件名命中入口词", "根级", "扇出前 10%"] }
+      "entryScore": 5, "reasons": ["文件名命中入口词", "根级", "扇出前 10%"] }
   ],
   "edges": [ { "from": "lib/hook.js", "to": "lib/journal.js", "kind": "import", "evidence": ["captureHead @ lib/hook.js"] } ],
   "entryPoints": [ { "module": "lib/cli.js", "score": 6, "reasons": ["…"] } ],
@@ -158,6 +158,8 @@
 | `sync write` | 只写四段 | 用（每页一次） |
 | `sync finalize` | 组装页面 + 物化决策史 + 重建首页 / manifest / graph | 不用 |
 
+- **write → finalize 的中间产物**：`.lore/.state/write/<page>.json`（不进 git）。内容 = 四段 JSON + `writer` 溯源 + 生成时间；finalize 读它组装页面、盖机械戳，文件保留供审计，不参与 git。
+
 ### 8.1 四段输出契约（单一真源 = 这份 JSON Schema）
 
 ```json
@@ -170,7 +172,7 @@
     "analogy": { "type": "object", "required": ["metaphor", "breaksAt"], "additionalProperties": false,
                  "properties": { "metaphor": { "type": "string" }, "breaksAt": { "type": "string" } } },
     "thirtySeconds": { "type": "string", "maxLength": 300 },
-    "pitfalls": { "type": "array", "items": { "type": "string", "pattern": "@ .+" } }
+    "pitfalls": { "type": "array", "items": { "type": "string", "pattern": "@ \\S+$" } }
   }
 }
 ```
@@ -178,6 +180,7 @@
 - mcode：`--output-schema` 强约束（校验失败不自动修复 → fail-closed）。
 - dsh：没有这个能力，走文本块解析兜底；**两个后端的结果都用同一份 schema 校验**，口径不漂。
 - 引擎只解析这四块，其余内容丢弃并报告。
+- schema 里的 `"@ \\S+$"` 只是第一道；结构闸再校验一次「每条以 `符号 @ 文件` 结尾」（见 §9）。
 
 ### 8.2 后端
 
@@ -220,6 +223,7 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 - **冷读者小测不引入"裁判 AI"**：只让一个不带源码的读者读"框架切片 + 本页四段"，输出 `{"recap": "≤100 字复述", "confusing": [...], "analogyRisk": "…或 none"}`；判红由确定性规则做，理由可解释、可复现。
 - **首版只报 warn 不阻断**（收集误报率后再升 error），避免又造一个"闸门逼着 auto 档无限重写"的循环。
 - 同一页连续 2 次冷读者失败 → 标 `blocked`，停下来等人。
+- **warn 语义下的「通过」**：无未处理 warning + 无 `blocked` 页。每条 warning 的处置（修复 / 豁免 + 理由）记在 `.lore/.state/gates.json`（不进 git）；没有处置记录的一律算「未处理」，P4 不得通过。
 
 ## 10. stale 新口径
 
@@ -242,6 +246,7 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 - **设置页**：写手（mcode / dsh，另三个标未启用）、模型、思考强度、额外规则、测试连接、档位与预算、"什么时候花 AI 的钱"表。存 `.lore/.state/sync.json`，凭证不归 lore 管。
 - **MCP 五工具**：`lore_tour` · `lore_map` · `lore_glossary` · `lore_page` · `lore_ask`（`lore_neighbors` 被 `lore_map` 覆盖，删）。
 - **AGENTS.md 指引**：先 `lore_tour` + `lore_map` 建框架 → `lore_glossary` 统一词汇 → `lore_page` 下钻 → 决策史按需取。
+- **壳的其余部件（P4 交付）**：顶部搜索（**复用现有 manifest 检索，不新建全文索引**；`/` 聚焦）· 顶部 tab（从零开始 / 术语表 / 设置 为独立视图；地图、决策史 为首页锚点，不另开页）· 同步状态胶囊（读现有 `/api/sync/status`）。
 
 ## 12. 视觉规范
 
@@ -262,9 +267,14 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 
 ### 12.2 布局
 
-- ≥ 2000px：左栏 320 + 正文 980 + 右栏 ≥ 420，整体最大 2080。
-- 1440–1999px：正文 980（可收缩）+ 右栏 ≥ 400，整体最大 1560。
-- < 1120px：单栏（**本期未设计窄屏**）。
+| 视口宽度 | 栏结构 | 说明 |
+|---|---|---|
+| ≥ 2000px | 左 320 + 正文 980 + 右 ≥ 420（整体最大 2080） | 左栏（路线 + 三层模块）只在 ≥ 2000 出现 |
+| 1440–1999px | 正文 980（可收缩）+ 右 ≥ 400（整体最大 1560） | 左栏隐藏；路线入口归到顶栏 |
+| 1120–1439px | 正文自适应（≥ 600）+ 右 400 | 左栏隐藏；右栏可收起 |
+| < 1120px | 单栏 | **本期未设计窄屏** |
+
+左栏只在 ≥ 2000 出现；< 2000 时整体隐藏（不折成抽屉），路线入口归到顶栏。
 
 ### 12.3 组件
 
@@ -333,6 +343,7 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 | 12-03 | claude / codex / opencode 链保留、默认不启用 | 以后要开只是勾一下 |
 | 12-04 | 默认深色 + 电光蓝；浅色主题 + 琥珀金可切 | 科技感；白天读长文用浅色 |
 | 12-04 | 正文 980px | 1180 偏长（59 字 / 行），更窄又回到"太窄" |
+| 12-04 | 采纳评审建议 1–6（补布局区间 / warn 通过条件 / 壳部件归 P4 / write 中间产物 / 示例分数改 5 / pattern 锚定） | 顾问 PASS；逐条提议经 owner 同意 |
 
 ## 18. 术语对照
 

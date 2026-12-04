@@ -1,0 +1,94 @@
+---
+title: server.js
+summary: 本机 lore 静态服务与 API 的总闸门
+last_updated: 2026-12-04
+code_sha: b52fbe1
+atoms: 33
+commits: 32
+module: server.js
+layer: 1
+layer_name: 编排层
+tour_step: 0
+---
+
+# server.js
+
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 10
+
+## 01 一句话
+
+本机 lore 静态服务与 API 的总闸门
+
+## 02 可以把它想成
+
+**小区前台：只接本小区地址来的访客，问什么事就转给哪个科室（各 lib/*.js），能落笔的只有 .state 抽屉；portal 则把几个小区门脸合成一个总台。**
+
+这个比方在哪里不成立：比喻到此为止：portal 总台按 URL 前缀把请求转给对应仓库，前缀判错或漏了 localHost 校验，等于给陌生人开了别家的抽屉；再往后的 git 派生读数、预算口径已经不是前台的人情事，而是各自独立的口径来源。
+
+## 03 30 秒看懂
+
+server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 http 服务，createPortalServer 把多仓聚到 7842 一端口。请求先过 handleApi，写操作只碰 <root>/.state 下的 sync.json，wiki 页面走 safeWikiPage 白名单，写 API 先查 Host 头防 DNS-rebinding；其余交给 serveStatic，带目录补斜杠 301、site/ 兜底，一律 no-store。status 里要跑 git 的读数缓存 30 秒。
+
+## 04 它在全局里的位置
+
+- 层：编排层（第 2 层）
+- 深度：1 · 扇入 / 扇出：1 / 10
+- 路线：不在路线里
+
+| 关系 | 模块 | 说明 |
+| --- | --- | --- |
+| 它用谁 | `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/runner.js` · `lib/serve.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 谁用它 | `child_process` · `fs` · `http` · `lib/portal.js` · `os` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
+| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 都属于「编排层」 |
+
+## 05 入口与约定
+
+- 源文件：`server.js`
+- 解析：已抽取（js）
+- 未解析的引用：无
+
+## 06 坑与边界
+
+- 写接口不查 Host 头，外部页面可借 DNS-rebinding 改本机设置 @ localHost @ server.js
+- no-cache 不等于 no-store，浏览器照样缓存旧页面和旧壳文件 @ serveStatic @ server.js
+- wiki 页面路径不经白名单就能越出 wiki 目录读到别的文件 @ safeWikiPage @ server.js
+- status 热路径同步 spawn git，一次请求能卡住事件循环一秒 @ fuelCached @ server.js
+- 起服务不挂 error 监听，端口被抢占时进程无声崩溃 @ createServer @ server.js
+
+## 07 决策史
+
+<!-- LORE_JOURNAL:START -->
+- **fix(server): sync/mode 的 400 文案还停在 B1 口径（auto 早已合法）** — `/api/sync/mode` 传非法值时回的是： (a11dfff, 2026-10-19)
+- **fix(shell,server): 遗留 🔵 清理第 1 批 —— 低风险缺陷 8 条** — 业主批准的分批方案：第 1 批（低风险缺陷）本轮做完，#6（preprocessWikilinks (2c9c6e3, 2026-09-10)
+- **fix(server,shell): 代码评审 R4 —— per-repo 跨仓搜索同源化 + 阶段 A 机检项入库** — 🟡 per-repo 跨仓搜索被 CORS 锁死且按键级重试（server.js / site/index.html） (85e2bcc, 2026-09-10)
+- **fix(shell,server): 代码评审第二轮 —— 调用点凭空造 0 / 跨仓索引一次失败即永死 / 死 import** — 🟡 调用点把「取不到的队列数」伪造成 0（site/index.html）——**这是上一轮修复被架空的**： (5da26aa, 2026-09-10)
+- **fix(server,shell): 交付代码评审修复轮 —— 缓存键 / 降级连坐 / 表格散文 / 处理器兜底** — 评审结论无 🔴，四条建议已修： (ead3d09, 2026-09-10)
+- **fix(shell,server): 偏离审计修复轮 —— 死键 / F4 开关与注记导航 / status 端点毫秒级** — 审计发现 1 🔴 + 2 🟡 + 4 🔵，本轮修复其中 1🔴 + 2🟡 + 部分🔵。 (34e4d09, 2026-09-10)
+- **feat(shell,doctor,server): 壳阶段 A+B —— 浅色精密工作台视觉地基 + 状态行燃料读数** — 阶段 A（site/index.html）：旧视觉语言换成设计 §5.2 tokens（弱色 #6B7280 达标 ≥4.5:1）、 (7472cdb, 2026-09-10)
+- **fix(cost,budget,human,atom): 审计修复轮 C —— D3/D4 预算闸可触发且有出口 / D6 清除 CLI / D9 语义** — D3：预算维度支持 tokens|calls|ms，未配置 tokens 时用 calls 兜底——此前 used 恒 0， (f4ed36c, 2026-09-09)
+- **feat(shell,server): ⓪ 期 S7 —— 壳打开传感器（installVisitSensor + /api/human/visit）** — server.js：新增 localhost-only POST /api/human/visit，复用 S4 的 lib/human.js 落盘。 (5b45d86, 2026-09-09)
+- **feat(runner): backend chain failover + sync.json backend field + console dropdown** (6de31c1, 2026-07-19)
+- **fix(serve,server): child-aware readiness kills idempotent-test port race** — start() waitForPort only checked that something was listening on the port, not that OUR spawned child was alive. Under parallel node --test, many sibling tests call listen(0), so the ephemeral port findPort just released gets stolen before the detached child binds it; the child crashed on EADDRINUSE (server.js had no listen-error handler) while waitForPort connected to the thief. start() then returned a dead pid, so the next start() saw it dead and restarted instead of reusing (a.pid != b.pid). Flaky only under parallel load; serve.test.js alone stayed stable. (696509e, 2026-06-15)
+- **fix(syncstate,runner,server): runner.pid stale detection — kill pid-reuse deadlock** — After a reboot the old runner's pid gets reused by another process; (2ceb415, 2026-06-14)
+- **feat(server): rewrite-requests POST passes through instruction (truncated 500)** (304f606, 2026-06-13)
+- **fix(portal,init): portal hot-reloads registry + discoverDocs skips root-scattered md** — portal: createPortalServer now accepts a function (re-reads registry per (6688758, 2026-06-13)
+- **fix(server): no-store for local static — no-cache without validators let SPA fetch serve stale wiki pages** — no-cache != no-store: without Last-Modified/ETag, browsers can still (2b95d91, 2026-06-12)
+- **feat(portal): route /api per repo + take over auto ticker — console fully operational behind portal** — v0.6 'portal read-only' flipped by user need: all local APIs extracted into (14ec7cc, 2026-06-11)
+- **fix(portal): repo-list page follows shell theme (shared CSS vars + same localStorage key, with its own switcher)** (89f7615, 2026-06-11)
+- **feat(shell): repo switcher on per-repo serve too — jumps via portal** — Per-repo server now serves /repos.json (central registry + portal port + (cc3326e, 2026-06-11)
+- **feat(portal): in-shell repo switcher + home button** — GET /repos.json (read-only list, zero-write invariant intact); shell detects (9d34c3f, 2026-06-11)
+- **fix(server): 301 trailing-slash redirect on directory requests (white-screen root cause)** — User hit http://127.0.0.1:7001/site (no trailing slash): serveStatic served (1003574, 2026-06-11)
+- **fix: no-cache static headers (module-cache white screen), windowsHide all detached spawns, config edit UI** — - serveStatic sends Cache-Control: no-cache — stale shell.mjs in the browser (c01c63b, 2026-06-11)
+- **feat(server): status config/runner_running, GET runs, 60s auto ticker (per-repo only)** (469ac6d, 2026-06-10)
+- **fix(server): swallow async spawn errors on finalize endpoint; pin normalize-branch page rejection** — Long-lived server must not die on ChildProcess 'error' (EMFILE-class); also (0e78d2b, 2026-06-09)
+- **feat(server): finalize-spawn + rewrite-request queue API (safeWikiPage-guarded)** — Polish from prior reviews: echo sanitized mode value, symmetric page guard (852c5d5, 2026-06-09)
+- **feat(server): sync status + mode control API (localhost-only, enum-guarded)** (854e699, 2026-06-09)
+- **feat(portal): createPortalServer aggregates repos by /<name>/ (read-only, whitelisted)** (d574622, 2026-06-07)
+- **refactor(server): extract serveStatic from createServer (no behavior change)** (8564484, 2026-06-07)
+- **fix(server): reject non-loopback Host on write APIs (DNS-rebind guard)** — The /api/preferences + /api/translation-requests POST endpoints now (e105652, 2026-06-06)
+- **feat(server): add local wiki state APIs** (9d72397, 2026-06-05)
+- **fix(server): serve index.html for bare directory requests** — The bundled Node static-server fallback (server.js, used when python is (648ccd0, 2026-06-04)
+- **暂缓单机共享 wiki server，记入 ROADMAP 待头脑风暴** — 现状每 repo 独立 serve、各占端口（7842 先到先得，其余 listen(0) 随机），detached 常驻 → 易堆积、无 stop-all、2+ repo 端口不固定、无中央登记。理想是单机一个常驻 server 聚合本机所有 lore repo、顶层按 repo 分页导航。决定 v0.1 不做：注册表(~/.lore/registry.json)、路由/namespace、跨 repo 只读安全(白名单防穿越)、壳 repo 选择器都需先设计；故记入 docs/ROADMAP.md 中期段待头脑风暴。过渡踏脚石：先做 serve --list/--stop-all + hash(loreDir)→7000-7999 稳定端口。 (2026-06-04) <span class="atom-id" title="note:mpzar1nlhusdol">note:mpzar1nlhusdol</span>
+- **fix(server): handle ReadStream errors, strip trailing-slash root, harden traversal tests** (7d8bdee, 2026-05-31)
+- **feat(server): zero-dep static file server with traversal guard** (7946a27, 2026-05-31)
+<!-- LORE_JOURNAL:END -->

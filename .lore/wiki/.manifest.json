@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-04T18:26:22.987Z",
-  "current_code_sha": "5641521",
+  "generated": "2026-12-04T18:51:08.377Z",
+  "current_code_sha": "b52fbe1",
   "axes": [
     {
       "id": "HOME",
@@ -14,7 +14,7 @@
           "last_updated": "2026-12-04",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "5641521",
+          "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -91,7 +91,7 @@
           "last_updated": "2026-12-04",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "5641521",
+          "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -455,6 +455,95 @@
           }
         },
         {
+          "id": "lib/cli.js",
+          "axis": "component",
+          "title": "lib/cli.js",
+          "summary": "lore 的统一 CLI 入口：只做参数解析和分发，业务都在别的模块",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__cli.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 11,
+            "commits": 11
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 47,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/cli.js",
+          "layer": 0,
+          "tour_step": 1,
+          "gates": {
+            "warnings": {
+              "structure:lib/cli.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__cli.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
           "id": "lib/coldreader.js",
           "axis": "component",
           "title": "lib/coldreader.js",
@@ -684,19 +773,7 @@
           "module": "lib/confirm.js",
           "layer": 1,
           "tour_step": 5,
-          "gates": {
-            "warnings": {
-              "terminology:lib/confirm.js:term:atom": {
-                "gate": "terminology",
-                "key": "term:atom",
-                "message": "未解释术语 \"atom\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号 / 「是」「即」，如「术语（一句人话）」「CLAUDE.md 是 …」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:25:53.204Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -851,6 +928,2943 @@
           "layer": 0,
           "tour_step": 0,
           "gates": {},
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/doctor.js",
+          "axis": "component",
+          "title": "lib/doctor.js",
+          "summary": "只读体检 lore：把「没记下来」变成可读数字",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__doctor.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 10,
+            "commits": 10
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/doctor.js",
+          "layer": 1,
+          "tour_step": 6,
+          "gates": {
+            "warnings": {
+              "structure:lib/doctor.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__doctor.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/evidence.js",
+          "axis": "component",
+          "title": "lib/evidence.js",
+          "summary": "证据账本：每条人向结论的来源、锚点与置信都可查",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__evidence.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 3,
+            "commits": 3
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 47,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/evidence.js",
+          "layer": 1,
+          "tour_step": 9,
+          "gates": {
+            "warnings": {
+              "structure:lib/evidence.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__evidence.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/fingerprint.js",
+          "axis": "component",
+          "title": "lib/fingerprint.js",
+          "summary": "给每页正文算指纹，判断内容有没有真变",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__fingerprint.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 1,
+            "commits": 1
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/fingerprint.js",
+          "layer": 0,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/fingerprint.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__fingerprint.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/fold.js",
+          "axis": "component",
+          "title": "lib/fold.js",
+          "summary": "把决策史原子按 git 可达性去孤儿、按 id 合并成一条",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__fold.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 4,
+            "commits": 4
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 46,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/fold.js",
+          "layer": 1,
+          "tour_step": 12,
+          "gates": {
+            "warnings": {
+              "structure:lib/fold.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__fold.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/glossary.js",
+          "axis": "component",
+          "title": "lib/glossary.js",
+          "summary": "术语表编排层：候选采集、人话生成与幂等落盘",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__glossary.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 0,
+            "commits": 0
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 48,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/glossary.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/glossary.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__glossary.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/graph.js",
+          "axis": "component",
+          "title": "lib/graph.js",
+          "summary": "把 map.json 与 manifest 拼成模块-页面关系图",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__graph.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 3,
+            "commits": 3
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/graph.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/graph.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__graph.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/home.js",
+          "axis": "component",
+          "title": "lib/home.js",
+          "summary": "首页由仓库地图零AI渲染：分层、路线、统计、未解析引用",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__home.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 3,
+            "commits": 3
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 46,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/home.js",
+          "layer": 2,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/home.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__home.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/hook.js",
+          "axis": "component",
+          "title": "lib/hook.js",
+          "summary": "git 提交后把这次提交记进 journal，并后台刷新 wiki",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__hook.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 10,
+            "commits": 10
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/hook.js",
+          "layer": 0,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/hook.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__hook.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/human.js",
+          "axis": "component",
+          "title": "lib/human.js",
+          "summary": "把「谁读了、懂没懂、查了什么」记成四份追加式档案",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__human.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 2,
+            "commits": 2
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 47,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/human.js",
+          "layer": 1,
+          "tour_step": 7,
+          "gates": {
+            "warnings": {
+              "structure:lib/human.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__human.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/init.js",
+          "axis": "component",
+          "title": "lib/init.js",
+          "summary": "初始化 lore 仓库：探测组件、生成 config、对齐资产",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__init.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 33,
+            "commits": 33
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/init.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/init.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__init.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/journal.js",
+          "axis": "component",
+          "title": "lib/journal.js",
+          "summary": "记录层唯一落盘口：校验不通过一个字节都不写",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__journal.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 6,
+            "commits": 6
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/journal.js",
+          "layer": 1,
+          "tour_step": 2,
+          "gates": {
+            "warnings": {
+              "structure:lib/journal.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__journal.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/lint.js",
+          "axis": "component",
+          "title": "lib/lint.js",
+          "summary": "五道确定性闸加处置记录，给 lore 页面判红",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__lint.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 15,
+            "commits": 15
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 47,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/lint.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/lint.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__lint.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/lorehook.js",
+          "axis": "component",
+          "title": "lib/lorehook.js",
+          "summary": "agent 提示钩子：三档把 wiki 上下文喂进会话",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__lorehook.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 1,
+            "commits": 1
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/lorehook.js",
+          "layer": 0,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/lorehook.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__lorehook.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/manifest.js",
+          "axis": "component",
+          "title": "lib/manifest.js",
+          "summary": "扫描 wiki 目录，把每页元数据汇成一份 manifest 投影",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__manifest.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 27,
+            "commits": 27
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/manifest.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/manifest.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__manifest.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/map.js",
+          "axis": "component",
+          "title": "lib/map.js",
+          "summary": "把源码抽成模块依赖图，再分层打分排出阅读路线",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__map.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 0,
+            "commits": 0
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 48,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/map.js",
+          "layer": 1,
+          "tour_step": 8,
+          "gates": {
+            "warnings": {
+              "structure:lib/map.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__map.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/mcp.js",
+          "axis": "component",
+          "title": "lib/mcp.js",
+          "summary": "逐行读 stdin 的 JSON-RPC 服务，把五个工具接给 AI",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__mcp.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 5,
+            "commits": 5
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 47,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/mcp.js",
+          "layer": 0,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/mcp.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__mcp.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/migrate.js",
+          "axis": "component",
+          "title": "lib/migrate.js",
+          "summary": "引擎升级后自动把仓库资产收敛到期望态",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__migrate.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 15,
+            "commits": 15
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/migrate.js",
+          "layer": 1,
+          "tour_step": 14,
+          "gates": {
+            "warnings": {
+              "structure:lib/migrate.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__migrate.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/mine.js",
+          "axis": "component",
+          "title": "lib/mine.js",
+          "summary": "挖 git 提交与指令文件里的踩坑，写成 journal 原子",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__mine.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 17,
+            "commits": 17
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 48,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/mine.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/mine.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__mine.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/noise.js",
+          "axis": "component",
+          "title": "lib/noise.js",
+          "summary": "给原子贴噪音标签：只降权，不改写不回填",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__noise.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 2,
+            "commits": 2
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/noise.js",
+          "layer": 1,
+          "tour_step": 15,
+          "gates": {
+            "warnings": {
+              "structure:lib/noise.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__noise.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/note.js",
+          "axis": "component",
+          "title": "lib/note.js",
+          "summary": "note.js 把决策理由打包成原子，交给 journal 追加落盘",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__note.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 7,
+            "commits": 7
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/note.js",
+          "layer": 1,
+          "tour_step": 10,
+          "gates": {
+            "warnings": {
+              "structure:lib/note.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__note.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/portal.js",
+          "axis": "component",
+          "title": "lib/portal.js",
+          "summary": "一个固定端口常驻的门户进程，聚合本机所有 lore 仓库。",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__portal.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 5,
+            "commits": 5
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/portal.js",
+          "layer": 0,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/portal.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__portal.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/registry.js",
+          "axis": "component",
+          "title": "lib/registry.js",
+          "summary": "登记本机活跃 lore server 的中央 JSON 名录",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__registry.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 1,
+            "commits": 1
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/registry.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/registry.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__registry.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/repos.js",
+          "axis": "component",
+          "title": "lib/repos.js",
+          "summary": "把本机各 lore 仓库登记进 ~/.lore/repos.json 的小账本",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__repos.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 2,
+            "commits": 2
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 43,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/repos.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/repos.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__repos.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/resident.js",
+          "axis": "component",
+          "title": "lib/resident.js",
+          "summary": "给宿主 agent 常驻的仓库指引注入与刷新",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__resident.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 7,
+            "commits": 7
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/resident.js",
+          "layer": 2,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/resident.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__resident.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/runner.js",
+          "axis": "component",
+          "title": "lib/runner.js",
+          "summary": "自动重写调度中枢：判定何时跑、派谁写、何时组装",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__runner.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 24,
+            "commits": 24
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/runner.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/runner.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__runner.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/section.js",
+          "axis": "component",
+          "title": "lib/section.js",
+          "summary": "wiki 页的节级手术刀：切出 8 个标准小节供复用",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__section.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 2,
+            "commits": 2
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 46,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/section.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/section.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__section.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/serve.js",
+          "axis": "component",
+          "title": "lib/serve.js",
+          "summary": "起停本地 wiki 服务：探端口、认自己子进程、对齐 site/",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__serve.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 18,
+            "commits": 17
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/serve.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/serve.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__serve.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/source.js",
+          "axis": "component",
+          "title": "lib/source.js",
+          "summary": "深度页条目 → 源码文件解析，并跨目录合并同基名",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__source.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 10,
+            "commits": 10
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/source.js",
+          "layer": 1,
+          "tour_step": 13,
+          "gates": {
+            "warnings": {
+              "structure:lib/source.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__source.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/sync.js",
+          "axis": "component",
+          "title": "lib/sync.js",
+          "summary": "把地图差异变成工单，让写手只写四段，再机械组装成页",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__sync.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 52,
+            "commits": 52
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 46,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/sync.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/sync.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__sync.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/syncstate.js",
+          "axis": "component",
+          "title": "lib/syncstate.js",
+          "summary": "同步控制的本地状态层：档位、队列、预算、runner 存活",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__syncstate.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 13,
+            "commits": 13
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/syncstate.js",
+          "layer": 1,
+          "tour_step": 4,
+          "gates": {
+            "warnings": {
+              "structure:lib/syncstate.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__syncstate.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/terms.js",
+          "axis": "component",
+          "title": "lib/terms.js",
+          "summary": "从 wiki 页面里挖术语候选，纯函数、零 AI。",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__terms.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 0,
+            "commits": 0
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 46,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/terms.js",
+          "layer": 2,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/terms.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__terms.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/write.js",
+          "axis": "component",
+          "title": "lib/write.js",
+          "summary": "写页四段契约的生成、校验与越界闸",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__write.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 0,
+            "commits": 0
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 47,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/write.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/write.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__write.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "server.js",
+          "axis": "component",
+          "title": "server.js",
+          "summary": "本机 lore 静态服务与 API 的总闸门",
+          "last_updated": "2026-12-04",
+          "path": "component/server.js.md",
+          "stale": 0,
+          "code_sha": "b52fbe1",
+          "synthesized_from": {
+            "atoms": 33,
+            "commits": 32
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "server.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:server.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/server.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T18:28:43.275Z"
+              }
+            }
+          },
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",

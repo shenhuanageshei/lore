@@ -845,10 +845,311 @@ test('lint 参数错误：未 init 目录 → 明确报错 exit 1（不造 .lore
   } finally { rmSync(bare, { recursive: true, force: true }); }
 });
 
-test('USAGE 里列出 glossary 与 lint 两个新子命令', () => {
+test('USAGE 里列出 glossary / lint / coldread 三个新子命令', () => {
   const r = run();
   assert.equal(r.status, 1);
   assert.match(r.stderr, /glossary \[loreDir\]/);
   assert.match(r.stderr, /lint \[loreDir\]/);
+  assert.match(r.stderr, /coldread \[loreDir\] \[--page <id>\|--home\]/);
   assert.match(r.stderr, /--max <n>/);
+});
+// ---------- P3 冷读者接线：coldread verb（首页 / 单页 / 路线扫，写 gates.cold_reader） ----------
+const COLD_TOUR = [
+  { step: 1, module: 'lib/a.js', why: '入口层 · 扇入 0 · 从这里顺着依赖读' },
+  { step: 2, module: 'lib/b.js', why: '编排层 · 扇入 2 · 第 2 层' },
+  { step: 3, module: 'lib/c.js', why: '编排层 · 扇入 1 · 第 2 层' },
+  { step: 4, module: 'lib/d.js', why: '基础层 · 扇入 0 · 第 3 层' },
+];
+
+const COLD_PAGES = {
+  'lib/a.js': { summary: '记录最小事实', metaphor: '像前台', breaksAt: '前台不会替你干活', thirtySeconds: '它只负责记录最小事实。' },
+  'lib/b.js': { summary: '把所有记录合起来', metaphor: '像账房', breaksAt: '账房不替你做决定', thirtySeconds: '它把记录合成一本。' },
+  'lib/c.js': { summary: '统计每次调用', metaphor: '像计时器', breaksAt: '计时器不替你省钱', thirtySeconds: '它统计每次调用的开销。' },
+  'lib/d.js': { summary: '出错时兜底', metaphor: '像保险丝', breaksAt: '保险丝不能复用', thirtySeconds: '它只在出错时动作。' },
+};
+
+function coldPageText(id, spec) {
+  return [
+    '---',
+    'title: ' + id,
+    'module: ' + id,
+    'summary: ' + spec.summary,
+    'layer_name: 入口层',
+    '---',
+    '',
+    '# ' + id,
+    '',
+    '## 01 一句话',
+    '',
+    spec.summary,
+    '',
+    '## 02 可以把它想成',
+    '',
+    '**' + spec.metaphor + '**',
+    '',
+    '这个比方在哪里不成立：' + spec.breaksAt,
+    '',
+    '## 03 30 秒看懂',
+    '',
+    spec.thirtySeconds,
+    '',
+    '## 04 它在全局里的位置',
+    '',
+    '- 层：入口层',
+    '',
+    '## 05 入口与约定',
+    '',
+    '- 源文件：' + id,
+    '',
+    '## 06 坑与边界',
+    '',
+    '- 坑一：foo @ ' + id,
+    '',
+    '## 07 决策史',
+    '',
+    '- 决策一条',
+    '',
+    '## 08 本页用到的词',
+    '',
+    '- 原子 —— 一条最小的记录',
+    '',
+  ].join('\n');
+}
+
+function coldRepo() {
+  const root = tmp();
+  const lore = loreOf(root);
+  mkdirSync(join(lore, 'wiki', 'component'), { recursive: true });
+  mkdirSync(join(lore, '.state'), { recursive: true });
+  writeFileSync(join(lore, 'map.json'), JSON.stringify({
+    version: 1,
+    modules: COLD_TOUR.map(t => ({
+      id: t.module, sources: [t.module], layer: 0, layerName: t.why.split(' · ')[0],
+      downstream: [], upstream: [],
+    })),
+    edges: [], entryPoints: [], tour: COLD_TOUR, unresolved: [],
+  }, null, 2) + '\n');
+  writeFileSync(join(lore, 'glossary.json'), JSON.stringify({
+    version: 1,
+    terms: [
+      { term: '原子', plain: '一条最小的记录', appearsIn: ['lib/a.js'], source: 'symbol', sourceHash: 'h1', metaphor: null },
+      { term: '账本', plain: '所有记录的合集', appearsIn: ['lib/b.js'], source: 'symbol', sourceHash: 'h2', metaphor: null },
+      { term: 'YAML', plain: '一种配置文件格式', appearsIn: ['lib/d.js'], source: 'symbol', sourceHash: 'h3', metaphor: null },
+    ],
+  }, null, 2) + '\n');
+  writeFileSync(join(lore, 'wiki', 'HOME.md'),
+    '---\ntitle: Home\nsummary: 从地图读起\n---\n\n# Home\n\n## 路线\n\n1. [[lib/a.js]]\n2. [[lib/b.js]]\n3. [[lib/c.js]]\n');
+  for (const [id, spec] of Object.entries(COLD_PAGES)) {
+    writeFileSync(join(lore, 'wiki', 'component', id.replace('/', '__') + '.md'), coldPageText(id, spec));
+  }
+  return { root, lore };
+}
+
+function fakeColdReader(result) {
+  const calls = [];
+  return {
+    name: 'fake-cold-reader',
+    calls,
+    async coldRead({ prompt }) {
+      calls.push(prompt);
+      return { text: JSON.stringify(result) };
+    },
+  };
+}
+
+function fakeColdQueue(results) {
+  const calls = [];
+  return {
+    name: 'fake-cold-reader',
+    calls,
+    async coldRead({ prompt }) {
+      calls.push(prompt);
+      if (!results.length) throw new Error('fake cold reader ran out of canned results');
+      return { text: JSON.stringify(results.shift()) };
+    },
+  };
+}
+
+function readColdGates(lore) {
+  return JSON.parse(readFileSync(join(lore, '.state', 'gates.json'), 'utf8'));
+}
+
+test('coldread --page：合格复述 → pass 写 gates；退出码 0（输出带复述原文）', async () => {
+  const { root, lore } = coldRepo();
+  try {
+    const backend = fakeColdReader({ recap: '原子是一条最小的记录。', confusing: [], analogyRisk: 'none' });
+    const sink = [];
+    const code = await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 0, text);
+    assert.match(text, /\[1\/1\] lib\/a\.js · 路线第 1 步/);
+    assert.match(text, /复述：原子是一条最小的记录。/);
+    assert.match(text, /✅ pass/);
+    assert.match(text, /gates\.json → /);
+    const gates = readColdGates(lore);
+    assert.equal(gates.pages['lib/a.js'].cold_reader, 'pass');
+    assert.equal(gates.pages['lib/a.js'].failures, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('coldread：复述出现本页术语表外的词 → failed 并点名词；退出码 1', async () => {
+  const { root, lore } = coldRepo();
+  try {
+    const backend = fakeColdReader({ recap: '账本是原子的集合。', confusing: [], analogyRisk: 'none' });
+    const sink = [];
+    const code = await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 1, text);
+    assert.match(text, /❌ failed：复述冒出本页术语表之外的词：账本/);
+    assert.match(text, /处置：warn（首版不阻断/);
+    const gates = readColdGates(lore);
+    assert.equal(gates.pages['lib/a.js'].cold_reader, 'failed');
+    assert.equal(gates.pages['lib/a.js'].failures, 1);
+    assert.equal(gates.pages['lib/a.js'].blocked, false);
+    assert.match(gates.pages['lib/a.js'].reason, /账本/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('coldread：confusing 非空 → failed（读者卡住的原话写进 gates.confusing 供 sync 喂回）', async () => {
+  const { root, lore } = coldRepo();
+  try {
+    const backend = fakeColdReader({ recap: '它只负责记录。', confusing: ['不知道账房是什么'], analogyRisk: 'none' });
+    const sink = [];
+    const code = await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 1, text);
+    assert.match(text, /❌ failed：confusing 非空：不知道账房是什么/);
+    const gates = readColdGates(lore);
+    assert.deepEqual(gates.pages['lib/a.js'].confusing, ['不知道账房是什么']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('coldread：连续 2 次失败 → blocked（停下来等人）；成功后回到 pass 并清零', async () => {
+  const { root, lore } = coldRepo();
+  try {
+    const bad = fakeColdReader({ recap: '账本是原子的集合。', confusing: [], analogyRisk: 'none' });
+    const first = [];
+    assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend: bad, out: s => first.push(s), err: s => first.push(s) }), 1);
+    assert.match(first.join('\n'), /failed/);
+    const second = [];
+    assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend: bad, out: s => second.push(s), err: s => second.push(s) }), 1);
+    assert.match(second.join('\n'), /❌ blocked：/);
+    assert.match(second.join('\n'), /处置：blocked —— 连续 2 次失败，停下来等人/);
+    assert.equal(readColdGates(lore).pages['lib/a.js'].cold_reader, 'blocked');
+
+    const good = fakeColdReader({ recap: '它只负责记录。', confusing: [], analogyRisk: 'none' });
+    const third = [];
+    assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend: good, out: s => third.push(s), err: s => third.push(s) }), 0);
+    const gates = readColdGates(lore);
+    assert.equal(gates.pages['lib/a.js'].cold_reader, 'pass');
+    assert.equal(gates.pages['lib/a.js'].failures, 0);
+    assert.equal(gates.pages['lib/a.js'].blocked, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('coldread --home：首页切片 = HOME.md + 路线前 3 步摘要；词表按这几页合并；写 pages.HOME', async () => {
+  const { root, lore } = coldRepo();
+  try {
+    const backend = fakeColdReader({ recap: '原子就是最小的记录，先读入口再顺依赖走。', confusing: [], analogyRisk: 'none' });
+    const sink = [];
+    const code = await main(['coldread', '.lore', '--home'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 0, text);
+    assert.match(text, /\[1\/1\] HOME · 首页（路线前 3 步）/);
+    assert.match(text, /复述：原子就是最小的记录/);
+    assert.match(text, /✅ pass/);
+    const prompt = backend.calls[0];
+    assert.match(prompt, /## 读者能看到的首页/);
+    assert.match(prompt, /- 一句话：从地图读起/);
+    assert.match(prompt, /1\. lib\/a\.js.*记录最小事实/);
+    assert.match(prompt, /3\. lib\/c\.js.*统计每次调用/);
+    assert.doesNotMatch(prompt, /lib\/d\.js/);                 // 只取路线前 3 步
+    const gates = readColdGates(lore);
+    assert.equal(gates.pages.HOME.cold_reader, 'pass');
+
+    // 首页词表 = HOME + 前 3 步各页：YAML（lib/d.js，不在前 3 步）算「术语表之外」→ 红
+    const red = fakeColdReader({ recap: 'YAML 配置写在这里。', confusing: [], analogyRisk: 'none' });
+    const sink2 = [];
+    const code2 = await main(['coldread', '.lore', '--home'], { cwd: root, backend: red, out: s => sink2.push(s), err: s => sink2.push(s) });
+    assert.equal(code2, 1, sink2.join('\n'));
+    assert.match(sink2.join('\n'), /❌ failed：复述冒出本页术语表之外的词：YAML/);
+    assert.equal(readColdGates(lore).pages.HOME.cold_reader, 'failed');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('coldread 缺省：路线前 3 步各跑一次；--max 2 只跑前 2 步', async () => {
+  const { root, lore } = coldRepo();
+  try {
+    const backend = fakeColdQueue([
+      { recap: '原子是一条最小的记录。', confusing: [], analogyRisk: 'none' },
+      { recap: '它把记录合成一本。', confusing: [], analogyRisk: 'none' },
+      { recap: '它统计每次调用的开销。', confusing: [], analogyRisk: 'none' },
+    ]);
+    const sink = [];
+    const code = await main(['coldread', '.lore'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 0, text);
+    assert.match(text, /\[1\/3\] lib\/a\.js/);
+    assert.match(text, /\[3\/3\] lib\/c\.js/);
+    assert.equal(backend.calls.length, 3);
+    const gates = readColdGates(lore);
+    assert.equal(gates.pages['lib/a.js'].cold_reader, 'pass');
+    assert.equal(gates.pages['lib/b.js'].cold_reader, 'pass');
+    assert.equal(gates.pages['lib/c.js'].cold_reader, 'pass');
+    assert.equal(gates.pages['lib/d.js'], undefined);             // 第 4 步不跑
+
+    const backend2 = fakeColdQueue([
+      { recap: '原子是一条最小的记录。', confusing: [], analogyRisk: 'none' },
+      { recap: '它把记录合成一本。', confusing: [], analogyRisk: 'none' },
+    ]);
+    const sink2 = [];
+    const code2 = await main(['coldread', '.lore', '--max', '2'], { cwd: root, backend: backend2, out: s => sink2.push(s), err: s => sink2.push(s) });
+    assert.equal(code2, 0, sink2.join('\n'));
+    assert.equal(backend2.calls.length, 2);
+    assert.match(sink2.join('\n'), /\[2\/2\] lib\/b\.js/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('coldread 错误路径：缺页 / --page 与 --home 互斥 / --max 非正整数 / 未 init / 缺 map / 缺后端', async () => {
+  const { root, lore } = coldRepo();
+  const bare = tmp();
+  const noMap = tmp();
+  try {
+    const sink = [];
+    const notFound = await main(['coldread', '.lore', '--page', 'lib/missing.js'], { cwd: root, backend: fakeColdReader({ recap: 'x', confusing: [], analogyRisk: 'none' }), out: s => sink.push(s), err: s => sink.push(s) });
+    assert.equal(notFound, 1);
+    assert.match(sink.join('\n'), /page "lib\/missing\.js" not found under/);
+    assert.equal(existsSync(join(lore, '.state', 'gates.json')), false);   // 解析失败不写半批
+
+    const both = [];
+    assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js', '--home'], { cwd: root, out: s => both.push(s), err: s => both.push(s) }), 1);
+    assert.match(both.join('\n'), /--page and --home are mutually exclusive/);
+
+    const badMax = [];
+    assert.equal(await main(['coldread', '.lore', '--max', '0'], { cwd: root, out: s => badMax.push(s), err: s => badMax.push(s) }), 1);
+    assert.match(badMax.join('\n'), /--max requires a positive integer/);
+
+    const noInit = [];
+    assert.equal(await main(['coldread', '.lore'], { cwd: bare, out: s => noInit.push(s), err: s => noInit.push(s) }), 1);
+    assert.match(noInit.join('\n'), /no \.lore at/);
+    assert.equal(existsSync(loreOf(bare)), false);
+
+    mkdirSync(loreOf(noMap), { recursive: true });
+    const missingMap = [];
+    assert.equal(await main(['coldread', '.lore'], { cwd: noMap, out: s => missingMap.push(s), err: s => missingMap.push(s) }), 1);
+    assert.match(missingMap.join('\n'), /map\.json missing/);
+
+    const noBackend = [];
+    assert.equal(await main(['coldread', '.lore'], { cwd: root, resolveBackends: async () => [], out: s => noBackend.push(s), err: s => noBackend.push(s) }), 1);
+    assert.match(noBackend.join('\n'), /no writer backend available/);
+
+    rmSync(join(lore, 'wiki', 'HOME.md'));
+    const noHome = [];
+    assert.equal(await main(['coldread', '.lore', '--home'], { cwd: root, backend: fakeColdReader({ recap: 'x', confusing: [], analogyRisk: 'none' }), out: s => noHome.push(s), err: s => noHome.push(s) }), 1);
+    assert.match(noHome.join('\n'), /HOME page missing/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+    rmSync(noMap, { recursive: true, force: true });
+  }
 });

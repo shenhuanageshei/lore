@@ -8,12 +8,12 @@ commits: 13
 module: lib/syncstate.js
 layer: 1
 layer_name: 编排层
-tour_step: 4
+tour_step: 6
 ---
 
 # lib/syncstate.js
 
-> 编排层 · 路线第 4 步 · 扇入 5 / 扇出 1
+> 编排层 · 路线第 6 步 · 扇入 5 / 扇出 1
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：5 / 1
-- 路线：第 4 步（编排层 · 扇入 5 · 第 2 层）
+- 路线：第 6 步（编排层 · 扇入 5 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/cost.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `fs` · `lib/cli.js` · `lib/hook.js` · `lib/runner.js` · `lib/sync.js` · `path` · `server.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/cli.js` · `lib/hook.js` · `lib/runner.js` · `lib/sync.js` · `server.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -72,3 +72,8 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 - **feat(syncstate): rewrite-request queue (ndjson append, per-page dedupe)** — Also align spec wording: sync.json write is whole-file overwrite (torn reads (79a30f2, 2026-06-09)
 - **feat(syncstate): per-machine sync mode read/write (.state/sync.json, default notify)** (c44e73d, 2026-06-09)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `Auto` —— 自动档（auto）：sync 档位之一，由 runner 在后台定时自动重写过时页面，无需人工触发。
+- `B1` —— 同步控制台第一期（B1 控制面）：提供 manual/notify 档位、控制 API 与壳控制台，零 LLM。

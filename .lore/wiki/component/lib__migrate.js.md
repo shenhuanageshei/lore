@@ -8,12 +8,12 @@ commits: 15
 module: lib/migrate.js
 layer: 1
 layer_name: 编排层
-tour_step: 14
+tour_step: 0
 ---
 
 # lib/migrate.js
 
-> 编排层 · 路线第 14 步 · 扇入 3 / 扇出 3
+> 编排层 · 不在路线里 · 扇入 4 / 扇出 3
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ tour_step: 14
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
-- 深度：2 · 扇入 / 扇出：3 / 3
-- 路线：第 14 步（编排层 · 扇入 3 · 第 3 层）
+- 层：编排层（依赖深度第 2 层）
+- 深度：2 · 扇入 / 扇出：4 / 3
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/config.js` · `lib/init.js` · `lib/resident.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `lib/doctor.js` · `lib/init.js` · `lib/sync.js` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/doctor.js` · `lib/init.js` · `lib/serve.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -74,3 +74,7 @@ tour_step: 14
 - **feat(migrate): hook stub align (MARKER-gated refresh) — fixes stale-stub-never-updates** (e9d3a5b, 2026-06-11)
 - **feat(migrate): expected-state aligner skeleton — migrations record + shell align + CLI** (4845b0a, 2026-06-11)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AGENTS` —— 仓库根部的 AGENTS.md，供编码 agent 常驻读取的项目说明文件

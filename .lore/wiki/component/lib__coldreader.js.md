@@ -6,14 +6,14 @@ code_sha: cea08fe
 atoms: 0
 commits: 0
 module: lib/coldreader.js
-layer: 0
-layer_name: 入口层
-tour_step: 0
+layer: 1
+layer_name: 编排层
+tour_step: 13
 ---
 
 # lib/coldreader.js
 
-> 入口层 · 不在路线里 · 扇入 0 / 扇出 2
+> 编排层 · 路线第 13 步 · 扇入 1 / 扇出 4
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ AI（写页面正文的大模型）拿到框架切片和本页四段，不给源
 
 ## 04 它在全局里的位置
 
-- 层：入口层（第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 2
-- 路线：不在路线里
+- 层：编排层（依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：1 / 4
+- 路线：第 13 步（编排层 · 扇入 1 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/lint.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | 无 | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/cli.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/hook.js` · `lib/lorehook.js` · `lib/mcp.js` · `lib/portal.js` | 都属于「入口层」 |
+| 它用谁 | `lib/assemble.js` · `lib/lint.js` · `lib/manifest.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 谁用它 | `lib/cli.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -64,8 +64,9 @@ AI（写页面正文的大模型）拿到框架切片和本页四段，不给源
 
 ## 08 本页用到的词
 
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文
 - `END` —— 页面 HTML 注释里的 END 标记，和 START 成对，圈出自动生成的决策史那段内容的结尾。
-- `LORE_JOURNAL` —— 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。
+- `LORE_JOURNAL` —— 决策史占位令牌 LORE_JOURNAL 令牌，finalize 时展开成真正的决策史正文。
 - `START` —— 页面 HTML 注释里的 START 标记，标出自动生成的决策史内容的开头，和 END 成对。
 - `backend` —— 写手后端：实际调用模型写页面正文的后端（mcode / dsh），对外提供 rewriteSegments 等接口。
 - `breaksAt` —— 页面字段：写明这个比方在哪儿就不成立了，也就是类比的失效点。

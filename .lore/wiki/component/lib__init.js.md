@@ -31,15 +31,15 @@ init 做四件事：一、在 .lore 下建 journal/wiki/site/.state 四个目录
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 4
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/config.js` · `lib/migrate.js` · `lib/repos.js` · `lib/source.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `fs` · `lib/docs.js` · `lib/migrate.js` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/docs.js` · `lib/migrate.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -92,3 +92,11 @@ init 做四件事：一、在 .lore 下建 journal/wiki/site/.state 四个目录
 - **feat(init): copyShell copies browser shell into .lore/site (overwrite)** (cfc2487, 2026-06-01)
 - **feat(init): scaffold .lore subdirs (idempotent)** (58d7610, 2026-06-01)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AGENTS` —— 仓库根部的 AGENTS.md，供编码 agent 常驻读取的项目说明文件
+- `LLM` —— 大语言模型，lore 靠它读源码并重写 wiki 页面
+- `Python` —— 一门编程语言，lore 用它兜底静态服务并解析 Python 代码
+- `YAML` —— 一种靠缩进表示层级的配置文件写法，lore 用它写 .lore/config.yml。
+- `sources` —— 声明某个页面或模块由哪些源文件构成的清单，配置和 map.json 里都有。

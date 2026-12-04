@@ -430,12 +430,34 @@ export function groupLayers(map) {
   for (const module of map?.modules ?? []) {
     if (!module || !module.id) continue;
     const layer = Number.isFinite(module.layer) ? module.layer : 0;
-    if (!groups.has(layer)) groups.set(layer, { layer, name: module.layerName || '第 ' + (layer + 1) + ' 层', modules: [] });
+    if (!groups.has(layer)) groups.set(layer, { layer, name: module.layerName || '未命名层', modules: [] });
     groups.get(layer).modules.push(module);
   }
   return [...groups.values()]
     .sort((a, b) => a.layer - b.layer)
     .map(group => ({ ...group, modules: group.modules.slice().sort((a, b) => String(a.id).localeCompare(String(b.id))) }));
+}
+
+// 首页自解释：每一层「通常是干什么的」+ 层号的唯一说法。
+// 层号与路线步是两套编号，措辞必须分开（2026-12-05 冷读者实测：混用「第 N 层」会读错）。
+export const LAYER_ROLE_TEXT = Object.freeze({
+  0: '发起命令、对外接口',
+  1: '业务流程',
+  2: '可复用的底座',
+});
+
+export function layerRoleText(layer) {
+  return LAYER_ROLE_TEXT[Number(layer)] ?? '更深的一层';
+}
+
+export function layerDepthLabel(layer) {
+  return '依赖深度第 ' + (Number(layer) + 1) + ' 层';
+}
+
+// 旧 map.json 的 tour.why 写的是「第 N 层」；首页一律显示「依赖深度第 N 层」。
+// 在显示层归一（不给已经入库的 map.json 提要求），新数据原样通过。
+export function layerWording(text) {
+  return String(text ?? '').replace(/(^|[^度])第 (\d+) 层/g, '$1依赖深度第 $2 层');
 }
 
 export function modulePageKey(manifest, moduleId) {
@@ -452,6 +474,8 @@ export function buildWhere(map, moduleId) {
   const ids = new Set((map?.modules ?? []).map(m => m && m.id).filter(Boolean));
   const upstream = (module?.upstream ?? []).map(String);
   const downstream = (module?.downstream ?? []).map(String);
+  // 外部包住模块自己的 external 字段（规格 §6.1）；旧 map.json 混在 upstream 里的形态也认。
+  const external = (module?.external ?? []).map(String);
   const step = (map?.tour ?? []).find(t => t && (t.module === moduleId || t.module === module?.id)) ?? null;
   return {
     module,
@@ -466,7 +490,7 @@ export function buildWhere(map, moduleId) {
     downstream,
     upstreamModules: upstream.filter(id => ids.has(id)),
     downstreamModules: downstream.filter(id => ids.has(id)),
-    externalUpstream: upstream.filter(id => !ids.has(id)),
+    externalUpstream: [...new Set([...external, ...upstream.filter(id => !ids.has(id))])].sort(),
     step: step ? step.step : null,
     tourWhy: step?.why ?? '',
   };
@@ -913,7 +937,7 @@ export function buildRouteOrder({ map = null, manifest = null } = {}) {
   for (const step of map?.tour ?? []) {
     if (!step || !step.module) continue;
     const key = modulePageKey(manifest, step.module);
-    order.push({ key: key ?? '', label: step.module, title: step.module, step: step.step, why: step.why ?? '' });
+    order.push({ key: key ?? '', label: step.module, title: step.module, step: step.step, why: layerWording(step.why ?? '') });
   }
   return order;
 }
@@ -961,7 +985,7 @@ export function renderLeftRail(model, manifest = null, currentKey = 'home') {
       + escapeHtml(item.why || (i === 0 ? '先建立全局印象。' : '路线一步。')) + '</em></div></li>';
   }).join('');
   const layers = model.layers.map(group =>
-    '<div class="mb ' + layerKind(group.layer) + '">' + escapeHtml(group.name)
+    '<div class="mb ' + layerKind(group.layer) + '">' + escapeHtml(group.name + ' · ' + layerDepthLabel(group.layer))
     + '<div class="chips">' + group.modules.map(m => {
       const key = modulePageKey(manifest, m.id);
       const here = key && key === currentKey ? ' class="here"' : '';
@@ -977,6 +1001,11 @@ export function renderLeftRail(model, manifest = null, currentKey = 'home') {
 }
 
 // 分层地图：点阵画布 + 虚线层容器 + 节点卡片（边由 index.html 按真实 DOM 位置画）。
+// 首页自解释（2026-12-05 冷读者实测）：
+//   · 固定一行「扇入 / 扇出」定义——方向不写清会被读反；
+//   · 层标题写「依赖深度第 N 层」，与路线的「路线第 M 步」用不同措辞；
+//   · 每层标题旁标模块数 + 一句「这一层通常是…」；
+//   · 模块卡：有页面显示「看这一页」（真链接），没页面明确写「还没有页面」，不伪造入口。
 export function renderHomeMap(model) {
   if (!model || model.empty) {
     return '<div class="empty-state"><b>还没有地图。</b><span>先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，首页会自动出现分层地图。</span></div>';
@@ -985,21 +1014,27 @@ export function renderHomeMap(model) {
     const nodes = group.modules.map(m => {
       const info = model.meta[m.id] ?? {};
       const summary = info.summary || (m.extracted === false ? '只认到文件级依赖' : '（还没有页面，先看层与上下游）');
-      return '<button class="node' + (info.pageKey ? '' : ' nopage') + '" data-id="' + escapeHtml(m.id) + '">'
+      const go = info.pageKey
+        ? '<a class="n-go" href="#' + escapeHtml(info.pageKey) + '">看这一页 →</a>'
+        : '<span class="n-go nopage">还没有页面</span>';
+      return '<div class="node' + (info.pageKey ? '' : ' nopage') + '" role="button" tabindex="0" data-id="' + escapeHtml(m.id) + '">'
         + '<span class="n-top"><i>' + escapeHtml((group.layer === 0 ? '入口' : group.layer === 1 ? '编排' : '基础')) + '</i><i>模块</i></span>'
-        + '<b>' + escapeHtml(m.id) + '</b><span class="n-sum">' + escapeHtml(summary) + '</span></button>';
+        + '<b>' + escapeHtml(m.id) + '</b><span class="n-sum">' + escapeHtml(summary) + '</span>' + go + '</div>';
     }).join('');
     const steps = model.tour.filter(t => (model.meta[t.module]?.layer ?? -1) === group.layer).map(t => t.step);
     const stepText = steps.length ? ' · 路线第 ' + steps.join(', ') + ' 步' : '';
     return '<div class="band" data-layer="' + group.layer + '"><div class="band-h"><b>' + escapeHtml(group.name)
-      + '</b><span>' + group.modules.length + ' 个模块' + stepText + '</span>'
-      + '<span class="bm">' + group.modules.length + ' 个模块</span></div>'
+      + ' · ' + escapeHtml(layerDepthLabel(group.layer)) + '</b>'
+      + '<span>' + group.modules.length + ' 个模块 · 这一层通常是' + escapeHtml(layerRoleText(group.layer)) + stepText + '</span></div>'
       + '<div class="nodes">' + nodes + '</div></div>';
   }).join('');
   const edgesJson = JSON.stringify(model.edges).replace(/'/g, '&#39;');
   const metaJson = JSON.stringify(model.meta).replace(/'/g, '&#39;');
   return '<div class="mapwrap" data-edges=\'' + edgesJson + '\' data-meta=\'' + metaJson + '\'>'
-    + '<svg></svg><div class="strata">' + bands + '</div>'
+    + '<svg></svg>'
+    + '<p class="note map-glossary">扇入 = 有多少模块依赖它；扇出 = 它依赖多少模块。</p>'
+    + '<p class="note map-naming">模块 id 即页面名，例如 lib/journal.js 的页面就是 lib/journal.js。</p>'
+    + '<div class="strata">' + bands + '</div>'
     + '<div class="mapinfo" data-mapinfo><span class="note">点任意一个方框：只看它用谁、谁用它。</span></div>'
     + '<div class="legend"><span><i></i>跨层：上层用下层</span><span><i class="dash"></i>同层：互相调用</span>'
     + '<span>没连线的两块不代表没关系，只代表程序没能从代码里直接看出来——这种情况会在「没认出来」里列出。</span></div>'
@@ -1015,13 +1050,23 @@ export function renderTourList(model, manifest = null) {
   if (!model?.tour?.length) {
     return '<div class="empty-state"><b>路线还没算出来。</b><span>跑一次 <code>lore map</code> 后，从入口顺着依赖排出来的阅读顺序会出现在这里。</span></div>';
   }
-  return '<ol class="tourlist">' + model.tour.map(step => {
+  // 首页自解释（2026-12-05 冷读者实测）：
+  //   · 路线是「路线第 M 步」，层是「依赖深度第 N 层」——两套编号措辞必须分开，不混用「第 N 层」；
+  //   · 固定说明完整路线有多少步、其余模块在哪、怎么直达（地图点选 / 搜索框输入模块名）。
+  const summary = '<p class="note tour-note">完整路线 ' + model.tour.length
+    + ' 步，其余在第 2–3 层，可直接点地图或在搜索框输入模块名。</p>';
+  const items = model.tour.map(step => {
     const key = modulePageKey(manifest, step.module);
-    const layerName = model.meta[step.module]?.layerName ?? '';
+    const info = model.meta[step.module] ?? {};
+    // 路线行只写「路线第 M 步」；层号留给层标题写「依赖深度第 N 层」，两套编号不混用。
+    const where = '路线第 ' + step.step + ' 步'
+      + (info.layerName ? ' · ' + info.layerName : '')
+      + ' · 扇入 ' + (info.fanIn ?? 0);
     return '<li><span class="step-no">' + escapeHtml(step.step) + '</span><div><b>'
       + (key ? '<a href="#' + escapeHtml(key) + '">' + escapeHtml(step.module) + '</a>' : codeHtml(step.module))
-      + '</b><span class="note">' + escapeHtml(layerName) + (step.why ? ' · ' + escapeHtml(step.why) : '') + '</span></div></li>';
-  }).join('') + '</ol>';
+      + '</b><span class="note">' + escapeHtml(where) + '</span></div></li>';
+  }).join('');
+  return summary + '<ol class="tourlist">' + items + '</ol>';
 }
 
 export function renderHomeRail(model) {

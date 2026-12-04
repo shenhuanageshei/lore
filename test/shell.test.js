@@ -11,6 +11,7 @@ import {
   parseTerms, parsePitfalls, splitPitfall, pickIllustration,
   stripFrontmatter, parseFrontmatter, renderMarkdown, escapeHtml,
   buildHomeModel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
+  layerRoleText, layerDepthLabel, layerWording, buildWhere,
   renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote, EMPTY_PAGES_HINT,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
@@ -312,7 +313,7 @@ test('buildPageModel: 8 节齐全 / 目录 8 项 / 决策 2 条 / 术语 2 个 /
   assert.equal(model.where.id, 'lib/hook.js');
   assert.deepEqual(model.where.downstreamModules.sort(), ['lib/atom.js', 'lib/journal.js']);
   assert.deepEqual(model.where.upstreamModules, ['lib/cli.js']);
-  assert.deepEqual(model.where.externalUpstream, ['git']);     // 外部包只进 upstream，不当模块画
+  assert.deepEqual(model.where.externalUpstream, ['git']);     // 旧 map.json 把外部包混在 upstream：只当外部包，不画成模块
   assert.equal(model.where.step, 2);
   assert.equal(model.layerName, '入口层');
   assert.equal(model.tourStep, 2);
@@ -512,6 +513,99 @@ test('home map: 节点带 data-id、边带 data-edges；点选/搜索所需的 m
   assert.match(html, /class="mapinfo"/);
   assert.match(html, /class="legend"/);
   assert.match(html, /class="node"/);
+});
+
+test('home map: 扇入/扇出定义与「模块 id 即页面名」两条固定说明（不新增数据源）', () => {
+  const html = renderHomeMap(buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY }));
+  assert.match(html, /扇入 = 有多少模块依赖它；扇出 = 它依赖多少模块。/);
+  assert.match(html, /模块 id 即页面名，例如 lib\/journal\.js 的页面就是 lib\/journal\.js。/);
+  assert.equal(html.includes('undefined'), false);
+});
+
+test('home map: 层标题 = 名字 + 依赖深度第 N 层 + 模块数 + 「这一层通常是…」', () => {
+  const html = renderHomeMap(buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY }));
+  assert.match(html, /<b>入口层 · 依赖深度第 1 层<\/b>/);
+  assert.match(html, /2 个模块 · 这一层通常是发起命令、对外接口/);
+  assert.match(html, /<b>基础层 · 依赖深度第 3 层<\/b>/);
+  assert.match(html, /2 个模块 · 这一层通常是可复用的底座/);
+  assert.deepEqual([layerRoleText(0), layerRoleText(1), layerRoleText(2)],
+    ['发起命令、对外接口', '业务流程', '可复用的底座']);
+  assert.equal(layerDepthLabel(1), '依赖深度第 2 层');
+  // 两套编号措辞分开：裸「第 N 层」不再出现，只允许「依赖深度第 N 层」
+  assert.equal(/(?<!依赖深度)第 \d+ 层/.test(html), false, html);
+});
+
+test('home map: 模块卡有页面 → 「看这一页」真链接；没页面 → 明确写「还没有页面」', () => {
+  const html = renderHomeMap(buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY }));
+  assert.match(html, /<a class="n-go" href="#component\/lib\/hook\.js">看这一页 →<\/a>/);
+  assert.match(html, /<span class="n-go nopage">还没有页面<\/span>/);
+  // 没有页面的 lib/cli.js：明确标注，且不给假链接
+  const cli = html.slice(html.indexOf('data-id="lib/cli.js"'));
+  const cliNode = cli.slice(0, cli.indexOf('</div>'));
+  assert.match(cliNode, /还没有页面/);
+  assert.equal(cliNode.includes('n-go" href'), false, '没页面就不给链接，不伪造入口');
+  // 有页面的 lib/hook.js：卡片里有到该页的链接
+  const hook = html.slice(html.indexOf('data-id="lib/hook.js"'));
+  const hookNode = hook.slice(0, hook.indexOf('</div>'));
+  assert.match(hookNode, /href="#component\/lib\/hook\.js"/);
+  assert.equal(hookNode.includes('还没有页面'), false);
+});
+
+test('tour: 每步写「路线第 M 步」+ 依赖深度；路线区说明完整步数（数字跟数据走）', () => {
+  const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
+  const html = renderTourList(model, MANIFEST);
+  assert.match(html, /完整路线 2 步，其余在第 2–3 层，可直接点地图或在搜索框输入模块名。/);
+  assert.match(html, /路线第 1 步 · 入口层 · 扇入 0/);
+  assert.match(html, /路线第 2 步 · 入口层 · 扇入 1/);
+  assert.equal(/(?<!依赖深度)第 \d+ 层/.test(html), false, html);
+
+  // 15 步的仓库（现状）：说明句里的步数由 map.json 的 tour 长度决定
+  const many = {
+    ...MAP,
+    tour: Array.from({ length: 15 }, (_, i) => ({ step: i + 1, module: MAP.modules[i % MAP.modules.length].id, why: '' })),
+  };
+  const m15 = buildHomeModel({ map: many, manifest: MANIFEST, glossary: GLOSSARY });
+  assert.match(renderTourList(m15, MANIFEST), /完整路线 15 步，其余在第 2–3 层/);
+});
+
+test('home: 自解释文案是纯函数输出，不引入新请求（端点清单不变）', () => {
+  const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
+  const parts = [
+    renderHomeHero(model), renderHomeTiles(model), renderHomeMap(model),
+    renderTourList(model, MANIFEST), renderHomeRail(model), renderLeftRail(model, MANIFEST, 'home'),
+  ];
+  for (const html of parts) assert.equal(/fetch\(|XMLHttpRequest/.test(html), false);
+  const endpoints = [...new Set([...SHELL_HTML.matchAll(/'api\/[a-z/-]+'/g)].map(m => m[0]))].sort();
+  assert.deepEqual(endpoints, [
+    "'api/backend/probe'", "'api/config'", "'api/gates'", "'api/glossary'",
+    "'api/human/visit'", "'api/map'", "'api/sync/rewrite-requests'", "'api/sync/status'",
+  ]);
+});
+
+test('layerWording: 旧 map.json 的「第 N 层」在显示层归一为「依赖深度第 N 层」（新数据原样）', () => {
+  assert.equal(layerWording('入口层 · 扇入 1 · 第 2 层'), '入口层 · 扇入 1 · 依赖深度第 2 层');
+  assert.equal(layerWording('入口层 · 扇入 1 · 依赖深度第 2 层'), '入口层 · 扇入 1 · 依赖深度第 2 层');   // 幂等
+  assert.equal(layerWording('入口层 · 扇入 0 · 从这里顺着依赖读'), '入口层 · 扇入 0 · 从这里顺着依赖读');
+  assert.equal(layerWording(''), '');
+  // 左栏走的就是归一后的文案：旧 map.json 也不会把「第 N 层」混进首页
+  const legacy = { ...MAP, tour: [{ step: 1, module: 'lib/cli.js', why: '入口层 · 扇入 0 · 第 1 层' }] };
+  const model = buildHomeModel({ map: legacy, manifest: MANIFEST, glossary: GLOSSARY });
+  const rail = renderLeftRail(model, MANIFEST, 'home');
+  assert.match(rail, /依赖深度第 1 层/);
+  assert.equal(/(?<!依赖深度)第 1 层/.test(rail), false, rail);
+});
+
+test('buildWhere: 外部包读 module.external（新 map.json）；旧 map 混在 upstream 里也认', () => {
+  const map = {
+    modules: [
+      { id: 'a.js', sources: ['a.js'], upstream: ['b.js'], downstream: [], external: ['fs'] },
+      { id: 'b.js', sources: ['b.js'], upstream: [], downstream: ['a.js'], external: [] },
+    ],
+  };
+  const w = buildWhere(map, 'a.js');
+  assert.deepEqual(w.upstream, ['b.js']);                 // 「谁用它」只含模块
+  assert.deepEqual(w.upstreamModules, ['b.js']);
+  assert.deepEqual(w.externalUpstream, ['fs']);           // 外部包单独读，不冒充模块
 });
 
 test('moduleMatches: 按 id / 层名 / 摘要 / 上下游匹配（顶部搜索高亮用）', () => {

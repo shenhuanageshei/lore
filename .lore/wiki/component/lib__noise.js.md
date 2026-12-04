@@ -8,12 +8,12 @@ commits: 2
 module: lib/noise.js
 layer: 1
 layer_name: 编排层
-tour_step: 15
+tour_step: 0
 ---
 
 # lib/noise.js
 
-> 编排层 · 路线第 15 步 · 扇入 2 / 扇出 1
+> 编排层 · 不在路线里 · 扇入 2 / 扇出 1
 
 ## 01 一句话
 
@@ -31,15 +31,14 @@ lib/noise.js 给每条原子打噪音标签：why 剥掉 trailer 和生成器样
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：2 · 扇入 / 扇出：2 / 1
-- 路线：第 15 步（编排层 · 扇入 2 · 第 3 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/fold.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/doctor.js` · `lib/evidence.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/doctor.js` · `lib/evidence.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
@@ -61,3 +60,7 @@ lib/noise.js 给每条原子打噪音标签：why 剥掉 trailer 和生成器样
 - **feat(confirm,evidence,cli,doctor): ① 期 S3+S4 —— 确认闭环 + 证据账本** — S3（42/42）：lib/confirm.js（确认记录 kind:confirmation、有效状态派生、findAtom/confirmAtom/ (c8aadfd, 2026-09-09)
 - **feat(journal,noise,doctor): ① 期 S1+S2 —— schema 接线生效 + 噪音分类器** — S1（74/74）：所有原子写入经 lib/atom.js 的 normalizeAtom 校验后落盘（lib/journal.js 统一入口）， (28def1e, 2026-09-09)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `README` —— 仓库根目录的项目说明文档，介绍这是什么、怎么用

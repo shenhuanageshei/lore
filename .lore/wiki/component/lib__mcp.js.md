@@ -31,15 +31,15 @@ lib/mcp.js 用 node:readline 逐行读 stdin，每行当一条 JSON-RPC 2.0 消�
 
 ## 04 它在全局里的位置
 
-- 层：入口层（第 1 层）
+- 层：入口层（依赖深度第 1 层）
 - 深度：0 · 扇入 / 扇出：0 / 3
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/ask.js` · `lib/graph.js` · `lib/section.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `fs` · `path` · `readline` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/cli.js` · `lib/coldreader.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/hook.js` · `lib/lorehook.js` · `lib/portal.js` | 都属于「入口层」 |
+| 谁用它 | 无 | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `fs` · `path` · `readline` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -66,3 +66,7 @@ lib/mcp.js 用 node:readline 逐行读 stdin，每行当一条 JSON-RPC 2.0 消�
 - **feat(mcp): trigger-word descriptions, lore_page view=agent/section, lore_ask section slices** (eb00d0f, 2026-06-11)
 - **feat(mcp): zero-dep stdio MCP server — lore_ask/page/neighbors** (d3c3f90, 2026-06-07)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文

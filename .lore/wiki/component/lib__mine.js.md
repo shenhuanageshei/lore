@@ -31,15 +31,15 @@ mine.js 是编排层的挖掘器：mine() 先读 journal 已有 id 当去重底�
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：1 / 3
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/config.js` · `lib/fold.js` · `lib/journal.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `crypto` · `fs` · `lib/hook.js` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/hook.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `crypto` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -79,3 +79,9 @@ mine.js 是编排层的挖掘器：mine() 先读 journal 已有 id 当去重底�
 - **feat(mine): parseGitLog (RS/US-delimited git log → raw commits)** (868581b, 2026-06-02)
 - **feat(mine): pathComponent maps file path to component (longest code_root)** (4bab629, 2026-06-02)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AGENTS` —— 仓库根部的 AGENTS.md，供编码 agent 常驻读取的项目说明文件
+- `AtomRejected` —— journal 写入前校验失败抛出的错：原子不合规则一个字节都不落盘。
+- `Authored` —— git 提交里的共同作者署名行（如 Co-Authored-By），只是签名不是原因，lore 会剥掉。

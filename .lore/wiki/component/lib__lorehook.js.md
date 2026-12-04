@@ -31,15 +31,15 @@ lib/lorehook.js 是 agent 的 UserPromptSubmit 钩子：harness 每轮把 prompt
 
 ## 04 它在全局里的位置
 
-- 层：入口层（第 1 层）
+- 层：入口层（依赖深度第 1 层）
 - 深度：0 · 扇入 / 扇出：0 / 1
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/ask.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `fs` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/cli.js` · `lib/coldreader.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/hook.js` · `lib/mcp.js` · `lib/portal.js` | 都属于「入口层」 |
+| 谁用它 | 无 | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 

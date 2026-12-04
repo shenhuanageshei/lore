@@ -8,12 +8,12 @@ commits: 0
 module: lib/map.js
 layer: 1
 layer_name: 编排层
-tour_step: 8
+tour_step: 12
 ---
 
 # lib/map.js
 
-> 编排层 · 路线第 8 步 · 扇入 2 / 扇出 2
+> 编排层 · 路线第 12 步 · 扇入 2 / 扇出 2
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ lib/map.js 是编排层中枢：先用内置抽取器（零 AI、零依赖）读
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 2
-- 路线：第 8 步（编排层 · 扇入 2 · 第 2 层）
+- 路线：第 12 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/config.js` · `lib/source.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `lib/cli.js` · `lib/sync.js` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/cli.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -63,3 +63,8 @@ lib/map.js 是编排层中枢：先用内置抽取器（零 AI、零依赖）读
 <!-- LORE_JOURNAL:START -->
 暂无 journal 原子（跑 /lore:mine 补全）。
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文
+- `Python` —— 一门编程语言，lore 用它兜底静态服务并解析 Python 代码

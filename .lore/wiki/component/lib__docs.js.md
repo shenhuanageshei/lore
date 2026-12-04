@@ -31,15 +31,15 @@ lib/docs.js 是零依赖的文档轴提取器：把 docs/ 下的 md 文件、CHA
 
 ## 04 它在全局里的位置
 
-- 层：入口层（第 1 层）
+- 层：入口层（依赖深度第 1 层）
 - 深度：0 · 扇入 / 扇出：0 / 2
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/init.js` · `lib/manifest.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `fs` · `path` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/cli.js` · `lib/coldreader.js` · `lib/fingerprint.js` · `lib/hook.js` · `lib/lorehook.js` · `lib/mcp.js` · `lib/portal.js` | 都属于「入口层」 |
+| 谁用它 | 无 | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -74,3 +74,9 @@ lib/docs.js 是零依赖的文档轴提取器：把 docs/ 下的 md 文件、CHA
 - **feat(docs): changelogExtractor (versions → one folded spec)** (b1c1ea6, 2026-06-05)
 - **feat(docs): docsExtractor (docs/**/*.md → page specs)** (65d6ab6, 2026-06-05)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `LLM` —— 大语言模型，lore 靠它读源码并重写 wiki 页面
+- `README` —— 仓库根目录的项目说明文档，介绍这是什么、怎么用
+- `ROADMAP` —— 项目规划文档，列出接下来要做的功能和进度

@@ -6,14 +6,14 @@ code_sha: b52fbe1
 atoms: 0
 commits: 0
 module: lib/terms.js
-layer: 2
-layer_name: 基础层
+layer: 1
+layer_name: 编排层
 tour_step: 0
 ---
 
 # lib/terms.js
 
-> 基础层 · 不在路线里 · 扇入 1 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 0
 
 ## 01 一句话
 
@@ -31,15 +31,14 @@ tour_step: 0
 
 ## 04 它在全局里的位置
 
-- 层：基础层（第 3 层）
-- 深度：3 · 扇入 / 扇出：1 / 0
+- 层：编排层（依赖深度第 2 层）
+- 深度：2 · 扇入 / 扇出：1 / 0
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/glossary.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/home.js` · `lib/resident.js` | 都属于「基础层」 |
+| 谁用它 | `lib/glossary.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
@@ -61,3 +60,7 @@ tour_step: 0
 <!-- LORE_JOURNAL:START -->
 暂无 journal 原子（跑 /lore:mine 补全）。
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文

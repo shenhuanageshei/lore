@@ -105,7 +105,8 @@
   "modules": [
     { "id": "lib/hook.js", "sources": ["lib/hook.js"], "extracted": true, "language": "js",
       "layer": 0, "layerName": "入口层",
-      "depth": 0, "fanIn": 1, "fanOut": 2, "upstream": ["git"], "downstream": ["lib/journal.js", "lib/atom.js"],
+      "depth": 0, "fanIn": 1, "fanOut": 2, "upstream": ["lib/cli.js"], "downstream": ["lib/journal.js", "lib/atom.js"],
+      "external": ["git"],
       "entryScore": 5, "reasons": ["文件名命中入口词", "根级", "扇出前 10%"] }
   ],
   "edges": [ { "from": "lib/hook.js", "to": "lib/journal.js", "kind": "import", "evidence": ["captureHead @ lib/hook.js"] } ],
@@ -117,7 +118,7 @@
 
 - `evidence` 只到"文件 + 符号"，**不写行号**（2026-10-19 定案：全库带行号的锚点实测 100% 漂移）。
 - `unresolved` 有多少列多少，不静默丢弃。
-- `downstream` = 本模块 import 的模块（读下去的方向，顺依赖读的下一步）；`upstream` = 依赖 / 触发本模块的模块（入边）；外部包只进 `upstream`，不计入扇入扇出（2026-12-04 P1 实施中写死口径）。
+- `downstream` = 本模块 import 的模块（读下去的方向，顺依赖读的下一步）；`upstream` = **依赖 / 触发本模块的模块**（入边）；**外部包单独放 `external`**，不计入扇入扇出，也**不算「谁用它」**（2026-12-05 冷读者实测纠正：把 `fs`/`path` 列成「谁用它」是方向错误）。
 - `generated.cache` 记录本次抽取的命中 / 未命中 / 缓存是否损坏；损坏时降级全量重算并把 `corrupt: true` 写出来，不崩、不假装命中。抽取器**版本升级**不算损坏（只是全量重算，`corrupt: false`），只有 JSON / 结构坏了才算。
 - `extracted` 表示该模块的源文件是否都被内置抽取器解析过（deep 多源模块 = 每个源都解析成功）；任一源解析不出（如 `.rb` / `.kt`）则 `false`，该模块只是文件级降级。它必须在产物里可见，不能和「解析成功但零 import」混为一谈。`language` 记模块语言，多语言模块为 `null`。
 

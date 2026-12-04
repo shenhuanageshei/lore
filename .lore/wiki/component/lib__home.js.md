@@ -31,15 +31,14 @@ tour_step: 0
 
 ## 04 它在全局里的位置
 
-- 层：基础层（第 3 层）
+- 层：基础层（依赖深度第 3 层）
 - 深度：3 · 扇入 / 扇出：1 / 0
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/sync.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/resident.js` · `lib/terms.js` | 都属于「基础层」 |
+| 谁用它 | `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
@@ -63,3 +62,8 @@ tour_step: 0
 - **fix(home): omit empty HOME sections instead of INDEX fallback** (88c0515, 2026-06-07)
 - **feat(sync): generate human home page** (19aa253, 2026-06-05)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文
+- `LLM` —— 大语言模型，lore 靠它读源码并重写 wiki 页面

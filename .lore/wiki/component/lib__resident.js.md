@@ -31,15 +31,15 @@ resident.js 是 lore 给宿主 agent 的常驻触发面：在 AGENTS.md 的 LORE
 
 ## 04 它在全局里的位置
 
-- 层：基础层（第 3 层）
+- 层：基础层（依赖深度第 3 层）
 - 深度：3 · 扇入 / 扇出：1 / 0
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `fs` · `lib/migrate.js` · `path` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/home.js` · `lib/terms.js` | 都属于「基础层」 |
+| 谁用它 | `lib/migrate.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -66,3 +66,7 @@ resident.js 是 lore 给宿主 agent 的常驻触发面：在 AGENTS.md 的 LORE
 - **feat(resident,mcp): fresh-clone guidance — wiki not in git, run /lore:sync first** (12644c3, 2026-06-11)
 - **feat(resident): CLAUDE.md marker-section install/refresh/remove + .mcp.json merge + residentStats** (0a77c03, 2026-06-11)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AGENTS` —— 仓库根部的 AGENTS.md，供编码 agent 常驻读取的项目说明文件

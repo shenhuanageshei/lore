@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { judgeColdRead, runColdReader } from '../lib/coldreader.js';
+import {
+  judgeColdRead, parseColdReadPageText, readColdReadHome, readColdReadPage, runColdReader,
+} from '../lib/coldreader.js';
 import { readGates } from '../lib/lint.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'lore-cold-')); }
@@ -93,7 +95,7 @@ test('runColdReader: 连续 2 次失败 → blocked:true；成功后清零并删
     assert.equal(second.blocked, true);
     const blockedGates = readGates(dir);
     assert.equal(blockedGates.pages['lib/a.js'].blocked, true);
-    assert.equal(blockedGates.pages['lib/a.js'].cold_reader, 'failed');
+    assert.equal(blockedGates.pages['lib/a.js'].cold_reader, 'blocked');   // 三态：pass / failed / blocked
 
     const good = fake({ recap: '它只负责记录。', confusing: [], analogyRisk: 'none' });
     const third = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: good, loreDir: dir });
@@ -101,7 +103,7 @@ test('runColdReader: 连续 2 次失败 → blocked:true；成功后清零并删
     assert.equal(third.failures, 0);
     assert.equal(third.blocked, false);
     const gates = readGates(dir);
-    assert.equal(gates.pages['lib/a.js'].cold_reader, 'passed');
+    assert.equal(gates.pages['lib/a.js'].cold_reader, 'pass');
     assert.equal(gates.pages['lib/a.js'].failures, 0);
     assert.equal(gates.pages['lib/a.js'].blocked, false);
     assert.deepEqual(gates.pages['lib/a.js'].warnings ?? {}, {});
@@ -157,4 +159,211 @@ test('runColdReader: 兼容四段后端的 rewriteSegments；坏输出明确抛�
       /cold reader/i,
     );
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- 冷读者接线：页面正文 / 首页切片的读取（CLI 只调用这里，不复制解析） ----------
+
+function pageMarkdown(id, { summary, metaphor, breaksAt, thirtySeconds, pitfalls = [] }) {
+  return [
+    '---',
+    'title: ' + id,
+    'summary: ' + summary,
+    'module: ' + id,
+    'layer_name: 入口层',
+    '---',
+    '',
+    '# ' + id,
+    '',
+    '## 01 一句话',
+    '',
+    summary,
+    '',
+    '## 02 可以把它想成',
+    '',
+    '**' + metaphor + '**',
+    '',
+    '这个比方在哪里不成立：' + breaksAt,
+    '',
+    '## 03 30 秒看懂',
+    '',
+    thirtySeconds,
+    '',
+    '## 04 它在全局里的位置',
+    '',
+    '- 层：入口层',
+    '',
+    '## 05 入口与约定',
+    '',
+    '- 源文件：`' + id + '`',
+    '',
+    '## 06 坑与边界',
+    '',
+    ...pitfalls.map(p => '- ' + p),
+    '',
+    '## 07 决策史',
+    '',
+    '<!-- LORE_JOURNAL:START -->',
+    '- 决策一条',
+    '<!-- LORE_JOURNAL:END -->',
+    '',
+    '## 08 本页用到的词',
+    '',
+    '- `原子` —— 一条最小的记录',
+    '',
+  ].join('\n');
+}
+
+function coldWikiDir() {
+  const dir = tmp();
+  mkdirSync(join(dir, 'wiki', 'component'), { recursive: true });
+  return dir;
+}
+
+test('parseColdReadPageText: frontmatter.summary + 02 的比喻 / 失效点 + 03 正文 + 06 的坑清单', () => {
+  const page = parseColdReadPageText(pageMarkdown('lib/a.js', {
+    summary: '记录最小事实',
+    metaphor: '像公司前台',
+    breaksAt: '前台不会替你干活',
+    thirtySeconds: '它只负责把最小事实记下来。',
+    pitfalls: ['布尔开关必须单列：parseArgs @ lib/a.js'],
+  }), 'lib/a.js');
+  assert.equal(page.id, 'lib/a.js');
+  assert.equal(page.summary, '记录最小事实');
+  assert.equal(page.analogy.metaphor, '像公司前台');
+  assert.equal(page.analogy.breaksAt, '前台不会替你干活');
+  assert.equal(page.thirtySeconds, '它只负责把最小事实记下来。');
+  assert.deepEqual(page.pitfalls, ['布尔开关必须单列：parseArgs @ lib/a.js']);
+});
+
+test('readColdReadPage: --page 读该页 8 节正文（模块 id 与页面路径都能解析）', () => {
+  const dir = coldWikiDir();
+  try {
+    writeFileSync(join(dir, 'wiki', 'component', 'lib__a.js.md'), pageMarkdown('lib/a.js', {
+      summary: '记录最小事实', metaphor: '像前台', breaksAt: '前台不会替你干活', thirtySeconds: '只记录。',
+    }));
+    const byId = readColdReadPage({ loreDir: dir, pageId: 'lib/a.js' });
+    assert.equal(byId.rel, 'component/lib__a.js.md');
+    assert.equal(byId.page.id, 'lib/a.js');
+    assert.equal(byId.page.summary, '记录最小事实');
+    const byPath = readColdReadPage({ loreDir: dir, pageId: 'component/lib__a.js.md' });
+    assert.equal(byPath.page.id, 'lib/a.js');       // frontmatter.module 是页面身份
+    assert.throws(() => readColdReadPage({ loreDir: dir, pageId: 'lib/nope.js' }), /not found under/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('readColdReadHome: HOME.md 的标题/一句话 + map.json 路线前 N 步摘要 → 首页切片', () => {
+  const dir = coldWikiDir();
+  try {
+    writeFileSync(join(dir, 'wiki', 'HOME.md'),
+      '---\ntitle: Home\nsummary: 从地图读起\n---\n\n# Home\n\n## 路线\n\n1. [[lib/a.js]]\n'
+      + '\n## 三层模块\n\n### 入口层（1）\n\n- [[lib/a.js]]\n\n### 编排层（2）\n\n- [[lib/b.js]]\n\n### 基础层（1）\n\n- [[lib/d.js]]\n');
+    for (const [id, summary] of [['lib/a.js', '一句话A'], ['lib/b.js', '一句话B'], ['lib/c.js', '一句话C'], ['lib/d.js', '一句话D']]) {
+      writeFileSync(join(dir, 'wiki', 'component', id.replace('/', '__') + '.md'), pageMarkdown(id, {
+        summary, metaphor: '像' + id, breaksAt: '不成立处', thirtySeconds: '只记录。',
+      }));
+    }
+    const map = {
+      modules: ['lib/a.js', 'lib/b.js', 'lib/c.js', 'lib/d.js'].map(id => ({ id, sources: [id], layerName: '入口层' })),
+      edges: [{ from: 'lib/a.js', to: 'lib/b.js' }],
+      tour: [
+        { step: 1, module: 'lib/a.js', why: '入口层 · 扇入 0' },
+        { step: 2, module: 'lib/b.js', why: '编排层 · 扇入 2' },
+        { step: 3, module: 'lib/c.js', why: '编排层 · 扇入 1' },
+        { step: 4, module: 'lib/d.js', why: '基础层 · 扇入 0' },
+      ],
+      unresolved: [],
+    };
+    const home = readColdReadHome({ loreDir: dir, map, max: 3 });
+    assert.equal(home.page.id, 'HOME');
+    assert.equal(home.page.title, 'Home');
+    assert.equal(home.page.summary, '从地图读起');
+    assert.deepEqual(home.allowedPageIds, ['HOME', 'lib/a.js', 'lib/b.js', 'lib/c.js']);
+    assert.match(home.prompt, /## 读者能看到的首页/);
+    assert.match(home.prompt, /- 一句话：从地图读起/);
+    assert.match(home.prompt, /1\. lib\/a\.js.*一句话A/);
+    assert.match(home.prompt, /3\. lib\/c\.js/);
+    assert.doesNotMatch(home.prompt, /lib\/d\.js/);          // 只取路线前 N 步
+    assert.match(home.prompt, /统计：模块 4 · 依赖边 1/);
+    assert.match(home.prompt, /- 三层模块：入口层 1 · 编排层 2 · 基础层 1/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('judgeColdRead: allowedPageIds 合并词表 + checkAnalogy=false 跳过类比规则（首页口径）', () => {
+  // 首页 + 前 N 步各页的术语都算「本页术语表」：原子（lib/a.js）在表内，账本（lib/b.js）不在
+  const outside = judgeColdRead({
+    recap: '原子是账本里的记录。', confusing: [], analogyRisk: 'none',
+  }, { page: { id: 'HOME' }, glossary: GLOSSARY, allowedPageIds: ['HOME', 'lib/a.js'], checkAnalogy: false });
+  assert.equal(outside.ok, false);
+  assert.ok(outside.reasons.some(r => /账本/.test(r)), outside.reasons.join('；'));
+
+  // 词都在白名单里 + 首页没有类比段（checkAnalogy=false）→ 通过，即使 analogyRisk 非 none
+  const homeOk = judgeColdRead({
+    recap: '原子就是一条最小的记录。', confusing: [], analogyRisk: '会让人以为能自动备份',
+  }, { page: { id: 'HOME' }, glossary: GLOSSARY, allowedPageIds: ['HOME', 'lib/a.js'], checkAnalogy: false });
+  assert.equal(homeOk.ok, true, homeOk.reasons.join('；'));
+
+  // 默认 checkAnalogy=true 时，无类比段的页遇到非 none 的风险仍按既有规则判红
+  const strict = judgeColdRead({
+    recap: '原子就是一条最小的记录。', confusing: [], analogyRisk: '会让人以为能自动备份',
+  }, { page: { id: 'HOME' }, glossary: GLOSSARY, allowedPageIds: ['HOME', 'lib/a.js'] });
+  assert.equal(strict.ok, false);
+  assert.ok(strict.reasons.some(r => /breaksAt/.test(r)));
+});
+test('runColdReader: schema / 解析类失败 → 带上次错误重试一次（attempts=2，如实回报）', async () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, '.state'), { recursive: true });
+    let call = 0;
+    const prompts = [];
+    const backend = {
+      name: 'flaky-cold-reader',
+      async coldRead({ prompt }) {
+        call++;
+        prompts.push(prompt);
+        if (call === 1) throw new Error('mcode exec failed: Structured output did not match --output-schema: data/recap must NOT have more than 100 characters');
+        return { text: JSON.stringify({ recap: '它只负责记录。', confusing: [], analogyRisk: 'none' }) };
+      },
+    };
+    const r = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend, loreDir: dir });
+    assert.equal(call, 2);
+    assert.equal(r.attempts, 2);
+    assert.equal(r.passed, true);
+    assert.match(prompts[1], /上一次的问题/);
+    assert.match(prompts[1], /不能超过 100/);
+    assert.equal(readGates(dir).pages['lib/a.js'].cold_reader, 'pass');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runColdReader: 非 schema 类失败（后端不可用）不重试', async () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, '.state'), { recursive: true });
+    let call = 0;
+    const backend = { name: 'down', async coldRead() { call++; throw new Error('mcode exec failed: spawn ENOENT'); } };
+    await assert.rejects(runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend, loreDir: dir }), /ENOENT/);
+    assert.equal(call, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test('judgeColdRead: 与术语闸同口径——代码符号 / 有自己页面的模块名不算行话', () => {
+  const glossary = {
+    version: 1,
+    terms: [
+      { term: 'journal', plain: '记录', appearsIn: ['lib/x.js'], source: 'symbol', sourceHash: 'h1', metaphor: null },
+      { term: 'writeSync', plain: '写盘', appearsIn: ['lib/x.js'], source: 'symbol', sourceHash: 'h2', metaphor: null },
+      { term: 'LLM', plain: '大模型', appearsIn: ['lib/x.js'], source: 'symbol', sourceHash: 'h3', metaphor: null },
+    ],
+  };
+  const map = { modules: [{ id: 'lib/journal.js' }, { id: 'lib/x.js' }] };
+  const page = { id: 'lib/a.js' };
+  const judged = judgeColdRead({
+    recap: 'journal 用 writeSync 记账，LLM 负责写页。', confusing: [], analogyRisk: 'none',
+  }, { page, glossary, map });
+  // journal = 有自己页面的模块名；writeSync = 代码符号 → 不报；LLM = 真行话且不在本页 → 报
+  assert.deepEqual(judged.outside, ['LLM']);
+  assert.ok(judged.reasons.some(r => /LLM/.test(r)));
+  // 不给 map 时保持旧口径（模块名也照报），调用方不传 map 不会静默改变判定
+  const legacy = judgeColdRead({
+    recap: 'journal 用 writeSync 记账。', confusing: [], analogyRisk: 'none',
+  }, { page, glossary });
+  assert.ok(legacy.outside.includes('journal'));
 });

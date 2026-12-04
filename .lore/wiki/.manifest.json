@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-04T18:51:08.377Z",
-  "current_code_sha": "b52fbe1",
+  "generated": "2026-12-04T19:26:31.316Z",
+  "current_code_sha": "c628328",
   "axes": [
     {
       "id": "HOME",
@@ -14,7 +14,7 @@
           "last_updated": "2026-12-04",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "b52fbe1",
+          "code_sha": "c628328",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -44,24 +44,24 @@
               "kind": "md"
             },
             {
-              "heading": "入口层（8）",
+              "heading": "入口层（7）",
               "number": null,
-              "title": "入口层（8）",
+              "title": "入口层（7）",
               "line": 33,
               "kind": "md"
             },
             {
-              "heading": "编排层（32）",
+              "heading": "编排层（34）",
               "number": null,
-              "title": "编排层（32）",
-              "line": 44,
+              "title": "编排层（34）",
+              "line": 43,
               "kind": "md"
             },
             {
-              "heading": "基础层（3）",
+              "heading": "基础层（2）",
               "number": null,
-              "title": "基础层（3）",
-              "line": 79,
+              "title": "基础层（2）",
+              "line": 80,
               "kind": "md"
             },
             {
@@ -74,7 +74,37 @@
           ],
           "layer": null,
           "tour_step": null,
-          "gates": null,
+          "gates": {
+            "cold_reader": "blocked",
+            "failures": 2,
+            "blocked": true,
+            "reason": "confusing 非空：入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代；三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清；「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错；统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明；「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐；cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代；模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）",
+            "confusing": [
+              "入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代",
+              "三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清",
+              "「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错",
+              "统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明",
+              "「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐",
+              "cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代",
+              "模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）"
+            ],
+            "cold_reader_reasons": [
+              "confusing 非空：入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代；三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清；「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错；统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明；「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐；cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代；模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）"
+            ],
+            "at": "2026-12-04T19:18:45.609Z",
+            "warnings": {
+              "cold-reader:HOME:cold-reader": {
+                "gate": "cold-reader",
+                "key": "cold-reader",
+                "message": "confusing 非空：入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代；三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清；「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错；统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明；「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐；cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代；模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T19:18:45.609Z",
+                "failures": 2
+              }
+            }
+          },
           "writer": null
         }
       ]
@@ -91,7 +121,7 @@
           "last_updated": "2026-12-04",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "b52fbe1",
+          "code_sha": "c628328",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -250,28 +280,28 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 45,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 52,
+              "line": 51,
               "kind": "md"
             }
           ],
@@ -334,28 +364,28 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 43,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 52,
+              "line": 51,
               "kind": "md"
             }
           ],
@@ -445,7 +475,7 @@
           ],
           "module": "lib/backend.js",
           "layer": 1,
-          "tour_step": 0,
+          "tour_step": 5,
           "gates": {},
           "writer": {
             "backend": "mcode",
@@ -461,7 +491,7 @@
           "summary": "lore 的统一 CLI 入口：只做参数解析和分发，业务都在别的模块",
           "last_updated": "2026-12-04",
           "path": "component/lib__cli.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 11,
@@ -524,15 +554,29 @@
           "layer": 0,
           "tour_step": 1,
           "gates": {
+            "cold_reader": "blocked",
+            "failures": 2,
+            "blocked": true,
+            "reason": "confusing 非空：「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了；summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外；「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚",
+            "confusing": [
+              "「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了",
+              "summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外",
+              "「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚"
+            ],
+            "cold_reader_reasons": [
+              "confusing 非空：「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了；summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外；「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚"
+            ],
+            "at": "2026-12-04T19:19:12.454Z",
             "warnings": {
-              "structure:lib/cli.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__cli.js.md）——运行 finalize 组装",
+              "cold-reader:lib/cli.js:cold-reader": {
+                "gate": "cold-reader",
+                "key": "cold-reader",
+                "message": "confusing 非空：「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了；summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外；「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚",
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
+                "at": "2026-12-04T19:19:12.454Z",
+                "failures": 2
               }
             }
           },
@@ -618,7 +662,7 @@
           ],
           "module": "lib/coldreader.js",
           "layer": 0,
-          "tour_step": 0,
+          "tour_step": 13,
           "gates": {},
           "writer": {
             "backend": "mcode",
@@ -675,21 +719,28 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 43,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 59,
               "kind": "md"
             }
           ],
@@ -752,21 +803,21 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 44,
               "kind": "md"
             }
           ],
@@ -845,6 +896,13 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 53,
+              "kind": "md"
             }
           ],
           "module": "lib/cost.js",
@@ -921,6 +979,13 @@
               "number": "07",
               "title": "决策史",
               "line": 46,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 65,
               "kind": "md"
             }
           ],
@@ -999,24 +1064,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 60,
+              "kind": "md"
             }
           ],
           "module": "lib/doctor.js",
           "layer": 1,
           "tour_step": 6,
-          "gates": {
-            "warnings": {
-              "structure:lib/doctor.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__doctor.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1093,19 +1153,7 @@
           "module": "lib/evidence.js",
           "layer": 1,
           "tour_step": 9,
-          "gates": {
-            "warnings": {
-              "structure:lib/evidence.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__evidence.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1177,24 +1225,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 51,
+              "kind": "md"
             }
           ],
           "module": "lib/fingerprint.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/fingerprint.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__fingerprint.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1250,40 +1293,35 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 45,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 54,
               "kind": "md"
             }
           ],
           "module": "lib/fold.js",
           "layer": 1,
           "tour_step": 12,
-          "gates": {
-            "warnings": {
-              "structure:lib/fold.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__fold.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1298,7 +1336,7 @@
           "summary": "术语表编排层：候选采集、人话生成与幂等落盘",
           "last_updated": "2026-12-04",
           "path": "component/lib__glossary.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 0,
@@ -1359,20 +1397,8 @@
           ],
           "module": "lib/glossary.js",
           "layer": 1,
-          "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/glossary.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__glossary.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "tour_step": 8,
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1428,40 +1454,28 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 43,
               "kind": "md"
             }
           ],
           "module": "lib/graph.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/graph.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__graph.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1517,40 +1531,35 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 45,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 53,
               "kind": "md"
             }
           ],
           "module": "lib/home.js",
           "layer": 2,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/home.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__home.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1622,24 +1631,19 @@
               "title": "决策史",
               "line": 44,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 59,
+              "kind": "md"
             }
           ],
           "module": "lib/hook.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/hook.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__hook.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1716,19 +1720,7 @@
           "module": "lib/human.js",
           "layer": 1,
           "tour_step": 7,
-          "gates": {
-            "warnings": {
-              "structure:lib/human.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__human.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1800,24 +1792,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 83,
+              "kind": "md"
             }
           ],
           "module": "lib/init.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/init.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__init.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1889,24 +1876,19 @@
               "title": "决策史",
               "line": 44,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 55,
+              "kind": "md"
             }
           ],
           "module": "lib/journal.js",
           "layer": 1,
           "tour_step": 2,
-          "gates": {
-            "warnings": {
-              "structure:lib/journal.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__journal.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -1921,7 +1903,7 @@
           "summary": "五道确定性闸加处置记录，给 lore 页面判红",
           "last_updated": "2026-12-04",
           "path": "component/lib__lint.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 15,
@@ -1978,24 +1960,19 @@
               "title": "决策史",
               "line": 47,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 67,
+              "kind": "md"
             }
           ],
           "module": "lib/lint.js",
           "layer": 1,
-          "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/lint.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__lint.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "tour_step": 9,
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2072,19 +2049,7 @@
           "module": "lib/lorehook.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/lorehook.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__lorehook.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2156,24 +2121,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 77,
+              "kind": "md"
             }
           ],
           "module": "lib/manifest.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/manifest.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__manifest.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2245,24 +2205,19 @@
               "title": "决策史",
               "line": 48,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 54,
+              "kind": "md"
             }
           ],
           "module": "lib/map.js",
           "layer": 1,
           "tour_step": 8,
-          "gates": {
-            "warnings": {
-              "structure:lib/map.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__map.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2334,24 +2289,19 @@
               "title": "决策史",
               "line": 47,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 57,
+              "kind": "md"
             }
           ],
           "module": "lib/mcp.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/mcp.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__mcp.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2423,24 +2373,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 65,
+              "kind": "md"
             }
           ],
           "module": "lib/migrate.js",
           "layer": 1,
           "tour_step": 14,
-          "gates": {
-            "warnings": {
-              "structure:lib/migrate.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__migrate.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2512,24 +2457,19 @@
               "title": "决策史",
               "line": 48,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 70,
+              "kind": "md"
             }
           ],
           "module": "lib/mine.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/mine.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__mine.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2585,40 +2525,35 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 44,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 51,
               "kind": "md"
             }
           ],
           "module": "lib/noise.js",
           "layer": 1,
           "tour_step": 15,
-          "gates": {
-            "warnings": {
-              "structure:lib/noise.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__noise.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2695,19 +2630,7 @@
           "module": "lib/note.js",
           "layer": 1,
           "tour_step": 10,
-          "gates": {
-            "warnings": {
-              "structure:lib/note.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__note.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2779,24 +2702,19 @@
               "title": "决策史",
               "line": 44,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 54,
+              "kind": "md"
             }
           ],
           "module": "lib/portal.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/portal.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__portal.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2873,19 +2791,7 @@
           "module": "lib/registry.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/registry.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__registry.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -2957,24 +2863,19 @@
               "title": "决策史",
               "line": 43,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 50,
+              "kind": "md"
             }
           ],
           "module": "lib/repos.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/repos.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__repos.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3046,24 +2947,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 57,
+              "kind": "md"
             }
           ],
           "module": "lib/resident.js",
           "layer": 2,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/resident.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__resident.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3135,24 +3031,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 74,
+              "kind": "md"
             }
           ],
           "module": "lib/runner.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/runner.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__runner.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3208,40 +3099,35 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 45,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 52,
               "kind": "md"
             }
           ],
           "module": "lib/section.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/section.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__section.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3313,24 +3199,19 @@
               "title": "决策史",
               "line": 44,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 67,
+              "kind": "md"
             }
           ],
           "module": "lib/serve.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/serve.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__serve.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3407,19 +3288,7 @@
           "module": "lib/source.js",
           "layer": 1,
           "tour_step": 13,
-          "gates": {
-            "warnings": {
-              "structure:lib/source.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__source.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3491,24 +3360,19 @@
               "title": "决策史",
               "line": 46,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 103,
+              "kind": "md"
             }
           ],
           "module": "lib/sync.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/sync.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__sync.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3580,24 +3444,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 63,
+              "kind": "md"
             }
           ],
           "module": "lib/syncstate.js",
           "layer": 1,
           "tour_step": 4,
-          "gates": {
-            "warnings": {
-              "structure:lib/syncstate.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__syncstate.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3653,40 +3512,35 @@
               "heading": "05 入口与约定",
               "number": "05",
               "title": "入口与约定",
-              "line": 31,
+              "line": 30,
               "kind": "md"
             },
             {
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 36,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 45,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 51,
               "kind": "md"
             }
           ],
           "module": "lib/terms.js",
           "layer": 2,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/terms.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__terms.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3762,20 +3616,8 @@
           ],
           "module": "lib/write.js",
           "layer": 1,
-          "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/write.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__write.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "tour_step": 3,
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3847,24 +3689,19 @@
               "title": "决策史",
               "line": 45,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 83,
+              "kind": "md"
             }
           ],
           "module": "server.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:server.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/server.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:28:43.275Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",

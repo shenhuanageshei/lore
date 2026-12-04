@@ -299,8 +299,7 @@ html[data-theme="dark"] th{background:var(--card-2);color:var(--ink);border-bott
 .band[data-layer="0"] .band-h b{color:var(--l0)}
 .band[data-layer="1"] .band-h b{color:var(--l1)}
 .band[data-layer="2"] .band-h b{color:var(--l2)}
-.band-h span{font-size:12.5px;color:var(--muted)}
-.band-h .bm{margin-left:auto;font:500 11.5px var(--font-mono);color:var(--dim)}
+.band-h span{font-size:12.5px;color:var(--muted);min-width:0}
 .nodes{display:flex;flex-wrap:wrap;gap:12px}
 .node{position:relative;text-align:left;width:238px;background:var(--card-2);border:1px solid var(--line);border-left:3px solid var(--l0);border-radius:var(--r-sm);padding:10px 12px 11px;cursor:pointer;transition:.15s;color:var(--ink)}
 .band[data-layer="1"] .node{border-left-color:var(--l1)}
@@ -310,6 +309,12 @@ html[data-theme="dark"] th{background:var(--card-2);color:var(--ink);border-bott
 .node .n-top{display:flex;justify-content:space-between;font:600 9.5px var(--font-mono);letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
 .node b{display:block;font:600 12.5px var(--font-mono);margin:3px 0 2px;word-break:break-all}
 .node .n-sum{display:block;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.node .n-go{display:inline-block;margin-top:7px;font:600 11px var(--font-mono);letter-spacing:.02em;color:var(--accent)}
+.node .n-go:hover{text-decoration:underline}
+.node .n-go.nopage{color:var(--dim);cursor:default}
+.mapwrap .map-glossary,.mapwrap .map-naming{position:relative;z-index:1;margin:0 0 6px}
+.mapwrap .map-naming{margin-bottom:12px}
+.tour-note{margin:0 0 12px}
 .node.sel{border-color:var(--accent);box-shadow:var(--glow)}
 .node.dim{opacity:.28}
 .node.hit{outline:2px solid var(--warn);outline-offset:2px}
@@ -537,8 +542,9 @@ function renderHome(scrollTarget) {
   }
   html += '<section class="sec" id="home-map"><div class="sec-h"><span class="sec-n">01</span><h2>这个仓库由哪几块组成</h2>'
     + '<span class="src prog">程序算的</span></div>'
-    + '<p class="note">每个方框是一块代码，连线表示「谁用谁」。颜色 = 所在的层，层的意思是「离用户的命令有多远」。'
-    + '<b>点一个方框</b>，只看它用谁、谁用它；在顶部搜索框里打字，会直接高亮匹配的模块。</p>'
+    + '<p class="note">每个方框是一块代码，连线表示「谁用谁」。颜色 = 依赖深度：最上面是入口层（发起命令、对外接口），'
+    + '往下一层是编排层（业务流程），最下面是基础层（可复用的底座）。'
+    + '<b>点一个方框</b>，只看它用谁、谁用它；卡片上的「看这一页」直接跳到对应页面。</p>'
     + renderHomeMap(HOME_MODEL) + '</section>';
   html += '<section class="sec" id="home-tour"><div class="sec-h"><span class="sec-n">02</span><h2>从哪读起</h2>'
     + '<span class="src prog">程序算的</span></div>' + renderTourList(HOME_MODEL, MANIFEST) + '</section>';
@@ -1022,6 +1028,13 @@ function wireMap() {
   };
   nodes.forEach(function (n) {
     n.onclick = function (e) { e.stopPropagation(); select(n.classList.contains('sel') ? null : n.dataset.id); };
+    // 卡片是 div（里面要放「看这一页」链接），键盘操作按 button 的习惯补上。
+    n.onkeydown = function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      select(n.classList.contains('sel') ? null : n.dataset.id);
+    };
   });
   mw.addEventListener('click', function () { select(null); });
   drawMapEdges();

@@ -8,12 +8,12 @@ commits: 11
 module: lib/config.js
 layer: 1
 layer_name: 编排层
-tour_step: 11
+tour_step: 0
 ---
 
 # lib/config.js
 
-> 编排层 · 路线第 11 步 · 扇入 7 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 7 / 扇出 0
 
 ## 01 一句话
 
@@ -31,15 +31,14 @@ config.js 是 .lore/config.yml 的唯一解读器：把 YAML 文本切成对象�
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：7 / 0
-- 路线：第 11 步（编排层 · 扇入 7 · 第 2 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/hook.js` · `lib/init.js` · `lib/lint.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/write.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/hook.js` · `lib/init.js` · `lib/lint.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/write.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
@@ -69,3 +68,11 @@ config.js 是 .lore/config.yml 的唯一解读器：把 YAML 文本切成对象�
 - **feat(config): parseConfigThemes (theme id + match keywords)** (9f9ad5a, 2026-06-03)
 - **refactor: extract parseConfigCodeRoots into lib/config.js (shared by sync + mine)** (f6bd6a2, 2026-06-01)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AGENTS` —— 仓库根部的 AGENTS.md，供编码 agent 常驻读取的项目说明文件
+- `Bash` —— 命令行 shell 解释器；本仓库已去掉对它的依赖，改用纯 Node + git 执行命令。
+- `CRLF` —— Windows 的行尾（回车+换行），算指纹前统一成纯换行，避免同内容算两份。
+- `YAML` —— 一种靠缩进表示层级的配置文件写法，lore 用它写 .lore/config.yml。
+- `sources` —— 声明某个页面或模块由哪些源文件构成的清单，配置和 map.json 里都有。

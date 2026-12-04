@@ -31,15 +31,15 @@ lib/sync.js 是同步管线的三段编排。planSync 只看地图、门禁和 g
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：2 · 扇入 / 扇出：1 / 12
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/assemble.js` · `lib/backend.js` · `lib/cost.js` · `lib/fold.js` · `lib/home.js` · `lib/journal.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/source.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `lib/runner.js` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/runner.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -112,3 +112,12 @@ lib/sync.js 是同步管线的三段编排。planSync 只看地图、门禁和 g
 - **feat(sync): planSync builds component worklist from config** (1b3846a, 2026-06-01)
 - **feat(sync): parseConfigCodeRoots (zero-dep YAML subset)** (b877739, 2026-06-01)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文
+- `AXIS_ORDER` —— manifest 里的轴排序白名单，决定首页、索引、组件、文档各轴的展示先后。
+- `Authored` —— git 提交里的共同作者署名行（如 Co-Authored-By），只是签名不是原因，lore 会剥掉。
+- `Decision` —— 决策史小节（Decision history），记录当初为什么这么设计、后来改过什么。
+- `LLM` —— 大语言模型，lore 靠它读源码并重写 wiki 页面
+- `YAML` —— 一种靠缩进表示层级的配置文件写法，lore 用它写 .lore/config.yml。

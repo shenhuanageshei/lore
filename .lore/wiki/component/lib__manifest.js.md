@@ -13,7 +13,7 @@ tour_step: 0
 
 # lib/manifest.js
 
-> 编排层 · 不在路线里 · 扇入 6 / 扇出 1
+> 编排层 · 不在路线里 · 扇入 7 / 扇出 1
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ manifest.js 把 wiki 目录扫一遍，逐页读 .md 的 frontmatter，拼成一
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
-- 深度：1 · 扇入 / 扇出：6 / 1
+- 层：编排层（依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：7 / 1
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/assemble.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `lib/docs.js` · `lib/fingerprint.js` · `lib/glossary.js` · `lib/lint.js` · `lib/runner.js` · `lib/sync.js` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/coldreader.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/glossary.js` · `lib/lint.js` · `lib/runner.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -86,3 +86,11 @@ manifest.js 把 wiki 目录扫一遍，逐页读 .md 的 frontmatter，拼成一
 - **test(manifest): CRLF + NaN-guard regression tests for front-matter parser** (94ca472, 2026-05-31)
 - **feat(manifest): flat front-matter parser** (eace1c1, 2026-05-31)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AXIS_ORDER` —— manifest 里的轴排序白名单，决定首页、索引、组件、文档各轴的展示先后。
+- `Bash` —— 命令行 shell 解释器；本仓库已去掉对它的依赖，改用纯 Node + git 执行命令。
+- `CRLF` —— Windows 的行尾（回车+换行），算指纹前统一成纯换行，避免同内容算两份。
+- `HEAD` —— git 当前分支最新的那个提交，用来判断某页是否落后于代码。
+- `sources` —— 声明某个页面或模块由哪些源文件构成的清单，配置和 map.json 里都有。

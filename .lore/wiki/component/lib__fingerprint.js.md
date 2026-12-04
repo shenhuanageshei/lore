@@ -31,15 +31,15 @@ lib/fingerprint.js 只做一件事：算正文指纹。它先摘掉 frontmatter�
 
 ## 04 它在全局里的位置
 
-- 层：入口层（第 1 层）
+- 层：入口层（依赖深度第 1 层）
 - 深度：0 · 扇入 / 扇出：0 / 1
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/manifest.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `crypto` · `fs` · `path` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/cli.js` · `lib/coldreader.js` · `lib/docs.js` · `lib/hook.js` · `lib/lorehook.js` · `lib/mcp.js` · `lib/portal.js` | 都属于「入口层」 |
+| 谁用它 | 无 | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `crypto` · `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -60,3 +60,8 @@ lib/fingerprint.js 只做一件事：算正文指纹。它先摘掉 frontmatter�
 <!-- LORE_JOURNAL:START -->
 - **feat(fingerprint): per-page prose fingerprint store (.state/fingerprints.json)** (69765ac, 2026-06-08)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `CRLF` —— Windows 的行尾（回车+换行），算指纹前统一成纯换行，避免同内容算两份。
+- `Windows` —— 微软的桌面操作系统，本项目需特殊处理其 .cmd 启动方式

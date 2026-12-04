@@ -31,15 +31,15 @@ portal.js 管门户的生命周期，不管页面本身。start 时它把自己�
 
 ## 04 它在全局里的位置
 
-- 层：入口层（第 1 层）
+- 层：入口层（依赖深度第 1 层）
 - 深度：0 · 扇入 / 扇出：0 / 4
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/repos.js` · `lib/runner.js` · `lib/serve.js` · `server.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `net` · `os` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/cli.js` · `lib/coldreader.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/hook.js` · `lib/lorehook.js` · `lib/mcp.js` | 都属于「入口层」 |
+| 谁用它 | 无 | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `net` · `os` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -63,3 +63,8 @@ portal.js 管门户的生命周期，不管页面本身。start 时它把自己�
 - **feat(portal): route /api per repo + take over auto ticker — console fully operational behind portal** — v0.6 'portal read-only' flipped by user need: all local APIs extracted into (14ec7cc, 2026-06-11)
 - **feat(portal): portal lifecycle CLI (start/stop/list) on fixed port 7842** (e7de56d, 2026-06-07)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `APIs` —— 本机 HTTP 接口，形如 /api/config、/api/sync，供前端读写配置
+- `Windows` —— 微软的桌面操作系统，本项目需特殊处理其 .cmd 启动方式

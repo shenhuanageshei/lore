@@ -8,12 +8,12 @@ commits: 10
 module: lib/doctor.js
 layer: 1
 layer_name: 编排层
-tour_step: 6
+tour_step: 10
 ---
 
 # lib/doctor.js
 
-> 编排层 · 路线第 6 步 · 扇入 2 / 扇出 5
+> 编排层 · 路线第 10 步 · 扇入 2 / 扇出 6
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ lib/doctor.js 是 lore 的只读体检工具，位于编排层第 2 层。它把
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 5
-- 路线：第 6 步（编排层 · 扇入 2 · 第 2 层）
+- 层：编排层（依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：2 / 6
+- 路线：第 10 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/confirm.js` · `lib/fold.js` · `lib/journal.js` · `lib/migrate.js` · `lib/noise.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `lib/cli.js` · `path` · `server.js` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 它用谁 | `lib/backend.js` · `lib/confirm.js` · `lib/fold.js` · `lib/journal.js` · `lib/migrate.js` · `lib/noise.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 谁用它 | `lib/cli.js` · `server.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -69,3 +69,7 @@ lib/doctor.js 是 lore 的只读体检工具，位于编排层第 2 层。它把
 - **fix(doctor,lint,cli,shell): 审计修复轮 A —— D1 踩坑可见性 / D9 lint 规则 / D5 portal base / D8 bin / --root 校验** — D1：doctor 增按 kind 统计的踩坑数，与 refs.pitfall 两个口径分列（此前只数 refs.pitfall 恒 0， (aad8c01, 2026-09-09)
 - **feat(doctor,cost): ⓪ 期 S5+S6 —— 体检与捕获召回率 + 成本账本与预算闸** — S5 体检（lib/doctor.js + test/doctor.test.js，8/8）： (58b7958, 2026-09-09)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `Windows` —— 微软的桌面操作系统，本项目需特殊处理其 .cmd 启动方式

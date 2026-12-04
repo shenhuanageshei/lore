@@ -31,15 +31,15 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：1 / 10
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/runner.js` · `lib/serve.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `http` · `lib/portal.js` · `os` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 都属于「编排层」 |
+| 谁用它 | `lib/portal.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `http` · `os` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -92,3 +92,9 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 - **fix(server): handle ReadStream errors, strip trailing-slash root, harden traversal tests** (7d8bdee, 2026-05-31)
 - **feat(server): zero-dep static file server with traversal guard** (7946a27, 2026-05-31)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `APIs` —— 本机 HTTP 接口，形如 /api/config、/api/sync，供前端读写配置
+- `B1` —— 同步控制台第一期（B1 控制面）：提供 manual/notify 档位、控制 API 与壳控制台，零 LLM。
+- `ROADMAP` —— 项目规划文档，列出接下来要做的功能和进度

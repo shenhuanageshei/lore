@@ -8,12 +8,12 @@ commits: 4
 module: lib/fold.js
 layer: 1
 layer_name: 编排层
-tour_step: 12
+tour_step: 0
 ---
 
 # lib/fold.js
 
-> 编排层 · 路线第 12 步 · 扇入 7 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 7 / 扇出 0
 
 ## 01 一句话
 
@@ -31,15 +31,14 @@ foldAtoms 拿到一批决策史原子：传了 reachableShas，就用 git 可达
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
+- 层：编排层（依赖深度第 2 层）
 - 深度：2 · 扇入 / 扇出：7 / 0
-- 路线：第 12 步（编排层 · 扇入 7 · 第 3 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/confirm.js` · `lib/doctor.js` · `lib/lint.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/sync.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/confirm.js` · `lib/doctor.js` · `lib/lint.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
@@ -64,3 +63,7 @@ foldAtoms 拿到一批决策史原子：传了 reachableShas，就用 git 可达
 - **feat(fold): drop unreachable (amend/rebase orphan) commit atoms** (632d5b8, 2026-06-06)
 - **feat(fold): foldAtoms merge-by-id (why append, refs union, ts earliest)** (9f73a55, 2026-06-06)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `Authored` —— git 提交里的共同作者署名行（如 Co-Authored-By），只是签名不是原因，lore 会剥掉。

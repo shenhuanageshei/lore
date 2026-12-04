@@ -323,8 +323,9 @@ test('buildTour: 从最高分入口 BFS，取 5–15 步、组内扇入降序；
   assert.equal(tour[0].module, 'm/00.js');
   assert.equal(tour[1].module, 'm/01.js');
   assert.equal(tour[0].why, '编排层 · 扇入 1 · 从这里顺着依赖读');
-  assert.equal(tour[1].why, '编排层 · 扇入 1 · 第 2 层');
-  for (const step of tour) assert.match(step.why, /^(入口层|编排层|基础层) · 扇入 \d+ · (从这里顺着依赖读|第 \d+ 层)$/);
+  assert.equal(tour[1].why, '编排层 · 扇入 1 · 依赖深度第 2 层');
+  // 「第 N 层」这种写法只留给路线步（路线第 M 步），层号一律写「依赖深度第 N 层」
+  for (const step of tour) assert.match(step.why, /^(入口层|编排层|基础层) · 扇入 \d+ · (从这里顺着依赖读|依赖深度第 \d+ 层)$/);
 
   // 模块不足 5 个时列全部（不编造步骤凑数）
   const small = buildTour(modules.slice(0, 3), [{ module: 'm/00.js', score: 6 }]);
@@ -351,7 +352,8 @@ test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / �
     assert.equal(cli.layerName, '入口层');
     assert.equal(cli.fanIn, 0);
     assert.equal(cli.fanOut, 2);
-    assert.deepEqual(cli.upstream, ['fs']);   // 裸包进 upstream（同规格 §6.1 的 "git"）
+    assert.deepEqual(cli.upstream, []);             // 「谁用它」只放模块：fs 不依赖 cli
+    assert.deepEqual(cli.external, ['fs']);         // 外部包单独成字段（规格 §6.1）
     assert.deepEqual(cli.downstream, ['lib/journal.js', 'lib/run.js']);
     assert.equal(cli.entryScore, 6);
     assert.deepEqual(cli.reasons, ['文件名命中入口词', '一层深', '扇出前 10%', '扇入后 25%']);
@@ -384,6 +386,30 @@ test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / �
 
     // unresolved 逐条可见（含原因），不静默丢弃
     assert.deepEqual(map.unresolved, [{ file: 'lib/cli.js', specifier: './missing.js', reason: '找不到对应文件' }]);
+  } finally { cleanup(root); }
+});
+
+test('buildMap: external 只放外部包、upstream 只放依赖本模块的模块（扇入不受影响）', () => {
+  const root = tmp();
+  try {
+    // A import 外部包 fs 与内部 B；C import A → A 的「谁用它」只有 C，外部包单独在 external 里。
+    put(root, 'lib/a.js', "import { b } from './b.js';\nimport { readFileSync } from 'node:fs';\nexport const a = () => [b, readFileSync];\n");
+    put(root, 'lib/b.js', 'export const b = 1;\n');
+    put(root, 'lib/c.js', "import { a } from './a.js';\nexport const c = a;\n");
+    const map = buildMap({
+      repoRoot: root,
+      loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-04T00:00:00Z' },
+    });
+    const a = mod(map, 'lib/a.js');
+    assert.deepEqual(a.upstream, ['lib/c.js'], 'upstream 只含依赖本模块的模块');
+    assert.deepEqual(a.external, ['fs'], '外部包单独成字段');
+    assert.equal(a.fanIn, 1, '扇入不受外部包影响');
+    assert.equal(a.fanOut, 1);
+    assert.deepEqual(a.downstream, ['lib/b.js']);
+    assert.equal(a.upstream.includes('fs'), false, '外部包绝不进「谁用它」');
+    assert.deepEqual(mod(map, 'lib/b.js').external, [], '没有外部包的模块是空数组（不是 undefined）');
+    assert.deepEqual(mod(map, 'lib/c.js').external, []);
   } finally { cleanup(root); }
 });
 

@@ -8,12 +8,12 @@ commits: 10
 module: lib/backend.js
 layer: 1
 layer_name: 编排层
-tour_step: 0
+tour_step: 5
 ---
 
 # lib/backend.js
 
-> 编排层 · 不在路线里 · 扇入 3 / 扇出 0
+> 编排层 · 路线第 5 步 · 扇入 5 / 扇出 0
 
 ## 01 一句话
 
@@ -33,15 +33,15 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
-- 深度：2 · 扇入 / 扇出：3 / 0
-- 路线：不在路线里
+- 层：编排层（依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：5 / 0
+- 路线：第 5 步（编排层 · 扇入 5 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `lib/runner.js` · `lib/sync.js` · `os` · `path` · `server.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/cli.js` · `lib/doctor.js` · `lib/runner.js` · `lib/sync.js` · `server.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `os` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -79,10 +79,13 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 
 ## 08 本页用到的词
 
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文
 - `CLI` —— 命令行界面：在终端敲命令来操作 lore 的方式，比如 lore ask、lore sync 这类子命令。
 - `END` —— 页面 HTML 注释里的 END 标记，和 START 成对，圈出自动生成的决策史那段内容的结尾。
-- `LORE_JOURNAL` —— 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。
+- `LLM` —— 大语言模型，lore 靠它读源码并重写 wiki 页面
+- `LORE_JOURNAL` —— 决策史占位令牌 LORE_JOURNAL 令牌，finalize 时展开成真正的决策史正文。
 - `START` —— 页面 HTML 注释里的 START 标记，标出自动生成的决策史内容的开头，和 END 成对。
+- `Windows` —— 微软的桌面操作系统，本项目需特殊处理其 .cmd 启动方式
 - `backend` —— 写手后端：实际调用模型写页面正文的后端（mcode / dsh），对外提供 rewriteSegments 等接口。
 - `cost` —— 每次 LLM 调用记一笔的成本账：token、耗时、调用数，供预算闸判断。
 - `deep` —— 配置里 deep 声明的源文件级子模块，比 code_root 更细一层的深度页面。

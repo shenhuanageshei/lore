@@ -13,7 +13,7 @@ tour_step: 0
 
 # lib/assemble.js
 
-> 编排层 · 不在路线里 · 扇入 3 / 扇出 2
+> 编排层 · 不在路线里 · 扇入 4 / 扇出 2
 
 ## 01 一句话
 
@@ -31,15 +31,14 @@ assemblePage 是纯函数：吃 page（模块 id）、map.json、write 的四段
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
-- 深度：2 · 扇入 / 扇出：3 / 2
+- 层：编排层（依赖深度第 2 层）
+- 深度：2 · 扇入 / 扇出：4 / 2
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/section.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/lint.js` · `lib/manifest.js` · `lib/sync.js` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/lint.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 谁用它 | `lib/coldreader.js` · `lib/lint.js` · `lib/manifest.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
@@ -64,8 +63,9 @@ assemblePage 是纯函数：吃 page（模块 id）、map.json、write 的四段
 
 ## 08 本页用到的词
 
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文
 - `END` —— 页面 HTML 注释里的 END 标记，和 START 成对，圈出自动生成的决策史那段内容的结尾。
-- `LORE_JOURNAL` —— 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。
+- `LORE_JOURNAL` —— 决策史占位令牌 LORE_JOURNAL 令牌，finalize 时展开成真正的决策史正文。
 - `START` —— 页面 HTML 注释里的 START 标记，标出自动生成的决策史内容的开头，和 END 成对。
 - `breaksAt` —— 页面字段：写明这个比方在哪儿就不成立了，也就是类比的失效点。
 - `doctor` —— 体检模块与 lore doctor 命令：只读检查 hook 指向、捕获率、断流天数等健康状况。

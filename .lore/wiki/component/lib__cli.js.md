@@ -13,7 +13,7 @@ tour_step: 1
 
 # lib/cli.js
 
-> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 9
+> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 14
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ lib/cli.js 是 lore 唯一的命令行入口，本身不存业务逻辑：它先
 
 ## 04 它在全局里的位置
 
-- 层：入口层（第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 9
+- 层：入口层（依赖深度第 1 层）
+- 深度：0 · 扇入 / 扇出：0 / 14
 - 路线：第 1 步（入口层 · 扇入 0 · 从这里顺着依赖读）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/human.js` · `lib/journal.js` · `lib/map.js` · `lib/note.js` · `lib/syncstate.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `child_process` · `fs` · `path` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/coldreader.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/hook.js` · `lib/lorehook.js` · `lib/mcp.js` · `lib/portal.js` | 都属于「入口层」 |
+| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 谁用它 | 无 | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 

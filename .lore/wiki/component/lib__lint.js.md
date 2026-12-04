@@ -8,12 +8,12 @@ commits: 15
 module: lib/lint.js
 layer: 1
 layer_name: 编排层
-tour_step: 0
+tour_step: 9
 ---
 
 # lib/lint.js
 
-> 编排层 · 不在路线里 · 扇入 2 / 扇出 7
+> 编排层 · 路线第 9 步 · 扇入 3 / 扇出 8
 
 ## 01 一句话
 
@@ -31,15 +31,15 @@ lib/lint.js 是 lore 的质量闸门。它读页面、map.json、glossary.json �
 
 ## 04 它在全局里的位置
 
-- 层：编排层（第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 7
-- 路线：不在路线里
+- 层：编排层（依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：3 / 8
+- 路线：第 9 步（编排层 · 扇入 3 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/assemble.js` · `lib/config.js` · `lib/fold.js` · `lib/glossary.js` · `lib/manifest.js` · `lib/source.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `crypto` · `fs` · `lib/coldreader.js` · `path` · `server.js` · `url` | 依赖 / 触发本模块的模块（入边） |
-| 同一层 | `lib/ask.js` · `lib/assemble.js` · `lib/atom.js` · `lib/backend.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/fold.js` · `lib/glossary.js` · `lib/graph.js` · `lib/human.js` · `lib/init.js` · `lib/journal.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/registry.js` · `lib/repos.js` · `lib/runner.js` · `lib/section.js` · `lib/serve.js` · `lib/source.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` · `server.js` | 都属于「编排层」 |
+| 它用谁 | `lib/assemble.js` · `lib/config.js` · `lib/fold.js` · `lib/glossary.js` · `lib/manifest.js` · `lib/section.js` · `lib/source.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 谁用它 | `lib/cli.js` · `lib/coldreader.js` · `server.js` | 依赖本模块的模块（入边） |
+| 它用到的外部包 | `crypto` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
@@ -76,3 +76,8 @@ lib/lint.js 是 lore 的质量闸门。它读页面、map.json、glossary.json �
 - **feat(lint): lintStale + lint orchestrator (config/wiki/git, read-only)** (94b8074, 2026-06-03)
 - **feat(lint): lintOrphans + lintMissing (page↔code_root diff)** (8ee9658, 2026-06-03)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `AI` —— 大模型：lore 用它生成术语、地图和页面正文
+- `HEAD` —— git 当前分支最新的那个提交，用来判断某页是否落后于代码。

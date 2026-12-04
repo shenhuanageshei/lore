@@ -173,6 +173,13 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 - **MCP 冒烟**：`node lib/mcp.js` 起 stdio，依次调 `lore_tour` / `lore_map` / `lore_glossary` / `lore_page` / `lore_ask`，断言都返回非空。
 - **验收目标**：规格 §2.1 七条全部通过。
 
+### 6.5 P4a 实施决定（2026-12-05）
+
+1. **首页「决策史」锚点**用 manifest 的 atoms 计数（真实读数）链接到各页 07 节，**不新增 journal 聚合端点**；若要全仓决策流，另开决策。
+2. **旧壳部件确认下线**：同步控制台页、F1–F5 快捷键、mermaid 灯箱、锚点注记、语言切换、旧底部状态行——设计稿无对应组件。同步状态胶囊保留。
+3. **页面路径**：`wiki/component/<id>.md`；`lore_page` 接受 `page:<axis>/<id>`、`<axis>/<id>`、模块 id 与 wiki 路径。
+4. **`lib/serve.js` 启动前置**放宽为「`wiki/.manifest.json` 或 `map.json` 至少一个」，让「地图已生成、页还没写」的仓库也能起服务。
+
 ## 6. 阶段状态表（每次交付时填）
 
 | 阶段 | 状态 | 交付摘要 | 验收证据 |
@@ -180,7 +187,8 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 | P1 | 已交付 · 已验收 | 地图 / 术语候选 / 首页渲染器（零 AI；finalize 接线在 P2）；`map.json` 入库 | 提交 `eb3619d` + 修复轮；修复后单测 85/85、全量 924 项 / 921 过（2 条红为既存 doctor 金丝雀）；地图 42 模块 / 90 边 / 15 步 / 0 unresolved |
 | P2 | 已交付 · 已验收 | 四段契约 / 八节组装 / mcode 后端 / sync 重写 / HOME 接线 + 决策史物化修复 | 提交 `d7dc072`；P2 验收 138/138；修复轮 54/54；全量 900 项 / 886 过（13 红 = 2 既有金丝雀 + 11 条旧轴用例，归属见 §6.3） |
 | P3 | 已交付 · 已验收 | 五道确定性闸 + gates.json / glossary（含 configKeys 生产者）/ coldreader（warn-first）/ doctor 写手探活 | 提交 `1ba59a4`；P3 验收 131 项 / 129 过（2 条红为既有 doctor 金丝雀）；全量 933 项 / 921 过 |
-| P4 | 未开始 | — | — |
+| P4a | 已交付 · 已验收 | 壳重写 / server 五端点 / MCP 五工具与检索 | 提交 `bee14d2`；验收 115/115 全绿；全量 856 项 / 845 过（10 红 = 2 既有金丝雀 + 8 自动档） |
+| P4b | 进行中 | 旧模块清理 / 自动档迁移 / 迁移与 v1.0.0 | — |
 
 ### 6.2 P1 代码评审修复轮（2026-12-04）
 
@@ -219,7 +227,25 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 - **P1 代码评审**：`advisor(type='code')` 连跑两轮均为空输出（`advisor-dsh-29e40b0829b44087` 9 字节、`advisor-dsh-36bf593602094e7c` 6 字节，无 findings、无 VERDICT）。按纪律不自动重试；改为有界人工自审：非内置依赖（仅 `node:*`）、写盘目标（仅 `.lore/map.json` 与 `.lore/cache/extract.json`）、非确定性来源（只有 `generated.at` 用 `new Date()`）、子进程用途（仅本地 `git rev-parse`，失败返回 null）、缓存键与损坏降级、路径拼接无越界——未发现缺陷。
 - **待办**：P2 前若仍要 advisor 评审，需要换评审模型（本会话默认 `zai-coding-cn:glm-5.3` 两轮都只回 2–3 个字）。
 
-## 7. 风险与回滚
+## 7. P5 知识图谱（v1.0.0 之后，2026-12-05 排定）
+
+来源：`dsh-thincoder-suite` 交接文档 `handoff/2026-12-04-lore-repo-graph-gap.md`（上游 ThinCoder repo_graph）。**工具名定 `lore_graph`**（owner 2026-12-05 裁决）。
+
+**owner 指定顺序：先「查得到」**（符号 / 影响面 / 测试边），「不用查」类（被动提醒、动笔前上下文包）后置。
+
+| 顺位 | 能力 | 说明 | 账本 |
+|---|---|---|---|
+| 1 | 符号反查 `symbol` / `refs` | 谁在用某个导出符号；抽取器已出 `symbols`/`exports`，只差投影与反向索引 | t-30 |
+| 2 | 多跳影响面 `impact` + 全仓骨架 `overview` | 1–4 跳 BFS；Hub 文件与目录级循环依赖 | t-28 |
+| 3 | 测试↔代码边 | 改这段代码会挂哪些测试（直接/间接分开） | t-33 |
+| 4 | 文档↔代码边 | 复用 docs 轴，不重复扫盘 | t-31 |
+| 5 | DSH 适配层 `lore_graph` | 只读工具，宿主面缺失恰一行 warn | t-29 |
+| 6 | 被动提醒注入 + read-state | 注记≠已读；依赖宿主缝，最后验证 | t-32 |
+| 7 | 输出预算与降级行 | 大仓不失控、失败不静默 | t-34 |
+
+不做：向量检索、LLM 抽边、常驻 watcher、跨仓一张图、改写宿主工具输出、复制 suite 的流程逻辑。
+
+## 8. 风险与回滚
 
 1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。
 2. **schema 与 prompt 漂移**：schema 是单一真源，prompt 由 `SEGMENT_SCHEMA` 生成，不手写字段说明。

@@ -247,3 +247,56 @@ test('parseConfigThemeDeep returns empty when no theme.deep block', () => {
   assert.deepEqual(parseConfigThemeDeep('axes:\n  theme:\n    values: []\n'), { parents: [], children: [] });
   assert.deepEqual(parseConfigThemeDeep(''), { parents: [], children: [] });
 });
+
+import { DEFAULT_MAP_LAYER_NAMES, parseConfigMap } from '../lib/config.js';
+
+test('parseConfigMap: 缺 map: 块 → 默认层名 / 空入口 / 空抽取器（不改变既有配置解析）', () => {
+  const cfg = 'axes:\n  component:\n    code_roots: [lib]\n';
+  assert.deepEqual(parseConfigMap(cfg), {
+    layers: { entry: '入口层', middle: '编排层', foundation: '基础层', assign: {} },
+    entry: [],
+    extractors: {},
+  });
+  assert.deepEqual(DEFAULT_MAP_LAYER_NAMES, { entry: '入口层', middle: '编排层', foundation: '基础层' });
+  assert.deepEqual(parseConfigMap(''), parseConfigMap('axes: {}\n'));
+});
+
+test('parseConfigMap: layers 命名 / 归属覆盖 / entry / extractors 全解析', () => {
+  const cfg = [
+    'map:',
+    '  layers:',
+    '    entry: 入口',
+    '    middle: 编排',
+    '    foundation: 基础',
+    '    assign:',
+    '      lib/journal.js: foundation',
+    '      lib/cli.js: entry',
+    '  entry: [lib/cli.js, server.js]',
+    '  extractors:',
+    '    ./ext/custom.js: [.xyz, .abc]',
+    '    ./ext/plain.js: []',
+  ].join('\n') + '\n';
+  const r = parseConfigMap(cfg);
+  assert.equal(r.layers.entry, '入口');
+  assert.equal(r.layers.middle, '编排');
+  assert.equal(r.layers.foundation, '基础');
+  assert.deepEqual(r.layers.assign, { 'lib/journal.js': 'foundation', 'lib/cli.js': 'entry' });
+  assert.deepEqual(r.entry, ['lib/cli.js', 'server.js']);
+  assert.deepEqual(r.extractors, { './ext/custom.js': ['.xyz', '.abc'], './ext/plain.js': [] });
+});
+
+test('parseConfigMap: 块列表形 entry、注释行、CRLF 都容忍；块外配置照旧可解析', () => {
+  const cfg = 'map:   # 地图配置\r\n  entry:\r\n    - lib/cli.js\r\n    - server.js\r\n  # 注释行不算配置\r\naxes:\r\n  component:\r\n    code_roots: [lib]\r\n    deep:\r\n      lib: [hook]\r\n';
+  const r = parseConfigMap(cfg);
+  assert.deepEqual(r.entry, ['lib/cli.js', 'server.js']);
+  assert.deepEqual(r.layers.assign, {});
+  // 既有解析行为一行不动（同一份文本）
+  assert.deepEqual(parseConfigCodeRoots(cfg), ['lib']);
+  assert.deepEqual(parseConfigDeep(cfg), { lib: { order: ['hook'], groups: [] } });
+});
+
+test('parseConfigMap: map: 块之外的同名键不劫持解析（单块作用域）', () => {
+  const cfg = 'axes:\n  map:\n    entry: [should-not-leak.js]\nmap:\n  entry: [lib/cli.js]\n';
+  assert.deepEqual(parseConfigMap(cfg).entry, ['lib/cli.js']);
+});
+

@@ -1,0 +1,416 @@
+// test/map.test.js —— P1 骨架：抽取器 / import 解析 / 模块聚合 / 拓扑 / 分层 / 入口 / 路线 / 缓存。
+// 夹具一律建在 test/.tmp 之外的系统临时目录（mkdtempSync + lore-map- 前缀），跑完即删：
+// 仓库既有约定 = 测试自建隔离目录、不碰真实 .lore。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  aggregateModules, assignLayers, buildMap, buildTour, builtinExtractors, extractFile,
+  resolveImports, scoreEntries, topology, writeMap,
+} from '../lib/map.js';
+
+function tmp() { return mkdtempSync(join(tmpdir(), 'lore-map-')); }
+function put(root, rel, text) {
+  const p = join(root, rel);
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, text);
+  return p;
+}
+function cleanup(root) { rmSync(root, { recursive: true, force: true }); }
+const mod = (map, id) => map.modules.find(m => m.id === id);
+
+// 主夹具：JS（含相对/裸/缺失三种 import）+ Python（相对 import），两条根（cli / pipeline）。
+function fixture() {
+  const root = tmp();
+  put(root, 'lib/cli.js', [
+    "import { run } from './run.js';",
+    "import { append } from './journal.js';",
+    "import { missing } from './missing.js';",
+    "import { readFileSync } from 'node:fs';",
+    'export async function main() { return run() + String(append) + String(readFileSync) + String(missing); }',
+  ].join('\n') + '\n');
+  put(root, 'lib/run.js', [
+    "import { capture } from './hook.js';",
+    "import { append } from './journal.js';",
+    'export function run() { return String(capture) + String(append); }',
+  ].join('\n') + '\n');
+  put(root, 'lib/hook.js', "import { append } from './journal.js';\nexport function capture() { return String(append); }\n");
+  put(root, 'lib/journal.js', 'export const append = () => 1;\n');
+  put(root, 'tools/pipeline.py', 'from . import helper\n\ndef run_pipeline():\n    return helper.go()\n');
+  put(root, 'tools/helper.py', 'import os\n\ndef go():\n    return os.getcwd()\n');
+  return root;
+}
+const mainConfig = () => ({
+  codeRoots: ['lib', 'tools'],
+  deep: { lib: { order: ['hook', 'journal'], groups: [] } },
+  map: {},
+  now: '2026-12-04T00:00:00Z',
+});
+
+// ---------- 抽取器 ----------
+
+test('extractFile: JS 抽 import 与顶层符号；证据不带行号（2026-10-19 定案）', () => {
+  const root = fixture();
+  try {
+    const r = extractFile(join(root, 'lib/cli.js'));
+    assert.equal(r.extracted, true);
+    assert.equal(r.language, 'js');
+    assert.deepEqual(r.imports.map(i => i.specifier).sort(), ['./journal.js', './missing.js', './run.js', 'node:fs']);
+    assert.ok(r.symbols.some(s => s.name === 'main' && s.kind === 'function'), JSON.stringify(r.symbols));
+    assert.ok(r.exports.includes('main'), JSON.stringify(r.exports));
+    for (const imp of r.imports) assert.equal('line' in imp, false, '行号不进抽取结果');
+  } finally { cleanup(root); }
+});
+
+test('extractFile: Python 抽相对 / 绝对 import 与函数符号', () => {
+  const root = fixture();
+  try {
+    const p = extractFile(join(root, 'tools/pipeline.py'));
+    assert.equal(p.extracted, true);
+    assert.deepEqual(p.imports.map(i => i.specifier), ['.helper']);   // from . import helper
+    assert.ok(p.symbols.some(s => s.name === 'run_pipeline' && s.kind === 'function'));
+    const h = extractFile(join(root, 'tools/helper.py'));
+    assert.deepEqual(h.imports.map(i => i.specifier), ['os']);
+  } finally { cleanup(root); }
+});
+
+test('builtinExtractors: Go / Rust / Java / TS 各抽一条 import', () => {
+  const go = builtinExtractors.go('package main\n\nimport (\n\t"example.com/mod/internal/db"\n\t"fmt"\n)\n\nfunc main() {}\n');
+  assert.deepEqual(go.imports.map(i => i.specifier), ['example.com/mod/internal/db', 'fmt']);
+  assert.ok(go.symbols.some(s => s.name === 'main' && s.kind === 'function'));
+
+  const rs = builtinExtractors.rust('mod util;\nuse crate::util::helper;\nextern crate serde;\n\npub fn main() {}\n');
+  assert.deepEqual(rs.imports.map(i => i.specifier), ['mod:util', 'extern:serde', 'use:crate::util::helper']);
+
+  const java = builtinExtractors.java('import com.example.Foo;\nimport java.util.List;\npublic class Bar {}\n');
+  assert.deepEqual(java.imports.map(i => i.specifier), ['com.example.Foo', 'java.util.List']);
+
+  const ts = builtinExtractors.ts("import type { T } from './t.js';\nexport interface Shape { }\n");
+  assert.deepEqual(ts.imports.map(i => i.specifier), ['./t.js']);
+  assert.ok(ts.symbols.some(s => s.name === 'Shape' && s.kind === 'type'));
+});
+
+test('extractFile: 未知语言降级为文件级依赖（extracted:false，不编造边）', () => {
+  const root = tmp();
+  try {
+    const p = put(root, 'lib/a.rb', "require 'json'\nclass Foo; end\n");
+    const r = extractFile(p);
+    assert.equal(r.extracted, false);
+    assert.equal(r.language, null);
+    assert.deepEqual(r.imports, []);
+    assert.deepEqual(r.symbols, []);
+  } finally { cleanup(root); }
+});
+
+// ---------- import 解析 ----------
+
+test('resolveImports: 相对路径 + 目录 index 折叠；解析不到进 unresolved；第三方进 external', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/a.js', "import { b } from './b';\nimport { c } from './nope.js';\nimport x from 'react';\n");
+    put(root, 'lib/b/index.js', 'export const b = 1;\n');
+    const files = [
+      { path: 'lib/a.js', imports: [{ specifier: './b', symbol: 'import' }, { specifier: './nope.js', symbol: 'import' }, { specifier: 'react', symbol: 'import' }] },
+      { path: 'lib/b/index.js', imports: [] },
+    ];
+    const r = resolveImports(files, root);
+    assert.deepEqual(r.edges.map(e => [e.from, e.to]), [['lib/a.js', 'lib/b/index.js']]);
+    assert.deepEqual(r.unresolved.map(u => u.specifier), ['./nope.js']);
+    assert.equal(r.unresolved[0].reason, '找不到对应文件');
+    assert.deepEqual(r.external.map(e => e.package), ['react']);
+  } finally { cleanup(root); }
+});
+
+test('resolveImports: Python 相对 import 解析到同目录文件', () => {
+  const root = tmp();
+  try {
+    put(root, 'tools/pipeline.py', 'from . import helper\n');
+    put(root, 'tools/helper.py', 'import os\n');
+    const r = resolveImports([
+      { path: 'tools/pipeline.py', imports: [{ specifier: '.helper', symbol: 'import' }] },
+      { path: 'tools/helper.py', imports: [{ specifier: 'os', symbol: 'import' }] },
+    ], root);
+    assert.deepEqual(r.edges.map(e => [e.from, e.to]), [['tools/pipeline.py', 'tools/helper.py']]);
+    assert.deepEqual(r.external.map(e => e.package), ['os']);
+    assert.deepEqual(r.unresolved, []);
+  } finally { cleanup(root); }
+});
+
+test('resolveImports: Go 模块路径按 go.mod 解析到目录内文件', () => {
+  const root = tmp();
+  try {
+    put(root, 'go.mod', 'module example.com/mod\n\ngo 1.22\n');
+    put(root, 'cmd/main.go', 'package main\n');
+    put(root, 'internal/db/db.go', 'package db\n');
+    const r = resolveImports([
+      { path: 'cmd/main.go', imports: [{ specifier: 'example.com/mod/internal/db', symbol: 'import' }, { specifier: 'fmt', symbol: 'import' }] },
+      { path: 'internal/db/db.go', imports: [] },
+    ], root);
+    assert.deepEqual(r.edges.map(e => [e.from, e.to]), [['cmd/main.go', 'internal/db/db.go']]);
+    assert.deepEqual(r.external.map(e => e.package), ['fmt']);
+  } finally { cleanup(root); }
+});
+
+// ---------- 聚合 ----------
+
+test('aggregateModules: deep 跨 root 同基名合并（源取并集）；其余文件各自成模块', () => {
+  const entries = [
+    { path: 'a/other.py' }, { path: 'a/pipeline.py' }, { path: 'b/pipeline.py' }, { path: 'lib/cli.js' },
+  ];
+  const config = { codeRoots: ['a', 'b', 'lib'], deep: { a: { order: ['pipeline'] }, b: { order: ['pipeline'] } }, map: {} };
+  const modules = aggregateModules(entries, config);
+  const merged = modules.find(m => m.sources.includes('b/pipeline.py'));
+  assert.ok(merged, '跨 root 同名 deep 条目必须合并');
+  assert.deepEqual(merged.sources, ['a/pipeline.py', 'b/pipeline.py']);
+  assert.equal(merged.id, 'a/pipeline.py');
+  assert.deepEqual(modules.map(m => m.id).sort(), ['a/other.py', 'a/pipeline.py', 'lib/cli.js']);
+});
+
+// ---------- 拓扑 ----------
+
+test('topology: BFS depth + fanIn/fanOut；无根（纯环）时取最大扇出兜底；环岛落最深', () => {
+  const t = topology([
+    { id: 'a', sources: ['a.js'], deps: ['b'] },
+    { id: 'b', sources: ['b.js'], deps: ['c'] },
+    { id: 'c', sources: ['c.js'], deps: [] },
+  ]);
+  const by = id => t.find(m => m.id === id);
+  assert.equal(by('a').depth, 0);
+  assert.equal(by('b').depth, 1);
+  assert.equal(by('c').depth, 2);
+  assert.deepEqual([by('a').fanIn, by('a').fanOut, by('c').fanIn, by('c').fanOut], [0, 1, 1, 0]);
+  // downstream = 本模块 import 的模块（读下去的方向）；upstream = 依赖它的模块
+  assert.deepEqual(by('b').downstream, ['c']);
+  assert.deepEqual(by('b').upstream, ['a']);
+
+  // 纯环：没有 fanIn=0 的模块 → 扇出最大者为根（确定性的兜底，不是编造入口）
+  const cyc = topology([
+    { id: 'x', sources: ['x.js'], deps: ['y'] },
+    { id: 'y', sources: ['y.js'], deps: ['x'] },
+  ]);
+  assert.equal(cyc.find(m => m.id === 'x').depth, 0);
+  assert.equal(cyc.find(m => m.id === 'y').depth, 1);
+
+  // 环岛（与入口不连通的环）：统一落在最深一层，不冒充入口
+  const island = topology([
+    { id: 'r', sources: ['r.js'], deps: ['s'] },
+    { id: 's', sources: ['s.js'], deps: [] },
+    { id: 'u', sources: ['u.js'], deps: ['v'] },
+    { id: 'v', sources: ['v.js'], deps: ['u'] },
+  ]);
+  assert.equal(island.find(m => m.id === 'u').depth, 2);
+  assert.equal(island.find(m => m.id === 'v').depth, 2);
+});
+
+// ---------- 分层 ----------
+
+test('assignLayers: 按 depth 分三层；config.map.layers 可覆盖命名与归属', () => {
+  const modules = [
+    { id: 'a.js', depth: 0, sources: ['a.js'] },
+    { id: 'b.js', depth: 1, sources: ['b.js'] },
+    { id: 'c.js', depth: 2, sources: ['c.js'] },
+  ];
+  const layered = assignLayers(modules, { map: {} });
+  assert.deepEqual(layered.map(m => [m.id, m.layer, m.layerName]), [
+    ['a.js', 0, '入口层'], ['b.js', 1, '编排层'], ['c.js', 2, '基础层'],
+  ]);
+
+  const custom = assignLayers(modules, {
+    map: { layers: { entry: '入口', middle: '编排', foundation: '基础', assign: { 'c.js': 'entry' } } },
+  });
+  assert.equal(custom.find(m => m.id === 'c.js').layer, 0);
+  assert.equal(custom.find(m => m.id === 'c.js').layerName, '入口');
+  assert.equal(custom.find(m => m.id === 'b.js').layerName, '编排');
+
+  assert.throws(() => assignLayers(modules, { map: { layers: { assign: { 'c.js': '不存在' } } } }), /unknown layer/);
+  assert.throws(() => assignLayers(modules, { map: { layers: { assign: { 'nope.js': 'entry' } } } }), /not a known module/);
+});
+
+// ---------- 入口打分 ----------
+
+test('scoreEntries: 文件名 +3 · 根级/一层深 +1 · 扇出前 10% +1 · 扇入后 25% +1', () => {
+  const modules = [
+    { id: 'cli.js', depth: 0, fanIn: 0, fanOut: 3, sources: ['cli.js'], layerName: '入口层' },
+    { id: 'lib/run.js', depth: 1, fanIn: 1, fanOut: 1, sources: ['lib/run.js'], layerName: '编排层' },
+    { id: 'lib/deep.js', depth: 2, fanIn: 1, fanOut: 0, sources: ['lib/deep.js'], layerName: '基础层' },
+  ];
+  const scored = scoreEntries(modules, {});
+  const cli = scored.find(s => s.module === 'cli.js');
+  assert.equal(cli.score, 6);   // 3 + 1(根级) + 1(扇出) + 1(扇入)
+  assert.deepEqual(cli.reasons, ['文件名命中入口词', '根级', '扇出前 10%', '扇入后 25%']);
+  const run = scored.find(s => s.module === 'lib/run.js');
+  assert.equal(run.score, 1);
+  assert.deepEqual(run.reasons, ['一层深']);
+
+  // 分位口径（rank set）：20 个模块 → 扇出前 10% = 2 个、扇入后 25% = 5 个；
+  // 扇出为 0 的模块不算「扇出前 10%」（没有扇出就谈不上领先）。
+  const many = Array.from({ length: 20 }, (_, i) => ({
+    id: 'm/' + String(i).padStart(2, '0') + '.js', depth: i, fanIn: 0, fanOut: i === 0 ? 9 : 0, sources: [], layerName: '编排层',
+  }));
+  const s2 = scoreEntries(many, {});
+  assert.equal(s2.find(s => s.module === 'm/00.js').score, 3);   // 一层深 + 扇出 + 扇入
+  assert.equal(s2.find(s => s.module === 'm/01.js').score, 2);   // 一层深 + 扇入（不含扇出：fanOut=0）
+  assert.equal(s2.find(s => s.module === 'm/05.js').score, 1);   // 只剩一层深
+});
+
+// ---------- 路线 ----------
+
+test('buildTour: 从最高分入口 BFS，取 5–15 步、组内扇入降序；why 是模板句', () => {
+  const modules = Array.from({ length: 20 }, (_, i) => ({
+    id: 'm/' + String(i).padStart(2, '0') + '.js',
+    depth: i, fanIn: i < 19 ? 1 : 0, fanOut: i < 19 ? 1 : 0,
+    upstream: i < 19 ? ['m/' + String(i + 1).padStart(2, '0') + '.js'] : [],
+    downstream: i < 19 ? ['m/' + String(i + 1).padStart(2, '0') + '.js'] : [],   // BFS 沿 import 边（downstream）
+    layer: 1, layerName: '编排层', sources: [],
+  }));
+  const tour = buildTour(modules, [{ module: 'm/00.js', score: 6, reasons: [] }]);
+  assert.equal(tour.length, 15);                                   // 上限 15
+  assert.deepEqual(tour.map(s => s.step), Array.from({ length: 15 }, (_, i) => i + 1));
+  assert.equal(tour[0].module, 'm/00.js');
+  assert.equal(tour[1].module, 'm/01.js');
+  assert.equal(tour[0].why, '编排层 · 扇入 1 · 从这里顺着依赖读');
+  assert.equal(tour[1].why, '编排层 · 扇入 1 · 第 2 层');
+  for (const step of tour) assert.match(step.why, /^(入口层|编排层|基础层) · 扇入 \d+ · (从这里顺着依赖读|第 \d+ 层)$/);
+
+  // 模块不足 5 个时列全部（不编造步骤凑数）
+  const small = buildTour(modules.slice(0, 3), [{ module: 'm/00.js', score: 6 }]);
+  assert.equal(small.length, 3);
+});
+
+// ---------- 端到端 ----------
+
+test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / 三层 / unresolved', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.equal(map.version, 1);
+    assert.equal(map.generated.extractor, 'builtin-1');
+    assert.equal(map.generated.at, '2026-12-04T00:00:00.000Z');
+    assert.deepEqual(map.modules.map(m => m.id), [
+      'lib/cli.js', 'lib/hook.js', 'lib/journal.js', 'lib/run.js', 'tools/helper.py', 'tools/pipeline.py',
+    ]);
+
+    const cli = mod(map, 'lib/cli.js');
+    assert.equal(cli.depth, 0);
+    assert.equal(cli.layer, 0);
+    assert.equal(cli.layerName, '入口层');
+    assert.equal(cli.fanIn, 0);
+    assert.equal(cli.fanOut, 2);
+    assert.deepEqual(cli.upstream, ['fs']);   // 裸包进 upstream（同规格 §6.1 的 "git"）
+    assert.deepEqual(cli.downstream, ['lib/journal.js', 'lib/run.js']);
+    assert.equal(cli.entryScore, 6);
+    assert.deepEqual(cli.reasons, ['文件名命中入口词', '一层深', '扇出前 10%', '扇入后 25%']);
+
+    const journal = mod(map, 'lib/journal.js');
+    assert.equal(journal.depth, 1);                 // 最短路径：cli → journal
+    assert.equal(journal.layerName, '编排层');
+    assert.equal(journal.fanIn, 3);                 // cli / run / hook
+    assert.equal(journal.fanOut, 0);
+
+    const hook = mod(map, 'lib/hook.js');
+    assert.equal(hook.depth, 2);
+    assert.equal(hook.layerName, '基础层');
+    assert.deepEqual(hook.upstream, ['lib/run.js']);
+    assert.deepEqual(hook.downstream, ['lib/journal.js']);   // 计划 §2.4 人工抽查项
+
+    const edge = map.edges.find(e => e.from === 'lib/run.js' && e.to === 'lib/hook.js');
+    assert.ok(edge);
+    assert.equal(edge.kind, 'import');
+    assert.deepEqual(edge.evidence, ['import @ lib/run.js']);   // 只到「文件 + 符号」，无行号
+
+    assert.equal(map.entryPoints[0].module, 'lib/cli.js');
+    assert.equal(map.entryPoints[0].score, 6);
+    assert.ok(map.entryPoints.length >= 1);
+
+    assert.ok(map.tour.length >= 5 && map.tour.length <= 15, 'tour length ' + map.tour.length);
+    assert.equal(map.tour[0].module, 'lib/cli.js');
+    assert.equal(map.tour[0].why, '入口层 · 扇入 0 · 从这里顺着依赖读');
+    assert.deepEqual(map.tour.map(s => s.step), map.tour.map((_, i) => i + 1));
+
+    // unresolved 逐条可见（含原因），不静默丢弃
+    assert.deepEqual(map.unresolved, [{ file: 'lib/cli.js', specifier: './missing.js', reason: '找不到对应文件' }]);
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 缓存二次运行只解析变过的文件（键 = 相对路径 + size + mtime）', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    const first = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(first.generated.cache, { hit: 0, miss: 6, corrupt: false });
+    assert.equal(existsSync(join(loreDir, 'cache', 'extract.json')), true);
+
+    const second = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(second.generated.cache, { hit: 6, miss: 0, corrupt: false });
+
+    // 改内容（size 变）→ 只重解析那一个文件
+    put(root, 'lib/journal.js', 'export const append = () => 2;\nexport const extra = 1;\n');
+    const third = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(third.generated.cache, { hit: 5, miss: 1, corrupt: false });
+
+    // 内容不变、mtime 变 → 键里含 mtime，也要重解析（不能假装命中）
+    const p = join(root, 'lib/journal.js');
+    const future = new Date(Date.now() + 60000);
+    utimesSync(p, future, future);
+    const fourth = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(fourth.generated.cache, { hit: 5, miss: 1, corrupt: false });
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 缓存损坏 → 降级重算且可见（不崩、不假装命中）', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    writeFileSync(join(loreDir, 'cache', 'extract.json'), '{ not json');
+    const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.equal(map.generated.cache.corrupt, true);
+    assert.equal(map.generated.cache.hit, 0);
+    assert.equal(map.generated.cache.miss, 6);
+    assert.equal(map.modules.length, 6);
+    // 缓存已被重写成合法 JSON → 下一次是纯命中
+    const next = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(next.generated.cache, { hit: 6, miss: 0, corrupt: false });
+  } finally { cleanup(root); }
+});
+
+test('writeMap: 写 .lore/map.json（合法 JSON、结尾换行）', () => {
+  const src = fixture();
+  const outRoot = tmp();
+  try {
+    const map = buildMap({ repoRoot: src, loreDir: join(src, '.lore'), config: mainConfig() });
+    const out = writeMap(join(outRoot, '.lore'), map);
+    assert.equal(out, join(outRoot, '.lore', 'map.json'));
+    const text = readFileSync(out, 'utf8');
+    assert.ok(text.endsWith('\n'));
+    const parsed = JSON.parse(text);
+    assert.equal(parsed.version, 1);
+    assert.equal(parsed.modules.length, map.modules.length);
+    assert.equal(parsed.tour.length, map.tour.length);
+  } finally { cleanup(src); cleanup(outRoot); }
+});
+
+test('buildMap: config.map.entry 覆盖入口；未知 id 明确报错（不静默）', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    const cfg = { ...mainConfig(), map: { entry: ['tools/pipeline.py'] } };
+    const map = buildMap({ repoRoot: root, loreDir, config: cfg });
+    assert.deepEqual(map.entryPoints.map(e => e.module), ['tools/pipeline.py']);
+    assert.equal(map.tour[0].module, 'tools/pipeline.py');
+
+    const bad = { ...mainConfig(), map: { entry: ['nope.js'] } };
+    assert.throws(() => buildMap({ repoRoot: root, loreDir, config: bad }), /config\.map\.entry: unknown module "nope\.js"/);
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 未配置 / 不存在的 code_roots 明确报错（不静默输出空地图）', () => {
+  const root = tmp();
+  try {
+    assert.throws(() => buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: { codeRoots: [], deep: {}, map: {} } }), /codeRoots/);
+    assert.throws(() => buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: { codeRoots: ['nope'], deep: {}, map: {} } }), /code root not found: nope/);
+  } finally { cleanup(root); }
+});

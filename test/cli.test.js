@@ -1,7 +1,7 @@
 // test/cli.test.js —— S4b 统一 CLI（不变量④）与 per-human 边界（不变量⑥）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -502,4 +502,42 @@ test('旧入口回归：node lib/note.js 位置参数语义不变（cli.js 只�
     assert.equal(existsSync(join(loreOf(root), 'journal')), true);
     assert.equal(existsSync(join(loreOf(root), 'human')), false);           // 旧入口不写 per-human
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+
+// ---------- P1：map verb（实现全在 lib/map.js，CLI 只做 --root 映射与转发） ----------
+test('map verb：转发 lib/map.js，生成 .lore/map.json；缺 .lore/config.yml 明确报错', () => {
+  const root = tmp();
+  const bare = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    writeFileSync(join(loreOf(root), 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
+    mkdirSync(join(root, 'lib'), { recursive: true });
+    writeFileSync(join(root, 'lib', 'a.js'), "import { b } from './b.js';\nexport function a() { return b(); }\n");
+    writeFileSync(join(root, 'lib', 'b.js'), 'export function b() { return 1; }\n');
+
+    const r = run('map', '--root', root);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /✓ map 2 modules/);
+    assert.match(r.stdout, /→ .*map\.json/);
+    const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
+    assert.equal(map.version, 1);
+    assert.deepEqual(map.modules.map(m => m.id), ['lib/a.js', 'lib/b.js']);
+    assert.equal(map.edges.length, 1);
+    assert.equal(existsSync(join(loreOf(root), 'cache', 'extract.json')), true);
+
+    // 未 init（无 .lore/config.yml）→ 明确报错 exit 1，不写散文件
+    const noInit = run('map', '--root', bare);
+    assert.equal(noInit.status, 1);
+    assert.match(noInit.stderr, /no config\.yml at/);
+    assert.equal(existsSync(loreOf(bare)), false);
+
+    // 直调 main() 同语义（不依赖测试壳）
+    const sink = [];
+    assert.equal(main(['map', '--root', bare], { cwd: process.cwd(), out: s => sink.push(s), err: s => sink.push(s) }), 1);
+    assert.match(sink.join('\n'), /no config\.yml at/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  }
 });

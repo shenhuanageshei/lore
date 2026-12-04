@@ -1,5 +1,6 @@
 node_modules/
 .lore/.state/
+.lore/cache/
 test/.tmp/
 *.log
 rtk/
@@ -11,7 +12,6 @@ rtk/
 # preview self-test (local debug tooling, not project code)
 .claude/
 .preview-serve.cjs
-.lore/wiki/
 .lore/site/
 .lore/human/
 .claude/settings.local.json

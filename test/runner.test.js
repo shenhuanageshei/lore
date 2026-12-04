@@ -47,9 +47,9 @@ test('qualityGate: 空 / 缺 frontmatter / token 与哨兵区全无 / 截断 各
   assert.match(qualityGate('---\ntitle: X\nsummary: s\n---\nx\n<!-- LORE_JOURNAL:START -->\n<!-- LORE_JOURNAL:END -->\n', LONG_OLD).reason, /truncated/);
 });
 
-test('qualityGate: mermaid 坏图拒（复用 lint 第五检）', () => {
+test('qualityGate: mermaid 不再设闸（出图闸已随重设计删除，P4b）', () => {
   const bad = GOOD_PAGE + '\n```mermaid\nflowchart LR\n  x --> graph["g"]\n```\n';
-  assert.match(qualityGate(bad, OLD_PAGE).reason, /mermaid/);
+  assert.deepEqual(qualityGate(bad, OLD_PAGE), { ok: true });
 });
 
 test('qualityGate: 防截断在 token 态比较——物化态旧页(巨大哨兵区) vs token 态新页 不误杀', () => {
@@ -81,53 +81,33 @@ test('qualityGate: HOME 无 mermaid 不判失败（首页图非必需，避免�
   assert.deepEqual(qualityGate(home, '', { path: 'HOME.md' }), { ok: true });
 });
 
-test('axisPrompt: 四轴 prompt 关键词正确', () => {
+test('axisPrompt: 只保留 component / HOME 两档（theme / flow 轴已删除，P4b）', () => {
   assert.match(axisPrompt({ axis: 'component', path: 'component/a.md' }), /两档页面标准/);
-  assert.match(axisPrompt({ axis: 'theme', path: 'theme/x.md' }), /横切主线/);
-  assert.match(axisPrompt({ axis: 'flow', path: 'flow/x.md' }), /端到端/);
   assert.match(axisPrompt({ axis: 'HOME', path: 'HOME.md' }), /LORE_HOME_STATUS/);
-  assert.match(axisPrompt({ axis: 'HOME', path: 'HOME.md' }), /本仓库总览/);
-  assert.doesNotMatch(axisPrompt({ axis: 'HOME', path: 'HOME.md' }), /Knowledge flow/i);
+  // theme / flow 不再是轴：未知 axis 回落到 component 档，prompt 里不再有旧的轴专属文案。
+  assert.doesNotMatch(axisPrompt({ axis: 'theme', path: 'theme/x.md' }), /横切主线/);
+  assert.doesNotMatch(axisPrompt({ axis: 'flow', path: 'flow/x.md' }), /端到端/);
+  assert.match(axisPrompt({ axis: 'theme', path: 'theme/x.md' }), /两档页面标准/);
 });
 
-test('axisPrompt: theme/flow 含排版分层要求（小标题/表格，杜绝大段）', () => {
-  assert.match(axisPrompt({ axis: 'theme', path: 'theme/x.md' }), /小标题|分层|表格/);
-  assert.match(axisPrompt({ axis: 'flow', path: 'flow/x.md' }), /小标题|分层|表格/);
+test('axisPrompt: component 档含排版分层要求（小标题/表格，杜绝大段）', () => {
+  assert.match(axisPrompt({ axis: 'component', path: 'component/x.md' }), /小标题|分层|表格/);
 });
 
-test('axisPrompt: lint 判缺图的轴（component/flow）必须在 prompt 里要求出图', () => {
-  // 与 lib/lint.js 的 lintMissingDiagram 同口径：component/flow 页缺 mermaid → lint 报红。
-  //
-  // 钉这条是因为踩过：component 轴的 prompt 漏了出图要求（flow/HOME 都有）→ auto 档重写
-  // component 鸟瞰页必然不带图 → lint 报红 → 壳徽标提示排队 → auto 档再重写 → 还是没图。
-  // 自我破坏循环（2026-10-19 实测：mal-analyze-cli 的 mal_analyze.md / server.md 被 auto 档
-  // 重写后丢了图；threat-intel 的 195 页缺图多半同源）。
-  //
-  // 不只钉「提到 mermaid」——还钉住约束本身：节点数区间 + 标签里不许裸 " / <。
-  // 少一句约束就可能画出 3 节点的图或带裸引号的标签（lint 的 mermaid 检查会报）。
-  for (const axis of ['component', 'flow']) {
+test('axisPrompt: 不再要求 mermaid（出图闸与图库已删除，P4b）', () => {
+  // 设计 §13 删掉 mermaidIssues / lintMissingDiagram——prompt 里再要求出图就是要求一个无人检查的东西。
+  for (const axis of ['component', 'HOME']) {
     const p = axisPrompt({ axis, path: `${axis}/x.md` });
-    assert.match(p, /mermaid/, `${axis} 轴 prompt 必须要求出图`);
-    assert.match(p, /5.{0,3}15|5 到 15/, `${axis} 轴 prompt 必须给节点数区间`);
-    assert.match(p, /裸|" |<|引号/, `${axis} 轴 prompt 必须给标签的转义约束`);
+    assert.doesNotMatch(p, /mermaid/, `${axis} 档 prompt 不再要求出图`);
   }
 });
 
-test('axisPrompt: 深度页（kind=deep）必须在 prompt 里给出「## 机制详解」字面量', () => {
-  // 与 lib/lint.js 的 lintMissingMechanism 同口径：深度页缺「## 机制详解」→ lint 报红。
-  //
-  // 钉这条是因为踩过：prompt 只说「机制档」而 lint 认字面量「## 机制详解」——两者对不上，
-  // 质量门又不管这一项 → auto 档每次重写深度页都把机制档削成别的标题（## 机制档 / ## 架构图）。
-  // 2026-10-23 实测：threat-intel 15 个深度页 + mal-analyze-cli 3 个，**全部**是 auto 档重写过的，
-  // 机制档内容（400–950 行）还在、只是标题名不对 → lint 报 missing-mechanism 18 条。
-  // 与 2026-10-19 修的「出图」是同一个缺陷的另一半：图那半边修了，机制档这半边没修。
-  for (const axis of ['component', 'theme']) {
+test('axisPrompt: 不再要求「## 机制详解」（机制档闸已删除，P4b）', () => {
+  // 设计 §13 删掉 lintMissingMechanism——prompt 不再要求一个无人检查的字面量。
+  for (const axis of ['component', 'HOME']) {
     const p = axisPrompt({ axis, path: `${axis}/x.md`, kind: 'deep' });
-    assert.match(p, /##\s*机制详解/, `${axis} 轴深度页 prompt 必须给出「## 机制详解」字面量`);
+    assert.doesNotMatch(p, /##\s*机制详解/);
   }
-  // 鸟瞰页不受此约束（lint 对非深度页不查机制档）——别让 prompt 要求一个 lint 不查的东西
-  const bird = axisPrompt({ axis: 'component', path: 'component/lib.md' });
-  assert.doesNotMatch(bird, /##\s*机制详解/);
 });
 
 test('axisPrompt: component 轴必须要求小标题分层（实测被重写成 1 个 H3 的 36KB 大段）', () => {
@@ -137,15 +117,9 @@ test('axisPrompt: component 轴必须要求小标题分层（实测被重写成 
   assert.match(p, /小标题|分层|###/, 'component 轴 prompt 必须要求用 ### 小标题分层');
 });
 
-test('qualityGate: 深度页缺「## 机制详解」→ 判失败（坏页不许写盘）', () => {
-  // 质量门是「写盘前」的最后一道闸：机制档被削的页若放行，auto 档等于在持续劣化 wiki。
+test('qualityGate: 深度页机制档不再设闸（P4b 删除），只保留哨兵/截断兜底', () => {
   const bad = '---\ntitle: T\nsummary: s\n---\n# t\n\n## 概览\n\nx\n\n## 机制档\n\ny\n\n{{LORE_JOURNAL}}\n';
-  const r = qualityGate(bad, '', { path: 'component/a.md', kind: 'deep' });
-  assert.equal(r.ok, false, '深度页缺「## 机制详解」必须判失败');
-  assert.match(r.reason, /机制详解/);
-  // 非深度页（鸟瞰页）只要概览档 → 不受此门约束
-  const bird = '---\ntitle: T\nsummary: s\n---\n# t\n\n## 概览\n\nx\n\n{{LORE_JOURNAL}}\n';
-  assert.equal(qualityGate(bird, '', { path: 'component/lib.md' }).ok, true);
+  assert.deepEqual(qualityGate(bad, '', { path: 'component/a.md', kind: 'deep' }), { ok: true });
 });
 
 test('axisPrompt: page.instruction 注入「额外要求」段；无指令不变（重写带意图）', () => {
@@ -157,80 +131,252 @@ test('axisPrompt: page.instruction 注入「额外要求」段；无指令不变
   assert.doesNotMatch(axisPrompt({ axis: 'component', path: 'component/x.md', instruction: '  ' }), /额外要求/);  // 空白指令不注入
 });
 
-// --- runAuto 主流程（fake backend 注入，不真调 claude）---
+// --- runAuto 主流程（P2 新管线：工单 = map 模块；写手只写四段，页体由 finalize 组装）---
 import { runAuto } from '../lib/runner.js';
-import { mkdtempSync, mkdirSync, writeFileSync as wf, readFileSync as rf, rmSync } from 'node:fs';
+import { finalizeSync } from '../lib/sync.js';
+import { mkdtempSync, mkdirSync, writeFileSync as wf, readFileSync as rf, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { appendRewriteRequest, readRewriteRequests, readAutoRuns, readRunnerPid } from '../lib/syncstate.js';
 
-function autoRepo() {
+// 四段契约（规格 §8.1）：写手的新输出 = 这一段 JSON，不再是整页 markdown。
+const SEGMENTS = {
+  summary: '这一页是示例模块',
+  analogy: { metaphor: '把模块想成一只抽屉', breaksAt: '抽屉不会互相 import，模块会' },
+  thirtySeconds: '三十秒能读懂的一段人话解释。',
+  pitfalls: ['改动前先看调用方 @ lib/a.js'],
+};
+const SEG_TEXT = JSON.stringify(SEGMENTS);
+const FAKE_OK = SEG_TEXT;                       // 兼容旧名：新契约的「好输出」= 四段 JSON
+const noopSpawn = () => ({ unref() {}, once() {} });
+
+function fakeBackend(name = 'mcode', fn = null) {
+  return { name, supportsSchema: true, rewriteSegments: fn ?? (async () => SEG_TEXT) };
+}
+
+function moduleOf(id) {
+  return {
+    id, sources: [id], extracted: true, language: 'js',
+    layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+    upstream: [], downstream: [], entryScore: 0, reasons: [],
+  };
+}
+
+function mapFor(ids) {
+  return {
+    version: 1, generated: { at: '2026-06-10T00:00:00.000Z', sha: null },
+    modules: ids.map(moduleOf), edges: [], entryPoints: [], tour: [], unresolved: [],
+  };
+}
+
+// 自动档夹具：真 git 仓库 + .lore/map.json（工单的唯一真源）+ 一个模块源文件。
+function autoRepo(ids = ['lib/a.js']) {
   const root = mkdtempSync(join(tmpdir(), 'lore-runner-'));
   execFileSync('git', ['init', '-q'], { cwd: root });
   execFileSync('git', ['config', 'user.email', 't@t'], { cwd: root });
   execFileSync('git', ['config', 'user.name', 't'], { cwd: root });
   mkdirSync(join(root, 'lib'), { recursive: true });
-  wf(join(root, 'lib', 'a.js'), 'export const x = 1;');
+  for (const id of ids) wf(join(root, id), 'export const x = 1;');
   const lore = join(root, '.lore');
-  mkdirSync(join(lore, 'wiki', 'component'), { recursive: true });
+  mkdirSync(join(lore, '.state'), { recursive: true });
   wf(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
-  wf(join(lore, 'wiki', 'component', 'lib.md'),
-    '---\ntitle: Lib\nsummary: s\n---\n# Lib\n\n旧正文。\n\n<!-- LORE_JOURNAL:START -->\n- x\n<!-- LORE_JOURNAL:END -->\n');
+  const map = mapFor(ids);
+  wf(join(lore, 'map.json'), JSON.stringify(map, null, 2) + '\n');
   execFileSync('git', ['add', '.'], { cwd: root });
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
-  return { root, lore };
+  return { root, lore, map };
 }
 
-const FAKE_OK = `---\ntitle: Lib\nsummary: better\n---\n# Lib\n\n新正文，质量门要求长度不短于旧文三分之一，这里足够长完全没问题。\n\n<!-- LORE_JOURNAL:START -->\n- x\n<!-- LORE_JOURNAL:END -->\n`;
-const noopSpawn = () => ({ unref() {}, once() {} });
+const artifactFile = (lore, id = 'lib/a.js') => join(lore, '.state', 'write', ...id.split('/').slice(0, -1), id.split('/').pop() + '.json');
+const readArtifact = (lore, id = 'lib/a.js') => {
+  const p = artifactFile(lore, id);
+  return existsSync(p) ? JSON.parse(rf(p, 'utf8')) : null;
+};
 
-test('runAuto: 队列带 instruction → 透传到 backend 的 page.instruction（重写带意图）', async () => {
+test('runAuto: 队列带 instruction → 透传到写手 page.instruction（重写带意图）', async () => {
   const { root, lore } = autoRepo();
   try {
-    appendRewriteRequest(join(lore, '.state'), { page: 'component/lib.md', instruction: '精简概览段' });
+    appendRewriteRequest(join(lore, '.state'), { page: 'lib/a.js', instruction: '精简概览段' });
     let seen;
-    const backend = { rewritePage: async ({ page }) => { seen = page.instruction; return FAKE_OK; } };
+    const backend = fakeBackend('mcode', async ({ page }) => { seen = page.instruction; return SEG_TEXT; });
     await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00') });
     assert.equal(seen, '精简概览段');
+    // 排队的新页写成功即消化队列（否则同一指令下一轮会再跑一次）
+    assert.deepEqual(readRewriteRequests(join(lore, '.state')), []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runAuto: 好页写盘+队列移除+历史记录+pid 清理', async () => {
+test('runAuto: 排队页置顶——max_pages 截断前先消费用户意图', async () => {
+  const { root, lore } = autoRepo(['lib/a.js', 'lib/b.js']);
+  try {
+    appendRewriteRequest(join(lore, '.state'), { page: 'lib/b.js', instruction: '改 b' });
+    const seen = [];
+    const backend = fakeBackend('mcode', async ({ page }) => { seen.push(page.module); return SEG_TEXT; });
+    await runAuto(lore, { backend, maxPages: 1, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00') });
+    assert.deepEqual(seen, ['lib/b.js']);          // 排队的 b 先于字母序更小的 a
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: AI 页只写四段产物（页体等 finalize）+ 轮次历史 + pid 清理 + finalize 触发', async () => {
   const { root, lore } = autoRepo();
   try {
-    appendRewriteRequest(join(lore, '.state'), { page: 'component/lib.md' });
-    let calls = 0;
-    const backend = { rewritePage: async () => { calls++; return FAKE_OK; } };
-    const res = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00') });
-    assert.equal(calls, 1);                                              // 只有 lib 一页
+    const spawned = [];
+    const backend = fakeBackend();
+    const res = await runAuto(lore, { backend, maxPages: 5, now: () => new Date('2026-06-10T12:00:00'),
+      spawnFn: (cmd, args) => { spawned.push([cmd, args]); return noopSpawn(); } });
+    assert.equal(res.pages.length, 1);
     assert.equal(res.pages[0].ok, true);
-    assert.match(rf(join(lore, 'wiki', 'component', 'lib.md'), 'utf8'), /新正文/);   // 写盘了
-    assert.deepEqual(readRewriteRequests(join(lore, '.state')), []);     // 队列消化
-    assert.equal(readAutoRuns(join(lore, '.state')).length, 1);          // 历史
-    assert.equal(readRunnerPid(join(lore, '.state')), null);             // pid 清了
+    assert.equal(res.pages[0].backend, 'mcode');
+    const artifact = readArtifact(lore);
+    assert.equal(artifact.page, 'lib/a.js');
+    assert.equal(artifact.summary, SEGMENTS.summary);                 // 四段原样落产物
+    assert.deepEqual(artifact.analogy, SEGMENTS.analogy);
+    assert.equal(artifact.thirtySeconds, SEGMENTS.thirtySeconds);
+    assert.deepEqual(artifact.pitfalls, SEGMENTS.pitfalls);
+    // 页体不在这里拼：writePage 只落 .state/write/<page>.json，finalize 才组装 8 节页面。
+    assert.equal(existsSync(join(lore, 'wiki', 'component', 'lib__a.js.md')), false);
+    assert.equal(readAutoRuns(join(lore, '.state')).length, 1);       // 历史
+    assert.equal(readRunnerPid(join(lore, '.state')), null);          // pid 清了
+    assert.equal(spawned.length, 1);                                  // finalize 触发
+    assert.match(spawned[0][1][0], /sync\.js$/);
+    assert.equal(spawned[0][1][1], 'finalize');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runAuto: 质量门不过 → 页面原样 + reason 入历史', async () => {
+test('runAuto: user-requested 页写成功后队列被消化（新流程的消费点）', async () => {
   const { root, lore } = autoRepo();
   try {
-    const backend = { rewritePage: async () => 'garbage no frontmatter' };
-    const res = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
-    assert.equal(res.pages[0].ok, false);
-    assert.match(res.pages[0].reason, /frontmatter/);
-    assert.match(res.pages[0].reason, /head: garbage no frontmatter/);   // 诊断带新页开头片段
-    assert.match(rf(join(lore, 'wiki', 'component', 'lib.md'), 'utf8'), /旧正文/);   // 没动
+    const at = () => new Date('2026-06-10T12:00:00');
+    await runAuto(lore, { backend: fakeBackend(), maxPages: 5, spawnFn: noopSpawn, now: at });
+    finalizeSync(lore, '2026-06-10T00:00:00.000Z');                   // 先组装出页（code_sha 盖章）
+    assert.equal(existsSync(join(lore, 'wiki', 'component', 'lib__a.js.md')), true);
+    appendRewriteRequest(join(lore, '.state'), { page: 'lib/a.js' });  // up-to-date 页 + 排队 = user-requested
+    let calls = 0;
+    const res = await runAuto(lore, { backend: fakeBackend('mcode', async () => { calls++; return SEG_TEXT; }),
+      maxPages: 5, spawnFn: noopSpawn, now: at });
+    assert.equal(calls, 1);
+    assert.equal(res.pages[0].ok, true);
+    assert.deepEqual(readRewriteRequests(join(lore, '.state')), []);   // 队列消化
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runAuto: backend 抛错 → 该页失败记 reason，不崩', async () => {
+test('runAuto: 四段校验不过 → 本页失败记 reason，不写产物（fail-closed）', async () => {
   const { root, lore } = autoRepo();
   try {
-    const backend = { rewritePage: async () => { throw new Error('claude-cli-missing'); } };
+    const backend = fakeBackend('mcode', async () => '{"summary":"只有一句话"}');
     const res = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
     assert.equal(res.pages[0].ok, false);
-    assert.match(res.pages[0].reason, /claude-cli-missing/);
+    assert.match(res.pages[0].reason, /validation/);
+    assert.equal(readArtifact(lore), null);                            // 不许写半页
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: 写手抛错 → 该页失败记 reason，不崩', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const backend = fakeBackend('mcode', async () => { throw new Error('mcode-cli-missing'); });
+    const res = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
+    assert.equal(res.pages[0].ok, false);
+    assert.match(res.pages[0].reason, /mcode-cli-missing/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: map-changed 只重算机械段，不叫写手（规格 §10 四类 reason 才调 AI）', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const at = () => new Date('2026-06-10T12:00:00');
+    await runAuto(lore, { backend: fakeBackend(), maxPages: 5, spawnFn: noopSpawn, now: at });
+    finalizeSync(lore, '2026-06-10T00:00:00.000Z');
+    // 把产物里的地图指纹弄脏 → 工单 reason = map-changed（ai:false），只由 finalize 重算「位置」段。
+    const p = artifactFile(lore);
+    const art = JSON.parse(rf(p, 'utf8'));
+    art.map = { ...art.map, layer: 99 };
+    wf(p, JSON.stringify(art, null, 2) + '\n');
+    let calls = 0;
+    const res = await runAuto(lore, { backend: fakeBackend('mcode', async () => { calls++; return SEG_TEXT; }),
+      maxPages: 9, spawnFn: noopSpawn, now: at });
+    assert.equal(calls, 0);
+    assert.equal(res.pages.length, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: blocked 页无条件跳过（工单都不进，更不会调写手）', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const at = () => new Date('2026-06-10T12:00:00');
+    await runAuto(lore, { backend: fakeBackend(), maxPages: 5, spawnFn: noopSpawn, now: at });
+    finalizeSync(lore, '2026-06-10T00:00:00.000Z');
+    mkdirSync(join(lore, '.state'), { recursive: true });
+    wf(join(lore, '.state', 'gates.json'), JSON.stringify({
+      version: 1, pages: { 'lib/a.js': { cold_reader: 'blocked', blocked: true, reason: '冷读者连续两次读不懂' } },
+    }));
+    let calls = 0;
+    const res = await runAuto(lore, { backend: fakeBackend('mcode', async () => { calls++; return SEG_TEXT; }),
+      maxPages: 9, spawnFn: noopSpawn, now: at });
+    assert.equal(calls, 0);
+    assert.equal(res.pages.length, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: maxPages 截断（0 → 一页不跑）', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    let calls = 0;
+    const res = await runAuto(lore, { backend: fakeBackend('mcode', async () => { calls++; return SEG_TEXT; }),
+      maxPages: 0, spawnFn: noopSpawn, now: () => new Date() });
+    assert.equal(calls, 0);
+    assert.equal(res.pages.length, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: primary 不可用类错误 → fallback 接管并记录 backend 名', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const primary = fakeBackend('mcode', async () => { const e = new Error('mcode-cli-missing'); e.unavailable = true; throw e; });
+    const fallback = fakeBackend('dsh');
+    const res = await runAuto(lore, { backend: primary, fallbackBackends: [fallback], maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
+    assert.equal(res.pages[0].ok, true);
+    assert.equal(res.pages[0].backend, 'dsh');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: 非不可用类错误（timeout）不 failover', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    let fallbackCalled = false;
+    const primary = fakeBackend('mcode', async () => { throw new Error('timeout'); });
+    const fallback = fakeBackend('dsh', async () => { fallbackCalled = true; return SEG_TEXT; });
+    const res = await runAuto(lore, { backend: primary, fallbackBackends: [fallback], maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
+    assert.equal(res.pages[0].ok, false);
+    assert.equal(fallbackCalled, false);
+    assert.match(res.pages[0].reason, /timeout/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: 账本 I/O 失败（appendCost 抛错）不中断整轮——产物照写、历史照记、finalize 照触发', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const state = join(lore, '.state');
+    mkdirSync(state, { recursive: true });
+    mkdirSync(join(state, 'cost.ndjson'), { recursive: true });      // 目录占位 → appendFileSync EISDIR（确定性注入）
+    const spawned = [];
+    const res = await runAuto(lore, { backend: fakeBackend(), maxPages: 5, now: () => new Date('2026-06-10T12:00:00'),
+      spawnFn: (cmd, args) => { spawned.push([cmd, args]); return noopSpawn(); } });
+    assert.equal(res.pages[0].ok, true);                              // 页面照写（账本是证据不是运行前提）
+    assert.ok(readArtifact(lore));                                    // 四段产物在盘
+    assert.equal(readAutoRuns(state).length, 1);                      // 运行历史照记
+    assert.equal(spawned.length, 1);                                  // finalize 照触发
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto: 全链不可用 → 单条 fail 且 reason 带全链 tried', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const mk = name => fakeBackend(name, async () => { const e = new Error(`${name}-cli-missing`); e.unavailable = true; throw e; });
+    const res = await runAuto(lore, { backend: mk('mcode'), fallbackBackends: [mk('dsh')], maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
+    assert.equal(res.pages[0].ok, false);
+    assert.match(res.pages[0].reason, /全后端失败\[mcode→dsh\]/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -273,103 +419,6 @@ test('tickAuto: 重写队列非空（无 commit pending）也触发——排队�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runAuto: maxPages 截断', async () => {
-  const { root, lore } = autoRepo();
-  try {
-    const backend = { rewritePage: async () => FAKE_OK };
-    const res = await runAuto(lore, { backend, maxPages: 0, spawnFn: noopSpawn, now: () => new Date() });
-    assert.equal(res.pages.length, 0);                       // 0 页上限 → 啥都不跑（截断生效）
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('runAuto 扩轴: 非 component 页按 manifest stale≥阈值入单且 stale 降序；低于阈值不入', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'lore-runax-'));
-  try {
-    execFileSync('git', ['init', '-q'], { cwd: root });
-    const lore = join(root, '.lore');
-    for (const d of ['journal', '.state', 'wiki/component', 'wiki/theme', 'wiki/flow']) mkdirSync(join(lore, d), { recursive: true });
-    wf(join(lore, 'config.yml'),
-      'axes:\n  component:\n    code_roots: [lib]\n  theme:\n    values:\n    - { id: ioc, desc: d, match: [x] }\n  flow:\n    values:\n    - { id: pipe, spans: [lib] }\n');
-    mkdirSync(join(root, 'lib'), { recursive: true });
-    wf(join(root, 'lib', 'a.js'), 'export const x = 1;');
-    const PAGE = (t, sent) => `---\ntitle: ${t}\nsummary: s\n---\n# ${t}\n\n${sent}\n\n` + '正文足够长一点免截断检查。'.repeat(5);
-    wf(join(lore, 'wiki', 'HOME.md'), PAGE('HOME', '{{LORE_HOME_STATUS}}'));
-    wf(join(lore, 'wiki', 'theme', 'ioc.md'), PAGE('ioc', '{{LORE_JOURNAL}}'));
-    wf(join(lore, 'wiki', 'flow', 'pipe.md'), PAGE('pipe', '{{LORE_JOURNAL}}'));
-    wf(join(lore, 'wiki', '.manifest.json'), JSON.stringify({
-      generated: 'x', axes: [
-        { id: 'HOME', pages: [{ id: 'HOME', path: 'HOME.md', stale: 5 }] },
-        { id: 'theme', pages: [{ id: 'ioc', path: 'theme/ioc.md', stale: 40 }] },
-        { id: 'flow', pages: [{ id: 'pipe', path: 'flow/pipe.md', stale: 20 }] },
-      ],
-    }));
-    const backend = { rewritePage({ page }) { return Promise.resolve(rf(join(lore, 'wiki', page.path), 'utf8')); } };
-    const r = await runAuto(lore, { backend, maxPages: 9, spawnFn: noopSpawn, now: () => new Date() });
-    const order = r.pages.map(x => x.page);
-    assert.ok(order.includes('theme/ioc.md') && order.includes('flow/pipe.md'));
-    assert.ok(!order.includes('HOME.md'));                                       // 5 < 阈值 15
-    assert.ok(order.indexOf('theme/ioc.md') < order.indexOf('flow/pipe.md'));    // stale 降序
-    for (const p of ['theme/ioc.md', 'flow/pipe.md']) {                          // 原样回吐过门（component/lib 页 fixture 未建，不查它）
-      assert.equal(r.pages.find(x => x.page === p)?.ok, true);
-    }
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('runAuto: primary 不可用类错误 → fallback 接管并记录 backend 名', async () => {
-  const { root, lore } = autoRepo();
-  try {
-    const primary = { name: 'claude', rewritePage: async () => { const e = new Error('claude-cli-missing'); e.unavailable = true; throw e; } };
-    const fallback = { name: 'codex', rewritePage: async () => FAKE_OK };
-    const res = await runAuto(lore, { backend: primary, fallbackBackends: [fallback], maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
-    assert.equal(res.pages[0].ok, true);
-    assert.equal(res.pages[0].backend, 'codex');
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('runAuto: 非不可用类错误（timeout）不 failover', async () => {
-  const { root, lore } = autoRepo();
-  try {
-    let fallbackCalled = false;
-    const primary = { name: 'claude', rewritePage: async () => { throw new Error('timeout'); } };
-    const fallback = { name: 'codex', rewritePage: async () => { fallbackCalled = true; return FAKE_OK; } };
-    const res = await runAuto(lore, { backend: primary, fallbackBackends: [fallback], maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
-    assert.equal(res.pages[0].ok, false);
-    assert.equal(fallbackCalled, false);
-    assert.match(res.pages[0].reason, /timeout/);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('runAuto: 账本 I/O 失败（appendCost 抛错）不中断整轮——页面照写、历史照记、finalize 照触发', async () => {
-  const { root, lore } = autoRepo();
-  try {
-    const state = join(lore, '.state');
-    mkdirSync(state, { recursive: true });
-    mkdirSync(join(state, 'cost.ndjson'), { recursive: true });      // 目录占位 → appendFileSync EISDIR（确定性注入）
-    appendRewriteRequest(state, { page: 'component/lib.md' });
-    const spawned = [];
-    const backend = { rewritePage: async () => FAKE_OK };
-    const res = await runAuto(lore, { backend, maxPages: 5, now: () => new Date('2026-06-10T12:00:00'),
-      spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; } });
-    assert.equal(res.pages[0].ok, true);                              // 页面照写（账本是证据不是运行前提）
-    assert.match(rf(join(lore, 'wiki', 'component', 'lib.md'), 'utf8'), /新正文/);
-    assert.equal(readAutoRuns(state).length, 1);                      // 运行历史照记
-    assert.equal(spawned.length, 1);                                  // finalize 照触发
-    assert.equal(spawned[0][0], process.execPath);                    // finalize spawn 形状：spawnFn(execPath, [syncJs, 'finalize', loreDir])
-    assert.match(spawned[0][1][0], /sync\.js$/);                       // 脚本路径在 args[0]（不在 cmd）
-    assert.equal(spawned[0][1][1], 'finalize');
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('runAuto: 全链不可用 → 单条 fail 且 reason 带全链 tried', async () => {
-  const { root, lore } = autoRepo();
-  try {
-    const mk = name => ({ name, rewritePage: async () => { const e = new Error(`${name}-cli-missing`); e.unavailable = true; throw e; } });
-    const res = await runAuto(lore, { backend: mk('claude'), fallbackBackends: [mk('codex')], maxPages: 5, spawnFn: noopSpawn, now: () => new Date() });
-    assert.equal(res.pages[0].ok, false);
-    assert.match(res.pages[0].reason, /全后端不可用\[claude→codex\]/);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
 // --- 轮间冷却以「轮结束」为起点（2026-11-30 threat-intel 27 轮/天事故） ---
 import { runEndedAt, tickAuto } from '../lib/runner.js';
 import { writeSyncConfig, writeAutoPending, writeSyncMode } from '../lib/syncstate.js';
@@ -384,7 +433,7 @@ test('runEndedAt: ended 优先；旧记录用 ts + total_ms 推导；都没有�
 test('runAuto: 轮次历史记录 ended（冷却有明确起点）', async () => {
   const { root, lore } = autoRepo();
   try {
-    const backend = { rewritePage: async () => FAKE_OK };
+    const backend = fakeBackend();
     await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00') });
     const runs = readAutoRuns(join(lore, '.state'));
     assert.equal(runs.length, 1);

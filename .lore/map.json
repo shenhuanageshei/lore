@@ -1,12 +1,12 @@
 {
   "version": 1,
   "generated": {
-    "at": "2026-12-04T15:30:45.569Z",
-    "sha": "1cd7da7",
+    "at": "2026-12-04T16:59:10.239Z",
+    "sha": "59f82a7",
     "extractor": "builtin-1",
     "cache": {
-      "hit": 0,
-      "miss": 42,
+      "hit": 42,
+      "miss": 1,
       "corrupt": false
     }
   },
@@ -32,6 +32,32 @@
       ],
       "downstream": [
         "lib/section.js"
+      ],
+      "entryScore": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "id": "lib/assemble.js",
+      "sources": [
+        "lib/assemble.js"
+      ],
+      "extracted": true,
+      "language": "js",
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 3,
+      "fanOut": 2,
+      "upstream": [
+        "lib/lint.js",
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "downstream": [
+        "lib/section.js",
+        "lib/write.js"
       ],
       "entryScore": 1,
       "reasons": [
@@ -70,20 +96,21 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 1,
+      "fanIn": 3,
       "fanOut": 0,
       "upstream": [
         "child_process",
         "fs",
         "lib/runner.js",
+        "lib/sync.js",
         "os",
-        "path"
+        "path",
+        "server.js"
       ],
       "downstream": [],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇入后 25%"
+        "一层深"
       ]
     },
     {
@@ -124,6 +151,29 @@
       ]
     },
     {
+      "id": "lib/coldreader.js",
+      "sources": [
+        "lib/coldreader.js"
+      ],
+      "extracted": true,
+      "language": "js",
+      "layer": 0,
+      "layerName": "入口层",
+      "depth": 0,
+      "fanIn": 0,
+      "fanOut": 2,
+      "upstream": [],
+      "downstream": [
+        "lib/lint.js",
+        "lib/write.js"
+      ],
+      "entryScore": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
       "id": "lib/config.js",
       "sources": [
         "lib/config.js"
@@ -133,18 +183,16 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 9,
+      "fanIn": 7,
       "fanOut": 0,
       "upstream": [
         "lib/hook.js",
         "lib/init.js",
         "lib/lint.js",
-        "lib/manifest.js",
         "lib/map.js",
         "lib/migrate.js",
         "lib/mine.js",
-        "lib/serve.js",
-        "lib/sync.js"
+        "lib/write.js"
       ],
       "downstream": [],
       "entryScore": 1,
@@ -188,13 +236,14 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 4,
+      "fanIn": 5,
       "fanOut": 0,
       "upstream": [
         "child_process",
         "fs",
         "lib/cli.js",
         "lib/runner.js",
+        "lib/sync.js",
         "lib/syncstate.js",
         "path",
         "server.js"
@@ -212,14 +261,13 @@
       ],
       "extracted": true,
       "language": "js",
-      "layer": 2,
-      "layerName": "基础层",
-      "depth": 3,
-      "fanIn": 1,
+      "layer": 0,
+      "layerName": "入口层",
+      "depth": 0,
+      "fanIn": 0,
       "fanOut": 2,
       "upstream": [
         "fs",
-        "lib/sync.js",
         "path"
       ],
       "downstream": [
@@ -259,10 +307,9 @@
         "lib/migrate.js",
         "lib/noise.js"
       ],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇出前 10%"
+        "一层深"
       ]
     },
     {
@@ -299,22 +346,23 @@
       ],
       "extracted": true,
       "language": "js",
-      "layer": 2,
-      "layerName": "基础层",
-      "depth": 3,
-      "fanIn": 1,
+      "layer": 0,
+      "layerName": "入口层",
+      "depth": 0,
+      "fanIn": 0,
       "fanOut": 1,
       "upstream": [
+        "crypto",
         "fs",
-        "lib/sync.js",
         "path"
       ],
       "downstream": [
-        "lib/i18n.js"
+        "lib/manifest.js"
       ],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -345,6 +393,35 @@
       ]
     },
     {
+      "id": "lib/glossary.js",
+      "sources": [
+        "lib/glossary.js"
+      ],
+      "extracted": true,
+      "language": "js",
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 2,
+      "fanOut": 3,
+      "upstream": [
+        "crypto",
+        "fs",
+        "lib/lint.js",
+        "path",
+        "server.js"
+      ],
+      "downstream": [
+        "lib/manifest.js",
+        "lib/terms.js",
+        "lib/write.js"
+      ],
+      "entryScore": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
       "id": "lib/graph.js",
       "sources": [
         "lib/graph.js"
@@ -354,16 +431,16 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 2,
+      "fanIn": 1,
       "fanOut": 0,
       "upstream": [
-        "lib/mcp.js",
-        "lib/sync.js"
+        "lib/mcp.js"
       ],
       "downstream": [],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -418,31 +495,6 @@
       ]
     },
     {
-      "id": "lib/host.js",
-      "sources": [
-        "lib/host.js"
-      ],
-      "extracted": true,
-      "language": "js",
-      "layer": 2,
-      "layerName": "基础层",
-      "depth": 3,
-      "fanIn": 1,
-      "fanOut": 0,
-      "upstream": [
-        "fs",
-        "lib/migrate.js",
-        "os",
-        "path",
-        "url"
-      ],
-      "downstream": [],
-      "entryScore": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
       "id": "lib/human.js",
       "sources": [
         "lib/human.js"
@@ -467,45 +519,15 @@
       ]
     },
     {
-      "id": "lib/i18n.js",
-      "sources": [
-        "lib/i18n.js"
-      ],
-      "extracted": true,
-      "language": "js",
-      "layer": 1,
-      "layerName": "编排层",
-      "depth": 1,
-      "fanIn": 5,
-      "fanOut": 1,
-      "upstream": [
-        "crypto",
-        "fs",
-        "lib/fingerprint.js",
-        "lib/manifest.js",
-        "lib/sync.js",
-        "lib/translate.js",
-        "path",
-        "server.js"
-      ],
-      "downstream": [
-        "lib/manifest.js"
-      ],
-      "entryScore": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
       "id": "lib/init.js",
       "sources": [
         "lib/init.js"
       ],
       "extracted": true,
       "language": "js",
-      "layer": 2,
-      "layerName": "基础层",
-      "depth": 3,
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 1,
       "fanIn": 2,
       "fanOut": 4,
       "upstream": [
@@ -567,24 +589,30 @@
       "language": "js",
       "layer": 1,
       "layerName": "编排层",
-      "depth": 2,
-      "fanIn": 1,
-      "fanOut": 4,
+      "depth": 1,
+      "fanIn": 2,
+      "fanOut": 7,
       "upstream": [
+        "crypto",
         "fs",
-        "lib/runner.js",
+        "lib/coldreader.js",
         "path",
+        "server.js",
         "url"
       ],
       "downstream": [
+        "lib/assemble.js",
         "lib/config.js",
         "lib/fold.js",
+        "lib/glossary.js",
         "lib/manifest.js",
-        "lib/source.js"
+        "lib/source.js",
+        "lib/write.js"
       ],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇出前 10%"
       ]
     },
     {
@@ -624,23 +652,21 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 6,
-      "fanOut": 3,
+      "fanOut": 1,
       "upstream": [
         "child_process",
         "fs",
         "lib/docs.js",
-        "lib/i18n.js",
+        "lib/fingerprint.js",
+        "lib/glossary.js",
         "lib/lint.js",
         "lib/runner.js",
         "lib/sync.js",
-        "lib/translate.js",
         "path",
         "url"
       ],
       "downstream": [
-        "lib/config.js",
-        "lib/i18n.js",
-        "lib/section.js"
+        "lib/assemble.js"
       ],
       "entryScore": 1,
       "reasons": [
@@ -657,12 +683,13 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 1,
+      "fanIn": 2,
       "fanOut": 2,
       "upstream": [
         "child_process",
         "fs",
         "lib/cli.js",
+        "lib/sync.js",
         "path",
         "url"
       ],
@@ -715,7 +742,7 @@
       "layerName": "编排层",
       "depth": 2,
       "fanIn": 3,
-      "fanOut": 4,
+      "fanOut": 3,
       "upstream": [
         "child_process",
         "fs",
@@ -727,7 +754,6 @@
       ],
       "downstream": [
         "lib/config.js",
-        "lib/host.js",
         "lib/init.js",
         "lib/resident.js"
       ],
@@ -932,10 +958,9 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 2,
-      "fanOut": 7,
+      "fanOut": 6,
       "upstream": [
         "child_process",
-        "fs",
         "lib/portal.js",
         "path",
         "server.js",
@@ -944,7 +969,6 @@
       "downstream": [
         "lib/backend.js",
         "lib/cost.js",
-        "lib/lint.js",
         "lib/manifest.js",
         "lib/serve.js",
         "lib/sync.js",
@@ -970,7 +994,7 @@
       "fanOut": 0,
       "upstream": [
         "lib/ask.js",
-        "lib/manifest.js",
+        "lib/assemble.js",
         "lib/mcp.js"
       ],
       "downstream": [],
@@ -990,7 +1014,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 3,
-      "fanOut": 2,
+      "fanOut": 1,
       "upstream": [
         "child_process",
         "crypto",
@@ -1003,7 +1027,6 @@
         "url"
       ],
       "downstream": [
-        "lib/config.js",
         "lib/registry.js"
       ],
       "entryScore": 1,
@@ -1024,7 +1047,6 @@
       "fanIn": 4,
       "fanOut": 0,
       "upstream": [
-        "child_process",
         "fs",
         "lib/init.js",
         "lib/lint.js",
@@ -1049,7 +1071,7 @@
       "layerName": "编排层",
       "depth": 2,
       "fanIn": 1,
-      "fanOut": 11,
+      "fanOut": 12,
       "upstream": [
         "child_process",
         "fs",
@@ -1058,17 +1080,18 @@
         "url"
       ],
       "downstream": [
-        "lib/config.js",
-        "lib/docs.js",
-        "lib/fingerprint.js",
+        "lib/assemble.js",
+        "lib/backend.js",
+        "lib/cost.js",
         "lib/fold.js",
-        "lib/graph.js",
         "lib/home.js",
-        "lib/i18n.js",
         "lib/journal.js",
         "lib/manifest.js",
+        "lib/map.js",
         "lib/migrate.js",
-        "lib/source.js"
+        "lib/source.js",
+        "lib/syncstate.js",
+        "lib/write.js"
       ],
       "entryScore": 2,
       "reasons": [
@@ -1086,13 +1109,14 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 4,
+      "fanIn": 5,
       "fanOut": 1,
       "upstream": [
         "fs",
         "lib/cli.js",
         "lib/hook.js",
         "lib/runner.js",
+        "lib/sync.js",
         "path",
         "server.js"
       ],
@@ -1111,44 +1135,50 @@
       ],
       "extracted": true,
       "language": "js",
-      "layer": 0,
-      "layerName": "入口层",
-      "depth": 0,
-      "fanIn": 0,
+      "layer": 2,
+      "layerName": "基础层",
+      "depth": 3,
+      "fanIn": 1,
       "fanOut": 0,
-      "upstream": [],
+      "upstream": [
+        "lib/glossary.js"
+      ],
       "downstream": [],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇入后 25%"
+        "一层深"
       ]
     },
     {
-      "id": "lib/translate.js",
+      "id": "lib/write.js",
       "sources": [
-        "lib/translate.js"
+        "lib/write.js"
       ],
       "extracted": true,
       "language": "js",
-      "layer": 0,
-      "layerName": "入口层",
-      "depth": 0,
-      "fanIn": 0,
-      "fanOut": 2,
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 1,
+      "fanIn": 6,
+      "fanOut": 1,
       "upstream": [
+        "child_process",
+        "crypto",
         "fs",
+        "lib/assemble.js",
+        "lib/coldreader.js",
+        "lib/glossary.js",
+        "lib/lint.js",
+        "lib/sync.js",
         "path",
-        "url"
+        "server.js"
       ],
       "downstream": [
-        "lib/i18n.js",
-        "lib/manifest.js"
+        "lib/config.js"
       ],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇入后 25%"
+        "一层深"
       ]
     },
     {
@@ -1162,7 +1192,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 1,
-      "fanOut": 7,
+      "fanOut": 10,
       "upstream": [
         "child_process",
         "fs",
@@ -1173,13 +1203,16 @@
         "url"
       ],
       "downstream": [
+        "lib/backend.js",
         "lib/cost.js",
         "lib/doctor.js",
+        "lib/glossary.js",
         "lib/human.js",
-        "lib/i18n.js",
+        "lib/lint.js",
         "lib/runner.js",
         "lib/serve.js",
-        "lib/syncstate.js"
+        "lib/syncstate.js",
+        "lib/write.js"
       ],
       "entryScore": 5,
       "reasons": [
@@ -1196,6 +1229,22 @@
       "kind": "import",
       "evidence": [
         "import @ lib/ask.js"
+      ]
+    },
+    {
+      "from": "lib/assemble.js",
+      "to": "lib/section.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/assemble.js"
+      ]
+    },
+    {
+      "from": "lib/assemble.js",
+      "to": "lib/write.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/assemble.js"
       ]
     },
     {
@@ -1268,6 +1317,22 @@
       "kind": "import",
       "evidence": [
         "import @ lib/cli.js"
+      ]
+    },
+    {
+      "from": "lib/coldreader.js",
+      "to": "lib/lint.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/coldreader.js"
+      ]
+    },
+    {
+      "from": "lib/coldreader.js",
+      "to": "lib/write.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/coldreader.js"
       ]
     },
     {
@@ -1368,10 +1433,34 @@
     },
     {
       "from": "lib/fingerprint.js",
-      "to": "lib/i18n.js",
+      "to": "lib/manifest.js",
       "kind": "import",
       "evidence": [
         "import @ lib/fingerprint.js"
+      ]
+    },
+    {
+      "from": "lib/glossary.js",
+      "to": "lib/manifest.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/glossary.js"
+      ]
+    },
+    {
+      "from": "lib/glossary.js",
+      "to": "lib/terms.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/glossary.js"
+      ]
+    },
+    {
+      "from": "lib/glossary.js",
+      "to": "lib/write.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/glossary.js"
       ]
     },
     {
@@ -1404,14 +1493,6 @@
       "kind": "import",
       "evidence": [
         "import @ lib/hook.js"
-      ]
-    },
-    {
-      "from": "lib/i18n.js",
-      "to": "lib/manifest.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/i18n.js"
       ]
     },
     {
@@ -1456,6 +1537,14 @@
     },
     {
       "from": "lib/lint.js",
+      "to": "lib/assemble.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/lint.js"
+      ]
+    },
+    {
+      "from": "lib/lint.js",
       "to": "lib/config.js",
       "kind": "import",
       "evidence": [
@@ -1465,6 +1554,14 @@
     {
       "from": "lib/lint.js",
       "to": "lib/fold.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/lint.js"
+      ]
+    },
+    {
+      "from": "lib/lint.js",
+      "to": "lib/glossary.js",
       "kind": "import",
       "evidence": [
         "import @ lib/lint.js"
@@ -1487,6 +1584,14 @@
       ]
     },
     {
+      "from": "lib/lint.js",
+      "to": "lib/write.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/lint.js"
+      ]
+    },
+    {
       "from": "lib/lorehook.js",
       "to": "lib/ask.js",
       "kind": "import",
@@ -1496,23 +1601,7 @@
     },
     {
       "from": "lib/manifest.js",
-      "to": "lib/config.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/manifest.js"
-      ]
-    },
-    {
-      "from": "lib/manifest.js",
-      "to": "lib/i18n.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/manifest.js"
-      ]
-    },
-    {
-      "from": "lib/manifest.js",
-      "to": "lib/section.js",
+      "to": "lib/assemble.js",
       "kind": "import",
       "evidence": [
         "import @ lib/manifest.js"
@@ -1561,14 +1650,6 @@
     {
       "from": "lib/migrate.js",
       "to": "lib/config.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/migrate.js"
-      ]
-    },
-    {
-      "from": "lib/migrate.js",
-      "to": "lib/host.js",
       "kind": "import",
       "evidence": [
         "import @ lib/migrate.js"
@@ -1688,14 +1769,6 @@
     },
     {
       "from": "lib/runner.js",
-      "to": "lib/lint.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/runner.js"
-      ]
-    },
-    {
-      "from": "lib/runner.js",
       "to": "lib/manifest.js",
       "kind": "import",
       "evidence": [
@@ -1728,14 +1801,6 @@
     },
     {
       "from": "lib/serve.js",
-      "to": "lib/config.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/serve.js"
-      ]
-    },
-    {
-      "from": "lib/serve.js",
       "to": "lib/registry.js",
       "kind": "import",
       "evidence": [
@@ -1744,7 +1809,7 @@
     },
     {
       "from": "lib/sync.js",
-      "to": "lib/config.js",
+      "to": "lib/assemble.js",
       "kind": "import",
       "evidence": [
         "import @ lib/sync.js"
@@ -1752,7 +1817,7 @@
     },
     {
       "from": "lib/sync.js",
-      "to": "lib/docs.js",
+      "to": "lib/backend.js",
       "kind": "import",
       "evidence": [
         "import @ lib/sync.js"
@@ -1760,7 +1825,7 @@
     },
     {
       "from": "lib/sync.js",
-      "to": "lib/fingerprint.js",
+      "to": "lib/cost.js",
       "kind": "import",
       "evidence": [
         "import @ lib/sync.js"
@@ -1776,23 +1841,7 @@
     },
     {
       "from": "lib/sync.js",
-      "to": "lib/graph.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/sync.js"
-      ]
-    },
-    {
-      "from": "lib/sync.js",
       "to": "lib/home.js",
-      "kind": "import",
-      "evidence": [
-        "import @ lib/sync.js"
-      ]
-    },
-    {
-      "from": "lib/sync.js",
-      "to": "lib/i18n.js",
       "kind": "import",
       "evidence": [
         "import @ lib/sync.js"
@@ -1816,6 +1865,14 @@
     },
     {
       "from": "lib/sync.js",
+      "to": "lib/map.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/sync.js"
+      ]
+    },
+    {
+      "from": "lib/sync.js",
       "to": "lib/migrate.js",
       "kind": "import",
       "evidence": [
@@ -1831,6 +1888,22 @@
       ]
     },
     {
+      "from": "lib/sync.js",
+      "to": "lib/syncstate.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/sync.js"
+      ]
+    },
+    {
+      "from": "lib/sync.js",
+      "to": "lib/write.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/sync.js"
+      ]
+    },
+    {
       "from": "lib/syncstate.js",
       "to": "lib/cost.js",
       "kind": "import",
@@ -1839,19 +1912,19 @@
       ]
     },
     {
-      "from": "lib/translate.js",
-      "to": "lib/i18n.js",
+      "from": "lib/write.js",
+      "to": "lib/config.js",
       "kind": "import",
       "evidence": [
-        "import @ lib/translate.js"
+        "import @ lib/write.js"
       ]
     },
     {
-      "from": "lib/translate.js",
-      "to": "lib/manifest.js",
+      "from": "server.js",
+      "to": "lib/backend.js",
       "kind": "import",
       "evidence": [
-        "import @ lib/translate.js"
+        "import @ server.js"
       ]
     },
     {
@@ -1872,6 +1945,14 @@
     },
     {
       "from": "server.js",
+      "to": "lib/glossary.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
+      ]
+    },
+    {
+      "from": "server.js",
       "to": "lib/human.js",
       "kind": "import",
       "evidence": [
@@ -1880,7 +1961,7 @@
     },
     {
       "from": "server.js",
-      "to": "lib/i18n.js",
+      "to": "lib/lint.js",
       "kind": "import",
       "evidence": [
         "import @ server.js"
@@ -1905,6 +1986,14 @@
     {
       "from": "server.js",
       "to": "lib/syncstate.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
+      ]
+    },
+    {
+      "from": "server.js",
+      "to": "lib/write.js",
       "kind": "import",
       "evidence": [
         "import @ server.js"
@@ -1940,7 +2029,7 @@
       ]
     },
     {
-      "module": "lib/backend.js",
+      "module": "lib/coldreader.js",
       "score": 2,
       "reasons": [
         "一层深",
@@ -1956,15 +2045,23 @@
       ]
     },
     {
-      "module": "lib/doctor.js",
+      "module": "lib/evidence.js",
       "score": 2,
       "reasons": [
         "一层深",
-        "扇出前 10%"
+        "扇入后 25%"
       ]
     },
     {
-      "module": "lib/evidence.js",
+      "module": "lib/fingerprint.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
+      "module": "lib/graph.js",
       "score": 2,
       "reasons": [
         "一层深",
@@ -1977,6 +2074,14 @@
       "reasons": [
         "一层深",
         "扇入后 25%"
+      ]
+    },
+    {
+      "module": "lib/lint.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇出前 10%"
       ]
     },
     {
@@ -2020,23 +2125,21 @@
       ]
     },
     {
-      "module": "lib/terms.js",
-      "score": 2,
-      "reasons": [
-        "一层深",
-        "扇入后 25%"
-      ]
-    },
-    {
-      "module": "lib/translate.js",
-      "score": 2,
-      "reasons": [
-        "一层深",
-        "扇入后 25%"
-      ]
-    },
-    {
       "module": "lib/ask.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/assemble.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/backend.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -2064,7 +2167,7 @@
       ]
     },
     {
-      "module": "lib/fingerprint.js",
+      "module": "lib/doctor.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -2078,7 +2181,7 @@
       ]
     },
     {
-      "module": "lib/graph.js",
+      "module": "lib/glossary.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -2092,21 +2195,7 @@
       ]
     },
     {
-      "module": "lib/host.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
       "module": "lib/human.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
-      "module": "lib/i18n.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -2121,13 +2210,6 @@
     },
     {
       "module": "lib/journal.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
-      "module": "lib/lint.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -2223,6 +2305,20 @@
       "reasons": [
         "一层深"
       ]
+    },
+    {
+      "module": "lib/terms.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/write.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
     }
   ],
   "tour": [
@@ -2239,12 +2335,12 @@
     {
       "step": 3,
       "module": "lib/cost.js",
-      "why": "编排层 · 扇入 4 · 第 2 层"
+      "why": "编排层 · 扇入 5 · 第 2 层"
     },
     {
       "step": 4,
       "module": "lib/syncstate.js",
-      "why": "编排层 · 扇入 4 · 第 2 层"
+      "why": "编排层 · 扇入 5 · 第 2 层"
     },
     {
       "step": 5,
@@ -2263,12 +2359,12 @@
     },
     {
       "step": 8,
-      "module": "lib/evidence.js",
-      "why": "编排层 · 扇入 1 · 第 2 层"
+      "module": "lib/map.js",
+      "why": "编排层 · 扇入 2 · 第 2 层"
     },
     {
       "step": 9,
-      "module": "lib/map.js",
+      "module": "lib/evidence.js",
       "why": "编排层 · 扇入 1 · 第 2 层"
     },
     {
@@ -2279,7 +2375,7 @@
     {
       "step": 11,
       "module": "lib/config.js",
-      "why": "编排层 · 扇入 9 · 第 2 层"
+      "why": "编排层 · 扇入 7 · 第 2 层"
     },
     {
       "step": 12,

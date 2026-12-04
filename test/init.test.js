@@ -65,23 +65,21 @@ test('scaffold creates journal/wiki/site/.state and is idempotent', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('copyShell copies index.html + shell.mjs, overwriting stale', () => {
+test('copyShell copies index.html + shell.mjs（mermaid 已删）, overwriting stale', () => {
   const root = tmpRepo();
   try {
     const src = join(root, 'src-site');
     mkdirSync(src, { recursive: true });
     writeFileSync(join(src, 'index.html'), '<!doctype html>NEW');
     writeFileSync(join(src, 'shell.mjs'), 'export const v = 2;');
-    writeFileSync(join(src, 'mermaid.min.js'), 'window.mermaid={};');
     const lore = join(root, '.lore');
     mkdirSync(join(lore, 'site'), { recursive: true });
     writeFileSync(join(lore, 'site', 'index.html'), 'OLD');   // stale — must be overwritten
 
     const copied = copyShell(src, lore);
-    assert.deepEqual(copied, ['index.html', 'shell.mjs', 'mermaid.min.js']);
+    assert.deepEqual(copied, ['index.html', 'shell.mjs']);
     assert.equal(readFileSync(join(lore, 'site', 'index.html'), 'utf8'), '<!doctype html>NEW');
     assert.equal(readFileSync(join(lore, 'site', 'shell.mjs'), 'utf8'), 'export const v = 2;');
-    assert.equal(readFileSync(join(lore, 'site', 'mermaid.min.js'), 'utf8'), 'window.mermaid={};');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -177,14 +175,15 @@ test('discoverComponents: workspaces object form {packages:[...]}', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('renderConfigYaml injects roots and declares hook:true', () => {
+test('renderConfigYaml injects roots and declares hook:true；不再生成 theme / flow / language', () => {
   const yaml = renderConfigYaml(['m1', 'm2']);
   assert.match(yaml, /discover: auto/);
   assert.match(yaml, /code_roots: \[m1, m2\]/);
   assert.match(yaml, /hook: true/);
   assert.match(yaml, /mine: \[commits, changelog, claude_md_pitfalls\]/);
-  assert.match(yaml, /^\s*flow:/m);
-  assert.match(yaml, /^\s*theme:/m);
+  assert.doesNotMatch(yaml, /^\s*flow:/m);      // 轴已删除（P4b）
+  assert.doesNotMatch(yaml, /^\s*theme:/m);
+  assert.doesNotMatch(yaml, /^language:/m);
 });
 
 test('renderConfigYaml handles empty roots', () => {
@@ -197,11 +196,10 @@ test('renderConfigYaml quotes only roots with YAML-special chars', () => {
   assert.match(yaml, /code_roots: \[m1, 'a b', src\/pkg\]/);
 });
 
-test('renderConfigYaml includes language defaults', () => {
+test('renderConfigYaml: 保留 docs 轴与 code_roots（文档轴仍在）', () => {
   const out = renderConfigYaml(['lib']);
-  assert.match(out, /language:/);
-  assert.match(out, /default: en/);
-  assert.match(out, /available: \[en\]/);
+  assert.match(out, /^  docs:/m);
+  assert.match(out, /code_roots: \[lib\]/);
 });
 
 test('renderConfigYaml: 注入发现的 docs_glob + 元文档 sources', () => {
@@ -221,7 +219,6 @@ function fakeSrcSite() {
   const src = mkdtempSync(join(tmpdir(), 'lore-srcsite-'));
   writeFileSync(join(src, 'index.html'), '<!doctype html>shell');
   writeFileSync(join(src, 'shell.mjs'), 'export const x = 1;');
-  writeFileSync(join(src, 'mermaid.min.js'), 'window.mermaid={};');
   return src;
 }
 
@@ -237,7 +234,7 @@ test('init scaffolds, copies shell, writes config, sets gitignore', () => {
     assert.equal(existsSync(join(lore, 'site', 'index.html')), true);
     assert.equal(existsSync(join(lore, 'site', 'shell.mjs')), true);
     assert.equal(existsSync(join(lore, 'config.yml')), true);
-    assert.deepEqual(r.copied, ['index.html', 'shell.mjs', 'mermaid.min.js']);
+    assert.deepEqual(r.copied, ['index.html', 'shell.mjs']);
     assert.deepEqual(r.codeRoots, ['lib']);
     assert.equal(r.configWritten, true);
     assert.equal(r.gitignore, 'created');
@@ -260,7 +257,7 @@ test('init re-run keeps user-edited config.yml, still refreshes shell', () => {
     assert.equal(r2.configWritten, false);                               // 不整文件覆盖
     const cfgText = readFileSync(cfg, 'utf8');
     assert.ok(cfgText.startsWith('# user edited\naxes: {}\n'));          // 用户行逐字保留为前缀
-    assert.match(cfgText, /^language:/m);                                // 迁移补缺块 append 其后
+    assert.match(cfgText, /^journal:/m);                                 // 迁移补缺块 append 其后
     assert.doesNotMatch(cfgText, /^  docs:/m);                           // axes 是 inline form → 锚不识别，二级不强插
     assert.equal(readFileSync(join(root, '.lore', 'site', 'index.html'), 'utf8'), '<!doctype html>UPGRADED'); // refreshed
   } finally {
@@ -276,7 +273,7 @@ test('CLI: node lib/init.js <repo> initializes, prints summary, registers for po
     const env = { ...process.env, HOME: home, USERPROFILE: home };
     const out = execFileSync('node', ['lib/init.js', root], { cwd: process.cwd(), env }).toString();
     assert.match(out, /lore initialized/);
-    assert.match(out, /shell copied: index\.html, shell\.mjs, mermaid\.min\.js/);
+    assert.match(out, /shell copied: index\.html, shell\.mjs/);
     // uses the REAL plugin site/ (self-located) — both shell files land in the temp repo
     assert.equal(existsSync(join(root, '.lore', 'site', 'index.html')), true);
     assert.equal(existsSync(join(root, '.lore', 'site', 'shell.mjs')), true);

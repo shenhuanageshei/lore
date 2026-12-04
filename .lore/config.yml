@@ -1,8 +1,6 @@
 # .lore/config.yml —— lore 引擎配置（唯一存放本 repo 特定信息处）
 # component 由 /lore:init 自动发现。请按需改：重命名 / 分组 / 删 / 增。
-language:                    # wiki 语言（人读首页 + 双语 sidecar）
-  default: zh                # repo 主语言（本仓库 wiki 内容为中文）
-  available: [zh, en]        # 开了 en → 显示语言切换器 + 每页可触发翻译
+# P4b：theme / flow 轴与 language 块已删除（重设计 §14）；wiki 不再有翻译 sidecar。
 axes:
   component:                 # 内置轴 + 自动发现
     discover: auto
@@ -11,12 +9,6 @@ axes:
       lib:
         捕获: [hook, mine, fold]
         合成: [sync, manifest, fingerprint, syncstate, runner]
-  flow:                      # 声明轴 — "数据怎么端到端跑"（示例，按需填）
-    values: []
-    # - { id: article-pipeline, spans: [lib] }
-  theme:                     # 自定义横切轴 — "这条长期主线怎么演进"（示例，按需填）
-    values: []
-    # - { id: quality, desc: "质量保证", match: [质量, accuracy, 误报] }
   docs:                      # 文档轴 — docs/ + CHANGELOG + CLAUDE.md 踩坑 收进 wiki（机械、物化视图）
     sources: [docs, changelog, claude_md_pitfalls]
     docs_glob: docs/**/*.md
@@ -30,4 +22,4 @@ doctor:                     # 捕获闸门（doctor: 子块）——配了就生
   # 这两条是 2026-10-19 补的——之前闸门没配，捕获断了 38 天（hook 没装）也没人知道。
   # 数字来自 ② 期开工闸门同一套口径；改阈值只改这里，CLI 旗标可临时覆盖。
 
-# resident: true             # CLAUDE.md 注入 + .mcp.json 注册开关（false 关；详见 README agent 常驻）
+# resident: true             # AGENTS.md 注入 + .mcp.json 注册开关（false 关；详见 README agent 常驻）

@@ -16,59 +16,23 @@ async function withServer(root, fn) {
   finally { await new Promise(resolve => server.close(resolve)); }
 }
 
-test('POST /api/preferences writes .state/preferences.json', async () => {
+test('POST /api/sync/mode writes the mode; 写 API 的 DNS-rebind guard 对任意 POST 生效', async () => {
   const root = tmp();
   try {
-    mkdirSync(join(root, 'site'), { recursive: true });
+    mkdirSync(join(root, '.state'), { recursive: true });
     await withServer(root, async base => {
-      const res = await fetch(base + '/api/preferences', {
+      const ok = await fetch(base + '/api/sync/mode', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ language: 'zh' }),
+        body: JSON.stringify({ mode: 'notify' }),
       });
-      assert.equal(res.status, 200);
-    });
-    assert.deepEqual(JSON.parse(readFileSync(join(root, '.state', 'preferences.json'), 'utf8')), { language: 'zh' });
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('POST /api/translation-requests appends ndjson request', async () => {
-  const root = tmp();
-  try {
-    mkdirSync(join(root, 'wiki', 'component'), { recursive: true });
-    writeFileSync(join(root, 'wiki', 'component', 'lib.md'), '---\ntitle: Lib\n---\n# Lib\nbody\n');
-    await withServer(root, async base => {
-      const res = await fetch(base + '/api/translation-requests', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ page: 'component/lib.md', target_lang: 'en' }),
-      });
-      assert.equal(res.status, 200);
-    });
-    const lines = readFileSync(join(root, '.state', 'translation-requests.ndjson'), 'utf8').trim().split('\n');
-    const request = JSON.parse(lines[0]);
-    assert.equal(request.page, 'component/lib.md');
-    assert.equal(request.target_lang, 'en');
-    assert.match(request.source_hash, /^sha256:/);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('POST /api/translation-requests rejects path traversal', async () => {
-  const root = tmp();
-  try {
-    mkdirSync(join(root, 'wiki'), { recursive: true });
-    await withServer(root, async base => {
-      const res = await fetch(base + '/api/translation-requests', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ page: '../../etc/passwd.md', target_lang: 'en' }),
-      });
-      assert.equal(res.status, 400);
+      assert.equal(ok.status, 200);
+      assert.equal(JSON.parse(readFileSync(join(root, '.state', 'sync.json'), 'utf8')).mode, 'notify');
     });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('POST /api/preferences rejects a non-loopback Host header (DNS-rebind guard)', async () => {
+test('POST 写 API rejects a non-loopback Host header (DNS-rebind guard)', async () => {
   const root = tmp();
   try {
     mkdirSync(join(root, 'site'), { recursive: true });
@@ -76,11 +40,11 @@ test('POST /api/preferences rejects a non-loopback Host header (DNS-rebind guard
       const port = Number(new URL(base).port);
       const status = await new Promise((resolve, reject) => {
         const r = http.request(
-          { host: '127.0.0.1', port, path: '/api/preferences', method: 'POST',
+          { host: '127.0.0.1', port, path: '/api/sync/mode', method: 'POST',
             headers: { 'content-type': 'application/json', host: 'evil.example' } },
           res => { res.resume(); resolve(res.statusCode); });
         r.on('error', reject);
-        r.end(JSON.stringify({ language: 'zh' }));
+        r.end(JSON.stringify({ mode: 'notify' }));
       });
       assert.equal(status, 403);
     });

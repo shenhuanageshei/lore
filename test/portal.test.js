@@ -121,13 +121,13 @@ test('portal: 写接口按 repo 转发（v0.6 只读翻转——portal 控制台
   const server = createPortalServer({ lore: loreA });
   const port = await listen(server);
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/lore/api/preferences`, {
+    const r = await fetch(`http://127.0.0.1:${port}/lore/api/sync/mode`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ language: 'zh' }),
+      body: JSON.stringify({ mode: 'notify' }),
     });
     assert.equal(r.status, 200);                          // 转发到 loreA 的 handleApi
-    assert.match(readFileSync(join(loreA, '.state', 'preferences.json'), 'utf8'), /"zh"/);   // 真落对应 repo
+    assert.match(readFileSync(join(loreA, '.state', 'sync.json'), 'utf8'), /"notify"/);   // 真落对应 repo
   } finally {
     server.close();
     rmSync(loreA, { recursive: true, force: true });

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  HOME_LEDE_TOKEN, HOME_STATUS_TOKEN, buildHomeStatus, defaultHomePage, finalizeHomeText, renderHomeFromMap,
+  HOME_LEDE_TOKEN, HOME_STATUS_TOKEN, defaultHomePage, finalizeHomeText, renderHomeFromMap,
 } from '../lib/home.js';
 
 const sampleMap = {
@@ -97,27 +97,6 @@ test('defaultHomePage contains the home status token and required sections', () 
 
 test('defaultHomePage: title renders as the H1 heading', () => {
   assert.match(defaultHomePage({ title: 'mal-analyze-cli', axisPages: {} }), /^# mal-analyze-cli$/m);
-});
-
-test('buildHomeStatus renders code, axes, language, and translation counts', () => {
-  const md = buildHomeStatus({
-    version: '0.4.1',
-    codeSha: 'abc1234',
-    lastUpdated: '2026-06-06',
-    axisPages: {
-      component: [{ id: 'lib' }],
-      docs: [{ id: 'changelog' }],
-    },
-    language: { default: 'zh', available: ['zh', 'en'] },
-    translationStats: { ready: 2, stale: 1, missing: 3 },
-  });
-  assert.match(md, /## Status/);
-  assert.match(md, /Version: `0.4.1`/);
-  assert.match(md, /Code: `abc1234`/);
-  assert.match(md, /component 1/);
-  assert.match(md, /docs 1/);
-  assert.match(md, /Language: `zh` default/);
-  assert.match(md, /Translations: `2 ready`/);
 });
 
 test('finalizeHomeText replaces the token once and leaves prose intact', () => {

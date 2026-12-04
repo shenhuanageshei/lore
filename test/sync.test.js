@@ -409,11 +409,11 @@ test('finalizeSync: assembles 8 sections, stamps code_sha, materializes decision
   assert.doesNotMatch(home, /\{\{LORE_HOME_STATUS\}\}/);
   assert.match(home, /## 状态/);
 
-  // manifest / graph / gates / INDEX
+  // manifest / gates / INDEX（P4b：不再产出 .graph.json，消费端改读 map.json）
   const manifest = JSON.parse(readFileSync(join(lore, 'wiki', '.manifest.json'), 'utf8'));
   const comp = manifest.axes.find(a => a.id === 'component');
   assert.ok(comp.pages.some(p => p.path === rel));
-  assert.equal(existsSync(join(lore, 'wiki', '.graph.json')), true);
+  assert.equal(existsSync(join(lore, 'wiki', '.graph.json')), false);
   const gates = JSON.parse(readFileSync(join(lore, '.state', 'gates.json'), 'utf8'));
   assert.deepEqual(gates.pages, {});
   assert.equal(existsSync(join(lore, 'wiki', 'INDEX.md')), true);

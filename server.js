@@ -1,11 +1,10 @@
 // server.js
 import http from 'node:http';
-import { appendFileSync, createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, resolve, sep, extname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
-import { translationSourceHash } from './lib/i18n.js';
 import { writeSyncMode, writeSyncConfig, appendRewriteRequest, readRewriteRequests,
   readSyncConfig, readBudgetConfig, runnerAlive, readAutoRuns } from './lib/syncstate.js';
 import { budgetStatus, versionStamp } from './lib/cost.js';
@@ -17,7 +16,6 @@ import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
 
-const LANG_RE = /^[a-z]{2}(?:-[A-Za-z0-9]+)?$/;
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 async function readJson(req) {
@@ -297,43 +295,6 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     sendJson(res, 403, { error: 'forbidden host' });
     return true;
   }
-  if (req.method === 'POST' && pathname === '/api/preferences') {
-    try {
-      const body = await readJson(req);
-      const lang = String(body.language ?? '');
-      if (!LANG_RE.test(lang)) return sendJson(res, 400, { error: 'invalid language' });
-      const out = join(root, '.state', 'preferences.json');
-      mkdirSync(dirname(out), { recursive: true });
-      writeFileSync(out, JSON.stringify({ language: lang }, null, 2) + '\n');
-      return sendJson(res, 200, { ok: true });
-    } catch {
-      return sendJson(res, 400, { error: 'bad json' });
-    }
-  }
-
-  if (req.method === 'POST' && pathname === '/api/translation-requests') {
-    try {
-      const body = await readJson(req);
-      const page = String(body.page ?? '');
-      const targetLang = String(body.target_lang ?? '');
-      const wikiPage = safeWikiPage(root, page);
-      if (!wikiPage || !LANG_RE.test(targetLang)) return sendJson(res, 400, { error: 'invalid request' });
-      const text = readFileSync(wikiPage, 'utf8');
-      const request = {
-        ts: new Date().toISOString(),
-        page,
-        target_lang: targetLang,
-        source_hash: translationSourceHash(text),
-      };
-      const out = join(root, '.state', 'translation-requests.ndjson');
-      mkdirSync(dirname(out), { recursive: true });
-      appendFileSync(out, JSON.stringify(request) + '\n');
-      return sendJson(res, 200, { ok: true, request });
-    } catch {
-      return sendJson(res, 400, { error: 'bad request' });
-    }
-  }
-
   // --- S7 壳打开传感器（设计 2026-09-09 §7 / §4.4）：壳记 page-open，喂 ② 期再入简报与 wiki 健康度 ---
   // 记录形状与写入纪律的唯一真源在 lib/human.js（S4 存储层），这里只做「校验 → 追加」。
   // localHost 防护由上方统一 POST /api/* 闸门覆盖；page 沿用 safeWikiPage 白名单（仅 root/wiki 内的 .md）。
@@ -400,7 +361,7 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
       if ('backend' in body) patch.backend = String(body.backend);
       writeSyncConfig(join(root, '.state'), patch);      // 非法值 throw → 400
       return sendJson(res, 200, { ok: true, config: readSyncConfig(join(root, '.state')) });
-    } catch { return sendJson(res, 400, { error: 'invalid config (debounce 0-1440, schedule HH:MM|null, max_pages 1-50, backend auto|claude|codex|opencode)' }); }
+    } catch { return sendJson(res, 400, { error: 'invalid config (debounce 0-1440, schedule HH:MM|null, max_pages 1-50, backend auto|mcode|dsh|claude|codex|opencode)' }); }
   }
 
   if (req.method === 'GET' && pathname === '/api/sync/runs') {

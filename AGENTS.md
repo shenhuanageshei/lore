@@ -1,13 +1,15 @@
 <!-- LORE_RESIDENT:START -->
 ## lore wiki（本仓库的活文档）
 
-本 repo 由 lore 维护多轴 wiki（100 页 · 8 个组件深度页 · 最后更新 2026-10-23）。
+本 repo 由 lore 维护地图册式 wiki（0 个模块页 · 最后更新 尚未 sync）。
 **理解架构/查模块/查决策时，先用 wiki 建框架、再按锚点下钻源码——别一上来全文 grep。**
-- **建框架**：`lore_ask "<关键词>"`（返回命中节切片，含内容）→ `lore_page view=agent`（跳概览+决策史，只看机制骨架，省约 60% token）。无 MCP 时跑 `node <lore>/lib/ask.js .lore "<关键词>"` 或读 `.lore/wiki/INDEX.md` 定位。
-- **精准下钻**：wiki 页内锚点写作 `func @ file`——顺锚点直接 Read 那个函数/文件，不要全文 grep（wiki 是带导航的源码地图）。
-- **查「为什么/决策史/踩坑」**：`lore_page section="Decision history"`（决策史只有 wiki 有，源码注释和 git log 都查不动）。
+- **建框架**：`lore_tour`（阅读路线）+ `lore_map`（分层地图 / 谁用谁）→ 先建立全局印象。
+- **统一词汇**：`lore_glossary`（术语表：每个词一句人话）。
+- **下钻**：`lore_page <模块 id>`（8 个编号节；`section="05"` 按节取）→ 页内锚点写作 `func @ file`，顺锚点直接 Read 那个函数/文件，不要全文 grep（wiki 是带导航的源码地图）。
+- **查「为什么/决策史」**：`lore_page` 的 07 节（决策史只有 wiki 有，源码注释和 git log 都查不动）。
+- **检索**：`lore_ask "<关键词>"`（返回命中节切片，含内容）。无 MCP 时跑 `node <lore>/lib/ask.js .lore "<关键词>"` 或读 `.lore/wiki/INDEX.md` 定位。
 - **决策当下就记（agent 代捕获约定）**：做出非显然决策（选型 / 否决 / 权衡）时，追加一条 `kind:decision` 的 **draft** 原子——`why` 写清因果、`refs.anchors` 挂源码锚点 `fn @ file`（**只写符号 + 文件，不写行号** —— 2026-10-19 定案：实测全库带行号的锚点 100% 漂移，行号不参与判定）：`lore note --draft --title "选 X 弃 Y" --why "因为 Z" --component <模块> --anchors "runAuto @ lib/runner.js"`（无 `lore` bin 时 `node <lore>/lib/cli.js note --draft …`）。draft = 机器代写；只有 owner 的直接动作能产生 confirmed。
-- wiki 缺失（fresh clone：wiki 不进库）→ 先跑 `/lore-sync（codex 用户：/prompts:lore-sync）` 合成。
+- **写页**：`lore map` → `lore sync plan/write/finalize`（AI 只写四段，页面由引擎组装；写手配置见 `.lore/.state/sync.json`）。
 <!-- LORE_RESIDENT:END -->
 
 ## 踩坑记录

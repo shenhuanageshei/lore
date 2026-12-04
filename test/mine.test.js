@@ -206,17 +206,18 @@ test('mineCommits: passes themes → commit atoms get facets.theme', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('mine CLI reads config themes', () => {
+test('mine CLI: theme 轴已删除 → 不再从 config 打 facets.theme（原子形状不变，空数组）', () => {
   const root = gitRepo();
   try {
     commitFile(root, 'lib/a.js', 'x', 'fix latency');
     const lore = join(root, '.lore');
     mkdirSync(lore, { recursive: true });
+    // 旧仓库里残留的 theme 配置：解析器已删，CLI 必须无视它而不是崩。
     writeFileSync(join(lore, 'config.yml'), '    code_roots: [lib]\n  theme:\n    values:\n    - { id: perf, match: [latency] }\n');
     execFileSync('node', ['lib/mine.js', root], { cwd: process.cwd() });
     const atoms = readAllAtoms(join(lore, 'journal'));
     const a = atoms.find(x => x.title === 'fix latency');
-    assert.deepEqual(a.facets.theme, ['perf']);
+    assert.deepEqual(a.facets.theme, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -253,7 +254,7 @@ test('mineCommits: passes flows → commit atoms get facets.flow', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('mine CLI reads config flows', () => {
+test('mine CLI: flow 轴已删除 → 不再从 config 打 facets.flow（原子形状不变，空数组）', () => {
   const root = gitRepo();
   try {
     commitFile(root, 'lib/a.js', 'x', 'touch lib');
@@ -262,7 +263,7 @@ test('mine CLI reads config flows', () => {
     writeFileSync(join(lore, 'config.yml'), '    code_roots: [lib]\n  flow:\n    values:\n    - { id: pipe, spans: [lib] }\n');
     execFileSync('node', ['lib/mine.js', root], { cwd: process.cwd() });
     const a = readAllAtoms(join(lore, 'journal')).find(x => x.title === 'touch lib');
-    assert.deepEqual(a.facets.flow, ['pipe']);
+    assert.deepEqual(a.facets.flow, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

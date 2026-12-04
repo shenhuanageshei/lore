@@ -27,23 +27,44 @@ function gitInit(dir) {
   execFileSync('git', ['config', 'user.name', 't'], { cwd: dir });
 }
 
-// runAuto 夹具（同 test/runner.test.js：真 git 仓库 + 一页 component）
+// runAuto 夹具（同 test/runner.test.js：真 git 仓库 + map.json 模块工单）
+function moduleOf(id) {
+  return {
+    id, sources: [id], extracted: true, language: 'js',
+    layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+    upstream: [], downstream: [], entryScore: 0, reasons: [],
+  };
+}
+
 function autoRepo() {
   const root = mkdtempSync(join(tmpdir(), 'lore-cost-run-'));
   gitInit(root);
   mkdirSync(join(root, 'lib'), { recursive: true });
   writeFileSync(join(root, 'lib', 'a.js'), 'export const x = 1;');
   const lore = join(root, '.lore');
-  mkdirSync(join(lore, 'wiki', 'component'), { recursive: true });
+  mkdirSync(join(lore, '.state'), { recursive: true });
   writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
-  writeFileSync(join(lore, 'wiki', 'component', 'lib.md'),
-    '---\ntitle: Lib\nsummary: s\n---\n# Lib\n\n旧正文。\n\n<!-- LORE_JOURNAL:START -->\n- x\n<!-- LORE_JOURNAL:END -->\n');
+  writeFileSync(join(lore, 'map.json'), JSON.stringify({
+    version: 1, generated: { at: '2026-06-10T00:00:00.000Z', sha: null },
+    modules: [moduleOf('lib/a.js')], edges: [], entryPoints: [], tour: [], unresolved: [],
+  }, null, 2) + '\n');
   execFileSync('git', ['add', '.'], { cwd: root });
   execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
   return { root, lore };
 }
-const FAKE_OK = '---\ntitle: Lib\nsummary: better\n---\n# Lib\n\n新正文，质量门要求长度不短于旧文三分之一，这里足够长完全没问题。\n\n<!-- LORE_JOURNAL:START -->\n- x\n<!-- LORE_JOURNAL:END -->\n';
+
+// 四段契约（规格 §8.1）：新流程里「一次 LLM 调用」= 一次 writePage（只写四段）。
+const SEGMENTS = {
+  summary: '这一页是示例模块',
+  analogy: { metaphor: '把模块想成一只抽屉', breaksAt: '抽屉不会互相 import，模块会' },
+  thirtySeconds: '三十秒能读懂的一段人话解释。',
+  pitfalls: ['改动前先看调用方 @ lib/a.js'],
+};
+const FAKE_OK = JSON.stringify(SEGMENTS);
 const noopSpawn = () => ({ unref() {}, once() {} });
+function fakeBackend(name = 'mcode', fn = null) {
+  return { name, supportsSchema: true, rewriteSegments: fn ?? (async () => FAKE_OK) };
+}
 
 // ---------- 记账 ----------
 test('记账：append → readCost round-trip；tokens 缺失不写键（不伪造 0），显式回报 0 保留', () => {
@@ -326,44 +347,47 @@ test('runAuto：成功/失败/超时都记账；failover 两个后端各一行�
   const { root, lore } = autoRepo();
   try {
     const state = join(lore, '.state');
-    const mk = (name, fn) => ({ name, rewritePage: fn });
+    const mk = (name, fn) => fakeBackend(name, fn);
+    const rec = () => readCost(state).entries;
 
-    // ① 成功
-    await runAuto(lore, { backend: mk('claude', async () => FAKE_OK), maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
-    let rows = readCost(state).entries;
+    // ① 成功（四段固定夹具）
+    await runAuto(lore, { backend: mk('mcode', async () => FAKE_OK), maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
+    let rows = rec();
     assert.equal(rows.length, 1);
-    assert.deepEqual(rows[0], { ts: '2026-06-10T12:00:00.000Z', page: 'component/lib.md', backend: 'claude', ms: rows[0].ms, ok: true, version: UNKNOWN_VERSION });
+    assert.deepEqual(rows[0], { ts: '2026-06-10T12:00:00.000Z', page: 'lib/a.js', backend: 'mcode', ms: rows[0].ms, ok: true, version: UNKNOWN_VERSION });
     assert.ok(rows[0].ms >= 0);
+    assert.equal('tokens' in rows[0], false);                         // 写手不回报 → 不伪造 0
 
     // ② 超时（非 unavailable → 不 failover）
-    await runAuto(lore, { backend: mk('claude', async () => { throw new Error('claude timeout'); }), fallbackBackends: [mk('codex', async () => FAKE_OK)], maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
-    rows = readCost(state).entries;
+    await runAuto(lore, { backend: mk('mcode', async () => { throw new Error('mcode timeout'); }), fallbackBackends: [mk('dsh', async () => FAKE_OK)], maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
+    rows = rec();
     assert.equal(rows.length, 2);
     assert.equal(rows[1].ok, false);
-    assert.equal(rows[1].backend, 'claude');
+    assert.equal(rows[1].backend, 'mcode');
     assert.equal('tokens' in rows[1], false);
 
     // ③ 不可用类 → failover，两个后端各记一行
-    const unavail = mk('claude', async () => { const e = new Error('claude-cli-missing'); e.unavailable = true; throw e; });
-    await runAuto(lore, { backend: unavail, fallbackBackends: [mk('codex', async () => FAKE_OK)], maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
-    rows = readCost(state).entries;
+    const unavail = mk('mcode', async () => { const e = new Error('mcode-cli-missing'); e.unavailable = true; throw e; });
+    await runAuto(lore, { backend: unavail, fallbackBackends: [mk('dsh', async () => FAKE_OK)], maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
+    rows = rec();
     assert.equal(rows.length, 4);
-    assert.deepEqual(rows.slice(2).map(r => [r.backend, r.ok]), [['claude', false], ['codex', true]]);
+    assert.deepEqual(rows.slice(2).map(r => [r.backend, r.ok]), [['mcode', false], ['dsh', true]]);
 
     // ④ 上限 0 页 → 没有 LLM 调用 → 账本不长（无副作用）
-    await runAuto(lore, { backend: mk('claude', async () => FAKE_OK), maxPages: 0, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
-    assert.equal(readCost(state).entries.length, 4);
+    await runAuto(lore, { backend: mk('mcode', async () => FAKE_OK), maxPages: 0, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
+    assert.equal(rec().length, 4);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runAuto：后端回报 {text,tokens} → 账本记 tokens；text 仍按新页处理落盘', async () => {
+test('runAuto：写手回报 {text,tokens} → 账本记 tokens；四段产物照落盘（页体等 finalize）', async () => {
   const { root, lore } = autoRepo();
   try {
     const state = join(lore, '.state');
-    const backend = { name: 'claude', rewritePage: async () => ({ text: FAKE_OK, tokens: 4321 }) };
+    const backend = fakeBackend('mcode', async () => ({ text: FAKE_OK, tokens: 4321 }));
     const res = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-06-10T12:00:00Z') });
     assert.equal(res.pages[0].ok, true);
-    assert.match(readFileSync(join(lore, 'wiki', 'component', 'lib.md'), 'utf8'), /新正文/);
+    const art = JSON.parse(readFileSync(join(state, 'write', 'lib', 'a.js.json'), 'utf8'));
+    assert.equal(art.summary, SEGMENTS.summary);                      // 四段产物在盘（页体由 finalize 组装）
     const rows = readCost(state).entries;
     assert.equal(rows.length, 1);
     assert.equal(rows[0].tokens, 4321);

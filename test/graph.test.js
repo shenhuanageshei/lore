@@ -1,7 +1,7 @@
 // test/graph.test.js —— 图数据层（P4：模块/层/边来自 map.json，页面节点来自 manifest）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMapGraph, moduleNeighbors, neighbors, resolvePagePath, buildGraph, layerSummary } from '../lib/graph.js';
+import { buildMapGraph, moduleNeighbors, neighbors, resolvePagePath, layerSummary } from '../lib/graph.js';
 
 const MAP = {
   generated: { at: '2026-12-04T00:20:00+08:00' },
@@ -107,43 +107,4 @@ test('layerSummary: 层聚合按层号升序、模块名字排序', () => {
     { layer: 0, name: '入口层', modules: ['lib/cli.js', 'lib/hook.js'] },
     { layer: 2, name: '基础层', modules: ['lib/journal.js'] },
   ]);
-});
-
-// --- 兼容出口：finalize 仍写 .graph.json（消费端已改读 map.json/manifest）---
-const atom = (over = {}) => ({
-  id: 'commit:a', ts: '2026-06-06T01:00:00-07:00', kind: 'commit', commit: 'a',
-  title: 't', why: '', what_changed: '',
-  facets: { component: [], flow: [], theme: [] },
-  refs: { files: [], pitfall: null, related: [] },
-  ...over,
-});
-const mf = axes => ({ axes });
-
-test('buildGraph(legacy): 页面 + 原子节点；component facet / refs_related / parent contains；INDEX 跳过', () => {
-  const manifest = mf([
-    { id: 'INDEX', pages: [{ id: 'INDEX', title: 'INDEX', path: 'INDEX.md' }] },
-    { id: 'component', pages: [{ id: 'lib', title: 'Lib', path: 'component/lib.md' }] },
-    { id: 'theme', pages: [
-      { id: 'p', title: 'P', path: 'theme/p.md' },
-      { id: 'p--c1', title: 'C1', parent: 'p', path: 'theme/p--c1.md' },
-    ] },
-  ]);
-  const x = atom({ id: 'commit:x', facets: { component: ['lib', 'ghost'], flow: [], theme: [] }, refs: { files: [], pitfall: null, related: ['commit:y', 'commit:gone'] } });
-  const y = atom({ id: 'commit:y' });
-  const g = buildGraph([x, y], manifest, 'NOW');
-  const pageIds = g.nodes.filter(n => n.type === 'page').map(n => n.id).sort();
-  assert.deepEqual(pageIds, ['page:component/lib', 'page:theme/p', 'page:theme/p--c1']);
-  assert.deepEqual(g.edges.filter(e => e.type === 'facet'), [{ from: 'commit:x', to: 'page:component/lib', type: 'facet' }]);
-  assert.deepEqual(g.edges.filter(e => e.type === 'refs_related'), [{ from: 'commit:x', to: 'commit:y', type: 'refs_related' }]);
-  assert.deepEqual(g.edges.filter(e => e.type === 'contains'), [{ from: 'page:theme/p', to: 'page:theme/p--c1', type: 'contains' }]);
-});
-
-test('buildGraph(legacy): 不再遍历 flow/theme facet（P4 已废弃这两个轴）', () => {
-  const manifest = mf([
-    { id: 'flow', pages: [{ id: 'pipe', title: 'Pipe', path: 'flow/pipe.md' }] },
-    { id: 'theme', pages: [{ id: 'quality', title: 'Quality', path: 'theme/quality.md' }] },
-  ]);
-  const a = atom({ id: 'commit:x', facets: { component: [], flow: ['pipe'], theme: ['quality'] } });
-  const g = buildGraph([a], manifest, 'NOW');
-  assert.deepEqual(g.edges.filter(e => e.type === 'facet'), []);   // 不依赖已删除的轴
 });

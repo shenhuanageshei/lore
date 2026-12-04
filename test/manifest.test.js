@@ -67,9 +67,10 @@ test('deriveAxes orders known axes and capitalizes labels', () => {
 
 test('deriveAxes puts INDEX first and unknown axes last in given order', () => {
   const axes = deriveAxes(['custom', 'theme', 'INDEX']);
-  assert.deepEqual(axes.map(a => a.id), ['INDEX', 'theme', 'custom']);
+  // theme 已不在已知轴序（P4b）→ 与 custom 同属未知轴，按字母序：custom < theme
+  assert.deepEqual(axes.map(a => a.id), ['INDEX', 'custom', 'theme']);
   assert.equal(axes[0].label, 'INDEX');
-  assert.equal(axes[2].label, 'Custom');
+  assert.equal(axes[1].label, 'Custom');
 });
 
 import { emitManifest } from '../lib/manifest.js';
@@ -110,10 +111,9 @@ test('emitManifest builds axes->pages with stale + provenance', () => {
     assert.equal(page.stale, 3);                  // def5678 != HEAD
     assert.equal(page.code_sha, 'def5678');
     assert.deepEqual(page.synthesized_from, { atoms: 8, commits: 5 });
-    assert.equal(page.hasDiagram, false);          // component 页 m3_nlp 无 mermaid → 缺图标记（质量门）
-    assert.equal(page.hasMechanism, undefined);    // 非深度页（无分组）不检测机制档
-    const theme = m.axes.find(a => a.id === 'theme');
-    assert.equal(theme.pages[0].stale, 0);        // abc1234 == HEAD
+    assert.equal(page.hasDiagram, undefined);      // 出图闸已删（P4b）
+    assert.equal(page.lang, undefined);            // 翻译 sidecar 已删
+    assert.equal(page.translations, undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -136,7 +136,8 @@ test('emitManifest is deterministic for identical inputs (byte-identical)', () =
 
 test('deriveAxes sorts unknown axes alphabetically (cross-platform determinism)', () => {
   const axes = deriveAxes(['zebra', 'component', 'apple', 'theme']);
-  assert.deepEqual(axes.map(a => a.id), ['component', 'theme', 'apple', 'zebra']);
+  // theme / flow 已不在已知轴序里（P4b）→ 视作未知轴按字母序垫后。
+  assert.deepEqual(axes.map(a => a.id), ['component', 'apple', 'theme', 'zebra']);
 });
 
 test('emitManifest tolerates a page missing summary', () => {
@@ -249,35 +250,30 @@ test('emitManifest includes HOME before INDEX when HOME.md exists', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('emitManifest attaches language metadata and hides translation sidecars', () => {
+test('emitManifest: 不再产出 language / user_preferences / translations（P4b 删除翻译层）', () => {
   const root = mkdtempSync(join(tmpdir(), 'lore-lang-mf-'));
   try {
     const wiki = join(root, 'wiki');
     mkdirSync(join(wiki, 'component'), { recursive: true });
-    const source = '---\ntitle: Lib\nsummary: core\n---\n# Lib\n正文';
-    writeFileSync(join(wiki, 'component', 'lib.md'), source);
-    writeFileSync(join(wiki, 'component', 'lib.en.md'),
-      '---\nlang: en\ntranslation_of: component/lib.md\ntranslation_source_hash: sha256:bad\n---\n# Lib\nEnglish');
+    writeFileSync(join(wiki, 'component', 'lib.md'), '---\ntitle: Lib\nsummary: core\n---\n# Lib\n正文');
     const m = emitManifest({
       wikiDir: wiki,
       currentSha: 'abc',
       countCommitsSince: () => 0,
       now: 'now',
+      // 旧调用方仍可能传 language / preferences —— 一律忽略，不写进 manifest
       language: { default: 'zh', available: ['zh', 'en'] },
       preferences: { language: 'en' },
     });
-    assert.deepEqual(m.language, { default: 'zh', available: ['zh', 'en'] });
-    assert.deepEqual(m.user_preferences, { language: 'en' });
-    const comp = m.axes.find(a => a.id === 'component');
-    assert.deepEqual(comp.pages.map(p => p.id), ['lib']);
-    assert.equal(comp.pages[0].lang, 'zh');
-    assert.equal(comp.pages[0].translations[0].lang, 'en');
-    assert.equal(comp.pages[0].translations[0].path, 'component/lib.en.md');
-    assert.equal(comp.pages[0].translations[0].stale, true);
+    assert.equal('language' in m, false);
+    assert.equal('user_preferences' in m, false);
+    const page = m.axes.find(a => a.id === 'component').pages[0];
+    assert.equal('lang' in page, false);
+    assert.equal('translations' in page, false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runManifestCli reads language config and user preferences', () => {
+test('runManifestCli: 不再读 language config / preferences（旧文件存在也不进 manifest）', () => {
   const root = mkdtempSync(join(tmpdir(), 'lore-mf-lang-cli-'));
   try {
     execFileSync('git', ['init', '-q'], { cwd: root });
@@ -294,8 +290,8 @@ test('runManifestCli reads language config and user preferences', () => {
 
     runManifestCli(join(root, '.lore'), 'now');
     const m = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
-    assert.deepEqual(m.language, { default: 'zh', available: ['zh', 'en'] });
-    assert.deepEqual(m.user_preferences, { language: 'en' });
+    assert.equal('language' in m, false);
+    assert.equal('user_preferences' in m, false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -440,83 +436,6 @@ test('pageEntry: sections 节索引进 manifest（##/### + ①-⑧）', () => {
     assert.deepEqual(page.sections.map(s => s.heading), ['概览', '机制详解', '① 接口']);
     assert.equal(typeof page.sections[0].line, 'number');
   } finally { rmSync(wiki, { recursive: true, force: true }); }
-});
-
-function themeFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'lore-manifest-theme-'));
-  execFileSync('git', ['init', '-q'], { cwd: root });
-  execFileSync('git', ['config', 'user.email', 't@t'], { cwd: root });
-  execFileSync('git', ['config', 'user.name', 't'], { cwd: root });
-  const lore = join(root, '.lore');
-  mkdirSync(join(lore, 'wiki', 'theme'), { recursive: true });
-  mkdirSync(join(lore, '.state'), { recursive: true });
-  writeFileSync(join(lore, 'config.yml'), 'axes:\n  theme:\n    values:\n      - { id: p, desc: d, match: [x] }\n    deep:\n      p:\n        g1:\n          - { id: c1, sources: [a.py] }\n');
-  writeFileSync(join(root, 'a.py'), 'x');
-  writeFileSync(join(lore, 'wiki', 'theme', 'p.md'), '---\ntitle: P\nsummary: s\n---\n# theme: p\n');
-  writeFileSync(join(lore, 'wiki', 'theme', 'p--c1.md'), '---\ntitle: P-C1\nsummary: s\n---\n# theme-deep: p--c1\n');
-  execFileSync('git', ['add', '-A'], { cwd: root });
-  execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
-  return { root, lore };
-}
-
-test('emitManifest: theme child page emits kind/parent/group/sources; ordinary pages omit', () => {
-  const { root, lore } = themeFixture();
-  try {
-    const manifest = emitManifest({
-      wikiDir: join(lore, 'wiki'),
-      currentSha: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim(),
-      countCommitsSince: () => 0,
-      now: 'NOW',
-      axes: [{ id: 'theme', label: 'Theme' }],
-      staleScopes: {}, componentOrder: [], pageGroups: {},
-      themeOrder: ['p', 'p--c1'], themeDeepMeta: { 'p--c1': { parent: 'p', group: 'g1', sources: ['a.py'] } }, themeDeepActive: true,
-    });
-    const pages = manifest.axes[0].pages;
-    assert.deepEqual(pages.map(p => p.id), ['p', 'p--c1']);        // 父先子后（themeOrder 序）
-    const child = pages.find(p => p.id === 'p--c1');
-    assert.equal(child.kind, 'deep');
-    assert.equal(child.parent, 'p');
-    assert.equal(child.group, 'g1');
-    assert.deepEqual(child.sources, ['a.py']);
-    const parent = pages.find(p => p.id === 'p');
-    assert.equal(parent.kind, undefined);
-    assert.equal(parent.parent, undefined);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('emitManifest: orphan child path excluded from theme nav when theme-deep active', () => {
-  const { root, lore } = themeFixture();
-  try {
-    writeFileSync(join(lore, 'wiki', 'theme', 'p--ghost.md'), '---\ntitle: G\nsummary: s\n---\n# x\n');
-    const manifest = emitManifest({
-      wikiDir: join(lore, 'wiki'),
-      currentSha: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim(),
-      countCommitsSince: () => 0,
-      now: 'NOW',
-      axes: [{ id: 'theme', label: 'Theme' }],
-      staleScopes: {}, componentOrder: [], pageGroups: {},
-      themeOrder: ['p', 'p--c1'], themeDeepMeta: { 'p--c1': { parent: 'p', group: 'g1', sources: ['a.py'] } }, themeDeepActive: true,
-    });
-    const ids = manifest.axes[0].pages.map(p => p.id);
-    assert.deepEqual(ids, ['p', 'p--c1']);
-    assert.ok(!ids.includes('p--ghost'));
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('emitManifest: theme-deep inactive → theme pages alphabetical, no exclusion (backward compat)', () => {
-  const { root, lore } = themeFixture();
-  try {
-    const manifest = emitManifest({
-      wikiDir: join(lore, 'wiki'),
-      currentSha: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim(),
-      countCommitsSince: () => 0,
-      now: 'NOW',
-      axes: [{ id: 'theme', label: 'Theme' }],
-      staleScopes: {}, componentOrder: [], pageGroups: {},
-    });
-    const ids = manifest.axes[0].pages.map(p => p.id);
-    assert.deepEqual(ids, ['p--c1', 'p']);      // 字母序：'-'(0x2D) < '.'(0x2E) → 'p--c1' 在前
-  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('countCommitsSince: 非 HEAD 祖先的 sha 一律 0（不把 HEAD 领先数当成页面落后数）', () => {

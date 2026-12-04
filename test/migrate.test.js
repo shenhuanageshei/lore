@@ -5,9 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { readMigrations, appendMigration, alignShell, SHELL_FILES, alignHookStub, renderHookStub, HOOK_MARKER, alignResidentAssets, alignConfig, CONFIG_BLOCKS, alignGitignore, alignGitattributes, GITIGNORE_LINES, STALE_GITIGNORE_LINES, alignAssets } from '../lib/migrate.js';
-import { writeEnabledHosts } from '../lib/host.js';
-import { installResident } from '../lib/resident.js';
+import { readMigrations, appendMigration, alignShell, SHELL_FILES, alignHookStub, renderHookStub, HOOK_MARKER, alignResidentAssets, mcpJsArg, alignConfig, CONFIG_BLOCKS, alignGitignore, alignGitattributes, GITIGNORE_LINES, STALE_GITIGNORE_LINES, alignAssets } from '../lib/migrate.js';
 import { renderConfigYaml } from '../lib/init.js';
 import { finalizeSync } from '../lib/sync.js';
 
@@ -39,7 +37,6 @@ test('alignShell: 目标缺 → installed；内容同 → 零动作；stale → 
   try {
     writeFileSync(join(eng, 'index.html'), '<html>v2</html>');
     writeFileSync(join(eng, 'shell.mjs'), 'export const v = 2;');
-    // mermaid.min.js 故意不建 → 跳过不抛
     const a1 = alignShell(eng, lore);
     assert.deepEqual(a1.map(x => x.action), ['installed', 'installed']);
     assert.equal(readFileSync(join(lore, 'site', 'shell.mjs'), 'utf8'), 'export const v = 2;');
@@ -93,164 +90,72 @@ test('alignHookStub: 桩里传 init 时的 repoRoot 绝对路径（不猜 git to
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('alignResidentAssets: 首装两资产+记 resident:install；删除后 applied → 不复活；老路径条目 → refreshed', () => {
+test('alignResidentAssets: 首装 AGENTS.md + .mcp.json（都记 applied）；幂等；引擎挪位置 → refreshed', () => {
   const root = tmp();
   try {
     const lore = join(root, '.lore');
     mkdirSync(join(lore, '.state'), { recursive: true });
     const applied = new Set();
     const rec = id => applied.add(id);
-    // hostsPath 指向 tmp 下不存在路径 → readEnabledHosts 缺文件回落 ['claude']（隔离真机 ~/.lore/hosts.json，断言无需改）
-    const noHosts = { hostsPath: join(root, 'nonexistent-hosts.json') };
-    // 首装：CLAUDE.md 节 + .mcp.json lore 条目都缺 → 都装 + 记
-    const a1 = alignResidentAssets(root, lore, 'D:/engine/lib/mcp.js', applied, rec, noHosts);
-    assert.ok(a1.some(x => x.asset === 'claude-md' && x.action === 'installed'));
+    // 引擎在 repo 内 → 相对路径
+    const a1 = alignResidentAssets(root, lore, join(root, 'lib', 'mcp.js'), applied, rec);
+    assert.ok(a1.some(x => x.asset === 'agents-md' && x.action === 'installed'));
     assert.ok(a1.some(x => x.asset === 'mcp-json' && x.action === 'installed'));
-    assert.ok(applied.has('resident:install'));
-    assert.match(readFileSync(join(root, 'CLAUDE.md'), 'utf8'), /LORE_RESIDENT:START/);
-    // 幂等：再跑零动作（节在 → refresh 无内容变化；条目在且路径同 → 不动）
-    assert.deepEqual(alignResidentAssets(root, lore, 'D:/engine/lib/mcp.js', applied, rec, noHosts), []);
-    // 引擎挪位置 → mcp-json refreshed
-    const a2 = alignResidentAssets(root, lore, 'D:/engine2/lib/mcp.js', applied, rec, noHosts);
+    assert.ok(applied.has('resident:install:AGENTS.md'));
+    assert.ok(applied.has('resident:install:mcp-json'));
+    assert.match(readFileSync(join(root, 'AGENTS.md'), 'utf8'), /LORE_RESIDENT:START/);
+    assert.equal(existsSync(join(root, 'CLAUDE.md')), false);              // 多宿主已砍
+    const mcp1 = JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8'));
+    assert.deepEqual(mcp1.mcpServers.lore.args, ['./lib/mcp.js']);         // 相对路径（规格 §14）
+    // 幂等：再跑零动作（节在 → refresh 无内容变化；条目路径同 → 不动）
+    assert.deepEqual(alignResidentAssets(root, lore, join(root, 'lib', 'mcp.js'), applied, rec), []);
+    // 引擎挪位置（repo 外）→ mcp-json refreshed + 绝对路径
+    const a2 = alignResidentAssets(root, lore, 'D:/engine2/lib/mcp.js', applied, rec);
     assert.deepEqual(a2, [{ asset: 'mcp-json', action: 'refreshed' }]);
-    const mcp = JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8'));
-    assert.deepEqual(mcp.mcpServers.lore.args, ['D:/engine2/lib/mcp.js']);
+    const mcp2 = JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8'));
+    assert.deepEqual(mcp2.mcpServers.lore.args, ['D:/engine2/lib/mcp.js']);
     // 用户删节 + 删条目，applied 已记 → 不复活
-    rmSync(join(root, 'CLAUDE.md'));
+    rmSync(join(root, 'AGENTS.md'));
     writeFileSync(join(root, '.mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
-    assert.deepEqual(alignResidentAssets(root, lore, 'D:/engine2/lib/mcp.js', applied, rec, noHosts), []);
-    assert.equal(existsSync(join(root, 'CLAUDE.md')), false);
+    assert.deepEqual(alignResidentAssets(root, lore, 'D:/engine2/lib/mcp.js', applied, rec), []);
+    assert.equal(existsSync(join(root, 'AGENTS.md')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('alignResidentAssets: CLAUDE.md 节文案/stats 过期 → refreshed（节在就刷）', () => {
+test('mcpJsArg: repo 内 → ./相对；repo 外 → 绝对（forward slash）', () => {
+  const root = tmp();
+  try {
+    assert.equal(mcpJsArg(root, join(root, 'lib', 'mcp.js')), './lib/mcp.js');
+    assert.equal(mcpJsArg(root, 'D:/engine/lib/mcp.js'), 'D:/engine/lib/mcp.js');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('alignResidentAssets: AGENTS.md 节文案/stats 过期 → refreshed（节在就刷，不新建 CLAUDE.md）', () => {
   const root = tmp();
   try {
     const lore = join(root, '.lore');
     mkdirSync(join(lore, 'wiki'), { recursive: true });
-    const applied = new Set(['resident:install']);
-    writeFileSync(join(root, 'CLAUDE.md'),
+    const applied = new Set(['resident:install:AGENTS.md']);
+    writeFileSync(join(root, 'AGENTS.md'),
       '<!-- LORE_RESIDENT:START -->\nold body\n<!-- LORE_RESIDENT:END -->\n');
-    const a = alignResidentAssets(root, lore, 'D:/e/mcp.js', applied, () => {}, { hostsPath: join(root, 'nonexistent-hosts.json') });
-    assert.ok(a.some(x => x.asset === 'claude-md' && x.action === 'refreshed'));
-    assert.doesNotMatch(readFileSync(join(root, 'CLAUDE.md'), 'utf8'), /old body/);
+    const a = alignResidentAssets(root, lore, join(root, 'lib', 'mcp.js'), applied, () => {});
+    assert.ok(a.some(x => x.asset === 'agents-md' && x.action === 'refreshed'));
+    assert.doesNotMatch(readFileSync(join(root, 'AGENTS.md'), 'utf8'), /old body/);
+    assert.equal(existsSync(join(root, 'CLAUDE.md')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('alignResidentAssets: 启用 codex 后补写 AGENTS.md，且删除不复活', () => {
-  // repo：已 init 过（CLAUDE.md 有 resident 节、migrations 已记 resident:install）
-  const repo = mkdtempSync(join(tmpdir(), 'lore-repo-'));
-  const home = mkdtempSync(join(tmpdir(), 'lore-home-'));
+test('alignResidentAssets: 已有的无标记 AGENTS.md 不追加（用户文件尊重）', () => {
+  const root = tmp();
   try {
-    const loreDir = join(repo, '.lore');
-    mkdirSync(join(loreDir, '.state'), { recursive: true });
-    mkdirSync(join(loreDir, 'wiki'), { recursive: true });
-    installResident(repo, { pages: 1, deepPages: 0, updated: 'x' }, ['CLAUDE.md']);
-    const applied = new Set(['resident:install']);
-    writeEnabledHosts(['claude', 'codex'], join(home, '.lore', 'hosts.json'));
-    const rec = [];
-    const actions = alignResidentAssets(repo, loreDir, 'D:/lore/lib/mcp.js', applied, k => rec.push(k), { hostsPath: join(home, '.lore', 'hosts.json') });
-    assert.ok(actions.some(a => a.asset === 'agents-md' && a.action === 'installed'));
-    assert.ok(rec.includes('resident:install:AGENTS.md'));
-    // 用户删掉 AGENTS.md → 下轮不复活
-    rmSync(join(repo, 'AGENTS.md'));
-    const a2 = alignResidentAssets(repo, loreDir, 'D:/lore/lib/mcp.js', new Set([...applied, ...rec]), () => {}, { hostsPath: join(home, '.lore', 'hosts.json') });
-    assert.ok(!a2.some(a => a.asset === 'agents-md' && a.action === 'installed'));
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('alignResidentAssets: 纯 codex 启用 → 只装 AGENTS.md，mcp-json 不管、不记旧键', () => {
-  const repo = mkdtempSync(join(tmpdir(), 'lore-repo-'));
-  const home = mkdtempSync(join(tmpdir(), 'lore-home-'));
-  try {
-    const loreDir = join(repo, '.lore');
-    mkdirSync(join(loreDir, '.state'), { recursive: true });
-    mkdirSync(join(loreDir, 'wiki'), { recursive: true });
-    writeEnabledHosts(['codex'], join(home, '.lore', 'hosts.json'));
-    const applied = new Set();
-    const rec = [];
-    const actions = alignResidentAssets(repo, loreDir, 'D:/lore/lib/mcp.js', applied, k => rec.push(k), { hostsPath: join(home, '.lore', 'hosts.json') });
-    assert.ok(actions.some(a => a.asset === 'agents-md' && a.action === 'installed'));
-    assert.ok(!actions.some(a => a.asset === 'claude-md' || a.asset === 'mcp-json'));
-    assert.ok(rec.includes('resident:install:AGENTS.md'));
-    assert.ok(!rec.includes('resident:install'));                      // AGENTS.md 首装不记 CLAUDE.md 旧键
-    assert.equal(existsSync(join(repo, '.mcp.json')), false);          // mcp-json 只归 claude 管
-    assert.equal(existsSync(join(repo, 'CLAUDE.md')), false);
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('alignResidentAssets: 未启用宿主的已存在 instruction file 也刷新（同源漂移修复）', () => {
-  // 场景：AGENTS.md 早先由 codex 装过，本机 hosts.json 只剩 claude（或为空）——文件不在启用清单里。
-  // 修复前只刷启用宿主 → AGENTS.md 停在首装 stats，与 CLAUDE.md 同源漂移。
-  const repo = mkdtempSync(join(tmpdir(), 'lore-repo-'));
-  const home = mkdtempSync(join(tmpdir(), 'lore-home-'));
-  try {
-    const loreDir = join(repo, '.lore');
-    mkdirSync(join(loreDir, '.state'), { recursive: true });
-    mkdirSync(join(loreDir, 'wiki'), { recursive: true });
-    writeFileSync(join(loreDir, 'wiki', '.manifest.json'), JSON.stringify({
-      generated: '2026-09-09T00:00:00Z',
-      axes: [{ id: 'component', pages: [{ id: 'a', group: 'g' }, { id: 'b', group: '' }] }],
-    }));
-    installResident(repo, { pages: 1, deepPages: 0, updated: '2026-01-01' }, ['AGENTS.md']);
-    writeEnabledHosts(['claude'], join(home, '.lore', 'hosts.json'));
-    const applied = new Set(['resident:install']);
-    const actions = alignResidentAssets(repo, loreDir, 'D:/lore/lib/mcp.js', applied, () => {}, { hostsPath: join(home, '.lore', 'hosts.json') });
-    assert.deepEqual(actions, [{ asset: 'agents-md', action: 'refreshed' }]);   // 只有 AGENTS.md 被刷新，无新建
-    const a = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
-    assert.match(a, /2 页/);
-    assert.match(a, /最后更新 2026-09-09/);
-    assert.equal(existsSync(join(repo, 'CLAUDE.md')), false);                  // 首装已记 → 不复活
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('alignResidentAssets: 未启用宿主 + 文件不存在 → 不新建（不塞给从未要过它的 repo）', () => {
-  const repo = mkdtempSync(join(tmpdir(), 'lore-repo-'));
-  const home = mkdtempSync(join(tmpdir(), 'lore-home-'));
-  try {
-    const loreDir = join(repo, '.lore');
-    mkdirSync(join(loreDir, '.state'), { recursive: true });
-    mkdirSync(join(loreDir, 'wiki'), { recursive: true });
-    writeEnabledHosts(['claude'], join(home, '.lore', 'hosts.json'));
-    const rec = [];
-    const actions = alignResidentAssets(repo, loreDir, 'D:/lore/lib/mcp.js', new Set(), k => rec.push(k), { hostsPath: join(home, '.lore', 'hosts.json') });
-    assert.ok(actions.some(a => a.asset === 'claude-md' && a.action === 'installed'));   // 启用宿主照旧首装
-    assert.equal(existsSync(join(repo, 'CLAUDE.md')), true);
-    assert.equal(existsSync(join(repo, 'AGENTS.md')), false);                            // 未启用 → 不新建
-    assert.ok(!actions.some(a => a.asset === 'agents-md'));
-    assert.ok(!rec.includes('resident:install:AGENTS.md'));
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('alignResidentAssets: 未启用宿主 + 文件存在但无标记节 → 不动（不追加）', () => {
-  const repo = mkdtempSync(join(tmpdir(), 'lore-repo-'));
-  const home = mkdtempSync(join(tmpdir(), 'lore-home-'));
-  try {
-    const loreDir = join(repo, '.lore');
-    mkdirSync(join(loreDir, '.state'), { recursive: true });
-    mkdirSync(join(loreDir, 'wiki'), { recursive: true });
-    writeFileSync(join(repo, 'AGENTS.md'), '# 用户自己的 AGENTS.md\n');
-    writeEnabledHosts(['claude'], join(home, '.lore', 'hosts.json'));
-    const applied = new Set(['resident:install']);
-    const actions = alignResidentAssets(repo, loreDir, 'D:/lore/lib/mcp.js', applied, () => {}, { hostsPath: join(home, '.lore', 'hosts.json') });
+    const lore = join(root, '.lore');
+    mkdirSync(join(lore, '.state'), { recursive: true });
+    writeFileSync(join(root, 'AGENTS.md'), '# 用户自己的 AGENTS.md\n');
+    const applied = new Set(['resident:install:AGENTS.md', 'resident:install:mcp-json']);
+    const actions = alignResidentAssets(root, lore, join(root, 'lib', 'mcp.js'), applied, () => {});
     assert.deepEqual(actions, []);
-    assert.equal(readFileSync(join(repo, 'AGENTS.md'), 'utf8'), '# 用户自己的 AGENTS.md\n');
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
-  }
+    assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8'), '# 用户自己的 AGENTS.md\n');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('alignConfig: 老 config 补全缺失块 —— 顶层 append + axes 二级锚定插入；已有行逐字节不变', () => {
@@ -261,16 +166,16 @@ test('alignConfig: 老 config 补全缺失块 —— 顶层 append + axes 二级
     const actions = alignConfig(lore, applied, rec);
     const text = readFileSync(join(lore, 'config.yml'), 'utf8');
     assert.ok(text.startsWith(OLD_CONFIG.trimEnd()));                  // 已有行原样开头
-    assert.match(text, /^language:/m);                                  // 顶层补上
-    assert.match(text, /^journal:/m);
+    assert.match(text, /^journal:/m);                                   // 顶层补上
     assert.match(text, /^# resident: true/m);                           // 可发现性注释块
     assert.match(text, /^  docs:/m);                                    // axes 二级补上
-    assert.match(text, /^  flow:/m);
-    assert.match(text, /^  theme:/m);
+    assert.doesNotMatch(text, /^language:/m);                           // language 块已删
+    assert.doesNotMatch(text, /^  flow:/m);                             // theme / flow 轴已删
+    assert.doesNotMatch(text, /^  theme:/m);
     // 二级块插在 axes 块内（component 之后、下一个顶层键之前）
     assert.ok(text.indexOf('  docs:') > text.indexOf('  component:'));
-    assert.ok(applied.has('config:axes.docs') && applied.has('config:language'));
-    assert.ok(actions.length >= 6);
+    assert.ok(applied.has('config:axes.docs') && applied.has('config:journal'));
+    assert.ok(actions.length >= 3);
     // 幂等：再跑零动作
     assert.deepEqual(alignConfig(lore, applied, rec), []);
   } finally { rmSync(lore, { recursive: true, force: true }); }
@@ -286,13 +191,13 @@ test('alignConfig: 删块且 applied → 不复活；fresh 模板 → 零动作�
     writeFileSync(join(lore, 'config.yml'), OLD_CONFIG);
     const applied = new Set(CONFIG_BLOCKS.map(b => b.id));
     assert.deepEqual(alignConfig(lore, applied, () => {}), []);
-    assert.doesNotMatch(readFileSync(join(lore, 'config.yml'), 'utf8'), /^language:/m);
+    assert.doesNotMatch(readFileSync(join(lore, 'config.yml'), 'utf8'), /^journal:/m);
     // axes 锚缺 → 二级 skip 且不记 applied
     writeFileSync(join(lore, 'config.yml'), '# bare\n');
     const ap2 = new Set(); const recd = [];
     alignConfig(lore, ap2, id => { ap2.add(id); recd.push(id); });
     assert.ok(!recd.includes('config:axes.docs'));                      // 二级没记
-    assert.ok(recd.includes('config:language'));                        // 顶层照补
+    assert.ok(recd.includes('config:journal'));                         // 顶层照补
     // 无 config.yml → 不是迁移场景
     const lore2 = tmp();
     try { assert.deepEqual(alignConfig(lore2, new Set(), () => {}), []); }
@@ -331,10 +236,9 @@ test('alignConfig: CRLF config 保持行尾风格，已有行不变', () => {
   } finally { rmSync(lore, { recursive: true, force: true }); }
 });
 
-test('renderConfigYaml: 从 CONFIG_BLOCKS 拼装 —— 含全部块 + 动态 code_roots/sample', () => {
+test('renderConfigYaml: 从 CONFIG_BLOCKS 拼装 —— 含全部块 + 动态 code_roots', () => {
   const yaml = renderConfigYaml(['m1', 'm2']);
   assert.match(yaml, /code_roots: \[m1, m2\]/);
-  assert.match(yaml, /spans: \[m1\]/);                                  // sample 注入 flow 示例
   for (const b of CONFIG_BLOCKS) {
     const probe = b.key ? new RegExp(`^(#\\s*)?\\s*${b.key}:`, 'm') : /^# resident: true/m;
     assert.match(yaml, probe, `block ${b.id} missing from template`);
@@ -405,33 +309,25 @@ test('alignAssets 集成: 全新 git repo 一把对齐全部资产；再跑零�
     try {
       writeFileSync(join(eng, 'index.html'), '<html/>');
       writeFileSync(join(eng, 'shell.mjs'), 'export const v = 1;');
-      writeFileSync(join(eng, 'mermaid.min.js'), '// m');
       const lore = join(root, '.lore');
       mkdirSync(lore, { recursive: true });
       writeFileSync(join(lore, 'config.yml'), OLD_CONFIG);            // 老 config
-      const home = tmp();                                             // 机器层宿主资产隔离进 tmp，不碰真实 home
-      try {
-        writeEnabledHosts(['claude', 'codex'], join(home, '.lore', 'hosts.json'));
-        const opts = { engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: 'D:/e/mcp.js', installHook: true, home };
-        const a1 = alignAssets(root, lore, opts);
-        const assets = a1.map(x => x.asset);
-        assert.ok(assets.some(x => x.startsWith('shell:')));
-        assert.ok(assets.includes('hook-stub'));
-        assert.ok(assets.some(x => x.startsWith('config:+')));
-        assert.ok(assets.some(x => x.startsWith('gitignore:')));
-        assert.ok(assets.includes('gitattributes'));
-        assert.ok(assets.includes('claude-md') && assets.includes('mcp-json'));
-        assert.ok(!a1.some(x => x.action === 'error'));
-        // 隔离生效：启用 codex → 命令写进 tmp home（断言只碰 tmp home；真实 home 结构性不受影响）
-        assert.ok(assets.includes('host:codex'));
-        assert.ok(existsSync(join(home, '.codex', 'prompts', 'lore-sync.md')));
-        assert.deepEqual(alignAssets(root, lore, opts), []);            // 幂等
-      } finally { rmSync(home, { recursive: true, force: true }); }
+      const opts = { engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: join(root, 'lib', 'mcp.js'), installHook: true };
+      const a1 = alignAssets(root, lore, opts);
+      const assets = a1.map(x => x.asset);
+      assert.ok(assets.some(x => x.startsWith('shell:')));
+      assert.ok(assets.includes('hook-stub'));
+      assert.ok(assets.some(x => x.startsWith('config:+')));
+      assert.ok(assets.some(x => x.startsWith('gitignore:')));
+      assert.ok(assets.includes('gitattributes'));
+      assert.ok(assets.includes('agents-md') && assets.includes('mcp-json'));
+      assert.ok(!a1.some(x => x.action === 'error'));
+      assert.deepEqual(alignAssets(root, lore, opts), []);            // 幂等
     } finally { rmSync(eng, { recursive: true, force: true }); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('alignAssets: resident:false config → 不装 CLAUDE.md/.mcp.json，其余照常', () => {
+test('alignAssets: resident:false config → 不装 AGENTS.md/.mcp.json，其余照常', () => {
   const root = tmp();
   try {
     execFileSync('git', ['init', '-q'], { cwd: root });
@@ -441,14 +337,10 @@ test('alignAssets: resident:false config → 不装 CLAUDE.md/.mcp.json，其余
     const eng = tmp();
     try {
       writeFileSync(join(eng, 'index.html'), '<html/>');
-      const home = tmp();                                             // 无 hosts.json → 默认 claude → 零宿主命令资产
-      try {
-        const a = alignAssets(root, lore, { engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: 'D:/e/mcp.js', home });
-        assert.ok(!a.some(x => x.asset === 'claude-md' || x.asset === 'mcp-json'));
-        assert.ok(!a.some(x => x.asset.startsWith('host:')));
-        assert.equal(existsSync(join(root, 'CLAUDE.md')), false);
-        assert.ok(a.some(x => x.asset.startsWith('gitignore:')));
-      } finally { rmSync(home, { recursive: true, force: true }); }
+      const a = alignAssets(root, lore, { engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: join(root, 'lib', 'mcp.js') });
+      assert.ok(!a.some(x => x.asset === 'agents-md' || x.asset === 'mcp-json'));
+      assert.equal(existsSync(join(root, 'AGENTS.md')), false);
+      assert.ok(a.some(x => x.asset.startsWith('gitignore:')));
     } finally { rmSync(eng, { recursive: true, force: true }); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

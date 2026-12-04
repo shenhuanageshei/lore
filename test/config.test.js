@@ -1,7 +1,7 @@
-// test/config.test.js
+// test/config.test.js —— theme / flow 轴与 language 块已随重设计删除（P4b）；本文件只覆盖保留的解析器。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfigCodeRoots, parseConfigDocsAxis, parseConfigThemeDeep } from '../lib/config.js';
+import { parseConfigCodeRoots, parseConfigDocsAxis, parseConfigDeep, DEFAULT_MAP_LAYER_NAMES, parseConfigMap } from '../lib/config.js';
 
 test('parseConfigCodeRoots: single-line list', () => {
   assert.deepEqual(parseConfigCodeRoots('axes:\n  component:\n    code_roots: [lib, site]\n'), ['lib', 'site']);
@@ -19,41 +19,6 @@ test('parseConfigCodeRoots: missing line yields []', () => {
   assert.deepEqual(parseConfigCodeRoots('axes: {}\n'), []);
 });
 
-import { parseConfigThemes } from '../lib/config.js';
-
-test('parseConfigThemes: commented example → []', () => {
-  assert.deepEqual(parseConfigThemes('  theme:\n    values: []\n    # - { id: quality, match: [质量, accuracy] }\n'), []);
-});
-
-test('parseConfigThemes: uncommented themes (field order independent)', () => {
-  const cfg = '  theme:\n    values:\n    - { id: quality, desc: "质量", match: [质量, accuracy, 误报] }\n    - { match: [性能, latency], id: perf }\n';
-  assert.deepEqual(parseConfigThemes(cfg), [
-    { id: 'quality', match: ['质量', 'accuracy', '误报'] },
-    { id: 'perf', match: ['性能', 'latency'] },
-  ]);
-});
-
-test('parseConfigThemes: ignores flow items (spans, no match)', () => {
-  assert.deepEqual(parseConfigThemes('    - { id: f1, spans: [lib] }\n    - { id: x, match: [a] }\n'), [{ id: 'x', match: ['a'] }]);
-});
-
-import { parseConfigFlows } from '../lib/config.js';
-
-test('parseConfigFlows: commented example → []', () => {
-  assert.deepEqual(parseConfigFlows('  flow:\n    values: []\n    # - { id: article-pipeline, spans: [lib] }\n'), []);
-});
-
-test('parseConfigFlows: uncommented flows (field order independent)', () => {
-  const cfg = '  flow:\n    values:\n    - { id: pipeline, spans: [m1, m3, shared] }\n    - { spans: [lib], id: dedup }\n';
-  assert.deepEqual(parseConfigFlows(cfg), [
-    { id: 'pipeline', spans: ['m1', 'm3', 'shared'] },
-    { id: 'dedup', spans: ['lib'] },
-  ]);
-});
-
-test('parseConfigFlows: ignores theme items (match, no spans)', () => {
-  assert.deepEqual(parseConfigFlows('    - { id: quality, match: [a] }\n    - { id: f1, spans: [lib] }\n'), [{ id: 'f1', spans: ['lib'] }]);
-});
 
 test('parseConfigDocsAxis reads sources + docs_glob', () => {
   const cfg = `axes:\n  docs:\n    sources: [docs, changelog, claude_md_pitfalls]\n    docs_glob: docs/**/*.md\n`;
@@ -110,51 +75,6 @@ test('parseConfigDocsAxis returns null when only theme.deep has sources (no docs
   assert.equal(parseConfigDocsAxis(cfg), null);
 });
 
-import { parseConfigLanguage } from '../lib/config.js';
-
-test('parseConfigLanguage: defaults to English when block is absent', () => {
-  assert.deepEqual(parseConfigLanguage('axes:\n  component:\n    code_roots: [lib]\n'), {
-    default: 'en',
-    available: ['en'],
-  });
-});
-
-test('parseConfigLanguage: reads default and available languages', () => {
-  const cfg = 'language:\n  default: zh\n  available: [zh, en]\n';
-  assert.deepEqual(parseConfigLanguage(cfg), {
-    default: 'zh',
-    available: ['zh', 'en'],
-  });
-});
-
-test('parseConfigLanguage: dequotes, dedupes, and keeps default available', () => {
-  const cfg = 'language:\n  default: "zh"\n  available: [en, zh, en]\n';
-  assert.deepEqual(parseConfigLanguage(cfg), {
-    default: 'zh',
-    available: ['zh', 'en'],
-  });
-});
-
-test('parseConfigLanguage: invalid default falls back to en', () => {
-  const cfg = 'language:\n  default: ???\n  available: []\n';
-  assert.deepEqual(parseConfigLanguage(cfg), {
-    default: 'en',
-    available: ['en'],
-  });
-});
-
-test('parseConfigLanguage: only reads the language block, not stray default: keys', () => {
-  const cfg = 'axes:\n  component:\n    default: en\nlanguage:\n  default: zh\n  available: [zh, en]\n';
-  assert.deepEqual(parseConfigLanguage(cfg), { default: 'zh', available: ['zh', 'en'] });
-});
-
-test('parseConfigLanguage: tolerates a trailing comment and CRLF on the language: line', () => {
-  // init-generated configs put a comment after `language:`; Windows checkouts use CRLF.
-  const cfg = 'language:                # wiki language (human home + sidecars)\r\n  default: zh\r\n  available: [zh, en]\r\n';
-  assert.deepEqual(parseConfigLanguage(cfg), { default: 'zh', available: ['zh', 'en'] });
-});
-
-import { parseConfigDeep } from '../lib/config.js';
 
 test('parseConfigDeep: flat list → {order, groups:[]} (向后兼容)', () => {
   const cfg = 'axes:\n  component:\n    code_roots: [lib]\n    deep:\n      lib: [sync, manifest, fingerprint]\n  flow:\n    values: []\n';
@@ -188,67 +108,6 @@ test('parseConfigDeep: dequotes + 空组忽略', () => {
   assert.deepEqual(parseConfigDeep(cfg), { lib: { order: ['hook', 'mine'], groups: [{ name: '捕获', mods: ['hook', 'mine'] }] } });
 });
 
-test('parseConfigThemeDeep parses one-line child records preserving groups and order', () => {
-  const cfg = `axes:
-  theme:
-    values:
-      - { id: sidecar-config-decryption, desc: d, match: [sidecar] }
-    deep:
-      sidecar-config-decryption:
-        发现与关联:
-          - { id: discovery-association, sources: [probe.py, associations.py] }
-        执行与传播:
-          - { id: crypto-execution, sources: [executor.py] }
-          - { id: canonical-propagation, sources: [finalize.py] }
-`;
-  const r = parseConfigThemeDeep(cfg);
-  assert.deepEqual(r.parents, ['sidecar-config-decryption']);
-  assert.deepEqual(r.children, [
-    { parent: 'sidecar-config-decryption', id: 'discovery-association', group: '发现与关联', sources: ['probe.py', 'associations.py'] },
-    { parent: 'sidecar-config-decryption', id: 'crypto-execution', group: '执行与传播', sources: ['executor.py'] },
-    { parent: 'sidecar-config-decryption', id: 'canonical-propagation', group: '执行与传播', sources: ['finalize.py'] },
-  ]);
-});
-
-test('parseConfigThemeDeep tolerates multi-line child records', () => {
-  const cfg = `axes:
-  theme:
-    deep:
-      parent-1:
-        g1:
-          - { id: c1,
-              sources: [a.py,
-                        b.py] }
-`;
-  const r = parseConfigThemeDeep(cfg);
-  assert.deepEqual(r.children, [{ parent: 'parent-1', id: 'c1', group: 'g1', sources: ['a.py', 'b.py'] }]);
-});
-
-test('parseConfigThemeDeep multiple parents stay isolated', () => {
-  const cfg = `axes:
-  theme:
-    deep:
-      p1:
-        组1:
-          - { id: c1, sources: [a.py] }
-      p2:
-        组A:
-          - { id: c2, sources: [b.py] }
-`;
-  const r = parseConfigThemeDeep(cfg);
-  assert.deepEqual(r.parents, ['p1', 'p2']);
-  assert.deepEqual(r.children, [
-    { parent: 'p1', id: 'c1', group: '组1', sources: ['a.py'] },
-    { parent: 'p2', id: 'c2', group: '组A', sources: ['b.py'] },
-  ]);
-});
-
-test('parseConfigThemeDeep returns empty when no theme.deep block', () => {
-  assert.deepEqual(parseConfigThemeDeep('axes:\n  theme:\n    values: []\n'), { parents: [], children: [] });
-  assert.deepEqual(parseConfigThemeDeep(''), { parents: [], children: [] });
-});
-
-import { DEFAULT_MAP_LAYER_NAMES, parseConfigMap } from '../lib/config.js';
 
 test('parseConfigMap: 缺 map: 块 → 默认层名 / 空入口 / 空抽取器（不改变既有配置解析）', () => {
   const cfg = 'axes:\n  component:\n    code_roots: [lib]\n';
@@ -325,4 +184,3 @@ test('parseConfigMap: map: 块之外的同名键不劫持解析（单块作用�
   const cfg = 'axes:\n  map:\n    entry: [should-not-leak.js]\nmap:\n  entry: [lib/cli.js]\n';
   assert.deepEqual(parseConfigMap(cfg).entry, ['lib/cli.js']);
 });
-

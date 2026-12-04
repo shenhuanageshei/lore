@@ -243,6 +243,6 @@ test('writeSyncConfig: backend=dsh 可写可读回（钉死入口存在）', () 
   try {
     writeSyncConfig(dir, { backend: 'dsh' });
     assert.equal(readSyncConfig(dir).backend, 'dsh');
-    assert.throws(() => writeSyncConfig(dir, { backend: 'vim' }), /auto\|dsh\|claude\|codex\|opencode/);
+    assert.throws(() => writeSyncConfig(dir, { backend: 'vim' }), /auto\|mcode\|dsh\|claude\|codex\|opencode/);   // mcode 是默认写手（P4b）
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

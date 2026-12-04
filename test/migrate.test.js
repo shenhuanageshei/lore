@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { readMigrations, appendMigration, alignShell, SHELL_FILES, alignHookStub, renderHookStub, HOOK_MARKER, alignResidentAssets, mcpJsArg, alignConfig, CONFIG_BLOCKS, alignGitignore, alignGitattributes, GITIGNORE_LINES, STALE_GITIGNORE_LINES, alignAssets } from '../lib/migrate.js';
-import { renderConfigYaml } from '../lib/init.js';
+import { renderConfigYaml, init } from '../lib/init.js';
 import { finalizeSync } from '../lib/sync.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'lore-mig-')); }
@@ -312,7 +312,8 @@ test('alignAssets 集成: 全新 git repo 一把对齐全部资产；再跑零�
       const lore = join(root, '.lore');
       mkdirSync(lore, { recursive: true });
       writeFileSync(join(lore, 'config.yml'), OLD_CONFIG);            // 老 config
-      const opts = { engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: join(root, 'lib', 'mcp.js'), installHook: true };
+      // installHook + residentInstall = init 语义：显式初始化时受管资产仍写（resident.refresh 只管 sync/finalize）
+      const opts = { engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: join(root, 'lib', 'mcp.js'), installHook: true, residentInstall: true };
       const a1 = alignAssets(root, lore, opts);
       const assets = a1.map(x => x.asset);
       assert.ok(assets.some(x => x.startsWith('shell:')));
@@ -359,6 +360,103 @@ test('finalizeSync: 返回 migrate 动作数组，migrate 异常不挡 finalize'
     const r = finalizeSync(lore, '2026-06-11T00:00:00Z');
     assert.ok(Array.isArray(r.migrate));
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// resident.refresh（2026-12-05 owner 裁决）：默认不刷新受管资产；显式 true 才刷新；init 不受开关影响
+// ---------------------------------------------------------------------------
+function residentFixture() {
+  const root = tmp();
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  const lore = join(root, '.lore');
+  mkdirSync(join(lore, '.state'), { recursive: true });
+  writeFileSync(join(lore, 'config.yml'), renderConfigYaml(['lib']));
+  writeFileSync(join(lore, '.state', 'migrations.json'),
+    JSON.stringify({ applied: ['resident:install:AGENTS.md', 'resident:install:mcp-json'] }, null, 2) + '\n');
+  writeFileSync(join(root, 'AGENTS.md'), '<!-- LORE_RESIDENT:START -->\nold body\n<!-- LORE_RESIDENT:END -->\n');
+  writeFileSync(join(root, '.mcp.json'),
+    JSON.stringify({ mcpServers: { lore: { command: 'node', args: ['./stale.js'] } } }, null, 2) + '\n');
+  return { root, lore };
+}
+
+test('alignResidentAssets: refresh:false → 零写入（内容不同也不改）+ report.managed 说明跳过原因', () => {
+  const { root, lore } = residentFixture();
+  try {
+    const beforeAgents = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+    const beforeMcp = readFileSync(join(root, '.mcp.json'), 'utf8');
+    const applied = new Set(['resident:install:AGENTS.md', 'resident:install:mcp-json']);
+    const report = {};
+    const actions = alignResidentAssets(root, lore, join(root, 'lib', 'mcp.js'), applied,
+      () => { throw new Error('refresh:false 不得记录任何迁移'); }, { refresh: false, report });
+    assert.deepEqual(actions, []);
+    assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8'), beforeAgents);   // 字节不变
+    assert.equal(readFileSync(join(root, '.mcp.json'), 'utf8'), beforeMcp);
+    assert.deepEqual(report.managed, { skipped: ['AGENTS.md', '.mcp.json'], reason: 'resident.refresh=false' });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('alignAssets: 默认 config（无 resident.refresh）→ 不刷新受管资产；refresh:true → 刷新', () => {
+  const eng = tmp();
+  try {
+    // 默认：配置里只有注释形态 → refresh=false
+    const a = residentFixture();
+    try {
+      const beforeAgents = readFileSync(join(a.root, 'AGENTS.md'), 'utf8');
+      const beforeMcp = readFileSync(join(a.root, '.mcp.json'), 'utf8');
+      const report = {};
+      const actions = alignAssets(a.root, a.lore, {
+        engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: join(a.root, 'lib', 'mcp.js'), report,
+      });
+      assert.ok(!actions.some(x => x.asset === 'agents-md' || x.asset === 'mcp-json'));
+      assert.equal(readFileSync(join(a.root, 'AGENTS.md'), 'utf8'), beforeAgents);
+      assert.equal(readFileSync(join(a.root, '.mcp.json'), 'utf8'), beforeMcp);
+      assert.deepEqual(report.managed, { skipped: ['AGENTS.md', '.mcp.json'], reason: 'resident.refresh=false' });
+    } finally { rmSync(a.root, { recursive: true, force: true }); }
+
+    // 显式开启：块形态 resident.refresh: true → 两个资产都刷新
+    const b = residentFixture();
+    try {
+      writeFileSync(join(b.lore, 'config.yml'),
+        readFileSync(join(b.lore, 'config.yml'), 'utf8') + '\nresident:\n  refresh: true\n');
+      const actions = alignAssets(b.root, b.lore, {
+        engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: join(b.root, 'lib', 'mcp.js'),
+      });
+      assert.ok(actions.some(x => x.asset === 'agents-md' && x.action === 'refreshed'));
+      assert.ok(actions.some(x => x.asset === 'mcp-json' && x.action === 'refreshed'));
+      const agents = readFileSync(join(b.root, 'AGENTS.md'), 'utf8');
+      assert.doesNotMatch(agents, /old body/);
+      assert.match(agents, /个模块页/);
+      assert.deepEqual(JSON.parse(readFileSync(join(b.root, '.mcp.json'), 'utf8')).mcpServers.lore.args, ['./lib/mcp.js']);
+    } finally { rmSync(b.root, { recursive: true, force: true }); }
+  } finally { rmSync(eng, { recursive: true, force: true }); }
+});
+
+test('alignAssets: 非法 resident.refresh 值 → 抛错（不被 guard 吞成 error 动作）', () => {
+  const root = tmp();
+  try {
+    const lore = join(root, '.lore');
+    mkdirSync(lore, { recursive: true });
+    writeFileSync(join(lore, 'config.yml'), 'resident:\n  refresh: nope\naxes:\n  component:\n    code_roots: [lib]\n');
+    assert.throws(() => alignAssets(root, lore, { hookJsPath: 'D:/e/hook.js', mcpJsPath: join(root, 'lib', 'mcp.js') }),
+      /invalid resident\.refresh/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('init: 即使 resident.refresh:false 仍写一次 AGENTS.md/.mcp.json（显式初始化不受开关影响）', () => {
+  const root = tmp();
+  const eng = tmp();
+  try {
+    const lore = join(root, '.lore');
+    mkdirSync(lore, { recursive: true });
+    writeFileSync(join(lore, 'config.yml'), 'resident:\n  refresh: false\naxes:\n  component:\n    code_roots: [lib]\n');
+    mkdirSync(join(root, 'lib'), { recursive: true });
+    writeFileSync(join(root, 'lib', 'a.js'), 'export const a = 1;\n');
+    const r = init({ repoRoot: root, srcSiteDir: eng, mcpJsPath: join(root, 'lib', 'mcp.js') });
+    assert.match(readFileSync(join(root, 'AGENTS.md'), 'utf8'), /LORE_RESIDENT:START/);
+    assert.deepEqual(JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8')).mcpServers.lore.args, ['./lib/mcp.js']);
+    assert.equal(r.resident, true);
+    assert.match(readFileSync(join(lore, 'config.yml'), 'utf8'), /refresh: false/);   // 用户配置原样保留
+  } finally { rmSync(root, { recursive: true, force: true }); rmSync(eng, { recursive: true, force: true }); }
 });
 
 test('alignHookStub: journal hook:false → disabled 不装；非 git 目录 → no-git', () => {

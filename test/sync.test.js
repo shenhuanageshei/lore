@@ -466,6 +466,52 @@ test('finalizeSync: idempotent re-run (same now) → identical page bytes, no du
   assert.equal((second.match(/LORE_JOURNAL:START/g) ?? []).length, 1);
 });
 
+test('finalizeSync: 默认 resident.refresh=false → AGENTS.md/.mcp.json 字节不变，返回 managed 跳过原因', async () => {
+  const { root, lore } = setup();
+  const agents = join(root, 'AGENTS.md');
+  const mcp = join(root, '.mcp.json');
+  writeFileSync(agents, '<!-- LORE_RESIDENT:START -->\nstale body\n<!-- LORE_RESIDENT:END -->\n');
+  writeFileSync(mcp, JSON.stringify({ mcpServers: { lore: { command: 'node', args: ['./stale.js'] } } }, null, 2) + '\n');
+  writeFileSync(join(lore, '.state', 'migrations.json'),
+    JSON.stringify({ applied: ['resident:install:AGENTS.md', 'resident:install:mcp-json'] }, null, 2) + '\n');
+  const beforeAgents = readFileSync(agents, 'utf8');
+  const beforeMcp = readFileSync(mcp, 'utf8');
+  const r = finalizeSync(lore, '2026-12-05T08:00:00Z');
+  assert.equal(readFileSync(agents, 'utf8'), beforeAgents);      // 内容过期也不改
+  assert.equal(readFileSync(mcp, 'utf8'), beforeMcp);
+  assert.deepEqual(r.managed, { skipped: ['AGENTS.md', '.mcp.json'], reason: 'resident.refresh=false' });
+  assert.equal(r.migrate.some(x => x.asset === 'agents-md' || x.asset === 'mcp-json'), false);
+});
+
+test('finalizeSync: resident.refresh=true → 过期的 AGENTS.md/.mcp.json 被刷新', async () => {
+  const { root, lore } = setup();
+  writeFileSync(join(lore, 'config.yml'),
+    'axes:\n  component:\n    code_roots: [lib]\n\nresident:\n  refresh: true\n');
+  const agents = join(root, 'AGENTS.md');
+  const mcp = join(root, '.mcp.json');
+  writeFileSync(agents, '<!-- LORE_RESIDENT:START -->\nstale body\n<!-- LORE_RESIDENT:END -->\n');
+  writeFileSync(mcp, JSON.stringify({ mcpServers: { lore: { command: 'node', args: ['./stale.js'] } } }, null, 2) + '\n');
+  writeFileSync(join(lore, '.state', 'migrations.json'),
+    JSON.stringify({ applied: ['resident:install:AGENTS.md', 'resident:install:mcp-json'] }, null, 2) + '\n');
+  const r = finalizeSync(lore, '2026-12-05T08:00:00Z');
+  assert.equal(r.managed, undefined);                            // 开启了就不叫跳过
+  assert.doesNotMatch(readFileSync(agents, 'utf8'), /stale body/);
+  assert.match(readFileSync(agents, 'utf8'), /个模块页/);
+  const args = JSON.parse(readFileSync(mcp, 'utf8')).mcpServers.lore.args;
+  assert.notDeepEqual(args, ['./stale.js']);
+  assert.match(args[0], /lib[\\/]mcp\.js$/);
+});
+
+test('finalizeSync: 非法 resident.refresh 值 → 进 issues（migrate-failed），不静默', async () => {
+  const { root, lore } = setup();
+  writeFileSync(join(lore, 'config.yml'), 'resident:\n  refresh: nope\naxes:\n  component:\n    code_roots: [lib]\n');
+  const warnings = [];
+  const r = finalizeSync(lore, '2026-12-05T08:00:00Z', { warn: m => warnings.push(m) });
+  assert.ok(r.issues.some(i => i.kind === 'migrate-failed' && /invalid resident\.refresh/.test(i.message)));
+  assert.ok(warnings.some(w => /managed assets not aligned/.test(w)));
+  assert.equal(existsSync(join(lore, 'wiki', 'HOME.md')), true);   // 配置错误不挡页面组装
+});
+
 test('finalizeSync: missing map is reported (no silent success) and legacy HOME still rebuilt', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);
@@ -506,6 +552,25 @@ test('CLI: sync plan prints JSON worklist; finalize and refresh keep working', a
   execFileSync(process.execPath, ['lib/sync.js', 'refresh', lore], { cwd: process.cwd() });
   assert.equal(existsSync(join(lore, 'map.json')), true);
   assert.equal(existsSync(join(lore, 'wiki', 'HOME.md')), true);
+});
+
+test('CLI: sync finalize 输出 managed 跳过原因（受管资产默认不刷新，不静默）', () => {
+  const { lore } = setup();
+  const out = JSON.parse(execFileSync(process.execPath, ['lib/sync.js', 'finalize', lore], { cwd: process.cwd() }).toString());
+  assert.deepEqual(out.managed, { skipped: ['AGENTS.md', '.mcp.json'], reason: 'resident.refresh=false' });
+});
+
+test('CLI: 非法 resident.refresh → finalize 退出码 1 且 issues 可见', () => {
+  const { lore } = setup();
+  writeFileSync(join(lore, 'config.yml'), 'resident:\n  refresh: nope\naxes:\n  component:\n    code_roots: [lib]\n');
+  let err = null;
+  try {
+    execFileSync(process.execPath, ['lib/sync.js', 'finalize', lore], { cwd: process.cwd(), stdio: 'pipe' });
+  } catch (e) { err = e; }
+  assert.ok(err, 'expected non-zero exit for invalid config');
+  const out = JSON.parse(err.stdout.toString());
+  assert.ok(out.issues.some(i => i.kind === 'migrate-failed'));
+  assert.match(JSON.stringify(out.issues), /invalid resident\.refresh/);
 });
 
 test('CLI: no args exits non-zero', () => {

@@ -1,7 +1,7 @@
 // test/config.test.js —— theme / flow 轴与 language 块已随重设计删除（P4b）；本文件只覆盖保留的解析器。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfigCodeRoots, parseConfigDocsAxis, parseConfigDeep, DEFAULT_MAP_LAYER_NAMES, parseConfigMap } from '../lib/config.js';
+import { parseConfigCodeRoots, parseConfigDocsAxis, parseConfigDeep, DEFAULT_MAP_LAYER_NAMES, parseConfigMap, parseConfigResident, parseConfigResidentRefresh, DEFAULT_RESIDENT_REFRESH } from '../lib/config.js';
 
 test('parseConfigCodeRoots: single-line list', () => {
   assert.deepEqual(parseConfigCodeRoots('axes:\n  component:\n    code_roots: [lib, site]\n'), ['lib', 'site']);
@@ -183,4 +183,50 @@ test('parseConfigMap: 块列表形 entry、注释行、CRLF 都容忍；块外�
 test('parseConfigMap: map: 块之外的同名键不劫持解析（单块作用域）', () => {
   const cfg = 'axes:\n  map:\n    entry: [should-not-leak.js]\nmap:\n  entry: [lib/cli.js]\n';
   assert.deepEqual(parseConfigMap(cfg).entry, ['lib/cli.js']);
+});
+
+// ---------------------------------------------------------------------------
+// resident.refresh（2026-12-05 owner 裁决：受管资产默认不在 sync 中刷新）
+// ---------------------------------------------------------------------------
+test('parseConfigResidentRefresh: 缺 resident 块 → 默认 false（DEFAULT_RESIDENT_REFRESH）', () => {
+  assert.equal(DEFAULT_RESIDENT_REFRESH, false);
+  assert.equal(parseConfigResidentRefresh('axes:\n  component:\n    code_roots: [lib]\n'), false);
+  assert.equal(parseConfigResidentRefresh(''), false);
+  assert.equal(parseConfigResidentRefresh(undefined), false);
+  assert.equal(parseConfigResidentRefresh('# resident: true\n'), false);   // 纯注释不算配置
+});
+
+test('parseConfigResidentRefresh: resident: 块 refresh 两值；注释 / CRLF / 引号都容忍', () => {
+  assert.equal(parseConfigResidentRefresh('resident:\n  refresh: true\n'), true);
+  assert.equal(parseConfigResidentRefresh('resident:\n  refresh: false\n'), false);
+  assert.equal(parseConfigResidentRefresh('resident:   # 受管资产\r\n  # 说明行\r\n  refresh: true\r\n'), true);
+  assert.equal(parseConfigResidentRefresh("resident:\n  refresh: 'true'\n"), true);
+  assert.equal(parseConfigResidentRefresh('resident:\n  refresh: true   # 行尾注释\n'), true);
+});
+
+test('parseConfigResidentRefresh: 旧标量形态（resident: true/false）不含 refresh → 默认 false', () => {
+  assert.equal(parseConfigResidentRefresh('resident: true\n'), false);
+  assert.equal(parseConfigResidentRefresh('resident: false\n'), false);
+  // 既有开关语义不变：resident:false 仍然关掉 resident
+  assert.equal(parseConfigResident('resident: false\n'), false);
+  assert.equal(parseConfigResident('resident:\n  refresh: true\n'), true);
+});
+
+test('parseConfigResidentRefresh: 非法值 / 空值 / 未知子键 / 重复键 一律报错并带行号（不静默）', () => {
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  refresh: maybe\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  refresh: maybe\n'), /invalid resident\.refresh/);
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  refresh:\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  refresh: 1\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  refresh: yes\n'), /invalid resident\.refresh/);
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  bogus: true\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  refresh: true\n  refresh: false\n'), /duplicate/);
+  // 块内更深一层的未知行也不静默
+  assert.throws(() => parseConfigResidentRefresh('resident:\n  refresh: true\n    nested: 1\n'), /config\.yml:3/);
+  // 错误行号按真实位置
+  assert.throws(() => parseConfigResidentRefresh('axes: {}\nresident:\n  refresh: nope\n'), /config\.yml:3/);
+});
+
+test('parseConfigResidentRefresh: 只认缩进最小的 resident:（其他同名块不劫持）', () => {
+  const cfg = 'axes:\n  resident:\n    refresh: true\nresident:\n  refresh: false\n';
+  assert.equal(parseConfigResidentRefresh(cfg), false);
 });

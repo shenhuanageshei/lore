@@ -567,6 +567,7 @@ function glossaryRepo() {
   return { root, lore };
 }
 
+// 新契约：只回一个顶层 JSON 数组（元素只有 term / plain）。
 function fakeGlossaryBackend() {
   const calls = [];
   return {
@@ -574,7 +575,7 @@ function fakeGlossaryBackend() {
     calls,
     async explainTerms({ terms }) {
       calls.push(terms.map(t => t.term));
-      return { text: JSON.stringify({ terms: terms.map(t => ({ term: t.term, plain: t.term + ' 的人话' })) }) };
+      return { text: JSON.stringify(terms.map(t => ({ term: t.term, plain: t.term + ' 的人话' }))) };
     },
   };
 }
@@ -589,8 +590,8 @@ test('glossary：collectCandidates → fillPlain（每批 ≤30）→ 落盘 glo
     assert.equal(code, 0, text);
     assert.match(text, /候选 31 个/);                          // 候选数
     assert.match(text, /写入 31/);                             // 写入数
-    assert.match(text, /批次 2（30 \+ 1）/);                    // 批次（每批 ≤30：31 → 30 + 1）
-    assert.deepEqual(backend.calls.map(b => b.length), [30, 1]);
+    assert.match(text, /批次 11（3 \+ 3 \+ 3 \+ 3 \+ 3 \+ 3 \+ 3 \+ 3 \+ 3 \+ 3 \+ 1）/);   // 默认每批 3
+    assert.deepEqual(backend.calls.map(b => b.length), [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1]);
     const saved = JSON.parse(readFileSync(join(lore, 'glossary.json'), 'utf8'));
     assert.equal(saved.version, 1);
     assert.equal(saved.terms.length, 31);
@@ -604,7 +605,7 @@ test('glossary：collectCandidates → fillPlain（每批 ≤30）→ 落盘 glo
     assert.equal(code2, 0, text2);
     assert.match(text2, /写入 0/);
     assert.match(text2, /批次 0/);
-    assert.equal(backend.calls.length, 2, '幂等运行不得再调用后端');
+    assert.equal(backend.calls.length, 11, '幂等运行不得再调用后端（首次 11 批，二次 0）');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -618,8 +619,47 @@ test('glossary --max N：只处理前 N 个候选，输出写明截断（不静�
     assert.equal(code, 0, text);
     assert.match(text, /候选 31 个（--max 10，本次取前 10 个）/);
     assert.match(text, /写入 10/);
-    assert.deepEqual(backend.calls.map(b => b.length), [10]);
+    assert.match(text, /批次 4（3 \+ 3 \+ 3 \+ 1）/);          // --max 只限候选数，批次仍是默认 3
+    assert.deepEqual(backend.calls.map(b => b.length), [3, 3, 3, 1]);
     assert.equal(JSON.parse(readFileSync(join(lore, 'glossary.json'), 'utf8')).terms.length, 10);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('glossary：单批非法 JSON → 自动重试一次成功，并在输出里报告', async () => {
+  const { root, lore } = glossaryRepo();
+  try {
+    let call = 0;
+    const backend = {
+      name: 'flaky',
+      async explainTerms({ terms }) {
+        call++;
+        if (call === 1) return { text: 'oops, not json' };
+        return { text: JSON.stringify(terms.map(t => ({ term: t.term, plain: '重试成功的人话' }))) };
+      },
+    };
+    const sink = [];
+    const code = await main(['glossary', '.lore', '--max', '3'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 0, text);
+    assert.equal(call, 2);
+    assert.match(text, /重试成功 1 批/);
+    const saved = JSON.parse(readFileSync(join(lore, 'glossary.json'), 'utf8'));
+    assert.equal(saved.terms.length, 3);
+    assert.ok(saved.terms.every(t => t.plain === '重试成功的人话'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('glossary：两次都非法 JSON → 跳过该批并列出跳过的词（不静默、不写半张表）', async () => {
+  const { root, lore } = glossaryRepo();
+  try {
+    const backend = { name: 'broken', async explainTerms() { return { text: 'not json' }; } };
+    const sink = [];
+    const code = await main(['glossary', '.lore', '--max', '3'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 1, text);
+    assert.match(text, /跳过批次（重试后仍非合法 JSON）：term_key_01、term_key_02、term_key_03/);
+    assert.match(text, /跳过的词（本次未写入）：term_key_01、term_key_02、term_key_03/);
+    assert.equal(existsSync(join(lore, 'glossary.json')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

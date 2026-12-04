@@ -5,8 +5,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  GLOSSARY_VERSION, FILL_PLAIN_BATCH_SIZE,
-  readGlossary, writeGlossary, sourceHashFor, extractConfigKeys, listGlossaryPages, collectCandidates, fillPlain,
+  GLOSSARY_VERSION, GLOSSARY_SCHEMA, DEFAULT_FILL_BATCH_SIZE, MAX_FILL_BATCH_SIZE,
+  readGlossary, writeGlossary, sourceHashFor, extractConfigKeys, listGlossaryPages, collectCandidates,
+  parsePlainOutput, fillPlain, sanitizePlainJournalToken, JOURNAL_TOKEN_PLAIN,
 } from '../lib/glossary.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'lore-glossary-')); }
@@ -134,28 +135,41 @@ function terms(n) {
   });
 }
 
+// 新契约：模型只回一个顶层 JSON 数组（元素 term / plain）。
 function fakePlainBackend() {
   return {
     name: 'fake-glossary',
     calls: [],
     async explainTerms({ terms: batch }) {
       this.calls.push(batch.map(t => t.term));
-      const out = { terms: batch.map(t => ({ term: t.term, plain: t.term + ' 的人话' })) };
-      return { text: JSON.stringify(out) };
+      return { text: JSON.stringify(batch.map(t => ({ term: t.term, plain: t.term + ' 的人话' }))) };
     },
   };
 }
 
-test('fillPlain: 每批不超过 30（31 个词 → 2 次调用，30 + 1）', async () => {
+test('fillPlain: 默认每批 3（31 个词 → 11 批，3×10 + 1）', async () => {
   const backend = fakePlainBackend();
   const r = await fillPlain({ terms: terms(31), backend });
-  assert.equal(FILL_PLAIN_BATCH_SIZE, 30);
-  assert.deepEqual(backend.calls.map(b => b.length), [30, 1]);
-  assert.equal(r.batches, 2);
-  assert.equal(r.requests, 2);
+  assert.equal(DEFAULT_FILL_BATCH_SIZE, 3);
+  assert.deepEqual(backend.calls.map(b => b.length), [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1]);
+  assert.equal(r.batches, 11);
+  assert.equal(r.requests, 11);
   assert.equal(r.written, 31);
   assert.equal(r.glossary.terms.length, 31);
   assert.ok(r.glossary.terms.every(t => t.plain && t.plain.endsWith(' 的人话')));
+  assert.deepEqual(r.retriedBatches, []);
+  assert.deepEqual(r.failedBatches, []);
+  assert.deepEqual(r.dropped, []);
+  assert.deepEqual(r.skippedTerms, []);
+});
+
+test('fillPlain: batchSize 硬上限仍是 30（传 999 → 30 + 30 + 1，规格 §7）', async () => {
+  assert.equal(MAX_FILL_BATCH_SIZE, 30);
+  const backend = fakePlainBackend();
+  const r = await fillPlain({ terms: terms(61), backend, batchSize: 999 });
+  assert.deepEqual(backend.calls.map(b => b.length), [30, 30, 1]);
+  assert.equal(r.batches, 3);
+  assert.equal(r.written, 61);
 });
 
 test('fillPlain: 同一 sourceHash 二次调用零请求；sourceHash 变 → 只重写那一个', async () => {
@@ -196,14 +210,18 @@ test('fillPlain: 词条结构照规格 §7（六字段）；保留未在候选�
   assert.deepEqual(t.appearsIn, ['component/a', 'component/b']);
 });
 
-test('fillPlain: 后端漏写某个词 → 明确失败（不静默留下半个术语表）', async () => {
+test('fillPlain: 后端漏写某个词 → 该条丢弃并计数（不写进 glossary，也不静默）', async () => {
   const backend = {
     name: 'bad',
     async explainTerms({ terms: batch }) {
-      return { text: JSON.stringify({ terms: [{ term: batch[0].term, plain: '只写一个' }] }) };
+      return { text: JSON.stringify([{ term: batch[0].term, plain: '只写一个' }]) };
     },
   };
-  await assert.rejects(fillPlain({ terms: terms(2), backend }), /missing plain/i);
+  const r = await fillPlain({ terms: terms(2), backend });
+  assert.equal(r.written, 1);
+  assert.deepEqual(r.dropped, [{ term: 'term02', reason: '缺 plain' }]);
+  assert.deepEqual(r.skippedTerms, ['term02']);
+  assert.deepEqual(r.glossary.terms.map(t => t.term), ['term01'], '没有 plain 的词不写入');
 });
 
 test('fillPlain: 兼容四段后端的 rewriteSegments（dsh 文本兜底同一出口）', async () => {
@@ -218,17 +236,17 @@ test('fillPlain: 兼容四段后端的 rewriteSegments（dsh 文本兜底同一�
   assert.equal(r.glossary.terms[0].plain, '走文本兜底');
 });
 
-test('fillPlain: 61 个词 3 批（30 + 30 + 1）；落盘重读再跑零请求（CLI 幂等路径）', async () => {
+test('fillPlain: 61 个词 3 批（batchSize 30）；落盘重读再跑零请求（CLI 幂等路径）', async () => {
   const dir = tmp();
   try {
     const backend = fakePlainBackend();
-    const first = await fillPlain({ terms: terms(61), backend });
+    const first = await fillPlain({ terms: terms(61), backend, batchSize: 30 });
     assert.deepEqual(backend.calls.map(b => b.length), [30, 30, 1]);   // 每批 ≤ 30
     assert.equal(first.batches, 3);
     assert.equal(first.written, 61);
     writeGlossary(dir, first.glossary);
     const reread = readGlossary(dir);                                  // 落盘 → 重读（CLI 第二次运行看到的就是它）
-    const second = await fillPlain({ terms: terms(61), backend, glossary: reread });
+    const second = await fillPlain({ terms: terms(61), backend, glossary: reread, batchSize: 30 });
     assert.equal(backend.calls.length, 3, '同 sourceHash 不重复请求');
     assert.equal(second.written, 0);
     assert.equal(second.skipped, 61);
@@ -241,3 +259,209 @@ test('sourceHashFor: 只取决于 term / appearsIn（排序）/ source，与调�
   assert.equal(a, b);
   assert.notEqual(a, sourceHashFor({ term: 'x', appearsIn: ['a', 'b'], source: 'config' }));
 });
+
+test('GLOSSARY_SCHEMA: 最小形态 = 顶层数组，元素只要 term / plain（不再包 terms 对象）', () => {
+  assert.equal(GLOSSARY_SCHEMA.type, 'array');
+  assert.equal(GLOSSARY_SCHEMA.required, undefined);
+  assert.deepEqual([...GLOSSARY_SCHEMA.items.required].sort(), ['plain', 'term']);
+  assert.deepEqual(Object.keys(GLOSSARY_SCHEMA.items.properties).sort(), ['plain', 'term']);
+});
+
+test('parsePlainOutput: 解释文字 / 代码围栏 / 对象包装都能剥离后解析', () => {
+  const prose = '好的，下面是术语：\n[{"term":"a","plain":"甲"},{"term":"b","plain":"乙"}]\n希望有帮助。';
+  assert.deepEqual([...parsePlainOutput(prose)], [['a', '甲'], ['b', '乙']]);
+  const fenced = '\u0060\u0060\u0060json\n[{"term":"c","plain":"丙"}]\n\u0060\u0060\u0060';
+  assert.deepEqual([...parsePlainOutput(fenced)], [['c', '丙']]);
+  const wrapped = '{"terms":[{"term":"d","plain":"丁"}]}';   // 旧契约形状仍兼容
+  assert.deepEqual([...parsePlainOutput(wrapped)], [['d', '丁']]);
+  const map = '{"plain":{"e":"戊"}}';
+  assert.deepEqual([...parsePlainOutput(map)], [['e', '戊']]);
+});
+
+test('fillPlain: 合法顶层数组 → 写入（后端没返回对象包装也走通）', async () => {
+  const backend = {
+    name: 'array',
+    async explainTerms({ terms: batch }) {
+      return { text: JSON.stringify(batch.map(t => ({ term: t.term, plain: '人话：' + t.term }))) };
+    },
+  };
+  const r = await fillPlain({ terms: terms(3), backend });
+  assert.equal(r.written, 3);
+  assert.deepEqual(r.glossary.terms.map(t => t.plain), ['人话：term01', '人话：term02', '人话：term03']);
+});
+
+test('fillPlain: 第一次非法 JSON → 用更严格措辞重试一次并成功', async () => {
+  const prompts = [];
+  const backend = {
+    name: 'flaky',
+    async explainTerms({ terms: batch, prompt }) {
+      prompts.push(prompt);
+      if (prompts.length === 1) return { text: '好的，这是结果（但忘了写 JSON）' };
+      return { text: JSON.stringify(batch.map(t => ({ term: t.term, plain: t.term + ' 的第二次人话' }))) };
+    },
+  };
+  const r = await fillPlain({ terms: terms(3), backend });
+  assert.equal(prompts.length, 2, '失败 → 重试一次');
+  assert.match(prompts[1], /上一次的输出不是合法 JSON/);
+  assert.equal(r.written, 3);
+  assert.deepEqual(r.retriedBatches, [3]);
+  assert.deepEqual(r.failedBatches, []);
+  assert.equal(r.requests, 2);
+  assert.ok(r.glossary.terms.every(t => t.plain.endsWith(' 的第二次人话')));
+});
+
+test('fillPlain: 两次都非法 JSON → 跳过该批、逐词报告、不写空词条', async () => {
+  const backend = { name: 'broken', async explainTerms() { return { text: 'not json at all' }; } };
+  const r = await fillPlain({ terms: terms(3), backend });
+  assert.equal(r.written, 0);
+  assert.equal(r.failedBatches.length, 1);
+  assert.deepEqual(r.failedBatches[0].terms, ['term01', 'term02', 'term03']);
+  assert.match(r.failedBatches[0].error, /no parseable JSON/);
+  assert.deepEqual(r.skippedTerms, ['term01', 'term02', 'term03']);
+  assert.deepEqual(r.dropped, []);
+  assert.deepEqual(r.glossary.terms, [], '拿不到人话的词不写入');
+  assert.equal(r.requests, 2, '同一批重试一次');
+});
+
+test('fillPlain: 一批坏一批好 → 好的写入，坏的整批跳过并列出词', async () => {
+  let call = 0;
+  const backend = {
+    name: 'half',
+    async explainTerms({ terms: batch }) {
+      call++;
+      // 第 1 批（term01..03）两次都坏，第 2 批（term04..06）正常。
+      if (batch[0].term === 'term01') return { text: 'broken' };
+      return { text: JSON.stringify(batch.map(t => ({ term: t.term, plain: 'ok' }))) };
+    },
+  };
+  const r = await fillPlain({ terms: terms(6), backend });
+  assert.equal(call, 3, '坏批重试一次 + 好批一次');
+  assert.deepEqual(r.failedBatches.map(b => b.terms), [['term01', 'term02', 'term03']]);
+  assert.deepEqual(r.glossary.terms.map(t => t.term), ['term04', 'term05', 'term06']);
+  assert.equal(r.written, 3);
+  assert.deepEqual(r.skippedTerms, ['term01', 'term02', 'term03']);
+});
+
+test('fillPlain: 旧词条刷新失败 → 原样保留旧记录（sourceHash 不前进，下次仍会重试）', async () => {
+  const existing = {
+    version: 1,
+    terms: [{
+      term: 'term01', plain: '旧解释', appearsIn: ['component/a'], source: 'symbol',
+      sourceHash: 'oldhash', metaphor: null,
+    }],
+  };
+  const backend = { name: 'broken', async explainTerms() { return { text: 'broken' }; } };
+  const changed = terms(1);                       // 新 sourceHash ≠ oldhash → 本轮确实要刷新
+  const r = await fillPlain({ terms: changed, backend, glossary: existing });
+  assert.equal(r.written, 0);
+  const kept = r.glossary.terms.find(t => t.term === 'term01');
+  assert.equal(kept.plain, '旧解释');
+  assert.equal(kept.sourceHash, 'oldhash', '旧记录的 sourceHash 不得被推进（否则下次不再重试）');
+  assert.deepEqual(r.failedBatches.map(b => b.terms), [['term01']]);
+  assert.deepEqual(r.skippedTerms, []);
+});
+
+test('sanitizePlainJournalToken: 只改写令牌字面量（含容错空白），其余文本原样保留', () => {
+  const r = sanitizePlainJournalToken('a {{LORE_JOURNAL}} b {{ LORE_JOURNAL }} c');
+  assert.equal(r.replaced, 2);
+  assert.equal(r.plain, 'a LORE_JOURNAL 令牌 b LORE_JOURNAL 令牌 c');
+  assert.equal(sanitizePlainJournalToken('普通文本').replaced, 0);
+  const empty = sanitizePlainJournalToken('');
+  assert.equal(empty.replaced, 0);
+  assert.equal(empty.plain, '');
+});
+
+test('fillPlain: prompt 明确禁止 plain 出现字面占位令牌', async () => {
+  const prompts = [];
+  const backend = {
+    name: 'prompt-spy',
+    async explainTerms({ terms: batch, prompt }) {
+      prompts.push(prompt);
+      return { text: JSON.stringify(batch.map(t => ({ term: t.term, plain: '人话' }))) };
+    },
+  };
+  await fillPlain({ terms: terms(1), backend });
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /\{\{LORE_JOURNAL\}\}/);
+  assert.match(prompts[0], /不能出现字面量/);
+});
+
+test('fillPlain: plain 出现字面令牌 → 安全改写为「LORE_JOURNAL 令牌」并计数报告', async () => {
+  const backend = {
+    name: 'token-dirty',
+    async explainTerms({ terms: batch }) {
+      return { text: JSON.stringify(batch.map(t => ({ term: t.term, plain: '决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开' }))) };
+    },
+  };
+  const r = await fillPlain({ terms: terms(2), backend });
+  assert.equal(r.written, 2);
+  assert.deepEqual(r.tokenRewrites.map(x => x.term), ['term01', 'term02']);
+  assert.equal(r.tokenRewrites.reduce((n, x) => n + x.count, 0), 2);
+  assert.equal(r.tokenRewrites[0].to, JOURNAL_TOKEN_PLAIN);
+  for (const t of r.glossary.terms) {
+    assert.equal(t.plain.includes('{{LORE_JOURNAL}}'), false, t.plain);
+    assert.ok(t.plain.includes('LORE_JOURNAL 令牌'), t.plain);
+  }
+});
+
+test('writeGlossary: 写入侧最后一道 —— plain 里的字面令牌安全改写后才落盘', () => {
+  const dir = tmp();
+  try {
+    const p = writeGlossary(dir, {
+      version: 1,
+      terms: [{
+        term: 'journal', plain: '决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开',
+        appearsIn: [], source: 'symbol', sourceHash: 'h1', metaphor: null,
+      }],
+    });
+    const raw = readFileSync(p, 'utf8');
+    assert.equal(raw.includes('{{LORE_JOURNAL}}'), false);
+    const saved = readGlossary(dir);
+    assert.equal(saved.terms[0].plain.includes('{{LORE_JOURNAL}}'), false);
+    assert.match(saved.terms[0].plain, /LORE_JOURNAL 令牌/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('fillPlain: 既有 glossary.json 已写脏的 plain → 本轮跳过请求仍安全清洗并计数', async () => {
+  const existing = {
+    version: 1,
+    terms: [{
+      term: 'term01', plain: '旧解释 {{LORE_JOURNAL}}',
+      appearsIn: ['component/a', 'component/b'], source: 'symbol',
+      sourceHash: sourceHashFor({ term: 'term01', appearsIn: ['component/a', 'component/b'], source: 'symbol' }),
+      metaphor: null,
+    }],
+  };
+  const backend = fakePlainBackend();
+  const r = await fillPlain({ terms: terms(1), backend, glossary: existing });
+  assert.equal(backend.calls.length, 0, 'sourceHash 未变 → 不重复请求');
+  assert.equal(r.written, 0);
+  assert.equal(r.skipped, 1);
+  assert.deepEqual(r.tokenRewrites.map(x => x.term), ['term01']);
+  assert.equal(r.tokenRewrites[0].count, 1);
+  assert.equal(r.glossary.terms[0].plain.includes('{{LORE_JOURNAL}}'), false);
+  assert.match(r.glossary.terms[0].plain, /LORE_JOURNAL 令牌/);
+});
+
+test('fillPlain: 写入前逐条校验 —— 空 plain / 非字符串 / term 不在候选 / 缺 plain 全部丢弃并计数', async () => {
+  const backend = {
+    name: 'dirty',
+    async explainTerms() {
+      return { text: JSON.stringify([
+        { term: 'term01', plain: '' },
+        { term: 'term02', plain: 42 },
+        { term: 'term03', plain: '合格' },
+        { term: 'ghost', plain: '不该出现' },
+      ]) };
+    },
+  };
+  const r = await fillPlain({ terms: terms(3), backend });
+  assert.equal(r.written, 1);
+  assert.deepEqual(r.glossary.terms.map(t => t.term), ['term03']);
+  const byTerm = Object.fromEntries(r.dropped.map(d => [d.term, d.reason]));
+  assert.equal(byTerm.term01, 'plain 为空');
+  assert.equal(byTerm.term02, 'plain 不是字符串');
+  assert.equal(byTerm.ghost, 'term 不在候选里');
+  assert.deepEqual(r.skippedTerms, ['term01', 'term02']);
+});
+

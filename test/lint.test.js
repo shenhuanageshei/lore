@@ -313,7 +313,7 @@ test('lintUnfolded: pre-sync page (no code_sha) with token → not flagged (legi
   const root = tmpDir();
   try {
     const lore = join(root, '.lore');
-    wikiPage(lore, 'component', 'lib', 'title: Lib', '# Lib\n\n{{LORE_JOURNAL}}\n');
+    wikiPage(lore, 'component', 'lib', 'title: Lib', '# Lib\n\n## Decision history\n\n{{LORE_JOURNAL}}\n');
     assert.deepEqual(lintUnfolded(join(lore, 'wiki')), []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -322,8 +322,8 @@ test('lintUnfolded: 只扫 component 轴（theme / flow 轴已删除，P4b）', 
   const root = tmpDir();
   try {
     const lore = join(root, '.lore');
-    wikiPage(lore, 'component', 'lib', 'title: Lib\nmodule: lib/a.js\ncode_sha: abc1234', '# Lib\n\n{{LORE_JOURNAL}}\n');
-    wikiPage(lore, 'theme', 'quality', 'title: Quality\ncode_sha: abc1234', '# Quality\n\n{{LORE_JOURNAL}}\n');
+    wikiPage(lore, 'component', 'lib', 'title: Lib\nmodule: lib/a.js\ncode_sha: abc1234', '# Lib\n\n## 07 决策史\n\n{{LORE_JOURNAL}}\n');
+    wikiPage(lore, 'theme', 'quality', 'title: Quality\ncode_sha: abc1234', '# Quality\n\n## 07 决策史\n\n{{LORE_JOURNAL}}\n');
     assert.deepEqual(lintUnfolded(join(lore, 'wiki')), ['component/lib.md']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -336,7 +336,7 @@ test('lint orchestrator flags unfolded (finalized page with literal token) → c
     const cur = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
     writeFileSync(join(lore, 'config.yml'), '    code_roots: [lib]\n');
     // current sha → not stale; matches root → not orphan/missing; but carries a literal token
-    wikiPage(lore, 'component', 'lib', `title: Lib\ncode_sha: ${cur}`, '# Lib\n\n{{LORE_JOURNAL}}\n');
+    wikiPage(lore, 'component', 'lib', `title: Lib\ncode_sha: ${cur}`, '# Lib\n\n## Decision history\n\n{{LORE_JOURNAL}}\n');
     const r = lint({ loreDir: lore });
     assert.deepEqual(r.unfolded, ['component/lib.md']);
     assert.equal(r.clean, false);
@@ -353,7 +353,7 @@ test('CLI: reports unfolded literal token and exits 0', () => {
     mkdirSync(lore, { recursive: true });
     const cur = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
     writeFileSync(join(lore, 'config.yml'), '    code_roots: [lib]\n');
-    wikiPage(lore, 'component', 'lib', `title: Lib\ncode_sha: ${cur}`, '# Lib\n\n{{LORE_JOURNAL}}\n');
+    wikiPage(lore, 'component', 'lib', `title: Lib\ncode_sha: ${cur}`, '# Lib\n\n## Decision history\n\n{{LORE_JOURNAL}}\n');
     const out = execFileSync('node', ['lib/lint.js', lore], { cwd: process.cwd() }).toString();
     assert.match(out, /unfolded/);
     assert.match(out, /component\/lib\.md/);
@@ -368,13 +368,53 @@ test('lintUnfolded: 哨兵区内/inline code span 里的字面 token 引用不�
     const lore = join(root, '.lore');
     // 决策史哨兵区内提到 token（commit message 字面引用）→ 不报
     wikiPage(lore, 'component', 'a', 'title: A\ncode_sha: x',
-      '# A\n\n<!-- LORE_JOURNAL:START -->\n- **fix: fold {{LORE_JOURNAL}} exactly once** (abc, 2026-06-04)\n<!-- LORE_JOURNAL:END -->\n');
+      '# A\n\n## 07 决策史\n\n<!-- LORE_JOURNAL:START -->\n- **fix: fold {{LORE_JOURNAL}} exactly once** (abc, 2026-06-04)\n<!-- LORE_JOURNAL:END -->\n');
     // 正文反引号 code span 引用 → 不报
     wikiPage(lore, 'component', 'b', 'title: B\ncode_sha: x',
-      '# B\n\n机制：`{{LORE_JOURNAL}}` token 在首次 finalize 跳变。\n');
+      '# B\n\n## 07 决策史\n\n机制：`{{LORE_JOURNAL}}` token 在首次 finalize 跳变。\n');
     // 裸 token（真残留）→ 报
-    wikiPage(lore, 'component', 'c', 'title: C\ncode_sha: x', '# C\n\n{{LORE_JOURNAL}}\n');
+    wikiPage(lore, 'component', 'c', 'title: C\ncode_sha: x', '# C\n\n## 07 决策史\n\n{{LORE_JOURNAL}}\n');
     assert.deepEqual(lintUnfolded(join(lore, 'wiki')), ['component/c.md']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('决策史闸 scoped 到 07 节：08 术语解释里的令牌文本不算 unfolded，07 节残留才算', () => {
+  const { root, lore } = gateLore();
+  try {
+    const glossarySection = [
+      '', '## 08 本页用到的词', '',
+      '- 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成时间线。', '',
+    ].join('\n');
+
+    // 07 节已正常物化；令牌字面量只出现在 08 的术语人话里 → 不报 unfolded
+    // （2026-12-05 真实跑页 5 页全误报的回归）
+    writeGatePage(lore, fullPageText() + glossarySection);
+    let r = lint({ loreDir: lore });
+    assert.deepEqual(r.unfolded, []);
+    assert.deepEqual(warningsOf(r, 'decision-history').map(w => w.key), []);
+
+    // 07 节哨兵区之外残留裸令牌 → 报
+    writeGatePage(lore, fullPageText().replace('<!-- LORE_JOURNAL:END -->', '<!-- LORE_JOURNAL:END -->\n\n{{LORE_JOURNAL}}') + glossarySection);
+    r = lint({ loreDir: lore });
+    assert.equal(r.unfolded.length, 1, JSON.stringify(r.unfolded));
+    assert.ok(warningsOf(r, 'decision-history').some(w => w.key === 'unfolded'));
+
+    // 07 节里的行内代码引用不算残留（08 仍含令牌文本）
+    writeGatePage(lore, fullPageText().replace('<!-- LORE_JOURNAL:END -->', '<!-- LORE_JOURNAL:END -->\n\n机制：`{{LORE_JOURNAL}}` 是占位令牌。') + glossarySection);
+    r = lint({ loreDir: lore });
+    assert.deepEqual(r.unfolded, []);
+    assert.deepEqual(warningsOf(r, 'decision-history').map(w => w.key), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lintUnfolded: 只有 08 节含令牌文本 / 没有决策史节 → 不报（哨兵只属于 07 节）', () => {
+  const root = tmpDir();
+  try {
+    const lore = join(root, '.lore');
+    wikiPage(lore, 'component', 'glossary-only', 'title: G\ncode_sha: x',
+      '# G\n\n## 08 本页用到的词\n\n- 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开。\n');
+    wikiPage(lore, 'component', 'no-dh', 'title: N\ncode_sha: x', '# N\n\n正文提到 {{LORE_JOURNAL}} 但没有决策史节。\n');
+    assert.deepEqual(lintUnfolded(join(lore, 'wiki')), []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -640,7 +680,11 @@ test('术语闸：塞一条未解释术语必红；就地解释 / 术语表白�
     writeGatePage(lore, fullPageText({ extra03: 'runAuto 每轮重写。' }));
     let r = lint({ loreDir: lore });
     const terms = warningsOf(r, 'terminology');
-    assert.ok(terms.some(w => w.key === 'term:runAuto'), JSON.stringify(terms));
+    const termWarning = terms.find(w => w.key === 'term:runAuto');
+    assert.ok(termWarning, JSON.stringify(terms));
+    // 告警要说清怎么消掉：补进 glossary（可执行命令）或页内就地解释。
+    assert.match(termWarning.message, /lore glossary --max \d+/);
+    assert.match(termWarning.message, /就地解释/);
     assert.equal(r.passed, false);
 
     // 就地解释（括号）→ 放行

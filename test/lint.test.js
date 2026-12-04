@@ -5,7 +5,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { lintOrphans, lintMissing, lintStale, lintUnfolded, lintTrailerOnly, lint, lintDeepConfig, componentScopes } from '../lib/lint.js';
+import {
+  lintOrphans, lintMissing, lintStale, lintUnfolded, lintTrailerOnly, lint, lintDeepConfig, componentScopes,
+  moduleNameIndex,
+} from '../lib/lint.js';
 
 function tmpDir() { return mkdtempSync(join(tmpdir(), 'lore-lint-')); }
 
@@ -666,21 +669,22 @@ test('结构闸：map.json 的 layer 改一格 → 必红；机械戳缺失 / �
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('术语闸：塞一条未解释术语必红；就地解释 / 术语表白名单放行', () => {
+test('术语闸：塞一条未解释行话必红；就地解释 / 术语表白名单放行', () => {
   const { root, lore } = gateLore();
   try {
-    // 候选来自跨页重复：runAuto 在 a 页概览、b 页的非概览段
+    // 候选来自跨页重复：LLM 在 a 页概览、b 页的非概览段。
+    // 用缩写行话（LLM）而不是 camelCase 符号：符号已按规格 §9 ① 排除，只有真行话会报。
     const pageB = [
       '---', 'title: b', 'summary: 一句话', 'module: lib/b.js',
       'layer: 0', 'layer_name: 入口层', 'tour_step:', 'code_sha: abc1234', 'last_updated: 2026-12-05', '---',
-      '# lib/b.js', '', '## 04 它在全局里的位置', '', 'runAuto 只在这里出现。',
+      '# lib/b.js', '', '## 04 它在全局里的位置', '', 'LLM 只在这里出现。',
     ].join('\n') + '\n';
     writeGatePage(lore, pageB, 'lib/b.js');
 
-    writeGatePage(lore, fullPageText({ extra03: 'runAuto 每轮重写。' }));
+    writeGatePage(lore, fullPageText({ extra03: 'LLM 每轮重写。' }));
     let r = lint({ loreDir: lore });
     const terms = warningsOf(r, 'terminology');
-    const termWarning = terms.find(w => w.key === 'term:runAuto');
+    const termWarning = terms.find(w => w.key === 'term:LLM');
     assert.ok(termWarning, JSON.stringify(terms));
     // 告警要说清怎么消掉：补进 glossary（可执行命令）或页内就地解释。
     assert.match(termWarning.message, /lore glossary --max \d+/);
@@ -688,15 +692,15 @@ test('术语闸：塞一条未解释术语必红；就地解释 / 术语表白�
     assert.equal(r.passed, false);
 
     // 就地解释（括号）→ 放行
-    writeGatePage(lore, fullPageText({ extra03: 'runAuto（每轮重写所有页）。' }));
+    writeGatePage(lore, fullPageText({ extra03: 'LLM（大语言模型）每轮重写。' }));
     r = lint({ loreDir: lore });
     assert.deepEqual(warningsOf(r, 'terminology'), []);
 
     // 术语表登记 → 白名单放行（即使没解释）
-    writeGatePage(lore, fullPageText({ extra03: 'runAuto 每轮重写。' }));
+    writeGatePage(lore, fullPageText({ extra03: 'LLM 每轮重写。' }));
     writeFileSync(join(lore, 'glossary.json'), JSON.stringify({
       version: 1,
-      terms: [{ term: 'runAuto', plain: '每轮自动重写过期页', appearsIn: ['lib/a.js', 'lib/b.js'], source: 'symbol', sourceHash: 'h1', metaphor: null }],
+      terms: [{ term: 'LLM', plain: '会写字的大模型', appearsIn: ['lib/a.js', 'lib/b.js'], source: 'symbol', sourceHash: 'h1', metaphor: null }],
     }, null, 2) + '\n');
     r = lint({ loreDir: lore });
     assert.deepEqual(warningsOf(r, 'terminology'), []);
@@ -733,50 +737,141 @@ test('术语闸：「CLAUDE.md 是 …」视为就地解释；裸 CLAUDE 无解�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('术语闸：lib/runAuto.js 这类路径命中视为文件名 → 不报', () => {
+test('术语闸：lib/runAuto.js 这类路径命中视为文件名 → 不报（记进 info.terms.file）', () => {
   const { root, lore } = gateLore();
   try {
     writeGatePage(lore, pageBWith('runAuto 只在这里出现。'), 'lib/b.js');
     writeGatePage(lore, fullPageText({ extra03: '入口是 lib/runAuto.js，每轮重写。' }));
     const r = lint({ loreDir: lore });
     assert.deepEqual(warningsOf(r, 'terminology').filter(w => /runAuto/.test(w.key)), [], JSON.stringify(warningsOf(r, 'terminology')));
+    // 文件名口径先于代码符号口径：命中全是「lib/runAuto.js」里的 → 记 file（而不是 symbol）。
+    assert.ok(r.info.terminology.terms.file.includes('runAuto'), JSON.stringify(r.info.terminology));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('术语闸：Foo 与 foo 大小写归一 → 只报一条', () => {
+test('术语闸：Foo 与 FOO 大小写归一 → 只报一条', () => {
   const { root, lore } = gateLore();
   try {
-    // 反引号让大小写两种写法都成为候选（候选抽取本身大小写敏感）。
-    writeGatePage(lore, pageBWith('`Foo` 与 `foo` 都出现在这里。'), 'lib/b.js');
-    writeGatePage(lore, fullPageText({ extra03: '`Foo` 与 `foo` 每轮重写。' }));
+    // 裸写的大小写两种写法都成为候选（候选抽取本身大小写敏感；反引号写法属于代码符号，
+    // 按规格 §9 ① 直接排除，不再参与大小写归一）。
+    writeGatePage(lore, pageBWith('Foo 与 FOO 都出现在这里。'), 'lib/b.js');
+    writeGatePage(lore, fullPageText({ extra03: 'Foo 与 FOO 每轮重写。' }));
     const r = lint({ loreDir: lore });
     const hits = warningsOf(r, 'terminology').filter(w => /^term:foo$/i.test(w.key));
     assert.equal(hits.length, 1, JSON.stringify(warningsOf(r, 'terminology')));
-    assert.equal(hits[0].key, 'term:Foo');
+    assert.equal(hits[0].key, 'term:FOO');   // canonical = 候选排序里的第一个（FOO < Foo）
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('术语闸：本页自身模块名进隐含白名单（仅本页；同词在别的页仍报）', () => {
   const { root, lore } = gateLore();
   try {
-    // confirm 页的标题就是模块名 lib/confirm.js，概览段写 "Confirm"（大小写变体）且无解释 → 不报
-    // b 页出现同一个词且无解释 → 仍报（本页白名单不扩散到别的页）
-    writeGatePage(lore, fullPageText({ moduleId: 'lib/confirm.js', extra03: 'Confirm 负责交互确认，`confirm` 每次都要回应。`atom` 记录动作。' }), 'lib/confirm.js');
-    writeGatePage(lore, fullPageText({ moduleId: 'lib/b.js', extra03: '`confirm` 在 b 页出现。`atom` 也出现。' }), 'lib/b.js');
+    // fixture 的 map 不含 lib/confirm.js，所以这里测的是「本页自身名字」这条页面级白名单
+    // （map 里存在该模块 → 规格 §9 ② 的模块名排除，另有用例）。
+    // confirm 页的标题就是模块名 lib/confirm.js，概览段裸写 "Confirm"（大小写变体）且无解释 → 不报；
+    // b 页出现同一个词且无解释 → 仍报（本页白名单不扩散到别的页）。
+    writeGatePage(lore, fullPageText({ moduleId: 'lib/confirm.js', extra03: 'Confirm 负责交互确认。' }), 'lib/confirm.js');
+    writeGatePage(lore, fullPageText({ moduleId: 'lib/b.js', extra03: 'Confirm 在 b 页出现。' }), 'lib/b.js');
 
     let r = lint({ loreDir: lore });
     let terms = warningsOf(r, 'terminology');
     const byKey = key => terms.filter(w => w.key.toLowerCase() === key);
     assert.deepEqual(byKey('term:confirm').map(w => w.page), ['lib/b.js'], JSON.stringify(terms));
-    // atom 不是这两页任何一页的模块名 → 两页无解释都照报（不因引入隐含白名单而放宽）
-    assert.deepEqual(byKey('term:atom').map(w => w.page).sort(), ['lib/b.js', 'lib/confirm.js'], JSON.stringify(terms));
+    assert.ok(r.info.terminology.terms.module.includes('Confirm'), JSON.stringify(r.info.terminology));
 
-    // 解释后放行：confirm 页的 atom 就地解释（反引号保留候选来源）→ 只剩 b 页那条
-    writeGatePage(lore, fullPageText({ moduleId: 'lib/confirm.js', extra03: 'Confirm 负责交互确认，`confirm` 每次都要回应。`atom`（一条最小记录）记录动作。' }), 'lib/confirm.js');
+    // b 页就地解释 → 放行（术语表白名单 / 本页自身名字两条之外，解释仍然管用）
+    writeGatePage(lore, fullPageText({ moduleId: 'lib/b.js', extra03: 'Confirm（交互确认）在 b 页出现。' }), 'lib/b.js');
     r = lint({ loreDir: lore });
     terms = warningsOf(r, 'terminology');
-    assert.deepEqual(byKey('term:atom').map(w => w.page), ['lib/b.js'], JSON.stringify(terms));
-    assert.deepEqual(byKey('term:confirm').map(w => w.page), ['lib/b.js'], JSON.stringify(terms));
+    assert.deepEqual(byKey('term:confirm'), [], JSON.stringify(terms));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---- 规格 §9「术语闸口径（2026-12-05 实测后收紧）」：只对行话报警 ----
+
+test('术语闸：代码符号（驼峰 / 下划线 / 锚点 / 行内代码）不报，只进 info 段', () => {
+  const { root, lore } = gateLore();
+  try {
+    // b 页只是候选来源（无 module / 无 01–03 节 → 概览为空，不参与判定，也不触发别的闸）。
+    wikiPage(lore, 'component', 'b', 'title: b\ncode_sha: abc1234',
+      '# b\n\nnormalizeAtom 与 code_sha 与 Plan 都在这里，`adopt` 也是。\n');
+    // 概览段四个候选：驼峰 normalizeAtom、下划线 code_sha、带「符号 @ 文件」锚点的 Plan、
+    // 行内代码里的 adopt —— 都不算行话，一条都不报。
+    writeGatePage(lore, fullPageText({
+      extra03: 'normalizeAtom 每轮重写，code_sha 盖章，Plan 决定动哪些页，`adopt` 决定是否采纳。',
+    }) + '\n锚点：Plan @ lib/sync.js\n');
+    const r = lint({ loreDir: lore });
+    const terms = warningsOf(r, 'terminology');
+    assert.deepEqual(terms, [], JSON.stringify(terms));
+    assert.equal(r.passed, true);
+    assert.deepEqual(r.info.terminology.byReason, { symbol: 4, module: 0, file: 0 }, JSON.stringify(r.info.terminology));
+    for (const t of ['normalizeAtom', 'code_sha', 'Plan', 'adopt']) {
+      assert.ok(r.info.terminology.terms.symbol.includes(t), t + ' ← ' + JSON.stringify(r.info.terminology.terms.symbol));
+    }
+    // gates.json 的 info 段是观测面：排除项不进 warnings / summary / passed。
+    const gates = JSON.parse(readFileSync(join(lore, '.state', 'gates.json'), 'utf8'));
+    assert.deepEqual(gates.info.terminology.byReason, { symbol: 4, module: 0, file: 0 });
+    assert.equal(gates.summary.warnings, 0);
+    assert.equal(gates.summary.passed, true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('moduleNameIndex：lib/x.js / x.js / x 三形态都算「有自己页面」', () => {
+  const index = moduleNameIndex({ modules: [
+    { id: 'lib/evidence.js', sources: ['lib/evidence.js'] },
+    { id: 'server.js', sources: ['server.js'] },
+  ] });
+  for (const form of ['lib/evidence.js', 'evidence.js', 'evidence', 'server.js', 'server', 'EVIDENCE']) {
+    assert.equal(index.has(form.toLowerCase()), true, form);
+  }
+  assert.equal(index.has('nope'), false);
+});
+
+test('术语闸：map 里有自己页面的模块名不报（点进去就是解释）', () => {
+  const { root, lore } = gateLore();
+  try {
+    const map = JSON.parse(readFileSync(join(lore, 'map.json'), 'utf8'));
+    map.modules.push({
+      id: 'lib/evidence.js', sources: ['lib/evidence.js'], extracted: true, language: 'js',
+      layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+      upstream: [], downstream: [], entryScore: 0, reasons: [],
+    });
+    writeFileSync(join(lore, 'map.json'), JSON.stringify(map, null, 2) + '\n');
+    // evidence 裸写在两页（map 里存在该模块，所以它也是合法候选词）
+    writeGatePage(lore, pageBWith('evidence 只在这里出现。'), 'lib/b.js');
+    writeGatePage(lore, fullPageText({ extra03: 'evidence 每轮收集证据。' }));
+    const r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'terminology'), [], JSON.stringify(warningsOf(r, 'terminology')));
+    assert.ok(r.info.terminology.terms.module.includes('evidence'), JSON.stringify(r.info.terminology));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('术语闸：CLAUDE.md 这类文件名 / 路径不算行话 → 不报，记进 info.file', () => {
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, pageBWith('CLAUDE 只在这里出现。'), 'lib/b.js');
+    // 刻意不写「CLAUDE.md 是 …」的就地解释：走的是「文件名 / 路径不需要解释」③ 这条口径。
+    writeGatePage(lore, fullPageText({ extra03: '代码根目录里有 CLAUDE.md，也有 lib/CLAUDE.md。' }));
+    const r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'terminology').filter(w => /claude/i.test(w.key)), [], JSON.stringify(warningsOf(r, 'terminology')));
+    assert.ok(r.info.terminology.terms.file.includes('CLAUDE'), JSON.stringify(r.info.terminology));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('术语闸：裸 AI 无解释必报；「AI 是 …」就地解释放行（真行话不被排除）', () => {
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, pageBWith('AI 只在这里出现。'), 'lib/b.js');
+    writeGatePage(lore, fullPageText({ extra03: 'AI 每轮重写页面。' }));
+    let r = lint({ loreDir: lore });
+    const ai = warningsOf(r, 'terminology').filter(w => w.key === 'term:AI');
+    assert.equal(ai.length, 1, JSON.stringify(warningsOf(r, 'terminology')));
+    // AI 既不是代码符号形态、也不是模块名、也不是路径 → 排除项必须为 0（不许为凑数放过行话）。
+    assert.equal(r.info.terminology.excluded, 0, JSON.stringify(r.info.terminology));
+
+    writeGatePage(lore, fullPageText({ extra03: 'AI 是模型写页的统称。' }));
+    r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'terminology'), []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -850,11 +945,11 @@ test('变异对照汇总：未解释术语 / 删 breaksAt / map.layer 改一格 
   // 让“变异对照”在测试输出里可见。
   const { root, lore } = gateLore();
   try {
-    writeGatePage(lore, fullPageText({ extra03: 'runAuto 每轮重写。' }));
-    const pageB = ['---', 'title: b', 'summary: 一句话', 'module: lib/b.js', 'layer: 0', 'layer_name: 入口层', 'tour_step:', 'code_sha: abc1234', 'last_updated: 2026-12-05', '---', '# b', '', '## 04 它在全局里的位置', '', 'runAuto 出现。'].join('\n') + '\n';
+    writeGatePage(lore, fullPageText({ extra03: 'LLM 每轮重写。' }));
+    const pageB = ['---', 'title: b', 'summary: 一句话', 'module: lib/b.js', 'layer: 0', 'layer_name: 入口层', 'tour_step:', 'code_sha: abc1234', 'last_updated: 2026-12-05', '---', '# b', '', '## 04 它在全局里的位置', '', 'LLM 出现。'].join('\n') + '\n';
     writeGatePage(lore, pageB, 'lib/b.js');
     const r = lint({ loreDir: lore });
-    assert.ok(warningsOf(r, 'terminology').some(w => w.key === 'term:runAuto'));
+    assert.ok(warningsOf(r, 'terminology').some(w => w.key === 'term:LLM'));
 
     writeGatePage(lore, fullPageText().replace(/^这个比方在哪里不成立.*$/m, ''));
     const r2 = lint({ loreDir: lore });

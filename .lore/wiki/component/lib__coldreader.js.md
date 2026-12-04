@@ -63,3 +63,16 @@ tour_step: 0
 <!-- LORE_JOURNAL:START -->
 暂无 journal 原子（跑 /lore:mine 补全）。
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `END` —— 页面 HTML 注释里的 END 标记，和 START 成对，圈出自动生成的决策史那段内容的结尾。
+- `LORE_JOURNAL` —— 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。
+- `START` —— 页面 HTML 注释里的 START 标记，标出自动生成的决策史内容的开头，和 END 成对。
+- `backend` —— 写手后端：实际调用模型写页面正文的后端（mcode / dsh），对外提供 rewriteSegments 等接口。
+- `breaksAt` —— 页面字段：写明这个比方在哪儿就不成立了，也就是类比的失效点。
+- `hook` —— git 提交后自动跑的钩子：把这次提交捕获成 journal 原子。
+- `journal` —— 记录层：.lore/journal 下只追加的 ndjson，存原子与确认记录。
+- `mine` —— 挖掘命令：从 git 提交、changelog 等来源批量补写 journal 原子。
+- `sync` —— lore 的同步流程（sync plan/write/finalize）：扫描仓库并刷新 wiki 页面与 manifest。
+- `write` —— 写页产物：AI 生成的摘要/类比/30秒/坑点四段 JSON 中间产物。

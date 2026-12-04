@@ -26,6 +26,165 @@
       "source": "symbol",
       "sourceHash": "d759f505e9772768cc557fb5830a300aff4cdb223e5078c78801959432e6563a",
       "metaphor": null
+    },
+    {
+      "term": "LORE_JOURNAL",
+      "plain": "决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/assemble.js",
+        "lib/atom.js",
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "c3636f175a9ead695b117c62089d679cd47a392032d41c60d4600435ff67b53b",
+      "metaphor": null
+    },
+    {
+      "term": "START",
+      "plain": "页面 HTML 注释里的 START 标记，标出自动生成的决策史内容的开头，和 END 成对。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/assemble.js",
+        "lib/atom.js",
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "58085f1973e28f30aa289ac3a2120516bb5f90199b41ca2597f6911136df806a",
+      "metaphor": null
+    },
+    {
+      "term": "backend",
+      "plain": "写手后端：实际调用模型写页面正文的后端（mcode / dsh），对外提供 rewriteSegments 等接口。",
+      "appearsIn": [
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "9fee68a4ed8500e65364d105d994157ed471e92d26e70a7813e855c2c72aa8dc",
+      "metaphor": null
+    },
+    {
+      "term": "breaksAt",
+      "plain": "页面字段：写明这个比方在哪儿就不成立了，也就是类比的失效点。",
+      "appearsIn": [
+        "lib/assemble.js",
+        "lib/coldreader.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "693d4b520cce6de262416d3f26c8712c7767e68ee6cf6659860b7a47b127aca2",
+      "metaphor": null
+    },
+    {
+      "term": "cost",
+      "plain": "每次 LLM 调用记一笔的成本账：token、耗时、调用数，供预算闸判断。",
+      "appearsIn": [
+        "lib/atom.js",
+        "lib/backend.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "dc2c74a8b21c475fdc11aede3b4079ac75ef2ded25c37fe2300ac9ba2473dcde",
+      "metaphor": null
+    },
+    {
+      "term": "deep",
+      "plain": "配置里 deep 声明的源文件级子模块，比 code_root 更细一层的深度页面。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/backend.js"
+      ],
+      "source": "config",
+      "sourceHash": "b989f125feef068cbd99b6d409c8503e06352686614b0461f77adfe6ac63b34c",
+      "metaphor": null
+    },
+    {
+      "term": "doctor",
+      "plain": "体检模块与 lore doctor 命令：只读检查 hook 指向、捕获率、断流天数等健康状况。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/assemble.js",
+        "lib/atom.js",
+        "lib/backend.js"
+      ],
+      "source": "config",
+      "sourceHash": "23e90be4f61d8280f96cec717718e57fce841b1289c7b22a6dbe4e034288a3d3",
+      "metaphor": null
+    },
+    {
+      "term": "fs",
+      "plain": "Node 内置的文件系统模块 node:fs，读写本地文件用的。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/backend.js"
+      ],
+      "source": "backtick",
+      "sourceHash": "9ce3f0deee5ad0bbe00fc66f5bb1a161608f56b0330e74e408fd8f0de0a660e3",
+      "metaphor": null
+    },
+    {
+      "term": "hook",
+      "plain": "git 提交后自动跑的钩子：把这次提交捕获成 journal 原子。",
+      "appearsIn": [
+        "lib/atom.js",
+        "lib/coldreader.js"
+      ],
+      "source": "config",
+      "sourceHash": "e127880f707a2220b72e951b8d4017466fcd1d64a969158f8b88286a27ab7bf2",
+      "metaphor": null
+    },
+    {
+      "term": "journal",
+      "plain": "记录层：.lore/journal 下只追加的 ndjson，存原子与确认记录。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/assemble.js",
+        "lib/atom.js",
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "config",
+      "sourceHash": "927351009f710c82f149e88253c39d4924d58b298d8d48a4ca01c8b499fbfe55",
+      "metaphor": null
+    },
+    {
+      "term": "mine",
+      "plain": "挖掘命令：从 git 提交、changelog 等来源批量补写 journal 原子。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/assemble.js",
+        "lib/atom.js",
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "config",
+      "sourceHash": "91a9a2690059cadf6de15d5a5bcf8203c14e40b9c73316ea340d3d388a86921d",
+      "metaphor": null
+    },
+    {
+      "term": "sync",
+      "plain": "lore 的同步流程（sync plan/write/finalize）：扫描仓库并刷新 wiki 页面与 manifest。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "a1531363d4761185a7eb824add3b7a6931558a04b3944206234aa40c4b520219",
+      "metaphor": null
+    },
+    {
+      "term": "write",
+      "plain": "写页产物：AI 生成的摘要/类比/30秒/坑点四段 JSON 中间产物。",
+      "appearsIn": [
+        "lib/assemble.js",
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "e152a8d0651ce14676fe1d3aa185d375301c23c8901b27dd5d9188200def58c0",
+      "metaphor": null
     }
   ]
 }

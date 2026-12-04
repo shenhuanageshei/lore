@@ -76,3 +76,19 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 - **feat(runner): backend chain failover + sync.json backend field + console dropdown** (6de31c1, 2026-07-19)
 - **feat(backend): claude/codex/opencode rewrite backends + detect/resolve chain** (456e4b6, 2026-07-19)
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `CLI` —— 命令行界面：在终端敲命令来操作 lore 的方式，比如 lore ask、lore sync 这类子命令。
+- `END` —— 页面 HTML 注释里的 END 标记，和 START 成对，圈出自动生成的决策史那段内容的结尾。
+- `LORE_JOURNAL` —— 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。
+- `START` —— 页面 HTML 注释里的 START 标记，标出自动生成的决策史内容的开头，和 END 成对。
+- `backend` —— 写手后端：实际调用模型写页面正文的后端（mcode / dsh），对外提供 rewriteSegments 等接口。
+- `cost` —— 每次 LLM 调用记一笔的成本账：token、耗时、调用数，供预算闸判断。
+- `deep` —— 配置里 deep 声明的源文件级子模块，比 code_root 更细一层的深度页面。
+- `doctor` —— 体检模块与 lore doctor 命令：只读检查 hook 指向、捕获率、断流天数等健康状况。
+- `fs` —— Node 内置的文件系统模块 node:fs，读写本地文件用的。
+- `journal` —— 记录层：.lore/journal 下只追加的 ndjson，存原子与确认记录。
+- `mine` —— 挖掘命令：从 git 提交、changelog 等来源批量补写 journal 原子。
+- `sync` —— lore 的同步流程（sync plan/write/finalize）：扫描仓库并刷新 wiki 页面与 manifest。
+- `write` —— 写页产物：AI 生成的摘要/类比/30秒/坑点四段 JSON 中间产物。

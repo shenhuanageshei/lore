@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-04T17:41:42.473Z",
-  "current_code_sha": "85d0c7e",
+  "generated": "2026-12-04T18:00:21.706Z",
+  "current_code_sha": "e223a1e",
   "axes": [
     {
       "id": "HOME",
@@ -14,7 +14,7 @@
           "last_updated": "2026-12-04",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "85d0c7e",
+          "code_sha": "e223a1e",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -91,7 +91,7 @@
           "last_updated": "2026-12-04",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "85d0c7e",
+          "code_sha": "e223a1e",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -122,11 +122,11 @@
           "id": "lib/ask.js",
           "axis": "component",
           "title": "lib/ask.js",
-          "summary": "按关键词在 manifest 里找页，命中节直接给内容切片",
+          "summary": "在 manifest 里按词搜页面，命中直接带出那一节",
           "last_updated": "2026-12-04",
           "path": "component/lib__ask.js.md",
           "stale": 0,
-          "code_sha": "f4c34b4",
+          "code_sha": "e223a1e",
           "synthesized_from": {
             "atoms": 4,
             "commits": 4
@@ -180,7 +180,14 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 48,
+              "line": 45,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 54,
               "kind": "md"
             }
           ],
@@ -196,28 +203,15 @@
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-04T17:22:43.511Z"
+                "at": "2026-12-04T17:59:22.989Z"
               }
             }
           },
           "writer": {
             "backend": "mcode",
-            "requested": {
-              "providerId": "minimax",
-              "modelId": "MiniMax-M3.1-Flash",
-              "variant": "thinking",
-              "providerSource": "provider",
-              "providerKind": "minimax-managed"
-            },
-            "actual": {
-              "providerId": "minimax",
-              "modelId": "MiniMax-M3.1-Flash",
-              "variant": "thinking",
-              "providerSource": "provider",
-              "providerKind": "minimax-managed",
-              "structuredOutputMode": "native_strict"
-            },
-            "replaced": true
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
           }
         },
         {
@@ -284,24 +278,19 @@
               "title": "决策史",
               "line": 46,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 52,
+              "kind": "md"
             }
           ],
           "module": "lib/assemble.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/assemble.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__assemble.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T17:22:43.511Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -313,11 +302,11 @@
           "id": "lib/atom.js",
           "axis": "component",
           "title": "lib/atom.js",
-          "summary": "⓪ 期原子的 schema 守门人：校验、规范化、解析，不接任何写盘路径",
+          "summary": "原子的字段契约与校验规范，只定义不写盘",
           "last_updated": "2026-12-04",
           "path": "component/lib__atom.js.md",
           "stale": 0,
-          "code_sha": "f4c34b4",
+          "code_sha": "e223a1e",
           "synthesized_from": {
             "atoms": 3,
             "commits": 3
@@ -371,7 +360,14 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 47,
+              "line": 45,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 53,
               "kind": "md"
             }
           ],
@@ -380,15 +376,6 @@
           "tour_step": 0,
           "gates": {
             "warnings": {
-              "terminology:lib/atom.js:term:journal": {
-                "gate": "terminology",
-                "key": "term:journal",
-                "message": "未解释术语 \"journal\"（概览段；既不在术语表，也没有就地解释）",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T17:22:43.511Z"
-              },
               "writer:lib/atom.js:model-replaced": {
                 "gate": "writer",
                 "key": "model-replaced",
@@ -396,28 +383,15 @@
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-04T17:22:43.511Z"
+                "at": "2026-12-04T17:59:22.989Z"
               }
             }
           },
           "writer": {
             "backend": "mcode",
-            "requested": {
-              "providerId": "minimax",
-              "modelId": "MiniMax-M3.1-Flash",
-              "variant": "thinking",
-              "providerSource": "provider",
-              "providerKind": "minimax-managed"
-            },
-            "actual": {
-              "providerId": "minimax",
-              "modelId": "MiniMax-M3.1-Flash",
-              "variant": "thinking",
-              "providerSource": "provider",
-              "providerKind": "minimax-managed",
-              "structuredOutputMode": "native_strict"
-            },
-            "replaced": true
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
           }
         },
         {
@@ -484,24 +458,19 @@
               "title": "决策史",
               "line": 52,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 67,
+              "kind": "md"
             }
           ],
           "module": "lib/backend.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/backend.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__backend.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T17:22:43.511Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -573,24 +542,19 @@
               "title": "决策史",
               "line": 48,
               "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 54,
+              "kind": "md"
             }
           ],
           "module": "lib/coldreader.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/coldreader.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__coldreader.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T17:22:43.511Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",

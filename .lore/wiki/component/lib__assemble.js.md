@@ -61,3 +61,14 @@ assemblePage 是纯函数：吃 page（模块 id）、map.json、write 的四段
 <!-- LORE_JOURNAL:START -->
 暂无 journal 原子（跑 /lore:mine 补全）。
 <!-- LORE_JOURNAL:END -->
+
+## 08 本页用到的词
+
+- `END` —— 页面 HTML 注释里的 END 标记，和 START 成对，圈出自动生成的决策史那段内容的结尾。
+- `LORE_JOURNAL` —— 决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。
+- `START` —— 页面 HTML 注释里的 START 标记，标出自动生成的决策史内容的开头，和 END 成对。
+- `breaksAt` —— 页面字段：写明这个比方在哪儿就不成立了，也就是类比的失效点。
+- `doctor` —— 体检模块与 lore doctor 命令：只读检查 hook 指向、捕获率、断流天数等健康状况。
+- `journal` —— 记录层：.lore/journal 下只追加的 ndjson，存原子与确认记录。
+- `mine` —— 挖掘命令：从 git 提交、changelog 等来源批量补写 journal 原子。
+- `write` —— 写页产物：AI 生成的摘要/类比/30秒/坑点四段 JSON 中间产物。

@@ -1,8 +1,8 @@
 ---
 title: lib/graph.js
-summary: 把 map.json 与 manifest 拼成模块-页面关系图
+summary: 把 map.json 和 manifest 拼成一张模块与页面的关系图
 last_updated: 2026-12-04
-code_sha: b52fbe1
+code_sha: 05ea1c2
 atoms: 3
 commits: 3
 module: lib/graph.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-把 map.json 与 manifest 拼成模块-页面关系图
+把 map.json 和 manifest 拼成一张模块与页面的关系图
 
 ## 02 可以把它想成
 
-**像图书馆门口的导览牌墙：模块是书架，页面是贴在架上的说明卡，卡片用一根细线指着它讲的那本书。**
+**像把两张地图叠成一张：map.json 是街区图（模块、层、路），manifest 是钉在街角的门牌（页面），门牌上写着它介绍的是哪栋楼。**
 
-这个比方在哪里不成立：现实里搬动书架要重贴所有牌子，图数据层不认这个——它只照 map.json 里写死的位置连线，书架换了地方牌子还指着旧位。
+这个比方在哪里不成立：两张图全靠 id 对齐：门牌上的编号对不上楼号，接缝处就直接空白，图上少一条线也不报错——整张图看着完整，其实缺了东西。
 
 ## 03 30 秒看懂
 
-lib/graph.js 不读盘也不写盘，只做内存里的拼装：buildMapGraph 把 map.json 的模块、层、依赖边和 manifest 里的页面合成一张图，页面声明了 module 就连一条 describes 边指到那个模块；moduleNeighbors 回答某模块被谁用、用了谁，neighbors 回答任意节点一圈邻居；resolvePagePath 把 page:axis/id 还原成 wiki 相对路径。查不到的模块一律返回 null，不猜。
+输入 map.json（模块、层、依赖边）和 manifest（页面清单），输出 nodes、edges、layers 三样东西。模块边只保留两端 id 都存在于模块集合里的那条；页面节点 id 拼成 page:<轴>/<id>，向它描述的模块连一条 describes 边，父子页面连 contains 边。moduleNeighbors 查单个模块的上下游与外部包，查不到模块返回 null。neighbors 走一跳邻居，resolvePagePath 把 page: 编号换成 wiki 相对路径。
 
 ## 04 它在全局里的位置
 
@@ -48,10 +48,13 @@ lib/graph.js 不读盘也不写盘，只做内存里的拼装：buildMapGraph �
 
 ## 06 坑与边界
 
-- map.edges 里两端模块 id 有一个对不上，这条依赖边就被静默丢掉，图上少一条线也查不出原因：buildMapGraph @ lib/graph.js
-- 页面父子关系靠按遍历顺序增量填充的 pageIds 判定，父页排在子页后面时 contains 边就整条丢了：buildMapGraph @ lib/graph.js
-- 查不到模块时 moduleNeighbors 返回 null，调用方不判空就当空数组用，上下游会悄悄变空：moduleNeighbors @ lib/graph.js
-- INDEX 轴被整体跳过，索引页既不进图也不连边，想从图上看到它得走别的入口：buildMapGraph @ lib/graph.js
+- map.edges 里两端模块 id 有一个对不上，这条依赖边就被静默丢掉，图上少一条线也查不出原因 buildMapGraph @ lib/graph.js
+- 页面父子关系靠按遍历顺序增量填充的 pageIds 判定，父页排在子页后面时 contains 边就整条丢了 buildMapGraph @ lib/graph.js
+- 查不到模块时 moduleNeighbors 返回 null，调用方不判空就当空数组用，上下游会悄悄变空 moduleNeighbors @ lib/graph.js
+- INDEX 轴被整体跳过，索引页既不进图也不连边，想从图上看到它得走别的入口 buildMapGraph @ lib/graph.js
+- 页面的 module 字段写了个不存在的模块 id，describes 边就整条不生成，那个页面在图上成了孤点 buildMapGraph @ lib/graph.js
+- upstream 里混着外部包名，直接当内部依赖看会得出错误结论，得靠 externalUpstream 分开认 moduleNeighbors @ lib/graph.js
+- resolvePagePath 遇到不带 page: 前缀的脏 id 会原样当路径返回，拿到的是一个打不开的路径 resolvePagePath @ lib/graph.js
 
 ## 07 决策史
 

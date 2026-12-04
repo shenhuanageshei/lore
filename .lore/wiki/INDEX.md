@@ -2,7 +2,7 @@
 title: Index
 summary: table of contents
 last_updated: 2026-12-04
-code_sha: c628328
+code_sha: 05ea1c2
 atoms: 559
 commits: 540
 ---

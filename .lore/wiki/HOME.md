@@ -2,7 +2,7 @@
 title: Home
 summary: 从地图读起：这个仓库由哪几块组成、谁用谁、从哪读起
 last_updated: 2026-12-04
-code_sha: c628328
+code_sha: 05ea1c2
 atoms: 559
 commits: 540
 ---
@@ -14,7 +14,7 @@ commits: 540
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `c628328` · 最后更新 `2026-12-04` · 模块 `43` · 依赖边 `108`
+- 代码版本 `05ea1c2` · 最后更新 `2026-12-04` · 模块 `43` · 依赖边 `108`
 <!-- LORE_HOME_STATUS:END -->
 
 ## 路线

@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-04T19:26:31.316Z",
-  "current_code_sha": "c628328",
+  "generated": "2026-12-04T19:42:37.484Z",
+  "current_code_sha": "05ea1c2",
   "axes": [
     {
       "id": "HOME",
@@ -14,7 +14,7 @@
           "last_updated": "2026-12-04",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "c628328",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -76,32 +76,30 @@
           "tour_step": null,
           "gates": {
             "cold_reader": "blocked",
-            "failures": 2,
+            "failures": 3,
             "blocked": true,
-            "reason": "confusing 非空：入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代；三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清；「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错；统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明；「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐；cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代；模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）",
+            "reason": "confusing 非空：入口层7个模块但只有lib/cli.js被列为路线起点，其他6个入口是什么关系未说明；lib/cli.js扇入为0，声称是统一入口，但没人依赖它，入口语义靠约定而非被调用体现；基础层仅2个模块却支撑34个编排层模块，底层职责边界看不出来；'记录层唯一落盘口'与'写页'职责可能重叠，journal.js和write.js的分工边界模糊；'越界闸'、'写页四段契约'等术语未定义，读者只能猜；统计只给总量，未说明依赖边是有向哪些方向、是否存在环",
             "confusing": [
-              "入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代",
-              "三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清",
-              "「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错",
-              "统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明",
-              "「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐",
-              "cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代",
-              "模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）"
+              "入口层7个模块但只有lib/cli.js被列为路线起点，其他6个入口是什么关系未说明",
+              "lib/cli.js扇入为0，声称是统一入口，但没人依赖它，入口语义靠约定而非被调用体现",
+              "基础层仅2个模块却支撑34个编排层模块，底层职责边界看不出来",
+              "'记录层唯一落盘口'与'写页'职责可能重叠，journal.js和write.js的分工边界模糊",
+              "'越界闸'、'写页四段契约'等术语未定义，读者只能猜",
+              "统计只给总量，未说明依赖边是有向哪些方向、是否存在环"
             ],
             "cold_reader_reasons": [
-              "confusing 非空：入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代；三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清；「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错；统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明；「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐；cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代；模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）"
+              "confusing 非空：入口层7个模块但只有lib/cli.js被列为路线起点，其他6个入口是什么关系未说明；lib/cli.js扇入为0，声称是统一入口，但没人依赖它，入口语义靠约定而非被调用体现；基础层仅2个模块却支撑34个编排层模块，底层职责边界看不出来；'记录层唯一落盘口'与'写页'职责可能重叠，journal.js和write.js的分工边界模糊；'越界闸'、'写页四段契约'等术语未定义，读者只能猜；统计只给总量，未说明依赖边是有向哪些方向、是否存在环"
             ],
-            "at": "2026-12-04T19:18:45.609Z",
+            "at": "2026-12-04T19:26:37.995Z",
             "warnings": {
               "cold-reader:HOME:cold-reader": {
                 "gate": "cold-reader",
                 "key": "cold-reader",
-                "message": "confusing 非空：入口层标 8 个模块，但路线只给 lib/cli.js 一个，其余 7 个入口模块在哪儿没交代；三层比例反直觉：编排层 32、基础层只有 3，业务规则主要藏在哪一层没说清；「第 2 层」既指依赖深度又紧跟在路线序号后面，两套层序混用容易读错；统计 43 模块 97 边，但展示的只有前 3 步，其余页面从哪个入口进没说明；「扇入」方向未定义：是「谁依赖我」还是「我依赖谁」，与路线说的『顺着依赖读』方向也未对齐；cost 里的「预算闸按版本窗口」和 journal 的落盘校验是什么关系没交代；模块名与页面名的映射规则不明（lib/journal.js 对应哪一页）",
+                "message": "confusing 非空：入口层7个模块但只有lib/cli.js被列为路线起点，其他6个入口是什么关系未说明；lib/cli.js扇入为0，声称是统一入口，但没人依赖它，入口语义靠约定而非被调用体现；基础层仅2个模块却支撑34个编排层模块，底层职责边界看不出来；'记录层唯一落盘口'与'写页'职责可能重叠，journal.js和write.js的分工边界模糊；'越界闸'、'写页四段契约'等术语未定义，读者只能猜；统计只给总量，未说明依赖边是有向哪些方向、是否存在环",
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-04T19:18:45.609Z",
-                "failures": 2
+                "at": "2026-12-04T19:36:24.332Z"
               }
             }
           },
@@ -121,7 +119,7 @@
           "last_updated": "2026-12-04",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "c628328",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -236,11 +234,11 @@
           "id": "lib/assemble.js",
           "axis": "component",
           "title": "lib/assemble.js",
-          "summary": "把四段人话、地图切片和术语表拼成一篇完整页面",
+          "summary": "把四段写稿、地图切片和术语表拼成一页 wiki",
           "last_updated": "2026-12-04",
           "path": "component/lib__assemble.js.md",
           "stale": 0,
-          "code_sha": "85d0c7e",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 0,
             "commits": 0
@@ -294,14 +292,14 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 46,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 51,
+              "line": 52,
               "kind": "md"
             }
           ],
@@ -488,11 +486,11 @@
           "id": "lib/cli.js",
           "axis": "component",
           "title": "lib/cli.js",
-          "summary": "lore 的统一 CLI 入口：只做参数解析和分发，业务都在别的模块",
+          "summary": "CLI 唯一入口：只做参数映射，把活儿转给 14 个模块",
           "last_updated": "2026-12-04",
           "path": "component/lib__cli.js.md",
-          "stale": 1,
-          "code_sha": "b52fbe1",
+          "stale": 0,
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 11,
             "commits": 11
@@ -546,7 +544,7 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 47,
+              "line": 49,
               "kind": "md"
             }
           ],
@@ -554,31 +552,32 @@
           "layer": 0,
           "tour_step": 1,
           "gates": {
-            "cold_reader": "blocked",
-            "failures": 2,
-            "blocked": true,
-            "reason": "confusing 非空：「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了；summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外；「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚",
+            "cold_reader": {
+              "status": "warn",
+              "recap": "lore 的唯一 CLI 入口：只解析参数并转交各业务模块，把已知错误翻成人话加退出码，不存业务规则。",
+              "confusing": [
+                "框架切片列了 14 个下游模块（backend、coldreader、glossary、lint、write 等），但 30 秒段落只点名 human、confirm、journal、doctor、evidence、cost、map、note、syncstate 9 个，其余模块由哪条命令触发没说。",
+                "「机器代写不得冒充 owner」只给了默认值 unattributed，没说机器代写时署名最终记成什么值，规则边界不完整。",
+                "布尔旗标集中在 cli 的 BOOLEAN_FLAGS，但 --json 属于 doctor 的旗标；其他模块的布尔旗标是否也在同一处登记，页面未交代。",
+                "「缺 --yes 的清除只报条数并 exit 1」把退出码 1 用作「拒绝执行」而非「运行出错」，这种非常规语义没说明，脚本方是否需要特判不明。",
+                "--now 的作用只出现在坑列表里（解析不了要报错），正文没交代它影响哪个命令、什么断言会依赖它。"
+              ]
+            },
+            "failures": 4,
+            "blocked": false,
+            "reason": "confusing 非空：框架切片列了 14 个下游模块（backend、coldreader、glossary、lint、write 等），但 30 秒段落只点名 human、confirm、journal、doctor、evidence、cost、map、note、syncstate 9 个，其余模块由哪条命令触发没说。；「机器代写不得冒充 owner」只给了默认值 unattributed，没说机器代写时署名最终记成什么值，规则边界不完整。；布尔旗标集中在 cli 的 BOOLEAN_FLAGS，但 --json 属于 doctor 的旗标；其他模块的布尔旗标是否也在同一处登记，页面未交代。；「缺 --yes 的清除只报条数并 exit 1」把退出码 1 用作「拒绝执行」而非「运行出错」，这种非常规语义没说明，脚本方是否需要特判不明。；--now 的作用只出现在坑列表里（解析不了要报错），正文没交代它影响哪个命令、什么断言会依赖它。",
             "confusing": [
-              "「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了",
-              "summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外",
-              "「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚"
+              "框架切片列了 14 个下游模块（backend、coldreader、glossary、lint、write 等），但 30 秒段落只点名 human、confirm、journal、doctor、evidence、cost、map、note、syncstate 9 个，其余模块由哪条命令触发没说。",
+              "「机器代写不得冒充 owner」只给了默认值 unattributed，没说机器代写时署名最终记成什么值，规则边界不完整。",
+              "布尔旗标集中在 cli 的 BOOLEAN_FLAGS，但 --json 属于 doctor 的旗标；其他模块的布尔旗标是否也在同一处登记，页面未交代。",
+              "「缺 --yes 的清除只报条数并 exit 1」把退出码 1 用作「拒绝执行」而非「运行出错」，这种非常规语义没说明，脚本方是否需要特判不明。",
+              "--now 的作用只出现在坑列表里（解析不了要报错），正文没交代它影响哪个命令、什么断言会依赖它。"
             ],
             "cold_reader_reasons": [
-              "confusing 非空：「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了；summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外；「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚"
+              "confusing 非空：框架切片列了 14 个下游模块（backend、coldreader、glossary、lint、write 等），但 30 秒段落只点名 human、confirm、journal、doctor、evidence、cost、map、note、syncstate 9 个，其余模块由哪条命令触发没说。；「机器代写不得冒充 owner」只给了默认值 unattributed，没说机器代写时署名最终记成什么值，规则边界不完整。；布尔旗标集中在 cli 的 BOOLEAN_FLAGS，但 --json 属于 doctor 的旗标；其他模块的布尔旗标是否也在同一处登记，页面未交代。；「缺 --yes 的清除只报条数并 exit 1」把退出码 1 用作「拒绝执行」而非「运行出错」，这种非常规语义没说明，脚本方是否需要特判不明。；--now 的作用只出现在坑列表里（解析不了要报错），正文没交代它影响哪个命令、什么断言会依赖它。"
             ],
-            "at": "2026-12-04T19:19:12.454Z",
-            "warnings": {
-              "cold-reader:lib/cli.js:cold-reader": {
-                "gate": "cold-reader",
-                "key": "cold-reader",
-                "message": "confusing 非空：「谁用它」一栏写的是 child_process、fs、path、url——这看起来是它依赖的库而不是使用它的调用方，方向可能反了；summary 说「统一 CLI 入口」但 30 秒段列出九个转交模块，入口层本身不存业务逻辑的边界靠什么保证没有例外；「缺 --yes 的清除只报条数并以退出码 1 结束」——删 human 记录属于破坏性操作，缺确认就退 1 是安全默认，但和「查参数齐不齐」混在一句里不够清楚",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T19:19:12.454Z",
-                "failures": 2
-              }
-            }
+            "at": "2026-12-04T19:35:30.016Z",
+            "recap": "lore 的唯一 CLI 入口：只解析参数并转交各业务模块，把已知错误翻成人话加退出码，不存业务规则。"
           },
           "writer": {
             "backend": "mcode",
@@ -591,11 +590,11 @@
           "id": "lib/coldreader.js",
           "axis": "component",
           "title": "lib/coldreader.js",
-          "summary": "让模型只读页面四段复述，红线由确定性规则判",
+          "summary": "冷读者只复述页面，判红全靠写死的规则",
           "last_updated": "2026-12-04",
           "path": "component/lib__coldreader.js.md",
           "stale": 0,
-          "code_sha": "cea08fe",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 0,
             "commits": 0
@@ -649,19 +648,19 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 50,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 52,
+              "line": 56,
               "kind": "md"
             }
           ],
           "module": "lib/coldreader.js",
-          "layer": 0,
+          "layer": 1,
           "tour_step": 13,
           "gates": {},
           "writer": {
@@ -675,11 +674,11 @@
           "id": "lib/config.js",
           "axis": "component",
           "title": "lib/config.js",
-          "summary": "把 config.yml 里的文字设置解析成各模块能直接用的对象",
+          "summary": "把 .lore/config.yml 切成各模块能直接用的配置片段",
           "last_updated": "2026-12-04",
           "path": "component/lib__config.js.md",
           "stale": 0,
-          "code_sha": "cea08fe",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 11,
             "commits": 11
@@ -733,20 +732,20 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 43,
+              "line": 45,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 59,
+              "line": 61,
               "kind": "md"
             }
           ],
           "module": "lib/config.js",
           "layer": 1,
-          "tour_step": 11,
+          "tour_step": 0,
           "gates": {},
           "writer": {
             "backend": "mcode",
@@ -1333,11 +1332,11 @@
           "id": "lib/glossary.js",
           "axis": "component",
           "title": "lib/glossary.js",
-          "summary": "术语表编排层：候选采集、人话生成与幂等落盘",
+          "summary": "术语表写手：批量问模型要人话，写盘前逐条校验",
           "last_updated": "2026-12-04",
           "path": "component/lib__glossary.js.md",
-          "stale": 1,
-          "code_sha": "b52fbe1",
+          "stale": 0,
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 0,
             "commits": 0
@@ -1410,11 +1409,11 @@
           "id": "lib/graph.js",
           "axis": "component",
           "title": "lib/graph.js",
-          "summary": "把 map.json 与 manifest 拼成模块-页面关系图",
+          "summary": "把 map.json 和 manifest 拼成一张模块与页面的关系图",
           "last_updated": "2026-12-04",
           "path": "component/lib__graph.js.md",
           "stale": 0,
-          "code_sha": "b52fbe1",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 3,
             "commits": 3
@@ -1468,7 +1467,7 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 43,
+              "line": 46,
               "kind": "md"
             }
           ],
@@ -1816,98 +1815,14 @@
           "id": "lib/journal.js",
           "axis": "component",
           "title": "lib/journal.js",
-          "summary": "记录层唯一落盘口：校验不通过一个字节都不写",
+          "summary": "journal 是记录层唯一落盘口：原子过闸才写，确认记录同源分片另存。",
           "last_updated": "2026-12-04",
           "path": "component/lib__journal.js.md",
           "stale": 0,
-          "code_sha": "b52fbe1",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 6,
             "commits": 6
-          },
-          "group": "",
-          "paired_plan": "",
-          "sections": [
-            {
-              "heading": "01 一句话",
-              "number": "01",
-              "title": "一句话",
-              "line": 5,
-              "kind": "md"
-            },
-            {
-              "heading": "02 可以把它想成",
-              "number": "02",
-              "title": "可以把它想成",
-              "line": 9,
-              "kind": "md"
-            },
-            {
-              "heading": "03 30 秒看懂",
-              "number": "03",
-              "title": "30 秒看懂",
-              "line": 15,
-              "kind": "md"
-            },
-            {
-              "heading": "04 它在全局里的位置",
-              "number": "04",
-              "title": "它在全局里的位置",
-              "line": 19,
-              "kind": "md"
-            },
-            {
-              "heading": "05 入口与约定",
-              "number": "05",
-              "title": "入口与约定",
-              "line": 31,
-              "kind": "md"
-            },
-            {
-              "heading": "06 坑与边界",
-              "number": "06",
-              "title": "坑与边界",
-              "line": 37,
-              "kind": "md"
-            },
-            {
-              "heading": "07 决策史",
-              "number": "07",
-              "title": "决策史",
-              "line": 44,
-              "kind": "md"
-            },
-            {
-              "heading": "08 本页用到的词",
-              "number": "08",
-              "title": "本页用到的词",
-              "line": 55,
-              "kind": "md"
-            }
-          ],
-          "module": "lib/journal.js",
-          "layer": 1,
-          "tour_step": 2,
-          "gates": {},
-          "writer": {
-            "backend": "mcode",
-            "requested": "MiniMax-M3.1-Flash（thinking）",
-            "actual": "MiniMax-M3.1-Flash（thinking）",
-            "replaced": false
-          }
-        },
-        {
-          "id": "lib/lint.js",
-          "axis": "component",
-          "title": "lib/lint.js",
-          "summary": "五道确定性闸加处置记录，给 lore 页面判红",
-          "last_updated": "2026-12-04",
-          "path": "component/lib__lint.js.md",
-          "stale": 1,
-          "code_sha": "b52fbe1",
-          "synthesized_from": {
-            "atoms": 15,
-            "commits": 15
           },
           "group": "",
           "paired_plan": "",
@@ -1965,7 +1880,118 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 67,
+              "line": 58,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/journal.js",
+          "layer": 1,
+          "tour_step": 2,
+          "gates": {
+            "cold_reader": "failed",
+            "failures": 1,
+            "blocked": false,
+            "reason": "confusing 非空：summary 只说「校验不通过不写」，但读侧 readAllRecords 要「跳过坏行」——既然写侧保证不落坏行，坏行从何而来（历史数据／外部写入）？；「按 ts 切成 年/月/日期.ndjson」里的「年/月/日期」是目录层级还是文件名片段？与「非补零 ISO 切出怪分片路径」是同一件事吗？；appendJournalRecord 提到 kind 必须在 NON_ATOM_KINDS 白名单里，但页面没列出白名单具体值，「确认记录」与「原子」的对应关系只能靠猜。；读侧 readAllAtoms 用 isAtomRecord 滤掉非原子条目，但坑里又说「原子与非原子混在一起会被 fold 当成原子消费」，readAllAtoms 与 fold 行为不一致，谁才是规范路径？；框架把 lib/journal.js 标为「编排层」，但它被 8 个模块依赖、同时只依赖 lib/atom.js，实际更像被编排的底层存储库。",
+            "confusing": [
+              "summary 只说「校验不通过不写」，但读侧 readAllRecords 要「跳过坏行」——既然写侧保证不落坏行，坏行从何而来（历史数据／外部写入）？",
+              "「按 ts 切成 年/月/日期.ndjson」里的「年/月/日期」是目录层级还是文件名片段？与「非补零 ISO 切出怪分片路径」是同一件事吗？",
+              "appendJournalRecord 提到 kind 必须在 NON_ATOM_KINDS 白名单里，但页面没列出白名单具体值，「确认记录」与「原子」的对应关系只能靠猜。",
+              "读侧 readAllAtoms 用 isAtomRecord 滤掉非原子条目，但坑里又说「原子与非原子混在一起会被 fold 当成原子消费」，readAllAtoms 与 fold 行为不一致，谁才是规范路径？",
+              "框架把 lib/journal.js 标为「编排层」，但它被 8 个模块依赖、同时只依赖 lib/atom.js，实际更像被编排的底层存储库。"
+            ],
+            "cold_reader_reasons": [
+              "confusing 非空：summary 只说「校验不通过不写」，但读侧 readAllRecords 要「跳过坏行」——既然写侧保证不落坏行，坏行从何而来（历史数据／外部写入）？；「按 ts 切成 年/月/日期.ndjson」里的「年/月/日期」是目录层级还是文件名片段？与「非补零 ISO 切出怪分片路径」是同一件事吗？；appendJournalRecord 提到 kind 必须在 NON_ATOM_KINDS 白名单里，但页面没列出白名单具体值，「确认记录」与「原子」的对应关系只能靠猜。；读侧 readAllAtoms 用 isAtomRecord 滤掉非原子条目，但坑里又说「原子与非原子混在一起会被 fold 当成原子消费」，readAllAtoms 与 fold 行为不一致，谁才是规范路径？；框架把 lib/journal.js 标为「编排层」，但它被 8 个模块依赖、同时只依赖 lib/atom.js，实际更像被编排的底层存储库。"
+            ],
+            "at": "2026-12-04T19:27:35.314Z",
+            "warnings": {
+              "cold-reader:lib/journal.js:cold-reader": {
+                "gate": "cold-reader",
+                "key": "cold-reader",
+                "message": "confusing 非空：summary 只说「校验不通过不写」，但读侧 readAllRecords 要「跳过坏行」——既然写侧保证不落坏行，坏行从何而来（历史数据／外部写入）？；「按 ts 切成 年/月/日期.ndjson」里的「年/月/日期」是目录层级还是文件名片段？与「非补零 ISO 切出怪分片路径」是同一件事吗？；appendJournalRecord 提到 kind 必须在 NON_ATOM_KINDS 白名单里，但页面没列出白名单具体值，「确认记录」与「原子」的对应关系只能靠猜。；读侧 readAllAtoms 用 isAtomRecord 滤掉非原子条目，但坑里又说「原子与非原子混在一起会被 fold 当成原子消费」，readAllAtoms 与 fold 行为不一致，谁才是规范路径？；框架把 lib/journal.js 标为「编排层」，但它被 8 个模块依赖、同时只依赖 lib/atom.js，实际更像被编排的底层存储库。",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T19:36:24.332Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/lint.js",
+          "axis": "component",
+          "title": "lib/lint.js",
+          "summary": "lint 是 lore 的质量闸门：查页面漂移、结构、术语与坑",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__lint.js.md",
+          "stale": 0,
+          "code_sha": "05ea1c2",
+          "synthesized_from": {
+            "atoms": 15,
+            "commits": 15
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 49,
+              "kind": "md"
+            },
+            {
+              "heading": "08 本页用到的词",
+              "number": "08",
+              "title": "本页用到的词",
+              "line": 69,
               "kind": "md"
             }
           ],
@@ -2145,11 +2171,11 @@
           "id": "lib/map.js",
           "axis": "component",
           "title": "lib/map.js",
-          "summary": "把源码抽成模块依赖图，再分层打分排出阅读路线",
+          "summary": "把源码抽成模块图，分层打分后排出阅读路线",
           "last_updated": "2026-12-04",
           "path": "component/lib__map.js.md",
           "stale": 0,
-          "code_sha": "b52fbe1",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 0,
             "commits": 0
@@ -2203,21 +2229,53 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 48,
+              "line": 52,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 54,
+              "line": 58,
               "kind": "md"
             }
           ],
           "module": "lib/map.js",
           "layer": 1,
-          "tour_step": 8,
-          "gates": {},
+          "tour_step": 12,
+          "gates": {
+            "cold_reader": "failed",
+            "failures": 1,
+            "blocked": false,
+            "reason": "confusing 非空：upstream 一词两义：坑里定义 upstream=依赖本模块的模块（入边），类比破缺却说外部包被并进 upstream 却不计入扇入扇出——这条边在图里到底存不存在、算不算入边，两处对不上；扇入扇出的计量单位没交代：文件级边聚合还是模块级？外部包既并入 upstream 又排除在扇入扇外，任何具体模块的扇入值都算不出来；unresolved 一张清单混装三种语义：完全解析不到、Python 多候选歧义、以及被明确排除在外的资产类——读者无法从清单区分「确实缺依赖」和「解析器分不清」；拓扑深度的定义缺失：只说按深度分层、成环时取兜底值，兜底值是多少、深度取最长路径还是拓扑层都没写；「环岛统一落在最深一层」更难自洽（深度都取兜底了，最深是哪层怎么定的）；「最多 15 步」单位不明：15 个节点、15 条边还是 15 段阅读？与三层深度的关系也无约束；缓存那段「版本不匹配只是正常升级，corrupt 保持 false」表述含糊：corrupt=false 是缓存仍可用的意思吗？升级分支到底是复用旧 map.json 还是重算？与「JSON 解析失败才算 corrupt 并全量重算」并列看不出升级路径的行为；deep 跨 root 同基名合并与 assignLayers 未知模块抛错可能互斥：合并后模块用什么标识参与分层？分层表里没这个名字时是否直接抛错；框架切片说 lib/map.js 是编排层「第 12 步」，本页正文完全没解释第 12 步的口径（深度序号？路线序号？），而本模块本身又声称产出路线——自指关系没交代；「字符串里写 import 语句会被误当依赖」的修复只说 maskCode 抹掉字符串内容再从原文同偏移取回 specifier，但没写清抹除必须保持长度（删除而非等长替换会整体错位），读者容易照抄成删除；Python 绝对导入「命中多个候选文件就记 unresolved」——多候选是同名文件多处存在，还是本仓与第三方同名？两种原因（真缺依赖 vs 纯歧义）被合并成同一条记录",
+            "confusing": [
+              "upstream 一词两义：坑里定义 upstream=依赖本模块的模块（入边），类比破缺却说外部包被并进 upstream 却不计入扇入扇出——这条边在图里到底存不存在、算不算入边，两处对不上",
+              "扇入扇出的计量单位没交代：文件级边聚合还是模块级？外部包既并入 upstream 又排除在扇入扇外，任何具体模块的扇入值都算不出来",
+              "unresolved 一张清单混装三种语义：完全解析不到、Python 多候选歧义、以及被明确排除在外的资产类——读者无法从清单区分「确实缺依赖」和「解析器分不清」",
+              "拓扑深度的定义缺失：只说按深度分层、成环时取兜底值，兜底值是多少、深度取最长路径还是拓扑层都没写；「环岛统一落在最深一层」更难自洽（深度都取兜底了，最深是哪层怎么定的）",
+              "「最多 15 步」单位不明：15 个节点、15 条边还是 15 段阅读？与三层深度的关系也无约束",
+              "缓存那段「版本不匹配只是正常升级，corrupt 保持 false」表述含糊：corrupt=false 是缓存仍可用的意思吗？升级分支到底是复用旧 map.json 还是重算？与「JSON 解析失败才算 corrupt 并全量重算」并列看不出升级路径的行为",
+              "deep 跨 root 同基名合并与 assignLayers 未知模块抛错可能互斥：合并后模块用什么标识参与分层？分层表里没这个名字时是否直接抛错",
+              "框架切片说 lib/map.js 是编排层「第 12 步」，本页正文完全没解释第 12 步的口径（深度序号？路线序号？），而本模块本身又声称产出路线——自指关系没交代",
+              "「字符串里写 import 语句会被误当依赖」的修复只说 maskCode 抹掉字符串内容再从原文同偏移取回 specifier，但没写清抹除必须保持长度（删除而非等长替换会整体错位），读者容易照抄成删除",
+              "Python 绝对导入「命中多个候选文件就记 unresolved」——多候选是同名文件多处存在，还是本仓与第三方同名？两种原因（真缺依赖 vs 纯歧义）被合并成同一条记录"
+            ],
+            "cold_reader_reasons": [
+              "confusing 非空：upstream 一词两义：坑里定义 upstream=依赖本模块的模块（入边），类比破缺却说外部包被并进 upstream 却不计入扇入扇出——这条边在图里到底存不存在、算不算入边，两处对不上；扇入扇出的计量单位没交代：文件级边聚合还是模块级？外部包既并入 upstream 又排除在扇入扇外，任何具体模块的扇入值都算不出来；unresolved 一张清单混装三种语义：完全解析不到、Python 多候选歧义、以及被明确排除在外的资产类——读者无法从清单区分「确实缺依赖」和「解析器分不清」；拓扑深度的定义缺失：只说按深度分层、成环时取兜底值，兜底值是多少、深度取最长路径还是拓扑层都没写；「环岛统一落在最深一层」更难自洽（深度都取兜底了，最深是哪层怎么定的）；「最多 15 步」单位不明：15 个节点、15 条边还是 15 段阅读？与三层深度的关系也无约束；缓存那段「版本不匹配只是正常升级，corrupt 保持 false」表述含糊：corrupt=false 是缓存仍可用的意思吗？升级分支到底是复用旧 map.json 还是重算？与「JSON 解析失败才算 corrupt 并全量重算」并列看不出升级路径的行为；deep 跨 root 同基名合并与 assignLayers 未知模块抛错可能互斥：合并后模块用什么标识参与分层？分层表里没这个名字时是否直接抛错；框架切片说 lib/map.js 是编排层「第 12 步」，本页正文完全没解释第 12 步的口径（深度序号？路线序号？），而本模块本身又声称产出路线——自指关系没交代；「字符串里写 import 语句会被误当依赖」的修复只说 maskCode 抹掉字符串内容再从原文同偏移取回 specifier，但没写清抹除必须保持长度（删除而非等长替换会整体错位），读者容易照抄成删除；Python 绝对导入「命中多个候选文件就记 unresolved」——多候选是同名文件多处存在，还是本仓与第三方同名？两种原因（真缺依赖 vs 纯歧义）被合并成同一条记录"
+            ],
+            "at": "2026-12-04T19:27:56.406Z",
+            "warnings": {
+              "cold-reader:lib/map.js:cold-reader": {
+                "gate": "cold-reader",
+                "key": "cold-reader",
+                "message": "confusing 非空：upstream 一词两义：坑里定义 upstream=依赖本模块的模块（入边），类比破缺却说外部包被并进 upstream 却不计入扇入扇出——这条边在图里到底存不存在、算不算入边，两处对不上；扇入扇出的计量单位没交代：文件级边聚合还是模块级？外部包既并入 upstream 又排除在扇入扇外，任何具体模块的扇入值都算不出来；unresolved 一张清单混装三种语义：完全解析不到、Python 多候选歧义、以及被明确排除在外的资产类——读者无法从清单区分「确实缺依赖」和「解析器分不清」；拓扑深度的定义缺失：只说按深度分层、成环时取兜底值，兜底值是多少、深度取最长路径还是拓扑层都没写；「环岛统一落在最深一层」更难自洽（深度都取兜底了，最深是哪层怎么定的）；「最多 15 步」单位不明：15 个节点、15 条边还是 15 段阅读？与三层深度的关系也无约束；缓存那段「版本不匹配只是正常升级，corrupt 保持 false」表述含糊：corrupt=false 是缓存仍可用的意思吗？升级分支到底是复用旧 map.json 还是重算？与「JSON 解析失败才算 corrupt 并全量重算」并列看不出升级路径的行为；deep 跨 root 同基名合并与 assignLayers 未知模块抛错可能互斥：合并后模块用什么标识参与分层？分层表里没这个名字时是否直接抛错；框架切片说 lib/map.js 是编排层「第 12 步」，本页正文完全没解释第 12 步的口径（深度序号？路线序号？），而本模块本身又声称产出路线——自指关系没交代；「字符串里写 import 语句会被误当依赖」的修复只说 maskCode 抹掉字符串内容再从原文同偏移取回 specifier，但没写清抹除必须保持长度（删除而非等长替换会整体错位），读者容易照抄成删除；Python 绝对导入「命中多个候选文件就记 unresolved」——多候选是同名文件多处存在，还是本仓与第三方同名？两种原因（真缺依赖 vs 纯歧义）被合并成同一条记录",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T19:36:24.332Z"
+              }
+            }
+          },
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3300,11 +3358,11 @@
           "id": "lib/sync.js",
           "axis": "component",
           "title": "lib/sync.js",
-          "summary": "把地图差异变成工单，让写手只写四段，再机械组装成页",
+          "summary": "同步三步：plan 排队、write 调 AI、finalize 盖戳",
           "last_updated": "2026-12-04",
           "path": "component/lib__sync.js.md",
           "stale": 0,
-          "code_sha": "b52fbe1",
+          "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 52,
             "commits": 52
@@ -3358,21 +3416,48 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 50,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 103,
+              "line": 107,
               "kind": "md"
             }
           ],
           "module": "lib/sync.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {},
+          "gates": {
+            "cold_reader": "failed",
+            "failures": 1,
+            "blocked": false,
+            "reason": "confusing 非空：六类原因里 new/source-changed/user-requested/cold-reader-failed/all 需 AI，另两类机械重算——但「all」与「user-requested」的边界（--all 与 blocked 页互斥）只靠一句话带过，容易误读；writeSync 每页一次调后端、带待解释术语与排队指令，「后端不可用才换下一个」指的是换后端还是跳过该页，说法含糊；finalize 的「补旧页决策史哨兵」与「占位符不在决策史标题下就标待人工处理」是两处哨兵逻辑，正文没讲两者关系；六类原因与机械/AI 二分如何对应没明说，只在坑里强调 map-changed、glossary-changed 不能叫 AI；framework 说该模块不在阅读路线里，却又被 runner 依赖，编排层的定位显得模糊",
+            "confusing": [
+              "六类原因里 new/source-changed/user-requested/cold-reader-failed/all 需 AI，另两类机械重算——但「all」与「user-requested」的边界（--all 与 blocked 页互斥）只靠一句话带过，容易误读",
+              "writeSync 每页一次调后端、带待解释术语与排队指令，「后端不可用才换下一个」指的是换后端还是跳过该页，说法含糊",
+              "finalize 的「补旧页决策史哨兵」与「占位符不在决策史标题下就标待人工处理」是两处哨兵逻辑，正文没讲两者关系",
+              "六类原因与机械/AI 二分如何对应没明说，只在坑里强调 map-changed、glossary-changed 不能叫 AI",
+              "framework 说该模块不在阅读路线里，却又被 runner 依赖，编排层的定位显得模糊"
+            ],
+            "cold_reader_reasons": [
+              "confusing 非空：六类原因里 new/source-changed/user-requested/cold-reader-failed/all 需 AI，另两类机械重算——但「all」与「user-requested」的边界（--all 与 blocked 页互斥）只靠一句话带过，容易误读；writeSync 每页一次调后端、带待解释术语与排队指令，「后端不可用才换下一个」指的是换后端还是跳过该页，说法含糊；finalize 的「补旧页决策史哨兵」与「占位符不在决策史标题下就标待人工处理」是两处哨兵逻辑，正文没讲两者关系；六类原因与机械/AI 二分如何对应没明说，只在坑里强调 map-changed、glossary-changed 不能叫 AI；framework 说该模块不在阅读路线里，却又被 runner 依赖，编排层的定位显得模糊"
+            ],
+            "at": "2026-12-04T19:28:16.349Z",
+            "warnings": {
+              "cold-reader:lib/sync.js:cold-reader": {
+                "gate": "cold-reader",
+                "key": "cold-reader",
+                "message": "confusing 非空：六类原因里 new/source-changed/user-requested/cold-reader-failed/all 需 AI，另两类机械重算——但「all」与「user-requested」的边界（--all 与 blocked 页互斥）只靠一句话带过，容易误读；writeSync 每页一次调后端、带待解释术语与排队指令，「后端不可用才换下一个」指的是换后端还是跳过该页，说法含糊；finalize 的「补旧页决策史哨兵」与「占位符不在决策史标题下就标待人工处理」是两处哨兵逻辑，正文没讲两者关系；六类原因与机械/AI 二分如何对应没明说，只在坑里强调 map-changed、glossary-changed 不能叫 AI；framework 说该模块不在阅读路线里，却又被 runner 依赖，编排层的定位显得模糊",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T19:36:24.332Z"
+              }
+            }
+          },
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",

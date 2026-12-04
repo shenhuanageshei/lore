@@ -1,8 +1,8 @@
 ---
 title: lib/lint.js
-summary: 五道确定性闸加处置记录，给 lore 页面判红
+summary: lint 是 lore 的质量闸门：查页面漂移、结构、术语与坑
 last_updated: 2026-12-04
-code_sha: b52fbe1
+code_sha: 05ea1c2
 atoms: 15
 commits: 15
 module: lib/lint.js
@@ -17,17 +17,17 @@ tour_step: 9
 
 ## 01 一句话
 
-五道确定性闸加处置记录，给 lore 页面判红
+lint 是 lore 的质量闸门：查页面漂移、结构、术语与坑
 
 ## 02 可以把它想成
 
-**像机场安检的多道闸门：行李（页面）依次过 X 光、证件核验、人脸比对（结构、术语、类比、长度各一道），每道闸自己盖章盖戳放行或拦下，不合格的行李走不到登机口。**
+**像出版社的终审台：稿件（页面）送进来，逐道过结构、术语、类比、长度、决策史、坑、写作这几道闸；每道闸只在稿件和台账（map、glossary、gates）之间比对，不问作者本人，也不看日历。闸口挂的每张告警牌子都带固定编号，下次再来销账还得凭这张牌子。**
 
-这个比方在哪里不成立：真安检还有人工复检和主观裁量，这里全是确定性规则，规则漏了就是漏了；而且比喻里没有「模型被替换」和「冷读者小测」这两类靠人或模型裁定的关口——它们不在闸门台上，而在写页产物和 gates.json 的历史记录里。
+这个比方在哪里不成立：类比在「一句 fixed 就能销账」这点失效：牌子带号归带号，闸口只认台账里的处置记录，编号对不上照红；同理闸门读的是写页产物和 map，不读你脑子里的意图，页面看着新也算它没动过。
 
 ## 03 30 秒看懂
 
-lib/lint.js 是 lore 的质量闸门。它读页面、map.json、glossary.json 和写页产物，跑结构、术语、类比、长度、决策史、坑等检查，每条不合格都产出一条带稳定 id 的 warning。它不调 AI、不看时钟，同一份输入必得同一份结果。warning 全部写进 .state/gates.json：waived 带理由算处理过，fixed 只有 warning 真消失才算修好，其余算未处理。地图、术语表、gates 坏了都报到 summary，不静默当没问题。
+lint 是 lore 的质量闸门。输入 lore 目录和 config.yml，输出漂移、孤儿、缺页、未折叠清单，外加结构、术语、类比、长度、决策史、坑、写作这几道闸的告警。判红只读页面、map.json、glossary.json 和写页产物，不调 AI、不看时钟，同一份仓库跑两次结果一样。页是否落后于代码，看该页源范围内从 HEAD 之后动过几次。每条告警带稳定 id，能被 gates.json 里上一轮的 fixed 或 waived 记录认领；没有记录一律算未处理，通过要求无未处理告警且无 blocked。map、glossary、gates 读坏报进 summary，不当没问题。
 
 ## 04 它在全局里的位置
 
@@ -56,6 +56,8 @@ lib/lint.js 是 lore 的质量闸门。它读页面、map.json、glossary.json �
 - 术语判定前先折小写，CLAUDE 与 Claude 分开算会让同一个词各报一条，见 lintTerminology @ lib/lint.js
 - 页面自身的模块名只对本页豁免，同一个词出现在别的页仍要照常判定，绝不做全局白名单，见 selfModuleTerms @ lib/lint.js
 - map.json、glossary.json、gates.json 读坏要报到 summary，坏文件不能当没问题悄悄跳过，见 lint @ lib/lint.js
+- trailer-only 闸只查已盖章的页，未 finalize 的页不查，别拿空报告当通过，见 lintTrailerOnly @ lib/lint.js
+- git 不可用时整道漂移闸被跳过，没报 stale 不等于页面没落后，见 lint @ lib/lint.js
 
 ## 07 决策史
 

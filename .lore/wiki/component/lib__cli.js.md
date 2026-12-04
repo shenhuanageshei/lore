@@ -1,8 +1,8 @@
 ---
 title: lib/cli.js
-summary: lore 的统一 CLI 入口：只做参数解析和分发，业务都在别的模块
+summary: CLI 唯一入口：只做参数映射，把活儿转给 14 个模块
 last_updated: 2026-12-04
-code_sha: b52fbe1
+code_sha: 05ea1c2
 atoms: 11
 commits: 11
 module: lib/cli.js
@@ -17,17 +17,17 @@ tour_step: 1
 
 ## 01 一句话
 
-lore 的统一 CLI 入口：只做参数解析和分发，业务都在别的模块
+CLI 唯一入口：只做参数映射，把活儿转给 14 个模块
 
 ## 02 可以把它想成
 
-**像总机转接台：所有命令先到这里登记，它只负责听清要办什么、找到对应科室、把听不懂或缺料的话退回去，绝不自己替科室干活。**
+**像公司总机：访客报需求，总机不判断对错、不办业务，只按词条把电话转给 14 个部门（human、confirm、journal、doctor、evidence、cost、map、note、syncstate、lint、glossary、coldreader、backend、write），并在最后报一句「这事办成了没」。**
 
-这个比方在哪里不成立：一旦它开始自己判断业务规则（记录长什么样、状态怎么派生、什么算合格），同一套规则就会出现两份，改一处必漏另一处；那时它不再是转接台，而是第二个实现。
+这个比方在哪里不成立：总机不办业务，但总机定「什么算办成」的判定口径——这层语义在总机身上：exit 1 兼表用法错/拒绝执行/闸门失败/写入被拒，doctor 缺 .lore 降级却仍 exit 0；这类「退出码当契约用」的地方正是类比失效处，得去 main 的 switch 和各 cmd* 函数看。
 
 ## 03 30 秒看懂
 
-lib/cli.js 是 lore 唯一的命令行入口，本身不存业务逻辑：它先把命令行切成动词加旗标，再按动词转交给 human、confirm、journal、doctor、evidence、cost、map、note、syncstate 等模块，自己只干三件事——查参数齐不齐、把目录路径算对、把模块抛出的已知错误翻译成一句人话加退出码。所有「给了旗标却没值」的地方都显式报用法错误，绝不静默回落默认值；缺 --yes 的清除只报条数并以退出码 1 结束；确认记录默认署名为 unattributed，机器代写不得冒充 owner。
+node lib/cli.js 只做参数映射，不写业务：visit/read/blackbox→human，note→note，confirm→confirm（--list 读 journal），evidence→evidence，budget→syncstate+cost，doctor→doctor，map→map，glossary→glossary+backend，lint→lint，coldread→coldreader+write+backend+glossary；--json 是全局布尔开关，doctor/evidence/lint 共用。
 
 ## 04 它在全局里的位置
 
@@ -49,13 +49,15 @@ lib/cli.js 是 lore 唯一的命令行入口，本身不存业务逻辑：它先
 
 ## 06 坑与边界
 
-- 布尔开关必须单列，否则 doctor --json --root x 会把 --root 吞成 --json 的值：BOOLEAN_FLAGS @ lib/cli.js
-- 旗标的下一个 token 又是旗标时必须报错，旧写法 out[key]=argv[++i] 会把它静默吃掉：parseArgs @ lib/cli.js
-- --root 给了却没值要显式报错，不能静默回落 cwd，否则读写落到调用者没预期的地方：main @ lib/cli.js
-- --now 给了却解析不了要报错，静默回落真实时钟会让依赖日期的断言随日历自己变红：main @ lib/cli.js
-- 确认记录默认署名 unattributed，机器代写不得冒充 owner：DEFAULT_CONFIRMED_BY @ lib/cli.js
-- 清 human 记录缺 --yes 时只报将删条数并 exit 1，不能 exit 0 装成没事发生：cmdHumanClear @ lib/cli.js
-- --verdict 与 --by 给了却没值要报错，静默回落会把 dispute 变成一次误确认：cmdConfirm @ lib/cli.js
+- 布尔开关必须单列：BOOLEAN_FLAGS 是全局解析层登记的一次性名单（json/draft/clear/yes/list/home），--json 虽归 doctor 也由它管，evidence、lint 共用同一个开关；漏登记就会出现 doctor --json --root x 把 --root 吞成 --json 的值。BOOLEAN_FLAGS @ lib/cli.js
+- 旗标的下一个 token 又是旗标时必须报错（如 doctor --capture-rate-min --json）：旧写法 out[key]=argv[++i] 会把它静默吃掉，--json 失效、阈值变成 '--json'，正是本仓最忌的「安静地不工作」。parseArgs @ lib/cli.js
+- --root 给了却没值要显式报错，不能静默回落 cwd，否则读写落到调用者没预期的地方；该检查在任何 verb 分发之前，所有 verb 一致。main @ lib/cli.js
+- --now 只影响 doctor：它注入「现在」的 ISO 时刻，断流天数（--gap-days-max 闸门）按它算，doctor 的捕获率/断流断言依赖它；缺省走真实时钟，所以依赖当天日期的断言会随日历自己变红（2026-10-10 实测 39d>30d）。给了却没值或解析不了必须报错。--now @ lib/cli.js
+- 确认记录默认署名 unattributed：只有 owner 本人显式 --by <who> 才写那个人名；机器代写（agent 自动捕获）不带 --by 时最终 confirmed_by 记成 unattributed、via 恒为 'cli'，所以机器代写冒充不了 owner。DEFAULT_CONFIRMED_BY @ lib/cli.js
+- 清 human 记录缺 --yes 时只报将删条数并 exit 1：这里的 1 表示「拒绝执行」而不是运行出错，脚本方要按 stderr 文案特判，不能把所有 exit 1 当崩溃，也不能以为 0 就是删过了。cmdHumanClear @ lib/cli.js
+- --verdict 与 --by 给了却没值要报错：静默回落会把一次 dispute 变成误确认（verdict 回落 confirm），也会把用户想填的署名悄悄丢掉。cmdConfirm @ lib/cli.js
+- exit 1 有四种来源：用法错、拒绝执行（human clear 缺 --yes）、闸门未过（doctor 捕获率、lint 有未处理 warning）、写入被 schema 拒（AtomRejected/RecordRejected）；反过来 exit 0 也不总是成功（doctor 缺 .lore 降级 unknown 仍返回 0），脚本方必须读 stdout 消息再判断。main @ lib/cli.js
+- glossary 与 coldread 是仅有的两个异步 verb，main 对它们返回 Promise<number>；后端一律走 resolveBackendChain('auto')，拿不到 writer 后端就明确报错，绝不写半张术语表或半批 gates。resolveBackendChain @ lib/cli.js
 
 ## 07 决策史
 

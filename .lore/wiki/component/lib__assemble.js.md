@@ -1,8 +1,8 @@
 ---
 title: lib/assemble.js
-summary: 把四段人话、地图切片和术语表拼成一篇完整页面
+summary: 把四段写稿、地图切片和术语表拼成一页 wiki
 last_updated: 2026-12-04
-code_sha: 85d0c7e
+code_sha: 05ea1c2
 atoms: 0
 commits: 0
 module: lib/assemble.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-把四段人话、地图切片和术语表拼成一篇完整页面
+把四段写稿、地图切片和术语表拼成一页 wiki
 
 ## 02 可以把它想成
 
-**像出版社的拼版台：四块印版（summary、类比、30 秒、坑）已由写手备好，它负责对版、上机、装订成一本能上架的书**
+**像出版社的拼版台**
 
-这个比方在哪里不成立：拼版台只管把已有版面拼齐，不评价稿子写得好不好，也不认得仓库里哪个模块有多重要——内容质量、代码指纹和最终落盘都不归它管
+这个比方在哪里不成立：它只负责把已经写好的四段文字、地图数据和术语表按固定节次摆进页面，不负责让 AI 写出这四段；素材不齐时它会当场报错，而不是替你补一段空壳。
 
 ## 03 30 秒看懂
 
-assemblePage 是纯函数：吃 page（模块 id）、map.json、write 的四段产物、术语表和一段决策史，吐出一整篇 markdown，不碰磁盘。先确认 map.modules 里有这个模块、write 四段齐全，再拼 frontmatter 和 01–08 编号节：前三节是写手的人话，04/05 节从地图算出上下游与同层邻居，06 节列坑，07 节把决策史包进哨兵区，08 节列出本页术语。没有内容的节整段省掉，但编号保持 01–08 原样不重排。
+assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表和决策史文本，吐出完整 markdown。它先按模块 id 在 map.json 里定位模块，定位不到就抛错；再校验写稿四段齐不齐，缺 summary、analogy 或 thirtySeconds 直接抛错，analogy 还必须是非空字符串的 metaphor 与 breaksAt。然后拼 frontmatter 和编号节：层、路线、扇入扇出都从地图算，code_sha 不碰；坑点、决策史、术语表有空就整段省，编号仍沿用原号。
 
 ## 04 它在全局里的位置
 
@@ -50,6 +50,7 @@ assemblePage 是纯函数：吃 page（模块 id）、map.json、write 的四段
 
 - write 缺 summary、analogy 或 thirtySeconds 会直接抛错，不会替你补默认值 @ lib/assemble.js
 - analogy 必须是对象且 metaphor、breaksAt 都要非空字符串，缺一个就炸 @ lib/assemble.js
+- pitfalls 必须是数组，传别的类型 requireWrite 立刻抛错 @ lib/assemble.js
 - map.modules 里找不到这个模块 id 就抛错，绝不给你生成一页空壳 @ lib/assemble.js
 - pageSlug 把路径分隔符压成 __、非法字符换成 _，但不允许静默丢字 @ lib/assemble.js
 - 空段整段省略连标题一起省，编号仍沿用 01–08 的原始号 @ lib/assemble.js

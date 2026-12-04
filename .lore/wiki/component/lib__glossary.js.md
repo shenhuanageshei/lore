@@ -1,8 +1,8 @@
 ---
 title: lib/glossary.js
-summary: 术语表编排层：候选采集、人话生成与幂等落盘
+summary: 术语表写手：批量问模型要人话，写盘前逐条校验
 last_updated: 2026-12-04
-code_sha: b52fbe1
+code_sha: 05ea1c2
 atoms: 0
 commits: 0
 module: lib/glossary.js
@@ -17,17 +17,17 @@ tour_step: 8
 
 ## 01 一句话
 
-术语表编排层：候选采集、人话生成与幂等落盘
+术语表写手：批量问模型要人话，写盘前逐条校验
 
 ## 02 可以把它想成
 
-**像图书馆的术语编纂台：候选词靠全库扫描自动攒出来，模型只负责给新词写一句人话，只有证据变了的词才重新请人写。**
+**像编辑部派活：候选词是选题单，模型是一口气交稿的写手，写盘前的校验台是主编，逐词对清才发排。**
 
-这个比方在哪里不成立：模型写坏一批 JSON、或漏写某个词时，整批会被丢弃；术语表只认磁盘上已有的旧解释，绝不凭空补词，也不会把旧解释伪装成按新来源更新过的。
+这个比方在哪里不成立：一批全是坏 JSON 时不是换一个写手，而是不交这批稿——宁可这批空着，也不让半张术语表混进排版。
 
 ## 03 30 秒看懂
 
-lib/glossary.js 是术语表的总管。collectCandidates 把 wiki 页面、config.yml 的键和已有术语表合成候选词，并用 sourceHash（词 + 出现页面 + 来源）当指纹：指纹没变就不重写。fillPlain 每批默认 3 个词（硬上限 30）叫模型写一句人话，输出不是合法 JSON 就换更严格的措辞重试一次，仍失败则整批跳过并记账。写盘前逐条校验：缺词、空话、多写的词各记一条。写盘时按词名排序、查重，并把误入人话的决策史占位令牌改写成不带花括号的写法，改写次数一并报告。
+候选从 map、页面正文、config 键、术语闸四个来源收集并确定性排序，闸门点名的词排最前。sourceHash 只由词、出现页面、来源决定，证据没变不重写。默认每批 3 个词问一次模型，硬上限 30。输出要纯 JSON 数组，非法就换严格措辞重试一次；缺一个词整批丢弃，多出来的词也丢。写盘前把 LORE_JOURNAL 占位令牌改写掉并报数。坏 glossary.json 直接抛错，不当空表。
 
 ## 04 它在全局里的位置
 
@@ -49,14 +49,14 @@ lib/glossary.js 是术语表的总管。collectCandidates 把 wiki 页面、conf
 
 ## 06 坑与边界
 
-- 每批别贪多：真实跑里 5 个、8 个词一批模型输出常被判非法 JSON，默认降到 3 个才稳，30 仍是硬上限 @ lib/glossary.js
-- 人话里绝不能出现带双花括号的 LORE_JOURNAL 占位令牌，否则整页扫描会把决策史误判成未折叠；写入前统一改写并计数 @ lib/glossary.js
-- 读 glossary.json 时坏 JSON 或缺 terms 数组要抛错，不能当空表静默继续 @ lib/glossary.js
+- 每批词数贪多常被判非法 JSON，默认降到 3、硬上限 30 @ lib/glossary.js
+- 人话里混进带双花括号的 LORE_JOURNAL 占位令牌会让决策史闸误判未折叠 @ lib/glossary.js
+- glossary.json 坏 JSON 或缺 terms 数组必须抛错，不能当空表静默继续 @ lib/glossary.js
 - 模型漏写一个词就整批丢弃并计数，不允许只写半张术语表 @ lib/glossary.js
-- 来源指纹只由词、出现页面、来源决定，别把时钟或调用次数算进去，否则每次跑都要重写 @ lib/glossary.js
-- 结构化输出顶层必须是数组、元素只有 term 和 plain，多包一层 terms 对象会被整次判成非法 JSON @ lib/glossary.js
-- term 必须原样返回且不得新增，多出来的词按「term 不在候选里」丢弃并计数 @ lib/glossary.js
-- 旧记录里已写脏的人话也会在写盘时被安全改写，改写几处必须报出来而不是静默 @ lib/glossary.js
+- sourceHash 只由词、出现页面、来源决定，别把时钟或调用次数算进去 @ lib/glossary.js
+- 顶层输出必须是数组且元素只有 term 和 plain，多包一层就判非法 @ lib/glossary.js
+- term 必须原样返回不得新增，多出来的词按不在候选里丢弃并计数 @ lib/glossary.js
+- 旧记录里已写脏的人话会在写盘时被安全改写，改写几处必须报出来 @ lib/glossary.js
 
 ## 07 决策史
 

@@ -1,8 +1,8 @@
 ---
 title: lib/sync.js
-summary: 把地图差异变成工单，让写手只写四段，再机械组装成页
+summary: 同步三步：plan 排队、write 调 AI、finalize 盖戳
 last_updated: 2026-12-04
-code_sha: b52fbe1
+code_sha: 05ea1c2
 atoms: 52
 commits: 52
 module: lib/sync.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-把地图差异变成工单，让写手只写四段，再机械组装成页
+同步三步：plan 排队、write 调 AI、finalize 盖戳
 
 ## 02 可以把它想成
 
-**像后厨的一条工序：先照菜单和保鲜记录列出要重做的菜（plan），再请厨师只写配料表（write），最后由值日chef拼盘、贴日期章、重写今日菜单（finalize）。**
+**像一本定期重版的书：plan 是编辑部排期（哪几章重写、哪几章只改索引），write 是请写手交稿，finalize 是印刷工盖章、更新目录与版权页。它不在读者的阅读路线上，却是 runner 唯一的编排中枢。**
 
-这个比方在哪里不成立：菜单本身不见了（map.json 缺失），工序第一步就得停下报错；若菜里还剩 {{LORE_JOURNAL}} 占位符却不在「决策史」标题下，值日chef不会硬塞进去，而是把该页标成待人工处理。
+这个比方在哪里不成立：书稿的错编辑部不能代笔：写手交不上稿、写手被换下、或者旧章节的决策史占位符落在章节标题之外，机器只能停手报人，不能自己编内容。
 
 ## 03 30 秒看懂
 
-lib/sync.js 是同步管线的三段编排。planSync 只看地图、门禁和 git 提交数，把模块分成六类原因：new、source-changed、user-requested、cold-reader-failed、all，以及只做机械重算的 map-changed、glossary-changed。writeSync 只对需要 AI 的页调后端，每页一次，带待解释术语和排队指令，后端不可用才换下一个。finalizeSync 零 AI，负责组装页面、盖 code_sha、补旧页决策史哨兵、重建 HOME/INDEX/manifest。
+plan 判六类原因：new、source-changed、user-requested、cold-reader-failed、all 要 AI；map-changed、glossary-changed 属机械。blocked 页先拦下，--all 也救不回；--all 是把别的页标 all，排队页算 user-requested。write 每页调一次后端，带术语和指令；只有后端不可用才换链上下一个后端（不是跳过这页）。finalize 零 AI：组装页面、盖 code_sha、补旧页决策史占位符、重建 HOME/manifest；占位符不在决策史标题下报人工处理。
 
 ## 04 它在全局里的位置
 
@@ -55,6 +55,10 @@ lib/sync.js 是同步管线的三段编排。planSync 只看地图、门禁和 g
 - gates.json 损坏不能静默当空表，处置记录丢了就得报给 plan @ lib/sync.js
 - appendCost 记账失败单独兜底，不能让整轮写页陪葬 @ lib/sync.js
 - 写到一半撞上 BoundaryChangeError 立刻中止，剩下页一律不写 @ lib/sync.js
+- 后端不可用才换链上下一个后端，页面自身校验失败不换后端也不跳过整页 @ lib/sync.js
+- 六类 reason 里只有 map-changed 和 glossary-changed 走机械，其余五类都要 AI 写手 @ lib/sync.js
+- 旧页决策史占位符必须在决策史标题下才物化，落在别处只报人工不静默 @ lib/sync.js
+- --all 只是把剩下的页标成 all，排队页仍按 user-requested 处理 @ lib/sync.js
 
 ## 07 决策史
 

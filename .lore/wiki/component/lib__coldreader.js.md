@@ -1,8 +1,8 @@
 ---
 title: lib/coldreader.js
-summary: 让模型只读页面四段复述，红线由确定性规则判
+summary: 冷读者只复述页面，判红全靠写死的规则
 last_updated: 2026-12-04
-code_sha: cea08fe
+code_sha: 05ea1c2
 atoms: 0
 commits: 0
 module: lib/coldreader.js
@@ -17,17 +17,17 @@ tour_step: 13
 
 ## 01 一句话
 
-让模型只读页面四段复述，红线由确定性规则判
+冷读者只复述页面，判红全靠写死的规则
 
 ## 02 可以把它想成
 
-**像给写好的页面做一次盲读考试：只递上框架切片和四段正文，掐掉源码，看复述会不会跑偏**
+**像把刚写完的页面交给一个完全不认识这仓库的新同事通读一遍：只给他框架切片和四段，不给源码，他复述得出什么、卡在哪、这个比方可能让人误解什么，全部由另一张写死的检查表来判红。**
 
-这个比方在哪里不成立：考试只查自洽、不查对错；风险和失效点用词不一致会误判，读者自己不确定也算读不懂
+这个比方在哪里不成立：他没读源码，复述只是抽样；他卡住的地方也不等于页面真写坏了。一旦换成真去读源码的人，「哪里误导」的标准就不再由这张检查表说了算。
 
 ## 03 30 秒看懂
 
-AI（写页面正文的大模型）拿到框架切片和本页四段，不给源码，输出复述、哪里读不懂、比方可能误导什么。判红不由它说了算：复述冒出本页术语表之外的词、有读不懂的地方、或声称的风险和页面写明的失效点没共同词，都算红。首版只警告，同一页连挂两次才叫停等人；人工豁免过的页不累计。读不懂的点还会带回 sync 的重写指令。
+冷读者拿到框架切片和页面四段，不读源码。它复述一遍、写下自己哪里卡住、再说这个比方可能怎么误导人；AI 只负责复述，判红由写死的规则做：复述冒出本页术语表之外的词、confusing 非空、或它说的风险跟页面 breaksAt 没有共同 token，任一条命中就判红。默认只记 warn，同一页连挂两次才 blocked，豁免过的页不再累计。
 
 ## 04 它在全局里的位置
 
@@ -55,6 +55,10 @@ AI（写页面正文的大模型）拿到框架切片和本页四段，不给源
 - parseColdRead：模型输出不是 JSON 对象就抛错，围栏和多余字也得能剥掉 @ parseColdRead @ lib/coldreader.js
 - runColdReader：不传 loreDir 就只判定不落盘，gates.json 里不会留下这次记录 @ runColdReader @ lib/coldreader.js
 - termsForPage：本页术语表没登记的词就不算 outside，术语表漏词会直接漏判 @ termsForPage @ lib/write.js
+- readColdReadPage：页面没有 01/02/03 内容就报错，绝不拿空页去问读者 @ readColdReadPage @ lib/coldreader.js
+- readColdReadHome：HOME.md 或 map.json 的路线缺失直接抛错，不静默降级 @ readColdReadHome @ lib/coldreader.js
+- isRetryableColdFailure：只重试 schema 与解析类失败，网络和超时一律不重试 @ isRetryableColdFailure @ lib/coldreader.js
+- parseColdReadPageText：02 节折行时按空行切段压平，比喻与失效点靠开头措辞区分 @ parseColdReadPageText @ lib/coldreader.js
 
 ## 07 决策史
 

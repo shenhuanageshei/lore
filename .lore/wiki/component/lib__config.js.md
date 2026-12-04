@@ -1,8 +1,8 @@
 ---
 title: lib/config.js
-summary: 把 config.yml 里的文字设置解析成各模块能直接用的对象
+summary: 把 .lore/config.yml 切成各模块能直接用的配置片段
 last_updated: 2026-12-04
-code_sha: cea08fe
+code_sha: 05ea1c2
 atoms: 11
 commits: 11
 module: lib/config.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-把 config.yml 里的文字设置解析成各模块能直接用的对象
+把 .lore/config.yml 切成各模块能直接用的配置片段
 
 ## 02 可以把它想成
 
-**像给一大段 YAML 体检后分装成药方：每个解析函数认领自己那块字段，其余原样放着不管，谁也别越界。**
+**config.yml 是一张总菜单，lib/config.js 是报菜名的服务员：谁来说自己想吃什么，它就照单把那一行端过去。**
 
-这个比方在哪里不成立：缩进或键名写错时不猜、不静默补默认，直接报错中止；只有 docs 轴这种纯读取处才允许「没找到就是没有」。
+这个比方在哪里不成立：遇到认不出的缩进它不猜也不静默跳过，而是直接报出 config.yml 的行号——笔误当场被抓，而不是照默认值跑完一整轮。
 
 ## 03 30 秒看懂
 
-config.js 是 .lore/config.yml 的唯一解读器：把 YAML 文本切成对象，给七个上游模块各取所需。纪律有三条：docs 轴只认 axes 块内 docs 子块，免得别的 sources 行劫持；map 与 resident.refresh 认不出的行、重复键、非法值一律带行号报错，绝不静默回落默认值；resident.refresh 默认关，要显式 refresh: true 才刷新受管资产。CLAUDE.md 是 Claude Code 的项目记忆文件，resident: false 会关掉它的注入。
+lib/config.js 自己不读文件，只把 .lore/config.yml 的原文切成分片交给别的模块：code_roots 给代码扫描；docs 轴给文档页的 sources 与 docs_glob；resident 决定要不要注入 AGENTS.md、注册 MCP；resident.refresh 决定 finalize 后要不要刷新受管资产；deep 管 component 页的模块分组与顺序；map 管层命名、入口覆盖和外部抽取器路径。纪律只有一条：拿不准就带行号抛错，绝不静默回落默认值。
 
 ## 04 它在全局里的位置
 
@@ -52,6 +52,8 @@ config.js 是 .lore/config.yml 的唯一解读器：把 YAML 文本切成对象�
 - parseConfigResidentRefresh 对未知子键、重复 refresh、非法值一律带行号抛错，配置笔误会直接中断整轮而不是回落默认值 @ lib/config.js
 - parseConfigMap 允许 entry 的序列项与键同缩进，其它同缩进子行会被当成 map 的直接子键而误解析 @ lib/config.js
 - DEFAULT_RESIDENT_REFRESH 默认关闭，AGENTS.md 与 .mcp.json 在 finalize 后不会刷新，看起来像改了配置没生效 @ lib/config.js
+- parseConfigCodeRoots 只认行内数组 code_roots: [a, b]，改成 YAML 块状列表就解析不到，代码扫描范围悄悄变空 @ lib/config.js
+- parseConfigDeep 全靠缩进判层级，分组名缩进写错会被当成新的 root 键，component 页的模块分组看着像被合并了 @ lib/config.js
 
 ## 07 决策史
 

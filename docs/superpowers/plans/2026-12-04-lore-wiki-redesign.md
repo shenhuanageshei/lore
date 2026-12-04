@@ -82,7 +82,18 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
    - 新增 `mcodeBackend()`：`mcode exec --input - --cwd … --file … --output-schema … --model … --effort … --permission off --timeout … --output-format json`；解析 `requestedModel` / `modelReplacement`。
    - `enabled` 列表（默认 `["mcode","dsh"]`）：failover 只在 enabled 内；claude/codex/opencode 保留代码、默认不启用。
 5. **`lib/manifest.js`（改）**：新增 `layer` / `tour_step` / `gates` / `writer` 字段；sections 索引由 `assemble.sectionsOf` 生成。
-6. **`lib/hook.js`（改）**：post-commit 只跑 `map` + `finalize`，永不跑 AI。
+6. **`lib/hook.js`（改）**：post-commit 只跑 `map` + `finalize`，永不跑 AI（实现为内部 verb `sync refresh`：一个进程顺序跑 map → finalize）。
+
+### 3.5 P2 实施决定（2026-12-04，已落地）
+
+1. **模块 → 页面路径**：页面身份 = map 的模块 id；落盘 `wiki/component/<模块 id 的 / 换成 __>.md`；manifest 用 frontmatter 的 `module` 还原模块 id。
+2. **内部 verb `sync refresh`**：post-commit 用；`plan` / `finalize` 参数形状不变，新增 `sync write`。
+3. **六类 reason 优先级**：new > user-requested > cold-reader-failed > source-changed > map-changed > glossary-changed；`sync plan --all` 保留为兼容开关（理由标 `all`）。
+4. **mcode `--output-schema`**：按内联 JSON 字符串传（本仓无 mcode 文档可核对是否要文件路径）；Windows 上若是 `.cmd` shim，用 `LORE_MCODE_BIN` 指向真实可执行文件。
+5. **既有页补物化**：finalize 递归扫 `wiki/` 下仍含 `{{LORE_JOURNAL}}` 的页面并物化；**不重盖** `code_sha`/`atoms` 戳（保最小修复面）；哨兵落在决策史标题之外时记 `journal-token-unfolded` 交给决策史闸，不强造标题。
+6. **HOME** 目前只接 component 轴；docs 轴与翻译统计随 P4 壳重写处理。
+7. **05 节暂缺「对外函数表」**：需要 map.json 带 `exports`/`symbols`，P1 投影未含；P4 前决定是否扩展。
+8. **长度闸按 Unicode 码点**计（比 JSON Schema 的 UTF-16 计数更严）。
 
 ### 3.3 文件清单
 
@@ -156,7 +167,7 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 | 阶段 | 状态 | 交付摘要 | 验收证据 |
 |---|---|---|---|
 | P1 | 已交付 · 已验收 | 地图 / 术语候选 / 首页渲染器（零 AI；finalize 接线在 P2）；`map.json` 入库 | 提交 `eb3619d` + 修复轮；修复后单测 85/85、全量 924 项 / 921 过（2 条红为既存 doctor 金丝雀）；地图 42 模块 / 90 边 / 15 步 / 0 unresolved |
-| P2 | 未开始 | — | — |
+| P2 | 已交付 · 已验收 | 四段契约 / 八节组装 / mcode 后端 / sync 重写 / HOME 接线 + 决策史物化修复 | 提交 `d7dc072`；P2 验收 138/138；修复轮 54/54；全量 900 项 / 886 过（13 红 = 2 既有金丝雀 + 11 条旧轴用例，归属见 §6.3） |
 | P3 | 未开始 | — | — |
 | P4 | 未开始 | — | — |
 
@@ -179,6 +190,18 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 遗留 follow-up：`lib/init.js:21` 的注释仍写「.state/wiki/site 三行」，实际已是 state/cache/site/human 且 wiki 不再忽略——P2 顺手改。
 
 暂缓：`terms.configKeys` 的生产者留到 P3 术语表接线；`renderHomeFromMap` 的 finalize 接线留到 P2。
+
+### 6.3 P2 后的已知红清单（2026-12-04）
+
+P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持红**以便发现新回归：
+
+| 红 | 条数 | 归属 | 原因 |
+|---|---|---|---|
+| `test/note.test.js` 决策史物化 | 1 | P2 修复轮（进行中） | finalize 不再物化既有页的 `{{LORE_JOURNAL}}`，踩红线 → 已派修 |
+| `test/lint.test.js` stale 集成 | 2 | P3 | finalize 不再写 `fingerprints.json`；新 stale 口径由 P3 lint 重写接管 |
+| `test/mcp.test.js` `lore_ask` theme-deep | 1 | P4 | 旧 ask 依赖已删除的 theme-deep 轴结构 |
+| `test/runner.test.js` + `test/cost.test.js` 自动档 | 8 | P4 | `planSync` 改为 map 驱动，旧 runner 不消费新工单；自动档需适配或明确下线 |
+| doctor 自指金丝雀 | 2 | 既有 | 本仓库 post-commit hook 缺失 + 断流，非本次回归 |
 
 ### 6.1 评审缺口记录
 

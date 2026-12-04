@@ -161,7 +161,7 @@
 | `lore glossary` | 给候选术语写一句人话 | 用（每批一次，低频） |
 | `sync plan` | 算哪些页要动、为什么 | 不用 |
 | `sync write` | 只写四段 | 用（每页一次） |
-| `sync finalize` | 组装页面 + 物化决策史 + 重建首页 / manifest / graph | 不用 |
+| `sync finalize` | 组装页面 + 物化决策史（含**既有页**里残留的 `{{LORE_JOURNAL}}` 补物化）+ 重建首页 / manifest / graph | 不用 |
 
 - **write → finalize 的中间产物**：`.lore/.state/write/<page>.json`（不进 git）。内容 = 四段 JSON + `writer` 溯源 + 生成时间；finalize 读它组装页面、盖机械戳，文件保留供审计，不参与 git。
 

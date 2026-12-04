@@ -541,3 +541,220 @@ test('map verb：转发 lib/map.js，生成 .lore/map.json；缺 .lore/config.ym
     rmSync(bare, { recursive: true, force: true });
   }
 });
+
+// ---------- Stage 2（P4 遗留接线）：lore glossary / lore lint ----------
+const GLOSSARY_KEYS = Array.from({ length: 31 }, (_, i) => 'term_key_' + String(i + 1).padStart(2, '0'));
+
+// 夹具：map + config（31 个键）+ 两页（每个键都出现在两页 → 跨页候选；config 源优先级最高）。
+function glossaryRepo() {
+  const root = tmp();
+  const lore = loreOf(root);
+  mkdirSync(join(lore, 'wiki', 'component'), { recursive: true });
+  mkdirSync(join(lore, '.state'), { recursive: true });
+  writeFileSync(join(lore, 'config.yml'), GLOSSARY_KEYS.map(k => k + ': 1').join('\n') + '\n');
+  writeFileSync(join(lore, 'map.json'), JSON.stringify({
+    version: 1,
+    modules: [
+      { id: 'lib/doctor.js', sources: ['lib/doctor.js'], layer: 0, layerName: '入口层' },
+      { id: 'lib/config.js', sources: ['lib/config.js'], layer: 1, layerName: '编排层' },
+    ],
+    edges: [], entryPoints: [], tour: [], unresolved: [],
+  }, null, 2) + '\n');
+  const body = '这些词：' + GLOSSARY_KEYS.join('、') + '。\n';
+  for (const [rel, mod] of [['component/doctor.md', 'lib/doctor.js'], ['component/config.md', 'lib/config.js']]) {
+    writeFileSync(join(lore, 'wiki', rel), '---\ntitle: ' + rel + '\nmodule: ' + mod + '\n---\n' + body);
+  }
+  return { root, lore };
+}
+
+function fakeGlossaryBackend() {
+  const calls = [];
+  return {
+    name: 'fake-glossary',
+    calls,
+    async explainTerms({ terms }) {
+      calls.push(terms.map(t => t.term));
+      return { text: JSON.stringify({ terms: terms.map(t => ({ term: t.term, plain: t.term + ' 的人话' })) }) };
+    },
+  };
+}
+
+test('glossary：collectCandidates → fillPlain（每批 ≤30）→ 落盘 glossary.json；sourceHash 幂等', async () => {
+  const { root, lore } = glossaryRepo();
+  try {
+    const backend = fakeGlossaryBackend();
+    const sink = [];
+    const code = await main(['glossary', '.lore'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 0, text);
+    assert.match(text, /候选 31 个/);                          // 候选数
+    assert.match(text, /写入 31/);                             // 写入数
+    assert.match(text, /批次 2（30 \+ 1）/);                    // 批次（每批 ≤30：31 → 30 + 1）
+    assert.deepEqual(backend.calls.map(b => b.length), [30, 1]);
+    const saved = JSON.parse(readFileSync(join(lore, 'glossary.json'), 'utf8'));
+    assert.equal(saved.version, 1);
+    assert.equal(saved.terms.length, 31);
+    assert.ok(saved.terms.every(t => /^[0-9a-f]{64}$/.test(t.sourceHash)));
+    assert.ok(saved.terms.every(t => typeof t.plain === 'string' && t.plain.endsWith(' 的人话')));
+
+    // 同一来源指纹再跑：零请求、零写入（sourceHash 幂等）
+    const sink2 = [];
+    const code2 = await main(['glossary', '.lore'], { cwd: root, backend, out: s => sink2.push(s), err: s => sink2.push(s) });
+    const text2 = sink2.join('\n');
+    assert.equal(code2, 0, text2);
+    assert.match(text2, /写入 0/);
+    assert.match(text2, /批次 0/);
+    assert.equal(backend.calls.length, 2, '幂等运行不得再调用后端');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('glossary --max N：只处理前 N 个候选，输出写明截断（不静默）', async () => {
+  const { root, lore } = glossaryRepo();
+  try {
+    const backend = fakeGlossaryBackend();
+    const sink = [];
+    const code = await main(['glossary', '.lore', '--max', '10'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 0, text);
+    assert.match(text, /候选 31 个（--max 10，本次取前 10 个）/);
+    assert.match(text, /写入 10/);
+    assert.deepEqual(backend.calls.map(b => b.length), [10]);
+    assert.equal(JSON.parse(readFileSync(join(lore, 'glossary.json'), 'utf8')).terms.length, 10);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('glossary：没有候选时明确输出「没有候选」，不调用后端、不写文件', async () => {
+  const root = tmp();
+  try {
+    const lore = loreOf(root);
+    mkdirSync(lore, { recursive: true });
+    writeFileSync(join(lore, 'map.json'), JSON.stringify({ version: 1, modules: [], edges: [], entryPoints: [], tour: [], unresolved: [] }) + '\n');
+    const backend = fakeGlossaryBackend();
+    const sink = [];
+    const code = await main(['glossary', '.lore'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    assert.equal(code, 0);
+    assert.match(sink.join('\n'), /没有候选/);
+    assert.equal(backend.calls.length, 0);
+    assert.equal(existsSync(join(lore, 'glossary.json')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('glossary：后端不可用 → 明确报错 exit 1（不静默生成半张术语表）', async () => {
+  const { root, lore } = glossaryRepo();
+  try {
+    const sink = [];
+    const code = await main(['glossary', '.lore'], {
+      cwd: root, resolveBackends: async () => [], out: s => sink.push(s), err: s => sink.push(s),
+    });
+    assert.equal(code, 1);
+    assert.match(sink.join('\n'), /no writer backend available/);
+    assert.equal(existsSync(join(lore, 'glossary.json')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('glossary 参数错误：--max 非正整数 / 未 init → exit 1 + 用法', async () => {
+  const { root } = glossaryRepo();
+  const bare = tmp();
+  try {
+    for (const bad of [['glossary', '.lore', '--max', '0'], ['glossary', '.lore', '--max', 'abc']]) {
+      const sink = [];
+      const code = await main(bad, { cwd: root, backend: fakeGlossaryBackend(), out: s => sink.push(s), err: s => sink.push(s) });
+      assert.equal(code, 1, bad.join(' '));
+      assert.match(sink.join('\n'), /--max requires a positive integer/, bad.join(' '));
+      assert.match(sink.join('\n'), /usage: node lib\/cli\.js/, bad.join(' '));
+    }
+    // --max 缺值（尾部旗标）→ 用法错误
+    const sink3 = [];
+    assert.equal(await main(['glossary', '.lore', '--max'], { cwd: root, backend: fakeGlossaryBackend(), out: s => sink3.push(s), err: s => sink3.push(s) }), 1);
+    assert.match(sink3.join('\n'), /--max requires a positive integer/);
+    // 未 init
+    const sink4 = [];
+    assert.equal(await main(['glossary', '.lore'], { cwd: bare, backend: fakeGlossaryBackend(), out: s => sink4.push(s), err: s => sink4.push(s) }), 1);
+    assert.match(sink4.join('\n'), /no \.lore at/);
+    assert.equal(existsSync(loreOf(bare)), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  }
+});
+
+function lintRepo(modules) {
+  const root = tmp();
+  const lore = loreOf(root);
+  mkdirSync(lore, { recursive: true });
+  writeFileSync(join(lore, 'map.json'), JSON.stringify({
+    version: 1, modules, edges: [], entryPoints: [], tour: [], unresolved: [],
+  }, null, 2) + '\n');
+  return { root, lore };
+}
+
+const LINT_MODULE = {
+  id: 'lib/a.js', sources: ['lib/a.js'], layer: 0, layerName: '入口层',
+  extracted: true, downstream: [], upstream: [],
+};
+
+test('lint：跑五道闸并写 gates.json；有未处理 warning → exit 1（warn 语义）', () => {
+  const { root, lore } = lintRepo([LINT_MODULE]);
+  try {
+    const outSink = [];
+    const errSink = [];
+    const code = main(['lint', '.lore'], { cwd: root, out: s => outSink.push(s), err: s => errSink.push(s) });
+    assert.equal(code, 1);
+    assert.match(outSink.join('\n'), /\[structure\] lib\/a\.js · page-missing/);   // 每条 warning 的 gate/page/key
+    assert.match(errSink.join('\n'), /unhandled warning/);
+    const gatesPath = join(lore, '.state', 'gates.json');
+    assert.equal(existsSync(gatesPath), true);
+    const gates = JSON.parse(readFileSync(gatesPath, 'utf8'));
+    assert.equal(gates.summary.unhandled, 1);
+    assert.equal(gates.summary.passed, false);
+    assert.ok(gates.pages['lib/a.js']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lint --json：结构化输出 gate/page/key/passed/gatesPath', () => {
+  const { root } = lintRepo([LINT_MODULE]);
+  try {
+    const sink = [];
+    const code = main(['lint', '.lore', '--json'], { cwd: root, out: s => sink.push(s), err: () => {} });
+    assert.equal(code, 1);
+    const doc = JSON.parse(sink.join('\n'));
+    assert.equal(doc.passed, false);
+    assert.equal(doc.summary.unhandled, 1);
+    assert.equal(doc.warnings[0].gate, 'structure');
+    assert.equal(doc.warnings[0].page, 'lib/a.js');
+    assert.equal(doc.warnings[0].key, 'page-missing');
+    assert.match(doc.gatesPath, /gates\.json$/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lint：无未处理 warning → passed 且 exit 0（gates.json 照写）', () => {
+  const { root, lore } = lintRepo([]);
+  try {
+    const sink = [];
+    const code = main(['lint', '.lore'], { cwd: root, out: s => sink.push(s), err: s => sink.push(s) });
+    assert.equal(code, 0, sink.join('\n'));
+    assert.match(sink.join('\n'), /passed/);
+    const gates = JSON.parse(readFileSync(join(lore, '.state', 'gates.json'), 'utf8'));
+    assert.equal(gates.summary.warnings, 0);
+    assert.equal(gates.summary.passed, true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('lint 参数错误：未 init 目录 → 明确报错 exit 1（不造 .lore）', () => {
+  const bare = tmp();
+  try {
+    const sink = [];
+    const code = main(['lint', '.lore'], { cwd: bare, out: s => sink.push(s), err: s => sink.push(s) });
+    assert.equal(code, 1);
+    assert.match(sink.join('\n'), /no \.lore at/);
+    assert.equal(existsSync(loreOf(bare)), false);
+  } finally { rmSync(bare, { recursive: true, force: true }); }
+});
+
+test('USAGE 里列出 glossary 与 lint 两个新子命令', () => {
+  const r = run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /glossary \[loreDir\]/);
+  assert.match(r.stderr, /lint \[loreDir\]/);
+  assert.match(r.stderr, /--max <n>/);
+});

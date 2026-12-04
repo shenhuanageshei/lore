@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "terms": [
+    {
+      "term": "CLI",
+      "plain": "命令行界面：在终端敲命令来操作 lore 的方式，比如 lore ask、lore sync 这类子命令。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/atom.js",
+        "lib/backend.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "2a2cdfd53a5b233a7b2aed6a9ade49de1bf7e35304ed3f6b1b6698396f880dac",
+      "metaphor": null
+    },
+    {
+      "term": "END",
+      "plain": "页面 HTML 注释里的 END 标记，和 START 成对，圈出自动生成的决策史那段内容的结尾。",
+      "appearsIn": [
+        "lib/ask.js",
+        "lib/assemble.js",
+        "lib/atom.js",
+        "lib/backend.js",
+        "lib/coldreader.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "d759f505e9772768cc557fb5830a300aff4cdb223e5078c78801959432e6563a",
+      "metaphor": null
+    }
+  ]
+}

@@ -10,6 +10,7 @@ import {
   assertNoBoundaryChange, writePage, writeArtifactPath, listWriteArtifacts,
   BoundaryChangeError, SegmentValidationError, SegmentParseError, charLength,
 } from '../lib/write.js';
+import { readCost } from '../lib/cost.js';
 
 function good(extra = {}) {
   return {
@@ -190,6 +191,39 @@ test('buildPrompt: framework slice is generated from map + schema (not hand-writ
   assert.match(prompt, /最长 40 字/);                 // 由 SEGMENT_SCHEMA.maxLength 生成
   assert.ok(prompt.includes('@ \\S+$'), 'schema pattern must be rendered into the prompt');
   assert.match(prompt, /SEGMENT_SCHEMA/);
+});
+
+// ---------- Stage 1（2026-12-05 dogfood）：字数硬限写进 prompt + 超限失败重试一次 ----------
+const promptMap = () => ({
+  version: 1,
+  modules: [{
+    id: 'lib/a.js', sources: ['lib/a.js'], layer: 0, layerName: '入口层',
+    downstream: [], upstream: [],
+  }],
+  tour: [],
+});
+
+test('buildPrompt: 40/300 字数硬限与计数口径写清（超过会被服务端拒绝，必须自己数）', () => {
+  const prompt = buildPrompt({ page: { module: 'lib/a.js' }, map: promptMap() }, { format: 'json' });
+  assert.ok(prompt.includes('summary：≤ 40 个字符'), 'summary 硬限必须逐字出现在 prompt 里');
+  assert.ok(prompt.includes('thirtySeconds：≤ 300 个字符'), 'thirtySeconds 硬限必须逐字出现在 prompt 里');
+  assert.match(prompt, /符号 @ 文件/);                        // pitfalls 的收尾格式
+  assert.match(prompt, /自己数一遍/);                          // 计数口径
+  assert.match(prompt, /会被服务端拒绝/);                      // 后果写清（不是警告）
+  // 数字来自 SEGMENT_SCHEMA（单一真源），不是手写常量
+  assert.ok(prompt.includes(String(SEGMENT_SCHEMA.properties.summary.maxLength)));
+  assert.ok(prompt.includes(String(SEGMENT_SCHEMA.properties.thirtySeconds.maxLength)));
+});
+
+test('buildPrompt: 重试块写明「上一次超了几个字」+ 更硬措辞（宁短勿长）', () => {
+  const prompt = buildPrompt({ page: { module: 'lib/a.js' }, map: promptMap() }, {
+    format: 'json',
+    retry: { overruns: [{ field: 'thirtySeconds', actual: 341, max: 300 }], errors: [], detail: 'server rejected' },
+  });
+  assert.match(prompt, /上一次的输出被拒绝/);
+  assert.match(prompt, /thirtySeconds 写了 341 个字符，超了 41 个（上限 300）/);
+  assert.ok(prompt.includes('thirtySeconds ≤ 300 个字符'));
+  assert.match(prompt, /宁短勿长/);
 });
 
 test('buildPrompt: blocks format for dsh (text fallback)', () => {
@@ -383,5 +417,103 @@ test('writePage: source attachment over the byte budget is explicitly reported i
     });
     await writePage({ loreDir: lore, repoRoot: root, page: { id: 'lib/a.js' }, backend, maxSourceBytes: 120 });
     assert.match(seenPrompt, /本模块 1 个文件未附/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---------- Stage 1（2026-12-05 dogfood）：schema / 字数超限失败重试一次 ----------
+test('writePage: schema/字数超限失败 → 重试一次（更硬措辞）成功落盘，结果与产物都标 retried', async () => {
+  const { root, lore } = setup();
+  try {
+    const prompts = [];
+    let calls = 0;
+    const backend = {
+      name: 'mcode',
+      supportsSchema: true,
+      async rewriteSegments({ prompt }) {
+        calls++;
+        prompts.push(prompt);
+        if (calls === 1) {
+          throw new Error('mcode exit: Structured output did not match --output-schema: data/thirtySeconds must NOT have more than 300 characters');
+        }
+        return { text: JSON.stringify(good()) };
+      },
+    };
+    const r = await writePage({ loreDir: lore, repoRoot: root, page: { id: 'lib/a.js' }, backend });
+    assert.equal(calls, 2, '只重试一次');
+    assert.equal(r.retried, true);
+    assert.equal(r.artifact.summary, good().summary);
+    assert.equal(JSON.parse(readFileSync(r.artifactPath, 'utf8')).retried, true);
+    assert.match(prompts[1], /上一次的输出被拒绝/);
+    assert.match(prompts[1], /must NOT have more than 300 characters/);   // 第一次的错误原文喂回
+    assert.ok(prompts[1].includes('≤ 300 个字符'));
+    // 被重试掉的第一次调用进账本（calls 预算不漏算）；成功那次由 sync.writeSync 照常记。
+    const cost = readCost(join(lore, '.state'));
+    assert.equal(cost.entries.length, 1);
+    assert.equal(cost.entries[0].ok, false);
+    assert.equal(cost.entries[0].page, 'lib/a.js');
+    assert.equal(cost.entries[0].backend, 'mcode');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('writePage: 文本兜底超 300 字（校验器拒绝）→ 重试时写明超了几个字', async () => {
+  const { root, lore } = setup();
+  try {
+    const prompts = [];
+    let calls = 0;
+    const backend = {
+      name: 'dsh-like',
+      supportsSchema: false,
+      async rewriteSegments({ prompt }) {
+        calls++;
+        prompts.push(prompt);
+        if (calls === 1) return { text: JSON.stringify({ ...good(), thirtySeconds: '字'.repeat(301) }) };
+        return { text: JSON.stringify(good()) };
+      },
+    };
+    const r = await writePage({ loreDir: lore, repoRoot: root, page: { id: 'lib/a.js' }, backend });
+    assert.equal(calls, 2);
+    assert.equal(r.retried, true);
+    assert.match(prompts[1], /thirtySeconds 写了 301 个字符，超了 1 个（上限 300）/);
+    assert.equal(r.artifact.thirtySeconds, good().thirtySeconds);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('writePage: 网络 / 超时失败不重试（只有 schema / 字数超限才重试）', async () => {
+  const { root, lore } = setup();
+  try {
+    let calls = 0;
+    const backend = {
+      name: 'mcode',
+      supportsSchema: true,
+      async rewriteSegments() { calls++; throw new Error('mcode timeout'); },
+    };
+    await assert.rejects(
+      writePage({ loreDir: lore, repoRoot: root, page: { id: 'lib/a.js' }, backend }),
+      /mcode timeout/,
+    );
+    assert.equal(calls, 1, '网络 / 超时错误不得重试');
+    assert.equal(readCost(join(lore, '.state')).entries.length, 0);
+    assert.equal(existsSync(writeArtifactPath(lore, 'lib/a.js')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('writePage: 重试再超限 → 本页失败（只有一次机会），不写半页', async () => {
+  const { root, lore } = setup();
+  try {
+    let calls = 0;
+    const backend = {
+      name: 'mcode',
+      supportsSchema: true,
+      async rewriteSegments() {
+        calls++;
+        throw new Error('mcode exit: Structured output did not match --output-schema: data/summary must NOT have more than 40 characters');
+      },
+    };
+    await assert.rejects(
+      writePage({ loreDir: lore, repoRoot: root, page: { id: 'lib/a.js' }, backend }),
+      /output-schema/,
+    );
+    assert.equal(calls, 2, '重试只发生一次');
+    assert.equal(existsSync(writeArtifactPath(lore, 'lib/a.js')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -218,6 +218,23 @@ test('fillPlain: 兼容四段后端的 rewriteSegments（dsh 文本兜底同一�
   assert.equal(r.glossary.terms[0].plain, '走文本兜底');
 });
 
+test('fillPlain: 61 个词 3 批（30 + 30 + 1）；落盘重读再跑零请求（CLI 幂等路径）', async () => {
+  const dir = tmp();
+  try {
+    const backend = fakePlainBackend();
+    const first = await fillPlain({ terms: terms(61), backend });
+    assert.deepEqual(backend.calls.map(b => b.length), [30, 30, 1]);   // 每批 ≤ 30
+    assert.equal(first.batches, 3);
+    assert.equal(first.written, 61);
+    writeGlossary(dir, first.glossary);
+    const reread = readGlossary(dir);                                  // 落盘 → 重读（CLI 第二次运行看到的就是它）
+    const second = await fillPlain({ terms: terms(61), backend, glossary: reread });
+    assert.equal(backend.calls.length, 3, '同 sourceHash 不重复请求');
+    assert.equal(second.written, 0);
+    assert.equal(second.skipped, 61);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('sourceHashFor: 只取决于 term / appearsIn（排序）/ source，与调用顺序无关', () => {
   const a = sourceHashFor({ term: 'x', appearsIn: ['b', 'a'], source: 'symbol' });
   const b = sourceHashFor({ term: 'x', appearsIn: ['a', 'b'], source: 'symbol' });

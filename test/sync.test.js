@@ -307,14 +307,49 @@ test('writeSync: writes only AI pages, artifacts land in .state/write, page body
   assert.equal(existsSync(join(lore, 'wiki')), false);            // 页面仍由 finalize 组装
 });
 
-test('writeSync: model replacement is surfaced in the result and on stderr', async () => {
+test('writeSync: model replacement is surfaced in the result and on stderr (human names)', async () => {
   const { lore } = setup();
   const warnings = [];
   const backend = fake(SEGMENTS_A, { result: { requestedModel: 'wanted', actualModel: 'got' } });
   const r = await writeSync(lore, { backends: [backend], warn: m => warnings.push(m) });
   assert.equal(r.replaced.length, 2);
   assert.ok(r.replaced.every(x => x.requested === 'wanted' && x.actual === 'got'));
-  assert.ok(warnings.some(w => /model replaced/.test(w)));
+  const line = warnings.find(w => /model replaced/.test(w));
+  assert.ok(line);
+  assert.match(line, /请求 wanted/);
+  assert.match(line, /实际 got/);
+  assert.doesNotMatch(line, /\[object Object\]/);
+});
+
+test('writeSync: real replacement with model objects logs both human names (no [object Object])', async () => {
+  const { lore } = setup();
+  const warnings = [];
+  const requestedModel = { providerId: 'minimax', modelId: 'MiniMax-M3.1-Flash', variant: 'thinking' };
+  const actualModel = { providerId: 'minimax', modelId: 'MiniMax-M4', variant: 'max' };
+  const backend = fake(SEGMENTS_A, { result: { requestedModel, actualModel } });
+  const r = await writeSync(lore, { backends: [backend], warn: m => warnings.push(m) });
+  assert.equal(r.replaced.length, 2);
+  assert.ok(r.replaced.every(x => x.requested === 'MiniMax-M3.1-Flash（thinking）' && x.actual === 'MiniMax-M4（max）'));
+  const line = warnings.find(w => /model replaced/.test(w));
+  assert.ok(line);
+  assert.match(line, /fake · 请求 MiniMax-M3\.1-Flash（thinking）/);
+  assert.match(line, /实际 MiniMax-M4（max）/);
+  assert.doesNotMatch(line, /\[object Object\]/);
+});
+
+test('writeSync: same model identity (only structuredOutputMode differs) → no replacement, no warning', async () => {
+  const { lore } = setup();
+  const warnings = [];
+  const requestedModel = { providerId: 'minimax', modelId: 'MiniMax-M3.1-Flash', variant: 'thinking' };
+  const actualModel = { ...requestedModel, structuredOutputMode: 'native_strict' };
+  const backend = fake(SEGMENTS_A, { result: { requestedModel, actualModel } });
+  const r = await writeSync(lore, { backends: [backend], warn: m => warnings.push(m) });
+  assert.equal(r.replaced.length, 0);
+  assert.equal(warnings.some(w => /model replaced/.test(w)), false);
+  const writer = listWriteArtifacts(lore)['lib/a.js'].writer;
+  assert.equal(writer.replaced, false);
+  assert.equal(writer.requested, 'MiniMax-M3.1-Flash（thinking）');
+  assert.doesNotMatch(JSON.stringify(writer), /\[object Object\]/);
 });
 
 test('writeSync: queue entry for a user-requested page is consumed after a successful write', async () => {

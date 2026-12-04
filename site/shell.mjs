@@ -589,17 +589,83 @@ export function buildTiles({ page = null, frontmatter = {}, where = null, map = 
   ];
 }
 
+// ---------------------------------------------------------------------------
+// 写页模型的身份与文案（与 lib/write.js 同一口径；壳跑在浏览器里，不能 import Node 模块）。
+// 身份 = providerId + modelId + variant；structuredOutputMode 这类执行细节不算替换。
+// 页面「谁写的」卡只显示人话标签，绝不把对象拼成 [object Object]。
+// ---------------------------------------------------------------------------
+const MODEL_KEYS = {
+  providerId: ['providerId', 'provider_id', 'provider'],
+  modelId: ['modelId', 'model_id', 'model'],
+  variant: ['variant'],
+};
+
+function pickModelField(model, keys) {
+  for (const key of keys) {
+    const value = model[key];
+    if (value === undefined || value === null) continue;
+    if (typeof value === 'object') continue;
+    const text = String(value).trim();
+    if (text) return text;
+  }
+  return null;
+}
+
+function modelIdentity(model) {
+  if (model === undefined || model === null || model === '') return null;
+  if (typeof model === 'string') {
+    const modelId = model.trim();
+    return modelId ? { providerId: null, modelId, variant: null } : null;
+  }
+  if (typeof model !== 'object' || Array.isArray(model)) {
+    return { providerId: null, modelId: String(model), variant: null };
+  }
+  const identity = {
+    providerId: pickModelField(model, MODEL_KEYS.providerId),
+    modelId: pickModelField(model, MODEL_KEYS.modelId),
+    variant: pickModelField(model, MODEL_KEYS.variant),
+  };
+  if (!identity.providerId && !identity.modelId && !identity.variant) return null;
+  return identity;
+}
+
+function sameModelIdentity(a, b) {
+  const left = modelIdentity(a);
+  const right = modelIdentity(b);
+  if (!left || !right) return !left && !right;
+  for (const key of ['providerId', 'modelId', 'variant']) {
+    if (left[key] && right[key] && left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+function modelLabel(model) {
+  const identity = modelIdentity(model);
+  if (!identity) return null;
+  const base = identity.modelId ?? identity.providerId ?? identity.variant;
+  if (!base) return null;
+  return identity.variant && identity.variant !== base ? base + '（' + identity.variant + '）' : base;
+}
+
+const isModelObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
 export function buildWriter(page = null) {
   const writer = page?.writer ?? null;
   const backend = writer?.backend ?? null;
-  const requested = writer?.requested ?? writer?.actual ?? null;
-  const actual = writer?.actual ?? null;
-  const replaced = writer?.replaced === true || (requested && actual && requested !== actual);
+  const requestedRaw = writer?.requested ?? writer?.actual ?? null;
+  const actualRaw = writer?.actual ?? null;
+  // 旧产物（dogfood 修复前）里 requested / actual 是模型对象，replaced 也可能被误判成 true：
+  // 两侧都是对象时按身份重算，让页面自愈；其余情况尊重存储值（缺一侧时信显式替换信号）。
+  const replaced = (isModelObject(requestedRaw) && isModelObject(actualRaw))
+    ? !sameModelIdentity(requestedRaw, actualRaw)
+    : (writer?.replaced === true || (requestedRaw && actualRaw && !sameModelIdentity(requestedRaw, actualRaw)));
+  const requestedLabel = modelLabel(requestedRaw);
+  const actualLabel = modelLabel(actualRaw);
   return {
     backend: backend ?? '未记录',
-    model: requested ?? actual ?? '未记录',
+    model: requestedLabel ?? actualLabel ?? '未记录',
     effort: writer?.effort ?? null,
-    actual,
+    actual: actualLabel,
     replaced: Boolean(replaced),
     at: page?.last_updated ?? page?.at ?? null,
     program: '引擎生成（分层 / 路线 / 位置 / 决策史 / 术语）',

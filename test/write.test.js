@@ -263,6 +263,36 @@ test('writePage: model replacement is recorded in writer.replaced (never silent)
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('writePage: same model identity (only structuredOutputMode differs) → replaced=false, human labels', async () => {
+  const { root, lore } = setup();
+  try {
+    // dogfood 现场：requested = { providerId, modelId, variant }；actual 只多了执行细节
+    // structuredOutputMode: 'native_strict'。身份相同就不算替换，也绝不渲染成 [object Object]。
+    const requested = { providerId: 'minimax', modelId: 'MiniMax-M3.1-Flash', variant: 'thinking' };
+    const actual = { ...requested, structuredOutputMode: 'native_strict' };
+    const backend = fakeBackend({ text: JSON.stringify(good()), requestedModel: requested, actualModel: actual });
+    const r = await writePage({ loreDir: lore, repoRoot: root, page: { id: 'lib/a.js' }, backend });
+    assert.equal(r.writer.replaced, false);
+    assert.equal(r.writer.requested, 'MiniMax-M3.1-Flash（thinking）');
+    assert.equal(r.writer.actual, 'MiniMax-M3.1-Flash（thinking）');
+    assert.doesNotMatch(JSON.stringify(r.artifact), /\[object Object\]/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('writePage: a genuinely different model → replaced=true and both human names are visible', async () => {
+  const { root, lore } = setup();
+  try {
+    const requested = { providerId: 'minimax', modelId: 'MiniMax-M3.1-Flash', variant: 'thinking' };
+    const actual = { providerId: 'minimax', modelId: 'MiniMax-M4', variant: 'max' };
+    const backend = fakeBackend({ text: JSON.stringify(good()), requestedModel: requested, actualModel: actual });
+    const r = await writePage({ loreDir: lore, repoRoot: root, page: { id: 'lib/a.js' }, backend });
+    assert.equal(r.writer.replaced, true);
+    assert.equal(r.writer.requested, 'MiniMax-M3.1-Flash（thinking）');
+    assert.equal(r.writer.actual, 'MiniMax-M4（max）');
+    assert.doesNotMatch(JSON.stringify(r.artifact), /\[object Object\]/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('writePage: out-of-bound write → this page fails, no artifact is written', async () => {
   const { root, lore } = setup();
   try {

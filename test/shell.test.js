@@ -374,6 +374,30 @@ test('buildPageModel: gates 记录 → 过关检查读真实 warning；模型被
   assert.match(renderPageRail(replaced), /不是同一个/);
 });
 
+test('谁写的卡: 模型对象按身份显示「后端 · 模型（变体）」，旧产物自愈且无 [object Object]', () => {
+  const requested = { providerId: 'minimax', modelId: 'MiniMax-M3.1-Flash', variant: 'thinking' };
+  const actual = { ...requested, structuredOutputMode: 'native_strict' };
+  // 旧产物：requested/actual 是对象，replaced 还被误判成 true——壳按身份重算，不该报警。
+  const model = pageModel({ page: { writer: { backend: 'mcode', requested, actual, replaced: true } } });
+  assert.equal(model.writer.replaced, false);
+  assert.equal(model.writer.model, 'MiniMax-M3.1-Flash（thinking）');
+  const rail = renderPageRail(model);
+  assert.equal(rail.includes('[object Object]'), false);
+  assert.match(rail, /mcode · MiniMax-M3\.1-Flash（thinking）/);
+  assert.doesNotMatch(rail, /不是同一个/);
+});
+
+test('谁写的卡: 真替换时追加「请求 X，实际 Y」两名人话，且无 [object Object]', () => {
+  const requested = { providerId: 'minimax', modelId: 'MiniMax-M3.1-Flash', variant: 'thinking' };
+  const actual = { providerId: 'minimax', modelId: 'MiniMax-M4', variant: 'max' };
+  const model = pageModel({ page: { writer: { backend: 'mcode', requested, actual, replaced: true } } });
+  assert.equal(model.writer.replaced, true);
+  const rail = renderPageRail(model);
+  assert.equal(rail.includes('[object Object]'), false);
+  assert.match(rail, /请求的模型 MiniMax-M3\.1-Flash（thinking）/);
+  assert.match(rail, /实际运行的 MiniMax-M4（max）/);
+});
+
 // ---------------------------------------------------------------------------
 // 首页（规格 §11）
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-04T17:22:39.461Z",
-  "current_code_sha": "0fcb5d1",
+  "generated": "2026-12-04T17:41:42.473Z",
+  "current_code_sha": "85d0c7e",
   "axes": [
     {
       "id": "HOME",
@@ -14,7 +14,7 @@
           "last_updated": "2026-12-04",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "0fcb5d1",
+          "code_sha": "85d0c7e",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -91,7 +91,7 @@
           "last_updated": "2026-12-04",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "0fcb5d1",
+          "code_sha": "85d0c7e",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -187,7 +187,19 @@
           "module": "lib/ask.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": null,
+          "gates": {
+            "warnings": {
+              "writer:lib/ask.js:model-replaced": {
+                "gate": "writer",
+                "key": "model-replaced",
+                "message": "模型被替换：requested [object Object] → actual [object Object]",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T17:22:43.511Z"
+              }
+            }
+          },
           "writer": {
             "backend": "mcode",
             "requested": {
@@ -206,6 +218,95 @@
               "structuredOutputMode": "native_strict"
             },
             "replaced": true
+          }
+        },
+        {
+          "id": "lib/assemble.js",
+          "axis": "component",
+          "title": "lib/assemble.js",
+          "summary": "把四段人话、地图切片和术语表拼成一篇完整页面",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__assemble.js.md",
+          "stale": 0,
+          "code_sha": "85d0c7e",
+          "synthesized_from": {
+            "atoms": 0,
+            "commits": 0
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 46,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/assemble.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/assemble.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__assemble.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T17:22:43.511Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
           }
         },
         {
@@ -277,7 +378,28 @@
           "module": "lib/atom.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": null,
+          "gates": {
+            "warnings": {
+              "terminology:lib/atom.js:term:journal": {
+                "gate": "terminology",
+                "key": "term:journal",
+                "message": "未解释术语 \"journal\"（概览段；既不在术语表，也没有就地解释）",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T17:22:43.511Z"
+              },
+              "writer:lib/atom.js:model-replaced": {
+                "gate": "writer",
+                "key": "model-replaced",
+                "message": "模型被替换：requested [object Object] → actual [object Object]",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T17:22:43.511Z"
+              }
+            }
+          },
           "writer": {
             "backend": "mcode",
             "requested": {
@@ -296,6 +418,184 @@
               "structuredOutputMode": "native_strict"
             },
             "replaced": true
+          }
+        },
+        {
+          "id": "lib/backend.js",
+          "axis": "component",
+          "title": "lib/backend.js",
+          "summary": "把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__backend.js.md",
+          "stale": 0,
+          "code_sha": "85d0c7e",
+          "synthesized_from": {
+            "atoms": 10,
+            "commits": 10
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 21,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 33,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 39,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 52,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/backend.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/backend.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__backend.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T17:22:43.511Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/coldreader.js",
+          "axis": "component",
+          "title": "lib/coldreader.js",
+          "summary": "冷读者小测：AI 只复述页面，判红交给确定性规则",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__coldreader.js.md",
+          "stale": 0,
+          "code_sha": "85d0c7e",
+          "synthesized_from": {
+            "atoms": 0,
+            "commits": 0
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 48,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/coldreader.js",
+          "layer": 0,
+          "tour_step": 0,
+          "gates": {
+            "warnings": {
+              "structure:lib/coldreader.js:page-missing": {
+                "gate": "structure",
+                "key": "page-missing",
+                "message": "地图里的模块没有页面（component/lib__coldreader.js.md）——运行 finalize 组装",
+                "status": "unhandled",
+                "handled": false,
+                "reason": null,
+                "at": "2026-12-04T17:22:43.511Z"
+              }
+            }
+          },
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
           }
         }
       ]

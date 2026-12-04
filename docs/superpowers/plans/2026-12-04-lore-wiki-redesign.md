@@ -155,7 +155,7 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 
 | 阶段 | 状态 | 交付摘要 | 验收证据 |
 |---|---|---|---|
-| P1 | 已交付 · 验收后修复轮中 | 地图 / 术语候选 / 首页渲染器（零 AI；finalize 接线在 P2） | 提交 `eb3619d`；宿主验收 86/86；全量 915 项 / 912 过；代码评审 11 条发现（2 🔴）→ 见 §6.2 修复轮 |
+| P1 | 已交付 · 已验收 | 地图 / 术语候选 / 首页渲染器（零 AI；finalize 接线在 P2）；`map.json` 入库 | 提交 `eb3619d` + 修复轮；修复后单测 85/85、全量 924 项 / 921 过（2 条红为既存 doctor 金丝雀）；地图 42 模块 / 90 边 / 15 步 / 0 unresolved |
 | P2 | 未开始 | — | — |
 | P3 | 未开始 | — | — |
 | P4 | 未开始 | — | — |
@@ -173,6 +173,10 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 7. 🔵 JS import 抽取先屏蔽字符串字面量，避免字符串里的 import 造假边。
 
 文档侧同轮修正：规格 §6.1 增 `extracted`/`language` 与缓存语义、§16 术语统一（`layers.assign` + `entry`，钉边不算 P1）；计划 §2.4 夹具改用系统临时目录。
+
+修复轮结果（2026-12-04 已完成并提交）：7 条全部落地，各带回归测试；额外按设计 §4/§14 把 `.lore/cache/` 补进 `GITIGNORE_LINES`（否则旧仓库会把抽取缓存一起提交），并修正 `maskCode` 未闭合单行字符串的偏移 +1（第 7 条正确取回 specifier 的前提）。
+
+遗留 follow-up：`lib/init.js:21` 的注释仍写「.state/wiki/site 三行」，实际已是 state/cache/site/human 且 wiki 不再忽略——P2 顺手改。
 
 暂缓：`terms.configKeys` 的生产者留到 P3 术语表接线；`renderHomeFromMap` 的 finalize 接线留到 P2。
 

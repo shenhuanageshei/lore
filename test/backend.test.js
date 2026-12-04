@@ -1,7 +1,7 @@
 // test/backend.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, resolveBackendChain, BackendError } from '../lib/backend.js';
@@ -222,10 +222,11 @@ const SEGMENTS = {
   thirtySeconds: '解释', pitfalls: ['坑 @ lib/a.js'],
 };
 
-function fakeMcSpawn({ stdout = '', stderr = '', code = 0 } = {}) {
+function fakeMcSpawn({ stdout = '', stderr = '', code = 0, onSpawn = null } = {}) {
   const seen = {};
   const fn = (cmd, args, opts) => {
     Object.assign(seen, { cmd, args, opts });
+    if (onSpawn) onSpawn(cmd, args, opts);
     const child = new EventEmitter();
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
@@ -244,7 +245,18 @@ function fakeMcSpawn({ stdout = '', stderr = '', code = 0 } = {}) {
 }
 
 test('mcodeBackend: argv 含 --output-schema / --permission off / --file / --model / --effort / --timeout', async () => {
-  const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS), requestedModel: 'm-a', modelReplacement: 'm-b' }) });
+  // schema 走临时文件（mcode README：--output-schema 接受文件路径）。fake spawn 在**调用时**
+  // 读文件内容——真 spawn 也只有在子进程运行期间才需要它（调用结束即清理）。
+  let schemaSnap = null;
+  const spawnFn = fakeMcSpawn({
+    stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS), requestedModel: 'm-a', modelReplacement: 'm-b' }),
+    onSpawn: (cmd, args) => {
+      const i = args.indexOf('--output-schema');
+      if (i < 0) return;
+      const p = args[i + 1];
+      schemaSnap = { path: p, raw: existsSync(p) ? readFileSync(p, 'utf8') : null };
+    },
+  });
   const b = mcodeBackend({ spawnFn, model: 'model-x', effort: 'high', diagnosticsDir: '/diag', env: {} });
   const res = await b.rewriteSegments({
     page: { attachedFiles: ['lib/a.js', 'lib/b.js'] }, repoRoot: '/r', prompt: 'PROMPT',
@@ -258,7 +270,10 @@ test('mcodeBackend: argv 含 --output-schema / --permission off / --file / --mod
   assert.deepEqual(s.args.slice(fileIdx, fileIdx + 4), ['--file', 'lib/a.js', '--file', 'lib/b.js']);
   const schemaIdx = s.args.indexOf('--output-schema');
   assert.ok(schemaIdx > 0);
-  assert.deepEqual(JSON.parse(s.args[schemaIdx + 1]), SEGMENT_SCHEMA);   // 同一份 schema，不另写
+  assert.ok(schemaSnap && schemaSnap.raw !== null, '--output-schema 必须指向一个当时可读的文件');
+  assert.deepEqual(JSON.parse(schemaSnap.raw), SEGMENT_SCHEMA);          // 同一份 schema，不另写
+  assert.ok(!String(schemaSnap.path).trim().startsWith('{'), '--output-schema 传路径而不是内联 JSON');
+  assert.equal(existsSync(schemaSnap.path), false, '临时 schema 用完即删');
   assert.equal(s.args[s.args.indexOf('--model') + 1], 'model-x');
   assert.equal(s.args[s.args.indexOf('--effort') + 1], 'high');
   assert.equal(s.args[s.args.indexOf('--permission') + 1], 'off');
@@ -297,6 +312,70 @@ test('mcodeBackend: 缺 CLI → unavailable（可 failover），普通失败 →
   await assert.rejects(
     mcodeBackend({ spawnFn: fail, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
     e => e instanceof BackendError && e.unavailable === false && /mcode exit/.test(e.message),
+  );
+});
+
+test('mcodeBackend: win32 下 .cmd/.bat 走 shell:true，.exe / 裸命令 / 非 Windows 保持直 spawn', async () => {
+  const runWith = async (mcodeBin, platform) => {
+    const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
+    const b = mcodeBackend({ spawnFn, mcodeBin, platform, env: {} });
+    await b.rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA });
+    return spawnFn.seen;
+  };
+  // Windows 上 .cmd/.bat 垫片不能用 shell:false 直接 spawn（Node 抛 EINVAL）→ 必须过 cmd.exe
+  assert.equal((await runWith('C:/tools/mcode.cmd', 'win32')).opts.shell, true);
+  assert.equal((await runWith('C:/tools/mcode.bat', 'win32')).opts.shell, true);
+  // .exe / 裸命令 / 非 Windows：现状不变（直 spawn）
+  assert.equal((await runWith('C:/tools/mcode.exe', 'win32')).opts.shell, false);
+  assert.equal((await runWith('mcode', 'win32')).opts.shell, false);
+  assert.equal((await runWith('/opt/mcode.cmd', 'linux')).opts.shell, false);
+  // shell:true 下 Node 只拼空格、不替参数加引号 → 含空格的 bin / 路径必须自己补
+  const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
+  await mcodeBackend({ spawnFn, mcodeBin: 'C:/Program Files/mcode.cmd', platform: 'win32', env: {} })
+    .rewriteSegments({ page: {}, repoRoot: 'C:/my repo', prompt: 'p', schema: SEGMENT_SCHEMA });
+  assert.equal(spawnFn.seen.cmd, '"C:/Program Files/mcode.cmd"');
+  assert.equal(spawnFn.seen.args[spawnFn.seen.args.indexOf('--cwd') + 1], '"C:/my repo"');
+});
+
+test('mcodeBackend: spawn EINVAL 判为 unavailable（sync.js 据此 failover 到 dsh）', async () => {
+  // Node 对 Windows 的 .cmd/.bat + shell:false 会**同步**抛 EINVAL。这是「后端起不来」
+  // 而不是页面/输出问题：unavailable=true 才会让 sync.js 在 writeSync 里 continue 到下一个
+  // 写手（mcode → dsh）；两层都不可用时 sync.js 才 fail-closed 报错。
+  const syncThrow = () => { const e = new Error('spawn EINVAL'); e.code = 'EINVAL'; throw e; };
+  await assert.rejects(
+    mcodeBackend({ spawnFn: syncThrow, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
+    e => e instanceof BackendError && e.unavailable === true && /spawn EINVAL/.test(e.message),
+  );
+  const asyncEmit = () => {
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.stdin = { end: () => {} };
+    setImmediate(() => { const e = new Error('spawn EINVAL'); e.code = 'EINVAL'; c.emit('error', e); });
+    return c;
+  };
+  await assert.rejects(
+    mcodeBackend({ spawnFn: asyncEmit, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
+    e => e instanceof BackendError && e.unavailable === true && /spawn EINVAL/.test(e.message),
+  );
+});
+
+test('detectAvailableBackends: mcode 是 .cmd 时探测也过 shell；execFile 同步抛 EINVAL 不炸', async () => {
+  const calls = [];
+  const exec = (cmd, args, opts, cb) => { calls.push({ cmd, args, opts }); cb(null, '0.8.2', ''); };
+  assert.deepEqual(
+    await detectAvailableBackends({ exec, order: ['mcode'], mcodeBin: 'C:/tools/mcode.cmd', platform: 'win32' }),
+    ['mcode'],
+  );
+  assert.equal(calls[0].opts.shell, true);
+  const exeCalls = [];
+  await detectAvailableBackends({
+    exec: (cmd, args, opts, cb) => { exeCalls.push({ cmd, args, opts }); cb(null, '0.8.2', ''); },
+    order: ['mcode'], mcodeBin: 'C:/tools/mcode.exe', platform: 'win32',
+  });
+  assert.notEqual(exeCalls[0].opts.shell, true);
+  // execFile 对 .cmd + shell:false 是**同步抛**（不是回调错误）→ 探测永不抛，只跳过该后端
+  const throwing = () => { const e = new Error('spawn EINVAL'); e.code = 'EINVAL'; throw e; };
+  assert.deepEqual(
+    await detectAvailableBackends({ exec: throwing, order: ['mcode'], mcodeBin: 'C:/tools/mcode.cmd', platform: 'win32' }),
+    [],
   );
 });
 

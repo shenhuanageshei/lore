@@ -101,7 +101,7 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 1. **模块 → 页面路径**：页面身份 = map 的模块 id；落盘 `wiki/component/<模块 id 的 / 换成 __>.md`；manifest 用 frontmatter 的 `module` 还原模块 id。
 2. **内部 verb `sync refresh`**：post-commit 用；`plan` / `finalize` 参数形状不变，新增 `sync write`。
 3. **六类 reason 优先级**：new > user-requested > cold-reader-failed > source-changed > map-changed > glossary-changed；`sync plan --all` 保留为兼容开关（理由标 `all`）。
-4. **mcode `--output-schema`**：按内联 JSON 字符串传（本仓无 mcode 文档可核对是否要文件路径）；Windows 上若是 `.cmd` shim，用 `LORE_MCODE_BIN` 指向真实可执行文件。
+4. **mcode 调用形态（2026-12-05 dogfood 修正）**：`--output-schema` 传**临时文件路径**（mcode README 明说支持文件路径；内联 JSON 在 `shell:true` 下会被引号撕开）；Windows 的 `.cmd/.bat` 垫片走 `shell:true` 并对含空格的 bin / 路径补引号；`--timeout` 必须传**带单位的 duration**（`240s` / `2m`，裸数字会被当成缺省值 → 5 秒即超时）；spawn 的 `EINVAL` 归为「不可用」以触发 mcode → dsh failover。doctor 的 mcode 探活需同口径（`.cmd` → shell），否则会出现「写页能用、doctor 说不可用」。
 5. **既有页补物化**：finalize 递归扫 `wiki/` 下仍含 `{{LORE_JOURNAL}}` 的页面并物化；**不重盖** `code_sha`/`atoms` 戳（保最小修复面）；哨兵落在决策史标题之外时记 `journal-token-unfolded` 交给决策史闸，不强造标题。
 6. **HOME** 目前只接 component 轴；docs 轴与翻译统计随 P4 壳重写处理。
 7. **05 节暂缺「对外函数表」**：需要 map.json 带 `exports`/`symbols`，P1 投影未含；P4 前决定是否扩展。

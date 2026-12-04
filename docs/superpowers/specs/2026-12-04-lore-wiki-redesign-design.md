@@ -36,7 +36,7 @@
 2. 每页可读：全部页通过术语闸、类比闸、长度闸、结构闸；冷读者小测 v1 只报 warn，**通过 = 无未处理 warning（每条 warning 必须记录处置：修复 / 豁免并写理由）且无 `blocked` 页**（见 §9）。
 3. 成本：单页 AI 输出只有四段（≤ 300 字 + 类比 + 清单）；六类触发里只有四类会调用 AI，地图变了、术语变了都不调用（见 §10）。
 4. 保鲜：连改无关文件 N 次 → 零 AI 调用；改某模块源文件 → 只重写该页。
-5. 零越界：一次全量 sync 后 `.lore/` 之外零改动。
+5. 零越界：一次全量 sync 后 `.lore/` 之外零改动。**受管资产**（`AGENTS.md` / `.mcp.json`）默认**不在 sync 中改写**——需要 lore 自动维护它们时显式配 `resident.refresh: true`（2026-12-05 owner 裁决：默认算越界，开关打开才允许）。
 6. 决策史不回归：journal 原子数不减、决策史段非空、`lore confirm` / `lore evidence` 仍可用。
 7. fresh clone：删掉 wiki 与 `.state` 后 clone 出来，首页 / 路线 / 术语表 / 页面直接可读，MCP 可用。
 
@@ -243,6 +243,8 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 
 `code_sha` 永远由 finalize 盖；LLM 不写 frontmatter 的机械字段（2026-11-30 事故的入口）。
 
+> **越界口径（2026-12-05）**：越界闸保护的是「业务源码 + 一切非 `.lore` 文件」。`AGENTS.md` / `.mcp.json` 这类 lore 受管资产也受同一口径约束——默认不动它们，只有 `resident.refresh: true` 时才在 finalize 里刷新。
+
 ## 11. 消费端
 
 - **首页「从零开始」**：由 `map.json` + `tour` 渲染（零 AI，除一句仓库定位）；含路线、统计数字、分层地图、术语入口、"变了什么"。
@@ -354,6 +356,7 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 | 12-04 | 类比小插画用内置小图库（12–16 张，按关键词匹配） | 零 AI 成本、风格统一、不会出现坏图；覆盖面有限可接受 |
 | 12-05 | 图谱工具名定 `lore_graph`（不叫 repo_graph） | 与 lore 既有 `lore_*` 命名一致，避免与上游混淆 |
 | 12-05 | 本地提交暂不推送，待 owner 验证后再议 | 发版前先看真实页面 |
+| 12-05 | `AGENTS.md` / `.mcp.json` 默认不在 sync 中刷新；显式 `resident.refresh: true` 才更新 | 零越界是硬指标；默认改仓库外文件会让人分不清「lore 更新」和「意外改动」 |
 
 ## 18. 术语对照
 

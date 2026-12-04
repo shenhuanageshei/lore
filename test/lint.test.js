@@ -703,6 +703,59 @@ test('术语闸：塞一条未解释术语必红；就地解释 / 术语表白�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 2026-12-05 真实页误报修复：CLAUDE.md 是 … / 裸词 / 路径 / 大小写归一
+function pageBWith(bodyText) {
+  return [
+    '---', 'title: b', 'summary: 一句话', 'module: lib/b.js',
+    'layer: 0', 'layer_name: 入口层', 'tour_step:', 'code_sha: abc1234', 'last_updated: 2026-12-05', '---',
+    '# lib/b.js', '', '## 04 它在全局里的位置', '', bodyText, '',
+  ].join('\n');
+}
+
+test('术语闸：「CLAUDE.md 是 …」视为就地解释；裸 CLAUDE 无解释仍报', () => {
+  const { root, lore } = gateLore();
+  try {
+    // page B 提供跨页重复的候选；概览不读 04 节，所以它只负责让 CLAUDE 成为候选。
+    writeGatePage(lore, pageBWith('CLAUDE.md 是项目记忆文件。'), 'lib/b.js');
+
+    // 术语与解释句之间紧邻 .md 后缀 → 视为就地解释（真实页原句）
+    writeGatePage(lore, fullPageText({ extra03: 'CLAUDE.md 是 Claude Code 的项目记忆文件。' }));
+    let r = lint({ loreDir: lore });
+    let claudeWarnings = warningsOf(r, 'terminology').filter(w => /^term:claude$/i.test(w.key));
+    assert.deepEqual(claudeWarnings, [], JSON.stringify(warningsOf(r, 'terminology')));
+
+    // 裸词、无解释 → 必须仍报（不降判定强度）；大小写归一后只报一条
+    writeGatePage(lore, fullPageText({ extra03: 'CLAUDE 每轮重写所有页。' }));
+    r = lint({ loreDir: lore });
+    claudeWarnings = warningsOf(r, 'terminology').filter(w => /^term:claude$/i.test(w.key));
+    assert.equal(claudeWarnings.length, 1, JSON.stringify(warningsOf(r, 'terminology')));
+    assert.equal(claudeWarnings[0].key, 'term:CLAUDE');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('术语闸：lib/runAuto.js 这类路径命中视为文件名 → 不报', () => {
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, pageBWith('runAuto 只在这里出现。'), 'lib/b.js');
+    writeGatePage(lore, fullPageText({ extra03: '入口是 lib/runAuto.js，每轮重写。' }));
+    const r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'terminology').filter(w => /runAuto/.test(w.key)), [], JSON.stringify(warningsOf(r, 'terminology')));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('术语闸：Foo 与 foo 大小写归一 → 只报一条', () => {
+  const { root, lore } = gateLore();
+  try {
+    // 反引号让大小写两种写法都成为候选（候选抽取本身大小写敏感）。
+    writeGatePage(lore, pageBWith('`Foo` 与 `foo` 都出现在这里。'), 'lib/b.js');
+    writeGatePage(lore, fullPageText({ extra03: '`Foo` 与 `foo` 每轮重写。' }));
+    const r = lint({ loreDir: lore });
+    const hits = warningsOf(r, 'terminology').filter(w => /^term:foo$/i.test(w.key));
+    assert.equal(hits.length, 1, JSON.stringify(warningsOf(r, 'terminology')));
+    assert.equal(hits[0].key, 'term:Foo');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('pitfalls 二次校验：每条必须以「符号 @ 文件」结尾', () => {
   const { root, lore } = gateLore();
   try {

@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-04T18:20:31.947Z",
-  "current_code_sha": "cea08fe",
+  "generated": "2026-12-04T18:26:22.987Z",
+  "current_code_sha": "5641521",
   "axes": [
     {
       "id": "HOME",
@@ -14,7 +14,7 @@
           "last_updated": "2026-12-04",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "cea08fe",
+          "code_sha": "5641521",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -91,7 +91,7 @@
           "last_updated": "2026-12-04",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "cea08fe",
+          "code_sha": "5641521",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -194,19 +194,7 @@
           "module": "lib/ask.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "terminology:lib/ask.js:term:ask": {
-                "gate": "terminology",
-                "key": "term:ask",
-                "message": "未解释术语 \"ask\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -374,19 +362,7 @@
           "module": "lib/atom.js",
           "layer": 1,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "terminology:lib/atom.js:term:atom": {
-                "gate": "terminology",
-                "key": "term:atom",
-                "message": "未解释术语 \"atom\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -554,19 +530,7 @@
           "module": "lib/coldreader.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "terminology:lib/coldreader.js:term:AI": {
-                "gate": "terminology",
-                "key": "term:AI",
-                "message": "未解释术语 \"AI\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -643,16 +607,93 @@
           "module": "lib/config.js",
           "layer": 1,
           "tour_step": 11,
+          "gates": {},
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
+          "id": "lib/confirm.js",
+          "axis": "component",
+          "title": "lib/confirm.js",
+          "summary": "确认只追加不改写，有效状态由最新一条确认派生出来",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__confirm.js.md",
+          "stale": 0,
+          "code_sha": "5641521",
+          "synthesized_from": {
+            "atoms": 3,
+            "commits": 3
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 45,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/confirm.js",
+          "layer": 1,
+          "tour_step": 5,
           "gates": {
             "warnings": {
-              "terminology:lib/config.js:term:CLAUDE": {
+              "terminology:lib/confirm.js:term:atom": {
                 "gate": "terminology",
-                "key": "term:CLAUDE",
-                "message": "未解释术语 \"CLAUDE\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
+                "key": "term:atom",
+                "message": "未解释术语 \"atom\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号 / 「是」「即」，如「术语（一句人话）」「CLAUDE.md 是 …」）。",
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
+                "at": "2026-12-04T18:25:53.204Z"
               }
             }
           },
@@ -732,28 +773,7 @@
           "module": "lib/cost.js",
           "layer": 1,
           "tour_step": 3,
-          "gates": {
-            "warnings": {
-              "terminology:lib/cost.js:term:LLM": {
-                "gate": "terminology",
-                "key": "term:LLM",
-                "message": "未解释术语 \"LLM\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
-              },
-              "terminology:lib/cost.js:term:runner": {
-                "gate": "terminology",
-                "key": "term:runner",
-                "message": "未解释术语 \"runner\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -830,28 +850,7 @@
           "module": "lib/docs.js",
           "layer": 0,
           "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "terminology:lib/docs.js:term:CLAUDE": {
-                "gate": "terminology",
-                "key": "term:CLAUDE",
-                "message": "未解释术语 \"CLAUDE\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
-              },
-              "terminology:lib/docs.js:term:LLM": {
-                "gate": "terminology",
-                "key": "term:LLM",
-                "message": "未解释术语 \"LLM\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 37），或在本页第一次出现处就地解释（术语后接括号 / 冒号，如「术语（一句人话）」）。",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-04T18:17:59.945Z"
-              }
-            }
-          },
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",

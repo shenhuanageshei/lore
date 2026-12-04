@@ -539,3 +539,88 @@ test('countCommitsSince: 非 HEAD 祖先的 sha 一律 0（不把 HEAD 领先数
     assert.equal(count(sideSha), 0);   // 分叉：不可比 → 0（旧实现会返回 1）
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------------------
+// P2：manifest 新字段 layer / tour_step / gates / writer + sectionsOf 索引
+// ---------------------------------------------------------------------------
+test('emitManifest: pageMeta + frontmatter.module → new page fields (layer/tour_step/gates/writer)', () => {
+  const wiki = mkdtempSync(join(tmpdir(), 'lore-mf-p2-'));
+  try {
+    mkdirSync(join(wiki, 'component'), { recursive: true });
+    writeFileSync(join(wiki, 'component', 'lib__a.js.md'), [
+      '---',
+      'title: lib/a.js',
+      'summary: 一句话',
+      'module: lib/a.js',
+      'layer: 0',
+      'layer_name: 入口层',
+      'tour_step: 2',
+      'code_sha: abc1234',
+      '---',
+      '# lib/a.js',
+      '',
+      '## 01 一句话',
+      '',
+      'x',
+      '',
+      '## 02 可以把它想成',
+      '',
+      'y',
+      '',
+      '## 08 本页用到的词',
+      '',
+      'z',
+    ].join('\n'));
+    const m = emitManifest({
+      wikiDir: wiki, currentSha: 'abc1234', countCommitsSince: () => 0, now: 't',
+      pageMeta: {
+        'lib/a.js': {
+          gates: { cold_reader: 'passed' },
+          writer: { backend: 'mcode', requested: 'a', actual: 'b', replaced: true },
+        },
+      },
+    });
+    const page = m.axes.find(a => a.id === 'component').pages[0];
+    assert.equal(page.id, 'lib/a.js');                       // 页面身份 = 模块 id
+    assert.equal(page.module, 'lib/a.js');
+    assert.equal(page.path, 'component/lib__a.js.md');
+    assert.equal(page.layer, 0);
+    assert.equal(page.tour_step, 2);
+    assert.deepEqual(page.gates, { cold_reader: 'passed' });
+    assert.deepEqual(page.writer, { backend: 'mcode', requested: 'a', actual: 'b', replaced: true });
+    assert.deepEqual(page.sections.map(s => s.heading), ['01 一句话', '02 可以把它想成', '08 本页用到的词']);
+  } finally { rmSync(wiki, { recursive: true, force: true }); }
+});
+
+test('runManifestCli: writer/gates 从 .state 汇入（layer/tour_step 也可由 write 产物兜底）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lore-mf-state-'));
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['config', 'user.email', 't@t'], { cwd: root });
+    execFileSync('git', ['config', 'user.name', 't'], { cwd: root });
+    const lore = join(root, '.lore');
+    mkdirSync(join(lore, 'wiki', 'component'), { recursive: true });
+    mkdirSync(join(lore, '.state', 'write', 'lib'), { recursive: true });
+    writeFileSync(join(lore, 'wiki', 'component', 'lib__a.js.md'),
+      '---\ntitle: lib/a.js\nsummary: 一句话\nmodule: lib/a.js\ncode_sha: abc\n---\n# lib/a.js\n\n## 01 一句话\n\nx\n');
+    writeFileSync(join(lore, '.state', 'write', 'lib', 'a.js.json'), JSON.stringify({
+      page: 'lib/a.js',
+      writer: { backend: 'mcode', requested: 'wanted', actual: 'got', replaced: true },
+      map: { module: 'lib/a.js', layer: 1, layerName: '编排层', tour_step: 3 },
+    }, null, 2) + '\n');
+    writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+      version: 1, pages: { 'lib/a.js': { cold_reader: 'failed', reason: '复述出现术语表外的词' } },
+    }, null, 2) + '\n');
+    writeFileSync(join(root, 'f.txt'), 'x');
+    execFileSync('git', ['add', '-A'], { cwd: root });
+    execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
+
+    const { manifest } = runManifestCli(lore, 'now');
+    const page = manifest.axes.find(a => a.id === 'component').pages[0];
+    assert.equal(page.id, 'lib/a.js');
+    assert.equal(page.layer, 1);                              // 来自 write 产物（frontmatter 没写）
+    assert.equal(page.tour_step, 3);
+    assert.equal(page.writer.backend, 'mcode');
+    assert.equal(page.gates.cold_reader, 'failed');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

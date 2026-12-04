@@ -88,13 +88,14 @@ test('opencodeBackend: opencode run + stderr 截断', async () => {
 
 test('detectAvailableBackends: binary 缺/provider 挂都跳过', async () => {
   const allOk = okExec();
-  // 探测序 = BACKEND_ORDER：dsh 优先（owner 2026-10-19 定：auto 档不再默认走 claude code）
-  assert.deepEqual(await detectAvailableBackends({ exec: allOk }), ['dsh', 'claude', 'codex', 'opencode']);
+  // 探测序 = BACKEND_ORDER：mcode 优先（2026-12-03 定：mcode + dsh 是默认写手）；
+  // claude / codex / opencode 代码保留，探测仍可见，但默认不进 failover 链。
+  assert.deepEqual(await detectAvailableBackends({ exec: allOk }), ['mcode', 'dsh', 'claude', 'codex', 'opencode']);
   const noCodexLogin = (cmd, args, opts, cb) => {
     if (cmd === 'codex' && args[0] === 'login') return cb(new Error('exit 1'), '', 'not logged in');
     cb(null, 'v1', '');
   };
-  assert.deepEqual(await detectAvailableBackends({ exec: noCodexLogin }), ['dsh', 'claude', 'opencode']);
+  assert.deepEqual(await detectAvailableBackends({ exec: noCodexLogin }), ['mcode', 'dsh', 'claude', 'opencode']);
   assert.deepEqual(await detectAvailableBackends({ exec: missingExec() }), []);
   let seenTimeout = 0;
   await detectAvailableBackends({ exec: (cmd, args, opts, cb) => { seenTimeout = opts.timeout; cb(null, 'v1', ''); } });
@@ -187,7 +188,10 @@ test('resolveBackendChain: 配置指定短路；auto 按探测序', async () => 
   assert.equal(chain.length, 1);
   assert.equal(chain[0].name, 'codex');
   const auto = await resolveBackendChain('auto', { exec: okExec() });
-  assert.deepEqual(auto.map(b => b.name), ['dsh', 'claude', 'codex', 'opencode']);   // dsh 优先
+  assert.deepEqual(auto.map(b => b.name), ['mcode', 'dsh']);   // failover 只在 enabled 内
+  const wider = await resolveBackendChain('auto', { exec: okExec(), enabled: ['dsh', 'claude'] });
+  assert.deepEqual(wider.map(b => b.name), ['dsh', 'claude']);
+  await assert.rejects(resolveBackendChain('auto', { exec: okExec(), enabled: ['vim'] }), /unknown backend/);
   assert.equal(backendFor('vim'), null);
 });
 
@@ -205,4 +209,122 @@ test('codexBackend: --output-last-message 文件存在时优先于 stdout，且�
     assert.equal(text, '---\ntitle: file\n---\nfrom-file');                          // 文件优先
     assert.ok(!existsSync(join(dir, '.lore', '.state', 'codex-last-message.md')));    // 读后已清理
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// mcode（默认写手，规格 §8.2）
+// ---------------------------------------------------------------------------
+import { mcodeBackend, DEFAULT_ENABLED, parseMcodeOutput } from '../lib/backend.js';
+import { SEGMENT_SCHEMA } from '../lib/write.js';
+
+const SEGMENTS = {
+  summary: '一句话', analogy: { metaphor: '像收银条', breaksAt: '不汇总' },
+  thirtySeconds: '解释', pitfalls: ['坑 @ lib/a.js'],
+};
+
+function fakeMcSpawn({ stdout = '', stderr = '', code = 0 } = {}) {
+  const seen = {};
+  const fn = (cmd, args, opts) => {
+    Object.assign(seen, { cmd, args, opts });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.stdin = { end: (payload) => {
+      seen.prompt = payload;
+      setImmediate(() => {
+        if (stderr) child.stderr.emit('data', stderr);
+        if (stdout) child.stdout.emit('data', stdout);
+        child.emit('close', code);
+      });
+    } };
+    return child;
+  };
+  fn.seen = seen;
+  return fn;
+}
+
+test('mcodeBackend: argv 含 --output-schema / --permission off / --file / --model / --effort / --timeout', async () => {
+  const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS), requestedModel: 'm-a', modelReplacement: 'm-b' }) });
+  const b = mcodeBackend({ spawnFn, model: 'model-x', effort: 'high', diagnosticsDir: '/diag', env: {} });
+  const res = await b.rewriteSegments({
+    page: { attachedFiles: ['lib/a.js', 'lib/b.js'] }, repoRoot: '/r', prompt: 'PROMPT',
+    schema: SEGMENT_SCHEMA, timeoutMs: 600_000,
+  });
+  const s = spawnFn.seen;
+  assert.equal(s.cmd, 'mcode');
+  assert.deepEqual(s.args.slice(0, 4), ['exec', '--input', '-', '--cwd']);
+  assert.equal(s.args[4], '/r');
+  const fileIdx = s.args.indexOf('--file');
+  assert.deepEqual(s.args.slice(fileIdx, fileIdx + 4), ['--file', 'lib/a.js', '--file', 'lib/b.js']);
+  const schemaIdx = s.args.indexOf('--output-schema');
+  assert.ok(schemaIdx > 0);
+  assert.deepEqual(JSON.parse(s.args[schemaIdx + 1]), SEGMENT_SCHEMA);   // 同一份 schema，不另写
+  assert.equal(s.args[s.args.indexOf('--model') + 1], 'model-x');
+  assert.equal(s.args[s.args.indexOf('--effort') + 1], 'high');
+  assert.equal(s.args[s.args.indexOf('--permission') + 1], 'off');
+  assert.equal(s.args[s.args.indexOf('--timeout') + 1], '600');
+  assert.equal(s.args[s.args.indexOf('--output-format') + 1], 'json');
+  assert.equal(s.args[s.args.indexOf('--diagnostics-dir') + 1], '/diag');
+  assert.equal(s.prompt, 'PROMPT');                                    // prompt 走 stdin
+  assert.equal(res.requestedModel, 'm-a');
+  assert.equal(res.actualModel, 'm-b');
+  assert.deepEqual(JSON.parse(res.text), SEGMENTS);
+});
+
+test('mcodeBackend: diagnostics 缺省落在 .lore/.state/（不污染仓库其它位置）', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lore-mc-diag-'));
+  try {
+    const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
+    const b = mcodeBackend({ spawnFn, env: {} });
+    await b.rewriteSegments({ page: {}, repoRoot: root, prompt: 'p', schema: SEGMENT_SCHEMA });
+    const diag = spawnFn.seen.args[spawnFn.seen.args.indexOf('--diagnostics-dir') + 1];
+    assert.ok(diag.replaceAll('\\', '/').startsWith(root.replaceAll('\\', '/') + '/.lore/.state/'), diag);
+    assert.equal(existsSync(diag), true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcodeBackend: 缺 CLI → unavailable（可 failover），普通失败 → unavailable=false', async () => {
+  const enoent = () => {
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.stdin = { end: () => {} };
+    setImmediate(() => { const e = new Error('spawn ENOENT'); e.code = 'ENOENT'; c.emit('error', e); });
+    return c;
+  };
+  await assert.rejects(
+    mcodeBackend({ spawnFn: enoent, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
+    e => e instanceof BackendError && e.unavailable === true && /mcode-cli-missing/.test(e.message),
+  );
+  const fail = fakeMcSpawn({ stderr: 'boom', code: 2 });
+  await assert.rejects(
+    mcodeBackend({ spawnFn: fail, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
+    e => e instanceof BackendError && e.unavailable === false && /mcode exit/.test(e.message),
+  );
+});
+
+test('parseMcodeOutput: non-JSON stdout passes through; model fields stay visible', () => {
+  assert.equal(parseMcodeOutput('not json').text, 'not json');
+  const out = parseMcodeOutput(JSON.stringify({ result: 'body', requestedModel: 'a', modelReplacement: 'b' }));
+  assert.equal(out.text, 'body');
+  assert.equal(out.requestedModel, 'a');
+  assert.equal(out.modelReplacement, 'b');
+  assert.equal(out.actualModel, 'b');
+});
+
+test('dshBackend: rewriteSegments 走同一 stdin 契约（文本兜底，无 schema 能力）', async () => {
+  const spawnFn = fakeDshSpawn({ stdout: 'junk\n=== summary\n一句话\n=== analogy\nmetaphor: 像收银条\nbreaksAt: 不汇总\n=== thirtySeconds\n解释\n=== pitfalls\n- 坑 @ lib/a.js\n' });
+  const b = dshBackend({ spawnFn, env: {} });
+  assert.equal(b.supportsSchema, false);
+  const res = await b.rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'BLOCK PROMPT' });
+  assert.ok(res.text.startsWith('=== summary'), res.text);
+  assert.equal(spawnFn.seen.prompt, 'BLOCK PROMPT');
+  assert.deepEqual(spawnFn.seen.args, ['headless', '-']);
+});
+
+test('DEFAULT_ENABLED: 默认只有 mcode / dsh；三个旧后端保留代码但不在默认链', async () => {
+  assert.deepEqual(DEFAULT_ENABLED, ['mcode', 'dsh']);
+  const b = backendFor('claude');
+  assert.equal(b.name, 'claude');                          // 显式 opt-in 仍可用
+  const chain = await resolveBackendChain('auto', {
+    exec: (cmd, args, opts, cb) => cb(null, 'v1', ''),
+  });
+  assert.deepEqual(chain.map(x => x.name), ['mcode', 'dsh']);
 });

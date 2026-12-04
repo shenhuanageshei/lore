@@ -152,3 +152,26 @@ test('defaultHomePage: renders sections when docs present', () => {
   assert.match(md, /## Decisions and timeline/);
   assert.match(md, /- \[\[changelog\]\]/);
 });
+
+// P2 阶段 4：finalize 的 HOME 接线（renderHomeFromMap → finalizeHomeText 状态哨兵替换）。
+test('finalize-style HOME: renderHomeFromMap + finalizeHomeText leaves no token and stays idempotent', () => {
+  const map = {
+    modules: [
+      { id: 'lib/cli.js', layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 1, entryScore: 6, upstream: [], downstream: ['lib/journal.js'] },
+    ],
+    edges: [{ from: 'lib/cli.js', to: 'lib/journal.js', kind: 'import', evidence: ['import @ lib/cli.js'] }],
+    entryPoints: [{ module: 'lib/cli.js', score: 6, reasons: [] }],
+    tour: [{ step: 1, module: 'lib/cli.js', why: '入口层 · 从这里顺着依赖读' }],
+    unresolved: [],
+  };
+  const base = renderHomeFromMap({ title: 'lore', map, axisPages: { component: [{ id: 'lib/cli.js' }] } });
+  const status = '## 状态\n\n- 代码版本 ' + String.fromCharCode(96) + 'abc1234' + String.fromCharCode(96);
+  const once = finalizeHomeText(base, status);
+  assert.doesNotMatch(once, /\{\{LORE_HOME_STATUS\}\}/);
+  assert.match(once, /## 路线/);
+  assert.match(once, /## 状态/);
+  assert.match(once, /abc1234/);
+  const twice = finalizeHomeText(once, status);
+  assert.equal(twice, once);
+  assert.equal((twice.match(/## 状态/g) ?? []).length, 1);
+});

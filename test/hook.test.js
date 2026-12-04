@@ -184,7 +184,7 @@ test('captureHead tags flow from config flows', () => {
 // --- maybeRefresh (Task 6): commit-time detached mechanical finalize ---
 import { maybeRefresh } from '../lib/hook.js';
 
-test('maybeRefresh: 有 manifest → spawn finalize（detached）', () => {
+test('maybeRefresh: 有 manifest → spawn sync refresh（map+finalize，零 AI）', () => {
   const root = mkdtempSync(join(tmpdir(), 'lore-mr-'));
   try {
     const lore = join(root, '.lore');
@@ -194,8 +194,11 @@ test('maybeRefresh: 有 manifest → spawn finalize（detached）', () => {
     const r = maybeRefresh({ loreDir: lore, spawnFn: (cmd, args) => { calls.push({ cmd, args }); return { unref() {} }; } });
     assert.equal(r.spawned, true);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].args[1], 'finalize');            // node sync.js finalize <lore>
-    assert.equal(calls[0].args[2], lore);
+    assert.deepEqual(calls[0].args.slice(1), ['refresh', lore]);   // node sync.js refresh <lore>
+    // post-commit 绝不触发 AI：不 spawn write，也不 spawn runner（refresh 内部只有 map + finalize）
+    assert.ok(!calls[0].args.includes('write'));
+    assert.ok(!calls[0].args.includes('runner'));
+    assert.ok(!calls[0].args.some(a => typeof a === 'string' && /auto|runner/i.test(a)));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

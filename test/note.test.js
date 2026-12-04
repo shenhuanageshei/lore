@@ -296,3 +296,36 @@ test('integration: note → sync folds the decision atom into the component page
     assert.doesNotMatch(page, /\{\{LORE_JOURNAL\}\}/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// 红线回归（规格 §2.1-6）：finalize 的哨兵物化不得只覆盖「本次重写的页」——
+// 没被重写的既有页（任意轴 / 任意目录层级）也要物化；空 journal 沿用既有 fold 行为（占位，不写空标题）。
+test('integration: finalize materializes existing pages with the sentinel at any wiki depth', () => {
+  const root = gitRepo();
+  try {
+    mkdirSync(join(root, 'lib'), { recursive: true });
+    writeFileSync(join(root, 'lib', 'a.js'), 'export const x = 1;');
+    init({ repoRoot: root, srcSiteDir: join(process.cwd(), 'site') });
+    const lore = join(root, '.lore');
+    // 既有页：一个嵌在 component/ 子目录下（层级不得写死），一个在未来轴目录下（非 component/）
+    const deepDir = join(lore, 'wiki', 'component', 'nested');
+    const otherAxisDir = join(lore, 'wiki', 'guide');
+    mkdirSync(deepDir, { recursive: true });
+    mkdirSync(otherAxisDir, { recursive: true });
+    writeFileSync(join(deepDir, 'lib.md'), tokenPage('Lib', 'core'));
+    writeFileSync(join(otherAxisDir, 'orphan.md'), tokenPage('Orphan', 'nothing'));
+
+    execFileSync('node', ['lib/note.js', root, '--title', 'use ZSET', '--why', 'range queries', '--component', 'lib'], { cwd: process.cwd() });
+    execFileSync('node', ['lib/sync.js', 'finalize', lore], { cwd: process.cwd() });
+
+    const deepPage = readFileSync(join(deepDir, 'lib.md'), 'utf8');
+    assert.match(deepPage, /use ZSET/);                       // 决策标题落到既有页
+    assert.match(deepPage, /range queries/);                  // why
+    assert.doesNotMatch(deepPage, /\{\{LORE_JOURNAL\}\}/);  // 哨兵不残留
+
+    // 无匹配原子的既有页：既有 fold 行为 = 占位正文，决策史段仍非空、不写空标题
+    const orphanPage = readFileSync(join(otherAxisDir, 'orphan.md'), 'utf8');
+    assert.doesNotMatch(orphanPage, /\{\{LORE_JOURNAL\}\}/);
+    assert.match(orphanPage, /暂无 journal 原子/);
+    assert.doesNotMatch(orphanPage, /LORE_JOURNAL:START -->\s*<!-- LORE_JOURNAL:END/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

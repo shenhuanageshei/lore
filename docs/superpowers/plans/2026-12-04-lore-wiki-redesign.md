@@ -136,6 +136,13 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 - **检查命令**：`node --test test/glossary.test.js test/lint.test.js test/coldreader.test.js test/doctor.test.js`
 - **变异对照**：故意塞一条未解释术语 → 闸门必红；删掉 `breaksAt` → 必红；把 `map.json` 的 `layer` 改一格 → 结构闸必红。
 
+### 6.4 P3 实施决定（2026-12-04）
+
+1. **doctor 写手不可用 = 报告级**（`writer.ok=false` + 醒目行 + `--json` 字段），不改退出码——doctor 的契约是「报告而非断言」；真正的兜底在 `sync write`（无可用写手时 fail-closed）。
+2. **通过线用 `lint.passed`**（warn 语义：无未处理 warning 且无 blocked）；`lint.clean` 保留旧 drift 语义供兼容，P4 消费端必须读 `passed`。
+3. **`configKeys` 生产者住 `lib/glossary.js`**（`extractConfigKeys`），`lib/terms.js` 保持纯函数——避免 `terms → config` 的反向依赖。
+4. **blocked 页无条件跳过**（含 `sync plan --all`）：blocked 的语义就是等人处理，自动重写会掩盖问题。
+
 ## 5. P4 消费端与清理
 
 ### 5.1 目标
@@ -172,7 +179,7 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 |---|---|---|---|
 | P1 | 已交付 · 已验收 | 地图 / 术语候选 / 首页渲染器（零 AI；finalize 接线在 P2）；`map.json` 入库 | 提交 `eb3619d` + 修复轮；修复后单测 85/85、全量 924 项 / 921 过（2 条红为既存 doctor 金丝雀）；地图 42 模块 / 90 边 / 15 步 / 0 unresolved |
 | P2 | 已交付 · 已验收 | 四段契约 / 八节组装 / mcode 后端 / sync 重写 / HOME 接线 + 决策史物化修复 | 提交 `d7dc072`；P2 验收 138/138；修复轮 54/54；全量 900 项 / 886 过（13 红 = 2 既有金丝雀 + 11 条旧轴用例，归属见 §6.3） |
-| P3 | 未开始 | — | — |
+| P3 | 已交付 · 已验收 | 五道确定性闸 + gates.json / glossary（含 configKeys 生产者）/ coldreader（warn-first）/ doctor 写手探活 | 提交 `1ba59a4`；P3 验收 131 项 / 129 过（2 条红为既有 doctor 金丝雀）；全量 933 项 / 921 过 |
 | P4 | 未开始 | — | — |
 
 ### 6.2 P1 代码评审修复轮（2026-12-04）
@@ -202,7 +209,7 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 | 红 | 条数 | 归属 | 原因 |
 |---|---|---|---|
 | `test/note.test.js` 决策史物化 | 1 | P2 修复轮（进行中） | finalize 不再物化既有页的 `{{LORE_JOURNAL}}`，踩红线 → 已派修 |
-| `test/lint.test.js` stale 集成 | 2 | P3 | finalize 不再写 `fingerprints.json`；新 stale 口径由 P3 lint 重写接管 |
+| ~~`test/lint.test.js` stale 集成~~ | ~~2~~ | **P3 已转绿** | 已按 `map.json` + frontmatter `code_sha` 口径改写（未 skip、未删） |
 | `test/mcp.test.js` `lore_ask` theme-deep | 1 | P4 | 旧 ask 依赖已删除的 theme-deep 轴结构 |
 | `test/runner.test.js` + `test/cost.test.js` 自动档 | 8 | P4 | `planSync` 改为 map 驱动，旧 runner 不消费新工单；自动档需适配或明确下线 |
 | doctor 自指金丝雀 | 2 | 既有 | 本仓库 post-commit hook 缺失 + 断流，非本次回归 |

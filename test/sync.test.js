@@ -158,6 +158,75 @@ test('planSync: reason cold-reader-failed from gates.json placeholder contract �
   assert.equal(plan.worklist.find(w => w.page === 'lib/a.js').reason, 'cold-reader-failed');
 });
 
+test('planSync: cold-reader-failed 把 confusing 喂回 instruction（进重写队列）', async () => {
+  const { root, lore } = setup();
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+    version: 1,
+    pages: {
+      'lib/a.js': {
+        cold_reader: 'failed', failures: 1, blocked: false,
+        confusing: ['看不懂 hook 为什么要等'], cold_reader_reasons: ['confusing 非空：看不懂 hook 为什么要等'],
+      },
+    },
+  }) + '\n');
+  const plan = planSync(lore);
+  const item = plan.worklist.find(w => w.page === 'lib/a.js');
+  assert.equal(item.reason, 'cold-reader-failed');
+  assert.match(item.instruction, /看不懂 hook 为什么要等/);
+  assert.deepEqual(item.cold_reader.confusing, ['看不懂 hook 为什么要等']);
+});
+
+test('planSync: blocked 页不再自动重写（即使源又变了），blocked / page-blocked 可见', async () => {
+  const { root, lore } = setup();
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  await seed(lore, root, 'lib/b.js', SEGMENTS_B);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+    version: 1,
+    pages: {
+      'lib/a.js': { cold_reader: 'failed', failures: 2, blocked: true, reason: '连续两次读不懂' },
+    },
+  }) + '\n');
+  writeFileSync(join(root, 'lib', 'a.js'), 'export const a = 2;\n');
+  run(root, 'commit', '-aqm', 'change a');
+  const plan = planSync(lore);
+  assert.equal(plan.worklist.some(w => w.page === 'lib/a.js'), false);
+  assert.deepEqual(plan.blocked.map(b => b.page), ['lib/a.js']);
+  assert.ok(plan.issues.some(i => i.kind === 'page-blocked' && i.page === 'lib/a.js'));
+});
+
+test('planSync: 已豁免（waived + 理由）的冷读者失败不排队', async () => {
+  const { root, lore } = setup();
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+    version: 1,
+    pages: {
+      'lib/a.js': {
+        cold_reader: 'failed', failures: 1, blocked: false,
+        warnings: {
+          'cold-reader:lib/a.js:cold-reader': {
+            gate: 'cold-reader', key: 'cold-reader', message: '误报',
+            status: 'waived', handled: true, reason: '人工确认是误报', at: '2026-12-04T00:00:00Z',
+          },
+        },
+      },
+    },
+  }) + '\n');
+  const plan = planSync(lore);
+  assert.equal(plan.worklist.some(w => w.page === 'lib/a.js'), false);
+  assert.deepEqual(plan.blocked, []);
+});
+
+test('planSync: 坏 gates.json 明确报告 gates-invalid（不静默当空表）', async () => {
+  const { lore } = setup();
+  writeFileSync(join(lore, '.state', 'gates.json'), '{not json');
+  const plan = planSync(lore);
+  assert.ok(plan.issues.some(i => i.kind === 'gates-invalid'));
+});
+
 test('planSync: reason map-changed (layer/tour/updown changed) → NOT AI (only re-render position)', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);

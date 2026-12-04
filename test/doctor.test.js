@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  DEFAULT_CAPTURE_WINDOW, DOCTOR_SCHEMA_VERSION, UNKNOWN, diagnose, evaluateGate, formatReport, gitWindow,
+  DEFAULT_CAPTURE_WINDOW, DOCTOR_SCHEMA_VERSION, UNKNOWN, checkWriter, diagnose, evaluateGate, formatReport, gitWindow,
   hookHealth, parseGateConfig, readJournalStats, resolveGateThresholds, windowCapture,
 } from '../lib/doctor.js';
 import { renderHookStub } from '../lib/migrate.js';
@@ -119,7 +119,10 @@ test('--json：顶层与子对象键集锁定，可被程序消费；--json 不�
     assert.equal(main(['doctor', '--json', '--root', dir], { cwd: ROOT, out: s => sink.push(s), err: s => sink.push(s) }), 0);
     const doc = JSON.parse(sink.join('\n'));
     // S8 新增顶层 gate（键集只增不改：既有键名/语义一律不动）
-    assert.deepEqual(Object.keys(doc), ['schemaVersion', 'generatedAt', 'repo', 'initialized', 'hook', 'capture', 'gate']);
+    assert.deepEqual(Object.keys(doc), ['schemaVersion', 'generatedAt', 'repo', 'initialized', 'hook', 'writer', 'capture', 'gate']);
+    // P3 新增写手可用性（键集只增不改）：探活读数不得静默缺失。
+    assert.deepEqual(Object.keys(doc.writer), ['enabled', 'available', 'ok', 'reason', 'probes']);
+    assert.equal(typeof doc.writer.ok, 'boolean');
     assert.deepEqual(Object.keys(doc.gate), ['ok', 'reason']);   // 闸门契约只有这两个键
     assert.deepEqual(doc.gate, { ok: true, reason: 'not-configured' });   // 未配阈值 → 不阻断
     assert.deepEqual(Object.keys(doc.repo), ['root', 'isGit', 'head', 'version', 'commits']);
@@ -214,6 +217,51 @@ test('hook 指向：absent / foreign / stale / ok / disabled / hookspath-set', (
     const hp = hookHealth(dir);
     assert.equal(hp.status, 'hookspath-set');
     assert.equal(hp.ok, UNKNOWN);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- P3：写手可用性（mcode / dsh 探活） ----------
+test('写手探活：mcode / dsh 都不可用 → ok:false，reason 点名每个后端（不静默）', () => {
+  const exec = () => { const e = new Error('spawn ENOENT'); e.code = 'ENOENT'; throw e; };
+  const w = checkWriter({ exec });
+  assert.equal(w.ok, false);
+  assert.deepEqual(w.available, []);
+  assert.deepEqual(w.enabled, ['mcode', 'dsh']);
+  assert.match(w.reason, /no writer backend available/);
+  assert.match(w.reason, /mcode: not found on PATH/);
+  assert.match(w.reason, /dsh: not found on PATH/);
+  assert.equal(w.probes.mcode.ok, false);
+  assert.equal(w.probes.dsh.ok, false);
+});
+
+test('写手探活：mcode 可用 / dsh 不可用 → available 只列可用，ok:true', () => {
+  const exec = (cmd) => {
+    if (cmd === 'mcode') return '';
+    const e = new Error('spawn ENOENT'); e.code = 'ENOENT'; throw e;
+  };
+  const w = checkWriter({ exec });
+  assert.equal(w.ok, true);
+  assert.deepEqual(w.available, ['mcode']);
+  assert.equal(w.probes.mcode.ok, true);
+  assert.equal(w.probes.dsh.ok, false);
+  assert.equal(w.reason, 'ok');
+});
+
+test('diagnose: writer 读数进报告；formatReport 不可用时醒目 FAIL（不静默换写手）', () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, '.lore'), { recursive: true });
+    const unavailable = {
+      enabled: ['mcode', 'dsh'], available: [], ok: false,
+      reason: 'no writer backend available (mcode, dsh) — mcode: not found on PATH; dsh: not found on PATH',
+      probes: { mcode: { ok: false, reason: 'not found on PATH' }, dsh: { ok: false, reason: 'not found on PATH' } },
+    };
+    const r = diagnose(dir, { now: NOW, probeWriter: () => unavailable });
+    assert.deepEqual(r.writer, unavailable);
+    assert.match(formatReport(r), /writer\s+⚠ FAIL — no writer backend available/);
+    // 有写手时同样可见（不出 FAIL 行）
+    const ok = { enabled: ['mcode', 'dsh'], available: ['mcode'], ok: true, reason: 'ok', probes: {} };
+    assert.match(formatReport(diagnose(dir, { now: NOW, probeWriter: () => ok })), /writer\s+ok（mcode）/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

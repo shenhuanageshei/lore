@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { lintOrphans, lintMissing, lintStale, lintUnfolded, lintTrailerOnly, lint, lintMissingDiagram, lintMissingMechanism, lintDeepConfig, lintThemeDeepConfig, lintThemeDeepPages, componentScopes } from '../lib/lint.js';
-import { init } from '../lib/init.js';
 
 function tmpDir() { return mkdtempSync(join(tmpdir(), 'lore-lint-')); }
 
@@ -101,7 +100,16 @@ test('lint: clean repo → clean:true', () => {
     writeFileSync(join(lore, 'config.yml'), '    code_roots: [lib]\n');
     page(lore, 'lib', cur);   // current sha, matches root → no drift
     const r = lint({ loreDir: lore });
-    assert.deepEqual(r, { stale: [], orphans: [], missing: [], unfolded: [], trailerOnly: [], mermaid: [], missingDiagram: [], missingMechanism: [], deepConfig: [], themeDeep: [], themeDeepWarnings: [], clean: true });
+    // P3 起返回值多了 gates / warnings / summary / passed；legacy 字段口径不变。
+    const legacy = {
+      stale: r.stale, orphans: r.orphans, missing: r.missing, unfolded: r.unfolded,
+      trailerOnly: r.trailerOnly, mermaid: r.mermaid, missingDiagram: r.missingDiagram,
+      missingMechanism: r.missingMechanism, deepConfig: r.deepConfig,
+      themeDeep: r.themeDeep, themeDeepWarnings: r.themeDeepWarnings, clean: r.clean,
+    };
+    assert.deepEqual(legacy, { stale: [], orphans: [], missing: [], unfolded: [], trailerOnly: [], mermaid: [], missingDiagram: [], missingMechanism: [], deepConfig: [], themeDeep: [], themeDeepWarnings: [], clean: true });
+    assert.equal(typeof r.passed, 'boolean');
+    assert.equal(typeof r.summary.unhandled, 'number');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -132,59 +140,77 @@ test('CLI: clean repo prints clean and exits 0', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('integration: sync then a new commit makes the page stale → lint reports it', () => {
+// ---- P3 新 stale 口径：map.json 的 sources + 页 frontmatter 的 code_sha ----
+function writeMapAt(lore, modules) {
+  return writeFileSync(join(lore, 'map.json'), JSON.stringify({
+    version: 1,
+    generated: { at: '2026-12-05T00:00:00Z', sha: null, extractor: 'builtin-1', cache: { hit: 0, miss: 0, corrupt: false } },
+    modules: modules.map(m => ({
+      id: m.id, sources: m.sources, extracted: true, language: 'js',
+      layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+      upstream: [], downstream: [], entryScore: 0, reasons: [],
+    })),
+    edges: [], entryPoints: [], tour: [], unresolved: [],
+  }, null, 2) + '\n');
+}
+
+function writeNewPage(lore, moduleId, codeSha) {
+  const slug = moduleId.replaceAll('/', '__');
+  const dir = join(lore, 'wiki', 'component');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, slug + '.md'), [
+    '---', 'title: ' + moduleId, 'summary: 一句话', 'module: ' + moduleId,
+    'layer: 0', 'layer_name: 入口层', 'tour_step:', 'code_sha: ' + codeSha,
+    'last_updated: 2026-12-05', '---', '# ' + moduleId, '',
+  ].join('\n'));
+}
+
+test('integration (新口径): map.json + 页 frontmatter code_sha —— 模块源的新提交让页 stale', () => {
   const root = gitRepo();
   try {
     mkdirSync(join(root, 'lib'), { recursive: true });
     writeFileSync(join(root, 'lib', 'a.js'), 'export const x = 1;');
-    init({ repoRoot: root, srcSiteDir: join(process.cwd(), 'site') });
-    // 本测试只验证 finalize→commit→lint 的 stale 检测，不涉及 hook。移除 init 装的 post-commit
-    // hook —— 否则下面的 commit 会触发 hook 的 detached finalize（manifest 已存在），其后台进程
-    // 在 Windows 上持有临时目录句柄，与 finally 的 rmSync 竞态报 EPERM。
-    rmSync(join(root, '.git', 'hooks', 'post-commit'), { force: true });
-    const lore = join(root, '.lore');
-    const compDir = join(lore, 'wiki', 'component');
-    mkdirSync(compDir, { recursive: true });
-    writeFileSync(join(compDir, 'lib.md'), `---\ntitle: Lib\nsummary: c\n---\n# component: Lib\n\n## Current architecture\n\nx\n\n## Decision history\n\n{{LORE_JOURNAL}}\n\n## Cross-links\n\n- [[x]]\n`);
-    execFileSync('node', ['lib/sync.js', 'finalize', lore], { cwd: process.cwd() });   // stamps page code_sha = current HEAD
-    assert.equal(lint({ loreDir: lore }).stale.length, 0);   // page sha == HEAD → not stale
-    // a new commit moves HEAD forward → page is now behind
-    writeFileSync(join(root, 'lib', 'b.js'), 'export const y = 2;');
     execFileSync('git', ['add', '.'], { cwd: root });
-    execFileSync('git', ['commit', '-qm', 'add b'], { cwd: root });
+    execFileSync('git', ['commit', '-qm', 'baseline'], { cwd: root });
+    const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
+    const lore = join(root, '.lore');
+    mkdirSync(lore, { recursive: true });
+    writeMapAt(lore, [{ id: 'lib/a.js', sources: ['lib/a.js'] }]);
+    writeNewPage(lore, 'lib/a.js', sha);
+    assert.deepEqual(lint({ loreDir: lore }).stale, []);   // 页 sha == 最新提交 → 不 stale
+    writeFileSync(join(root, 'lib', 'a.js'), 'export const x = 2;');
+    execFileSync('git', ['add', '.'], { cwd: root });
+    execFileSync('git', ['commit', '-qm', 'change a'], { cwd: root });
     const r = lint({ loreDir: lore });
-    assert.deepEqual(r.stale.map(s => s.page), ['lib']);
+    assert.deepEqual(r.stale.map(s => s.page), ['lib/a.js']);
     assert.ok(r.stale[0].behind >= 1);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('integration: 只动 lib/ 的提交 → 只有 lib 页 stale（site 页不再被全仓口径误报）', () => {
+test('integration (新口径): 只动 lib/a.js 的提交 → 只有该模块页 stale（site 页不误报）', () => {
   const root = gitRepo();
   try {
     mkdirSync(join(root, 'lib'), { recursive: true });
     mkdirSync(join(root, 'site'), { recursive: true });
     writeFileSync(join(root, 'lib', 'a.js'), 'export const x = 1;');
     writeFileSync(join(root, 'site', 'index.html'), '<html></html>');
-    init({ repoRoot: root, srcSiteDir: join(process.cwd(), 'site') });
-    rmSync(join(root, '.git', 'hooks', 'post-commit'), { force: true });   // 同下：避免 detached finalize 与 rmSync 竞态
-    const lore = join(root, '.lore');
-    writeFileSync(join(lore, 'config.yml'), '    code_roots: [lib, site]\n');   // 确定性：不依赖 init 自动发现
-    const compDir = join(lore, 'wiki', 'component');
-    mkdirSync(compDir, { recursive: true });
-    const body = id => `---\ntitle: ${id}\nsummary: c\n---\n# component: ${id}\n\n## Current architecture\n\nx\n\n## Decision history\n\n{{LORE_JOURNAL}}\n`;
-    writeFileSync(join(compDir, 'lib.md'), body('Lib'));
-    writeFileSync(join(compDir, 'site.md'), body('Site'));
-    // 先把基线（lib/a.js + site/index.html + .lore）提交掉，再盖章——否则下一个提交会把这两个
-    // 未跟踪源文件一起带进去，site 页也会「合法地」变 stale，测不出误报。
     execFileSync('git', ['add', '.'], { cwd: root });
     execFileSync('git', ['commit', '-qm', 'baseline'], { cwd: root });
-    execFileSync('node', ['lib/sync.js', 'finalize', lore], { cwd: process.cwd() });
+    const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
+    const lore = join(root, '.lore');
+    mkdirSync(lore, { recursive: true });
+    writeMapAt(lore, [
+      { id: 'lib/a.js', sources: ['lib/a.js'] },
+      { id: 'site/index.html', sources: ['site/index.html'] },
+    ]);
+    writeNewPage(lore, 'lib/a.js', sha);
+    writeNewPage(lore, 'site/index.html', sha);
     assert.equal(lint({ loreDir: lore }).stale.length, 0);
-    writeFileSync(join(root, 'lib', 'b.js'), 'export const y = 2;');   // 只动 lib/
+    writeFileSync(join(root, 'lib', 'a.js'), 'export const x = 2;');   // 只动 lib/a.js
     execFileSync('git', ['add', '.'], { cwd: root });
     execFileSync('git', ['commit', '-qm', 'lib change'], { cwd: root });
     const r = lint({ loreDir: lore });
-    assert.deepEqual(r.stale.map(s => s.page), ['lib']);   // site 页源未动 → 不报
+    assert.deepEqual(r.stale.map(s => s.page), ['lib/a.js']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -627,6 +653,258 @@ test('lint: separator-only warning keeps clean true but surfaces themeDeepWarnin
     assert.equal(r.themeDeep.length, 0);
     assert.equal(r.themeDeepWarnings.length, 1);
     assert.equal(r.themeDeepWarnings[0].kind, 'theme-id-reserved-separator');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---- P3 五道闸 + pitfalls + gates.json 处置（规格 §9） ----
+const BT = String.fromCharCode(96);
+
+function gateLore() {
+  const root = tmpDir();
+  const lore = join(root, '.lore');
+  mkdirSync(lore, { recursive: true });
+  const map = {
+    version: 1,
+    generated: { at: '2026-12-05T00:00:00Z', sha: null, extractor: 'builtin-1', cache: { hit: 0, miss: 0, corrupt: false } },
+    modules: [{
+      id: 'lib/a.js', sources: ['lib/a.js'], extracted: true, language: 'js',
+      layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+      upstream: [], downstream: [], entryScore: 0, reasons: [],
+    }],
+    edges: [], entryPoints: [], tour: [], unresolved: [],
+  };
+  writeFileSync(join(lore, 'map.json'), JSON.stringify(map, null, 2) + '\n');
+  return { root, lore, map };
+}
+
+function fullPageText({
+  summary = '一句话', thirtySeconds = '三十秒能看懂。', breaksAt = '前台不会替你干活',
+  pitfalls = ['坑 @ lib/a.js'], moduleId = 'lib/a.js', layer = 0, layerName = '入口层', tourStep = 0, extra03 = '',
+} = {}) {
+  const lines = [
+    '---', 'title: ' + moduleId, 'summary: ' + summary, 'module: ' + moduleId,
+    'layer: ' + layer, 'layer_name: ' + layerName, 'tour_step: ' + tourStep,
+    'code_sha: abc1234', 'last_updated: 2026-12-05', '---', '# ' + moduleId, '',
+    '## 01 一句话', '', summary, '',
+    '## 02 可以把它想成', '', '**像公司前台**', '', '这个比方在哪里不成立：' + breaksAt, '',
+    '## 03 30 秒看懂', '', thirtySeconds + extra03, '',
+    '## 04 它在全局里的位置', '',
+    '| 关系 | 模块 | 说明 |', '| --- | --- | --- |',
+    '| 它用谁 | 无 | downstream |', '| 谁用它 | 无 | upstream |', '| 同一层 | 无 | layer |', '',
+    '## 05 入口与约定', '',
+    '- 源文件：`lib/a.js`', '- 解析：已抽取（js）', '- 未解析的引用：无', '',
+    '## 06 坑与边界', '', ...pitfalls.map(p => '- ' + p), '',
+    '## 07 决策史', '', '<!-- LORE_JOURNAL:START -->', '暂无', '<!-- LORE_JOURNAL:END -->',
+  ];
+  return lines.join('\n') + '\n';
+}
+
+function writeGatePage(lore, text, moduleId = 'lib/a.js') {
+  const dir = join(lore, 'wiki', 'component');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, moduleId.replaceAll('/', '__') + '.md'), text);
+}
+
+const warningsOf = (r, gate) => r.warnings.filter(w => w.gate === gate);
+
+test('长度闸：41 字 / 301 字必红；40 / 300 放行；warn 语义下通过 = 无未处理 + 无 blocked', () => {
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, fullPageText({ summary: '字'.repeat(40) }));
+    let r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'length'), []);
+    assert.equal(r.passed, true, JSON.stringify(r.warnings));
+    assert.equal(r.summary.unhandled, 0);
+
+    writeGatePage(lore, fullPageText({ summary: '字'.repeat(41) }));
+    r = lint({ loreDir: lore });
+    assert.equal(warningsOf(r, 'length').length, 1);
+    assert.equal(warningsOf(r, 'length')[0].key, 'summary');
+    assert.equal(r.passed, false);
+
+    writeGatePage(lore, fullPageText({ summary: '字'.repeat(40), thirtySeconds: '字'.repeat(301) }));
+    r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'length').some(w => w.key === 'thirtySeconds'));
+
+    writeGatePage(lore, fullPageText({ summary: '字'.repeat(40), thirtySeconds: '字'.repeat(300) }));
+    r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'length'), []);
+    assert.equal(r.passed, true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('类比闸：删掉 breaksAt 必红；写回即放行；仓库级比喻冲突也红', () => {
+  const { root, lore } = gateLore();
+  try {
+    const noBreaks = fullPageText().replace(/^这个比方在哪里不成立.*$/m, '');
+    writeGatePage(lore, noBreaks);
+    let r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'analogy').some(w => w.key === 'breaksAt'));
+    assert.equal(r.passed, false);
+
+    writeGatePage(lore, fullPageText());
+    r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'analogy'), []);
+
+    writeFileSync(join(lore, 'glossary.json'), JSON.stringify({
+      version: 1, metaphor: 'journal = 账本', terms: [],
+    }) + '\n');
+    writeGatePage(lore, fullPageText().replace('**像公司前台**', '**journal 像快递柜**'));
+    r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'analogy').some(w => w.key === 'repo-conflict:journal'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('结构闸：map.json 的 layer 改一格 → 必红；机械戳缺失 / 抽取值不符也红', () => {
+  const { root, lore, map } = gateLore();
+  try {
+    writeGatePage(lore, fullPageText());
+    let r = lint({ loreDir: lore });
+    assert.equal(warningsOf(r, 'structure').length, 0, JSON.stringify(r.warnings));
+    assert.equal(r.passed, true);
+
+    const changed = JSON.parse(JSON.stringify(map));
+    changed.modules[0].layer = 1;
+    changed.modules[0].layerName = '编排层';
+    writeFileSync(join(lore, 'map.json'), JSON.stringify(changed, null, 2) + '\n');
+    r = lint({ loreDir: lore });
+    const keys = warningsOf(r, 'structure').map(w => w.key);
+    assert.ok(keys.includes('layer'), JSON.stringify(keys));
+    assert.ok(keys.includes('layer-name'));
+    assert.equal(r.passed, false);
+
+    // 机械戳缺失
+    writeFileSync(join(lore, 'map.json'), JSON.stringify(map, null, 2) + '\n');
+    writeGatePage(lore, fullPageText().replace(/^last_updated: .*$/m, ''));
+    r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'structure').some(w => w.key === 'stamps'));
+
+    // 入口表与抽取结果不符
+    writeGatePage(lore, fullPageText().replace('- 解析：已抽取（js）', '- 解析：未抽取（只保证文件级依赖）'));
+    r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'structure').some(w => w.key === 'extracted'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('术语闸：塞一条未解释术语必红；就地解释 / 术语表白名单放行', () => {
+  const { root, lore } = gateLore();
+  try {
+    // 候选来自跨页重复：runAuto 在 a 页概览、b 页的非概览段
+    const pageB = [
+      '---', 'title: b', 'summary: 一句话', 'module: lib/b.js',
+      'layer: 0', 'layer_name: 入口层', 'tour_step:', 'code_sha: abc1234', 'last_updated: 2026-12-05', '---',
+      '# lib/b.js', '', '## 04 它在全局里的位置', '', 'runAuto 只在这里出现。',
+    ].join('\n') + '\n';
+    writeGatePage(lore, pageB, 'lib/b.js');
+
+    writeGatePage(lore, fullPageText({ extra03: 'runAuto 每轮重写。' }));
+    let r = lint({ loreDir: lore });
+    const terms = warningsOf(r, 'terminology');
+    assert.ok(terms.some(w => w.key === 'term:runAuto'), JSON.stringify(terms));
+    assert.equal(r.passed, false);
+
+    // 就地解释（括号）→ 放行
+    writeGatePage(lore, fullPageText({ extra03: 'runAuto（每轮重写所有页）。' }));
+    r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'terminology'), []);
+
+    // 术语表登记 → 白名单放行（即使没解释）
+    writeGatePage(lore, fullPageText({ extra03: 'runAuto 每轮重写。' }));
+    writeFileSync(join(lore, 'glossary.json'), JSON.stringify({
+      version: 1,
+      terms: [{ term: 'runAuto', plain: '每轮自动重写过期页', appearsIn: ['lib/a.js', 'lib/b.js'], source: 'symbol', sourceHash: 'h1', metaphor: null }],
+    }, null, 2) + '\n');
+    r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'terminology'), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('pitfalls 二次校验：每条必须以「符号 @ 文件」结尾', () => {
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, fullPageText());
+    let r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'pitfalls'), []);
+
+    writeGatePage(lore, fullPageText({ pitfalls: ['只有坑，没有锚点'] }));
+    r = lint({ loreDir: lore });
+    assert.equal(warningsOf(r, 'pitfalls').length, 1);
+    assert.match(warningsOf(r, 'pitfalls')[0].message, /符号 @ 文件/);
+    assert.equal(r.passed, false);
+
+    writeGatePage(lore, fullPageText({ pitfalls: ['符号 @ lib/a.js'] }));
+    r = lint({ loreDir: lore });
+    assert.deepEqual(warningsOf(r, 'pitfalls'), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('决策史闸：哨兵未折叠 / trailer-only 落页 → 红', () => {
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, fullPageText() + '\n{{LORE_JOURNAL}}\n');
+    let r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'decision-history').some(w => w.key === 'unfolded'));
+
+    writeGatePage(lore, fullPageText().replace('三十秒能看懂。', '三十秒能看懂。\n\nCo-Authored-By: X <x@y>'));
+    r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'decision-history').some(w => w.key.startsWith('trailer-only:')));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('gates.json 处置记录影响通过：无记录 = 未处理；waived + 理由 = 通过；fixed 仍出现 = 未处理', () => {
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, fullPageText({ summary: '字'.repeat(41) }));
+    let r = lint({ loreDir: lore });
+    assert.equal(r.summary.unhandled, 1);
+    assert.equal(r.passed, false);
+    const id = warningsOf(r, 'length')[0].id;
+
+    const gatePath = join(lore, '.state', 'gates.json');
+    const gates = JSON.parse(readFileSync(gatePath, 'utf8'));
+    assert.equal(gates.pages['lib/a.js'].warnings[id].status, 'unhandled');   // 没有处置记录 = 未处理
+    gates.pages['lib/a.js'].warnings[id].status = 'waived';
+    gates.pages['lib/a.js'].warnings[id].reason = '文案故意超长，评审豁免';
+    writeFileSync(gatePath, JSON.stringify(gates, null, 2) + '\n');
+
+    r = lint({ loreDir: lore });
+    assert.equal(warningsOf(r, 'length')[0].status, 'waived');
+    assert.equal(warningsOf(r, 'length')[0].handled, true);
+    assert.equal(r.summary.unhandled, 0);
+    assert.equal(r.passed, true);
+
+    // fixed 但 warning 仍出现 → 未处理（不能靠一句「已修」抹掉欠账）
+    const g2 = JSON.parse(readFileSync(gatePath, 'utf8'));
+    g2.pages['lib/a.js'].warnings[id].status = 'fixed';
+    writeFileSync(gatePath, JSON.stringify(g2, null, 2) + '\n');
+    r = lint({ loreDir: lore });
+    assert.equal(warningsOf(r, 'length')[0].status, 'fixed');
+    assert.equal(warningsOf(r, 'length')[0].handled, false);
+    assert.equal(r.passed, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('变异对照汇总：未解释术语 / 删 breaksAt / map.layer 改一格 → 三处都必红', () => {
+  // 三个变异分别由上面三条用例断言（术语/类比/结构），此处再给出一个失败即报的聚合断言，
+  // 让“变异对照”在测试输出里可见。
+  const { root, lore } = gateLore();
+  try {
+    writeGatePage(lore, fullPageText({ extra03: 'runAuto 每轮重写。' }));
+    const pageB = ['---', 'title: b', 'summary: 一句话', 'module: lib/b.js', 'layer: 0', 'layer_name: 入口层', 'tour_step:', 'code_sha: abc1234', 'last_updated: 2026-12-05', '---', '# b', '', '## 04 它在全局里的位置', '', 'runAuto 出现。'].join('\n') + '\n';
+    writeGatePage(lore, pageB, 'lib/b.js');
+    const r = lint({ loreDir: lore });
+    assert.ok(warningsOf(r, 'terminology').some(w => w.key === 'term:runAuto'));
+
+    writeGatePage(lore, fullPageText().replace(/^这个比方在哪里不成立.*$/m, ''));
+    const r2 = lint({ loreDir: lore });
+    assert.ok(warningsOf(r2, 'analogy').some(w => w.key === 'breaksAt'));
+
+    writeGatePage(lore, fullPageText());
+    const changed = JSON.parse(readFileSync(join(lore, 'map.json'), 'utf8'));
+    changed.modules[0].layer = 1;
+    writeFileSync(join(lore, 'map.json'), JSON.stringify(changed, null, 2) + '\n');
+    const r3 = lint({ loreDir: lore });
+    assert.ok(warningsOf(r3, 'structure').some(w => w.key === 'layer'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

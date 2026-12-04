@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectTermCandidates } from '../lib/terms.js';
+import { extractConfigKeys } from '../lib/glossary.js';
 
 const pages = pairs => pairs.map(([id, text]) => ({ id, text }));
 const byTerm = list => new Map(list.map(c => [c.term, c]));
@@ -115,4 +116,24 @@ test('只产候选：输出只有 term / appearsIn / source 三个字段；空�
     pages: pages([['component/a', '`sharedTerm`'], ['component/b', '`sharedTerm`']]),
   });
   assert.deepEqual(Object.keys(r[0]).sort(), ['appearsIn', 'source', 'term']);
+});
+
+// P3：configKeys 的真实生产者 —— .lore/config.yml 抽键后传给 collectTermCandidates。
+// （生产者住在 lib/glossary.js：术语表是唯一需要它的消费者；terms.js 保持纯函数无 I/O。）
+
+test('configKeys 生产者：extractConfigKeys(config.yml) → 跨页出现时以 source=config 入选', () => {
+  const config = ['axes:', '  component:', '    code_roots: [lib]', 'doctor:', '  capture_rate_min: 5'].join('\n');
+  const keys = extractConfigKeys(config);
+  assert.ok(keys.includes('capture_rate_min'));
+  const r = collectTermCandidates({
+    configKeys: keys,
+    pages: pages([
+      ['component/doctor', '阈值 capture_rate_min 控制捕获率。'],
+      ['component/config', 'capture_rate_min 默认 5。'],
+    ]),
+  });
+  const hit = r.find(c => c.term === 'capture_rate_min');
+  assert.ok(hit, JSON.stringify(r));
+  assert.equal(hit.source, 'config');
+  assert.deepEqual(hit.appearsIn, ['component/config', 'component/doctor']);
 });

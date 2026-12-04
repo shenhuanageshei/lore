@@ -234,6 +234,26 @@ test('buildPrompt: blocks format for dsh (text fallback)', () => {
   assert.match(prompt, /metaphor:/);
 });
 
+// ---------- Stage 1（2026-12-05）：术语闸 → 写手闭环 ----------
+test('buildPrompt: mustExplain 注入「必须解释的词」段（第一次出现就地解释）', () => {
+  const prompt = buildPrompt({
+    page: { module: 'lib/a.js' }, map: promptMap(),
+    mustExplain: ['atom', ' LLM ', 'atom', ''],
+  }, { format: 'json' });
+  assert.match(prompt, /^## 必须解释的词$/m);
+  assert.match(prompt, /以下词第一次出现时必须就地用一句人话解释，或改用术语表里已有的说法/);
+  assert.equal((prompt.match(/^- atom$/gm) ?? []).length, 1);   // 去重
+  assert.match(prompt, /^- LLM$/m);
+  assert.doesNotMatch(prompt, /^- $/m);                          // 空词不落成空条目
+});
+
+test('buildPrompt: mustExplain 为空 / 未给时没有该段（不留空标题）', () => {
+  const base = { page: { module: 'lib/a.js' }, map: promptMap() };
+  for (const args of [base, { ...base, mustExplain: [] }, { ...base, mustExplain: ['  '] }]) {
+    assert.doesNotMatch(buildPrompt(args, { format: 'json' }), /必须解释的词/);
+  }
+});
+
 test('snapshotRepo + assertNoBoundaryChange: unchanged repo passes, tracked file change is caught', () => {
   const { root } = setup();
   try {

@@ -85,9 +85,9 @@ function fake(segments, extra = {}) {
     name: 'fake',
     supportsSchema: true,
     calls: 0,
-    async rewriteSegments() {
+    async rewriteSegments(args) {
       this.calls++;
-      if (typeof extra.onCall === 'function') await extra.onCall();
+      if (typeof extra.onCall === 'function') await extra.onCall(args);
       return { text: JSON.stringify(segments), ...(extra.result ?? {}) };
     },
   };
@@ -305,6 +305,51 @@ test('writeSync: writes only AI pages, artifacts land in .state/write, page body
   assert.ok(listWriteArtifacts(lore)['lib/a.js']);
   assert.ok(listWriteArtifacts(lore)['lib/b.js']);
   assert.equal(existsSync(join(lore, 'wiki')), false);            // 页面仍由 finalize 组装
+});
+
+// ---------- Stage 1（2026-12-05）：术语闸 → 写手闭环 ----------
+test('writeSync: gates.json 里该页未处理的 terminology 告警 → 词名进 mustExplain / prompt', async () => {
+  const { lore } = setup();
+  writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+    version: 1,
+    pages: {
+      'lib/a.js': {
+        warnings: {
+          'terminology:lib/a.js:term:atom': { gate: 'terminology', key: 'term:atom', message: '未解释术语 "atom"', status: 'unhandled', handled: false, reason: null },
+          'terminology:lib/a.js:term:confirm': { gate: 'terminology', key: 'term:confirm', message: '未解释术语 "confirm"', status: 'fixed', handled: false, reason: null },
+          'terminology:lib/a.js:term:LLM': { gate: 'terminology', key: 'term:LLM', message: '已豁免的术语', status: 'waived', handled: true, reason: '决策史里解释过' },
+          'length:lib/a.js:length': { gate: 'length', key: 'length', message: '长度闸', status: 'unhandled', handled: false, reason: null },
+        },
+      },
+    },
+  }) + '\n');
+  const prompts = [];
+  const backend = fake(SEGMENTS_A, {
+    onCall: ({ page, prompt }) => { prompts.push({ page: page.id, prompt }); },
+  });
+  const r = await writeSync(lore, { backends: [backend] });
+  assert.equal(r.written, 2);
+  const a = prompts.find(p => p.page === 'lib/a.js');
+  assert.match(a.prompt, /^## 必须解释的词$/m);
+  assert.match(a.prompt, /^- atom$/m);
+  assert.match(a.prompt, /^- confirm$/m);           // 标了 fixed 但告警仍在 gates 里 = 未处理
+  assert.doesNotMatch(a.prompt, /^- LLM$/m);        // waived + 理由 = 已处理，不再要求
+  assert.doesNotMatch(a.prompt, /^- length$/m);     // 非术语闸告警不进清单
+  const b = prompts.find(p => p.page === 'lib/b.js');
+  assert.doesNotMatch(b.prompt, /必须解释的词/);    // 无告警的页不留空标题
+});
+
+test('writeSync: gates.json 缺失 / 坏 JSON 不报错，mustExplain 为空', async () => {
+  for (const contents of [null, '{not json']) {
+    const { lore } = setup();
+    if (contents !== null) writeFileSync(join(lore, '.state', 'gates.json'), contents);
+    const prompts = [];
+    const backend = fake(SEGMENTS_A, { onCall: ({ prompt }) => { prompts.push(prompt); } });
+    const r = await writeSync(lore, { backends: [backend] });
+    assert.equal(r.failed, 0);
+    assert.ok(prompts.length > 0);
+    assert.ok(prompts.every(p => !/必须解释的词/.test(p)));
+  }
 });
 
 test('writeSync: model replacement is surfaced in the result and on stderr (human names)', async () => {

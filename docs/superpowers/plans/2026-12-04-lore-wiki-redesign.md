@@ -173,6 +173,21 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 - **MCP 冒烟**：`node lib/mcp.js` 起 stdio，依次调 `lore_tour` / `lore_map` / `lore_glossary` / `lore_page` / `lore_ask`，断言都返回非空。
 - **验收目标**：规格 §2.1 七条全部通过。
 
+### 6.6 真实跑页（dogfood）发现与修复（2026-12-05）
+
+v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了、真实链路才现形」的一类：
+
+| # | 现象 | 根因 | 处置 |
+|---|---|---|---|
+| 1 | `sync write` 直接 `spawn EINVAL` | mcode 是 `.cmd` 垫片，后端 `shell:false` 直 spawn（Windows 不允许） | `.cmd/.bat` 走 shell + 对含空格路径补引号；schema 改传临时文件；EINVAL 归为「不可用」以 failover |
+| 2 | mcode 5.5 秒报「run timed out」 | `--timeout` 传裸数字 240，而 mcode 要 `30s`/`2m` 这种 duration | 传 `240s`；同时修 `--diagnostics-dir` 必须为空目录 |
+| 3 | 首页顶部红条「页面目录加载失败 404」 | 一页没生成时缺 `wiki/.manifest.json`，壳当成致命错误 | 404 → 空骨架 + 柔和提示「还没有页面」；真异常才报错 |
+| 4 | 首页大标题竖着堆成一列 | hero 渲染在 980px 正文栏内，右列 600px 插画把标题列挤到 ~200px | hero 移到三栏网格之外（`#hero-band`），标题列 `min-width:0` |
+| 5 | 「谁写的」显示 `mcode · [object Object]`，并误报「模型被替换」 | writer 的模型对象被拼进字符串；`replaced` 比较把 `structuredOutputMode` 当差异 | `replaced` 只比 provider/model/variant；产物里只落人话标签 |
+| 6 | fresh clone 里 `/site/` 404（`/wiki/` 与 `/api/map` 正常） | 单仓服务静态根指向 `.lore/site/`（迁移副本，不进 git） | 服务启动时从仓库根 `site/` 对齐，失败不挡服务 |
+
+同类教训（值得记住）：**「文件存在」不等于「路径对」**——mcode 的 `.cmd`、manifest 的 404、`.lore/site` 的副本，三处都是本地能跑、干净环境必挂。验收里「fresh clone」那条不是形式主义。
+
 ### 6.5 P4a 实施决定（2026-12-05）
 
 1. **首页「决策史」锚点**用 manifest 的 atoms 计数（真实读数）链接到各页 07 节，**不新增 journal 聚合端点**；若要全仓决策流，另开决策。

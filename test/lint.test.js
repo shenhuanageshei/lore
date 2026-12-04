@@ -756,6 +756,30 @@ test('术语闸：Foo 与 foo 大小写归一 → 只报一条', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('术语闸：本页自身模块名进隐含白名单（仅本页；同词在别的页仍报）', () => {
+  const { root, lore } = gateLore();
+  try {
+    // confirm 页的标题就是模块名 lib/confirm.js，概览段写 "Confirm"（大小写变体）且无解释 → 不报
+    // b 页出现同一个词且无解释 → 仍报（本页白名单不扩散到别的页）
+    writeGatePage(lore, fullPageText({ moduleId: 'lib/confirm.js', extra03: 'Confirm 负责交互确认，`confirm` 每次都要回应。`atom` 记录动作。' }), 'lib/confirm.js');
+    writeGatePage(lore, fullPageText({ moduleId: 'lib/b.js', extra03: '`confirm` 在 b 页出现。`atom` 也出现。' }), 'lib/b.js');
+
+    let r = lint({ loreDir: lore });
+    let terms = warningsOf(r, 'terminology');
+    const byKey = key => terms.filter(w => w.key.toLowerCase() === key);
+    assert.deepEqual(byKey('term:confirm').map(w => w.page), ['lib/b.js'], JSON.stringify(terms));
+    // atom 不是这两页任何一页的模块名 → 两页无解释都照报（不因引入隐含白名单而放宽）
+    assert.deepEqual(byKey('term:atom').map(w => w.page).sort(), ['lib/b.js', 'lib/confirm.js'], JSON.stringify(terms));
+
+    // 解释后放行：confirm 页的 atom 就地解释（反引号保留候选来源）→ 只剩 b 页那条
+    writeGatePage(lore, fullPageText({ moduleId: 'lib/confirm.js', extra03: 'Confirm 负责交互确认，`confirm` 每次都要回应。`atom`（一条最小记录）记录动作。' }), 'lib/confirm.js');
+    r = lint({ loreDir: lore });
+    terms = warningsOf(r, 'terminology');
+    assert.deepEqual(byKey('term:atom').map(w => w.page), ['lib/b.js'], JSON.stringify(terms));
+    assert.deepEqual(byKey('term:confirm').map(w => w.page), ['lib/b.js'], JSON.stringify(terms));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('pitfalls 二次校验：每条必须以「符号 @ 文件」结尾', () => {
   const { root, lore } = gateLore();
   try {

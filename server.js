@@ -143,37 +143,74 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 
+// Resolve `rel` under ONE root: traversal guard + stat + dir→index.html.
+// Split out of serveStatic so the SAME semantics (traversal guard / dir-301 / index) can be
+// retried under a fallback root without a second implementation drifting from this one.
+// Returns null when the resolved path escapes the root (→ 403); otherwise a probe object.
+function staticProbe(rootDir, rel) {
+  const root = normalize(rootDir).replace(/[/\\]+$/, '');
+  const full = normalize(join(root, rel));
+  // traversal guard: resolved path must stay within root.
+  // (full === root is reachable for a bare "" rel, which the dir→index step resolves.)
+  if (full !== root && !full.startsWith(root + sep)) return null;
+  let st;
+  try { st = statSync(full); } catch { return { root, full, st: null, isDir: false }; }
+  if (!st.isDirectory()) return { root, full, st, isDir: false };
+  let idx;
+  try { idx = statSync(join(full, 'index.html')); } catch { idx = null; }
+  if (!idx || idx.isDirectory()) return { root, full, st, isDir: true, indexMissing: true };
+  return { root, full: join(full, 'index.html'), st: idx, isDir: true };
+}
+
+// fresh clone 的静态兜底：把 `site/…` 请求映射到仓库根的 `site/…`。
+// 只映射 site 子树（fallback root 就是 <repo>/site），不扩大可读面——
+// 否则 `/site/../secret` 会顺着回退读到仓库根的任意文件。
+// 非 site 请求 → null（不做兜底）。
+function siteFallbackFor(loreDir, rel) {
+  if (rel !== 'site' && !rel.startsWith('site/')) return null;
+  return {
+    rootDir: join(dirname(resolve(loreDir)), 'site'),
+    rel: rel.slice('site'.length).replace(/^\/+/, ''),
+  };
+}
+
 // Serve <root>/<rel> as a static file: traversal guard, dir→index.html, stream + MIME.
 // Extracted so the per-repo server AND the portal share identical static semantics.
 // reqPath = 原始请求 pathname（portal 下带 /<repo> 前缀）——目录无尾斜杠时 301 用它拼。
-export function serveStatic(rootDir, rel, res, reqPath = '/' + rel) {
-  const root = normalize(rootDir).replace(/[/\\]+$/, '');
-  let full = normalize(join(root, rel));
-  // traversal guard: resolved path must stay within root.
-  // (full === root is reachable for a bare "" rel, which the dir→index step resolves.)
-  if (full !== root && !full.startsWith(root + sep)) {
-    res.writeHead(403); return res.end('forbidden');
+// fallback（可选）：primary 根下找不到目标时，用 { rootDir, rel } 在备用根再探一次。
+// fresh clone 里 .lore/site/（migrate 副本，.gitignore）可能不存在，而仓库根有 site/——
+// 静态兜底让 /site/ 永不 404 白屏。备用根同样走 traversal guard 与相同的 MIME/no-store。
+export function serveStatic(rootDir, rel, res, reqPath = '/' + rel, fallback = null) {
+  const primary = staticProbe(rootDir, rel);
+  if (!primary) { res.writeHead(403); return res.end('forbidden'); }
+  // usable = 指向真实文件；目录必须已经有 index.html（否则视为找不到，让备用根接手）。
+  const usable = p => Boolean(p && p.st && !p.indexMissing && !p.st.isDirectory());
+  let pick = usable(primary) ? primary : null;
+  if (!pick && fallback) {
+    const alt = staticProbe(fallback.rootDir, fallback.rel ?? rel);
+    if (usable(alt)) pick = alt;
   }
-  let st;
-  try { st = statSync(full); } catch { res.writeHead(404); return res.end('not found'); }
-  // directory request → serve its index.html, mirroring python http.server.
-  if (st.isDirectory()) {
-    // 无尾斜杠先 301 补上（python http.server 同款）：文档 URL 不带斜杠时，
-    // 浏览器把 ./shell.mjs 解析到上一级 → 404 → 整壳白屏。
-    // reqPath 是**解码后**的 pathname（createServer / portal 都用 decodeURIComponent），而 Location
-    // 是 header 值、必须是合法 URI——目录名含空格 / 非 ASCII 时，直接回写解码形态会写出一个
-    // 非法（且被浏览器按不同规则再解读）的 Location：`/my dir/`（遗留 🔵#17）。
-    // → 重新 encodeURI 回 percent-encoded 形态；`/` 不被编码，路径结构保持原样。
-    if (!reqPath.endsWith('/')) {
+  if (!pick) {
+    // 目录存在但没 index.html：保留原有「先 301 补斜杠」的行为。
+    if (primary.st && primary.isDir && !reqPath.endsWith('/')) {
       res.writeHead(301, { location: encodeURI(reqPath) + '/' });
       return res.end();
     }
-    full = join(full, 'index.html');
-    try { st = statSync(full); } catch { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(404); return res.end('not found');
   }
-  if (st.isDirectory()) { res.writeHead(404); return res.end('not found'); }
+  // directory request → serve its index.html, mirroring python http.server.
+  // 无尾斜杠先 301 补上（python http.server 同款）：文档 URL 不带斜杠时，
+  // 浏览器把 ./shell.mjs 解析到上一级 → 404 → 整壳白屏。
+  // reqPath 是**解码后**的 pathname（createServer / portal 都用 decodeURIComponent），而 Location
+  // 是 header 值、必须是合法 URI——目录名含空格 / 非 ASCII 时，直接回写解码形态会写出一个
+  // 非法（且被浏览器按不同规则再解读）的 Location：`/my dir/`（遗留 🔵#17）。
+  // → 重新 encodeURI 回 percent-encoded 形态；`/` 不被编码，路径结构保持原样。
+  if (pick.isDir && !reqPath.endsWith('/')) {
+    res.writeHead(301, { location: encodeURI(reqPath) + '/' });
+    return res.end();
+  }
 
-  const stream = createReadStream(full);
+  const stream = createReadStream(pick.full);
   stream.on('error', () => {
     if (!res.headersSent) res.writeHead(500);
     res.end();
@@ -182,7 +219,7 @@ export function serveStatic(rootDir, rel, res, reqPath = '/' + rel) {
   // 浏览器对 SPA fetch 仍可能吃 disk cache → 显示旧 wiki 页 / 旧 shell.mjs（白屏）。
   // 127.0.0.1 毫秒级重下，零体感——用 no-store 根治，别留缓存歧义。
   res.writeHead(200, {
-    'content-type': MIME[extname(full)] ?? 'application/octet-stream',
+    'content-type': MIME[extname(pick.full)] ?? 'application/octet-stream',
     'cache-control': 'no-store',
   });
   stream.pipe(res);
@@ -542,7 +579,9 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
       if (serveCrossManifest(req, res, pathname, reposPath)) return;
 
       const rel = pathname.replace(/^\/+/, '');
-      return serveStatic(root, rel, res, pathname);
+      // fresh clone：`.lore/site/` 是 migrate 副本（.gitignore 忽略），而单仓服务的静态根是 `.lore`。
+      // 副本缺失（或复制失败）时用仓库根的 site/ 兜底，绝不让 /site/ 404 白屏。
+      return serveStatic(root, rel, res, pathname, siteFallbackFor(root, rel));
     } catch (e) {
       return failInternal(res, req, e);
     }
@@ -614,13 +653,14 @@ export function createPortalServer(repoMapOrFn) {
         return res.end();
       }
       const rel = m[2].replace(/^\/+/, '');
+      // portal 形态同样有 fresh-clone 问题：副本缺失时用仓库根 site/ 兜底。
       if (rel === 'api' || rel.startsWith('api/')) {
         // v0.6「portal 只读」翻转（用户需求：portal 下控制台可操作）：API 按 repo 转发，
         // localHost guard 在 handleApi 内同样生效，写面仍限对应 repo 的 .state。
         if (await handleApi(repoMap[name], req, res, '/' + rel, {})) return;
         res.writeHead(404); return res.end('not found');
       }
-      return serveStatic(repoMap[name], rel, res, pathname);
+      return serveStatic(repoMap[name], rel, res, pathname, siteFallbackFor(repoMap[name], rel));
     } catch (e) {
       return failInternal(res, req, e);
     }

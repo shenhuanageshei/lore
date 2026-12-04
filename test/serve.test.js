@@ -1,13 +1,18 @@
 // test/serve.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { probeRuntime, readPid, writePid, isAlive, killPid, findPort, start, stop, stablePort, listRunning, stopAllRunning } from '../lib/serve.js';
+import { probeRuntime, readPid, writePid, isAlive, killPid, findPort, start, stop, stablePort, listRunning, stopAllRunning, ensureSite } from '../lib/serve.js';
 import { spawn, execFileSync as exec } from 'node:child_process';
 import net from 'node:net';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync as mkd, writeFileSync as wf } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, statSync, utimesSync, mkdirSync as mkd, writeFileSync as wf } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as pjoin } from 'node:path';
 import { registerServer } from '../lib/registry.js';
+import { createServer } from '../server.js';
+
+function listen(server) {
+  return new Promise(res => server.listen(0, '127.0.0.1', () => res(server.address().port)));
+}
 
 test('probeRuntime defaults to node even when python available', () => {
   const r = probeRuntime(cmd => cmd === 'python3');
@@ -296,4 +301,110 @@ test('stopAllRunning: kills alive + clears registry', () => {
     assert.deepEqual(killed.sort(), [1, 2]);
     assert.deepEqual(listRunning(p, () => true), []);
   } finally { rmSync(pjoin(p, '..'), { recursive: true, force: true }); }
+});
+
+// ---------- fresh clone：没有 .lore/site/ 时也要能打开壳 ----------
+// 2026-12-05 真实缺陷：新克隆里 .lore/site 是 migrate 副本且被 .gitignore 忽略 → GET /site/ 404、
+// 壳打不开（而 /wiki/.manifest.json 与 /api/map 都正常）。夹具按 fresh clone 的真实形态搭：
+// 仓库根有 site/、.lore/wiki 有页面、.lore/site 不存在。
+function freshCloneRepo(prefix = 'lore-fresh-') {
+  const root = mkdtempSync(pjoin(tmpdir(), prefix));
+  const lore = pjoin(root, '.lore');
+  mkd(pjoin(root, 'site'), { recursive: true });
+  wf(pjoin(root, 'site', 'index.html'), '<!doctype html><div id="app">MARKER_FRESH_CLONE_SHELL</div>');
+  wf(pjoin(root, 'site', 'shell.mjs'), 'export const shellVersion = 1;');
+  mkd(pjoin(lore, 'wiki', 'component'), { recursive: true });
+  wf(pjoin(lore, 'wiki', '.manifest.json'), '{"axes":[]}');
+  wf(pjoin(lore, 'wiki', 'component', 'demo.md'), '# demo');
+  return { root, lore };
+}
+
+test('fresh clone: start 自动把仓库 site/ 对齐进 .lore/site，GET /site/ 200 且是 index.html', async () => {
+  const { root, lore } = freshCloneRepo();
+  let info = null;
+  try {
+    assert.equal(existsSync(pjoin(lore, 'site')), false);   // fresh clone 的真实状态
+    info = await start({ loreDir: lore, port: 0, canRun: () => false, now: 't' });
+    assert.equal(info.site.ok, true);
+    assert.equal(info.site.actions.length, 2);              // index.html + shell.mjs 各装一次
+    assert.match(readFileSync(pjoin(lore, 'site', 'index.html'), 'utf8'), /MARKER_FRESH_CLONE_SHELL/);
+
+    const r = await fetch(info.url);                        // info.url 以 /site/ 结尾
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /MARKER_FRESH_CLONE_SHELL/);
+    assert.equal((await fetch(info.url + 'shell.mjs')).status, 200);
+  } finally {
+    if (info) await stop({ loreDir: lore });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('fresh clone: 再启动一次幂等（内容相同 → 零复制、零动作、不报错）', async () => {
+  const { root, lore } = freshCloneRepo('lore-fresh2-');
+  let first = null;
+  let second = null;
+  try {
+    first = await start({ loreDir: lore, port: 0, canRun: () => false, now: 't' });
+    await stop({ loreDir: lore });
+    first = null;
+
+    // 树桩：真正发生复制会把 mtime 改回 now；内容比对则保持这个旧时间。
+    const dest = pjoin(lore, 'site', 'index.html');
+    const planted = new Date('2000-01-01T00:00:00Z');
+    utimesSync(dest, planted, planted);
+
+    second = await start({ loreDir: lore, port: 0, canRun: () => false, now: 't' });
+    assert.equal(second.site.actions.length, 0);            // 已就绪 → 零动作
+    assert.ok(statSync(dest).mtimeMs < Date.now() - 60_000, '不应重写已就绪的 .lore/site/index.html');
+    assert.equal((await fetch(second.url)).status, 200);
+  } finally {
+    if (first) await stop({ loreDir: lore });
+    if (second) await stop({ loreDir: lore });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('ensureSite: 复制失败只回可见 warning，不抛也不挡服务', () => {
+  const root = mkdtempSync(pjoin(tmpdir(), 'lore-sitfail-'));
+  try {
+    const lore = pjoin(root, '.lore');
+    mkd(pjoin(root, 'site'), { recursive: true });
+    wf(pjoin(root, 'site', 'index.html'), '<html/>');
+    wf(pjoin(root, 'site', 'shell.mjs'), 'export const v = 1;');
+    mkd(lore, { recursive: true });
+    let res = null;
+    assert.doesNotThrow(() => {
+      res = ensureSite(lore, { align: () => { throw new Error('disk full'); } });
+    });
+    assert.equal(res.ok, false);
+    assert.match(res.warning, /disk full/);                 // 失败原因可见（CLI 打印这一行）
+    assert.equal(existsSync(pjoin(lore, 'site', 'index.html')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('static 兜底: .lore/site 缺失时 /site/ 用仓库根 site/ 顶上（绝不 404 白屏）', async () => {
+  const root = mkdtempSync(pjoin(tmpdir(), 'lore-sitefall-'));
+  const lore = pjoin(root, '.lore');
+  mkd(pjoin(lore, 'wiki'), { recursive: true });
+  wf(pjoin(lore, 'wiki', '.manifest.json'), '{"axes":[]}');
+  mkd(pjoin(root, 'site'), { recursive: true });
+  wf(pjoin(root, 'site', 'index.html'), '<!doctype html><div id="app">MARKER_REPO_SITE_FALLBACK</div>');
+  wf(pjoin(root, 'site', 'shell.mjs'), 'export const fallback = true;');
+  assert.equal(existsSync(pjoin(lore, 'site')), false);      // 副本缺失，服务直接起在 .lore 上
+
+  const server = createServer(lore);
+  const port = await listen(server);
+  try {
+    const base = `http://127.0.0.1:${port}/site/`;
+    const r = await fetch(base);
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /MARKER_REPO_SITE_FALLBACK/);
+    assert.equal((await fetch(base + 'shell.mjs')).status, 200);
+    const r301 = await fetch(`http://127.0.0.1:${port}/site`, { redirect: 'manual' });
+    assert.equal(r301.status, 301);
+    assert.equal(r301.headers.get('location'), '/site/');
+  } finally {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

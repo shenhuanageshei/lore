@@ -1,0 +1,168 @@
+# lore 页面重设计 · 实施计划（P1–P4）
+
+> 依据：设计规格 `docs/superpowers/specs/2026-12-04-lore-wiki-redesign-design.md`（下称「规格」）
+> 视觉参考：`docs/superpowers/notes/2026-12-03-lore-wiki-redesign/`（四个网页 + `atlas.css` + `atlas.js`）
+> 纪律：每阶段独立验收；阶段内先测后码；不跨阶段扩展范围。
+
+## 0. 交付总览
+
+| 阶段 | 目标 | 关键新增 | 验收命令 |
+|---|---|---|---|
+| P1 骨架（零 AI） | 地图由程序算出来并入库 | `lib/map.js` · `lib/terms.js` · `lib/home.js` 新渲染 | `node --test test/map.test.js test/terms.test.js test/home.test.js` |
+| P2 写页与组装 | AI 只写四段，页面由引擎拼 | `lib/write.js` · `lib/assemble.js` · `sync.js` 重写 · `backend.js` 加 mcode | `node --test test/write.test.js test/assemble.test.js test/sync.test.js test/backend.test.js` |
+| P3 闸门与术语表 | 页面写完要过检查 | `lib/glossary.js` · `lib/coldreader.js` · `lint.js` 重写 | `node --test test/glossary.test.js test/lint.test.js test/coldreader.test.js` |
+| P4 消费端与清理 | 壳 / MCP / 删旧模块 / 发版 | `site/*` · `server.js` · `mcp.js` · `resident.js` | `node --test`（全量）+ 壳手测清单 |
+
+## 1. 全局约束（每阶段都适用）
+
+1. **零依赖**：P1–P3 只用 Node 内置模块；P4 前端无框架、无 CDN、无外部字体。
+2. **只写 `.lore/`**（加一个 post-commit hook）；绝不改业务源码。
+3. **决策史与证据链一行不动**：`lib/journal.js` / `atom.js` / `hook.js` 的捕获逻辑 / `confirm.js` / `evidence.js` / `noise.js` / `cost.js` / `doctor.js` 不重写（`hook.js` 只允许改「提交后跑什么」）。
+4. **纯函数优先**：新模块的判定与渲染尽量是纯函数（输入→输出），I/O 放边界层，便于单测。
+5. **失败纪律**：绝不静默回落——后端不可用要报错；模型被替换要警告；抽不出的引用要进 `unresolved`；截断要标注。
+6. **进 git / 不进 git**：`wiki/`、`map.json`、`glossary.json` 进 git；`.state/`、`cache/`、`write/` 不进 git。
+7. **不碰清单**：spec 里「保留（不动）」的模块；测试里已有的 `test/.tmp/` 隔离约定；`.gitignore` 只按 §14 改两行。
+
+## 2. P1 骨架（零 AI）
+
+### 2.1 目标
+
+把「这个仓库由哪几块组成、谁用谁、从哪读起」算出来，写进 `map.json`，并让首页从地图渲染。
+
+### 2.2 任务
+
+1. **`lib/map.js`（新）**
+   - 导出：`extractFile(absPath)`（抽取器接口）、`builtinExtractors`（JS/TS/Python/Go/Rust/Java）、`resolveImports(files, repoRoot)`、`aggregateModules(entries, config)`、`topology(modules)`、`assignLayers(modules, config)`、`scoreEntries(modules, config)`、`buildTour(modules, entries)`、`buildMap({repoRoot, loreDir, config})`、`writeMap(loreDir, map)`。
+   - 缓存：`.lore/cache/extract.json`，键 = 相对路径 + size + mtime；只重解析变过的文件。
+   - `unresolved`：解析不到的 import 逐条记录 `{file, specifier, reason}`。
+   - CLI 入口：`node lib/map.js <loreDir>`。
+2. **`lib/terms.js`（新）**
+   - 导出 `collectTermCandidates({map, pages})`：跨页重复标识符 / 反引号词 / config 键；滤掉语言关键字、路径、通用词；返回 `[{term, appearsIn[], source}]`。
+   - 本期只产候选，不写 `glossary.json`（P3 才写）。
+3. **`lib/config.js`（改）**
+   - 新增 `parseConfigMap(text)`：`map:` 下的 `layers`（层命名/归属覆盖）、`entry`（入口覆盖）、`extractors`（外部抽取器路径，本期可只解析不加载）。
+4. **`lib/home.js`（改）**
+   - 新增 `renderHomeFromMap({title, map, axisPages})`：一句话定位（占位可后续由写手填）+ 路线 + 三层模块 + 统计数字；保留旧 `defaultHomePage` 供回退。
+5. **`lib/cli.js`（改）**：新增 `map` verb，转发到 `lib/map.js`。
+6. **`.gitignore`（改）**：删除 `.lore/wiki/`；新增 `.lore/cache/`。
+
+### 2.3 文件清单
+
+- 新增：`lib/map.js`、`lib/terms.js`、`test/map.test.js`、`test/terms.test.js`
+- 修改：`lib/config.js`、`lib/home.js`、`lib/cli.js`、`.gitignore`、`test/config.test.js`、`test/home.test.js`、`test/cli.test.js`
+- 不动：`lib/sync.js`、`lib/lint.js`、`lib/backend.js`、`site/`、`server.js`、journal 全家
+
+### 2.4 验收
+
+- **单测**：夹具仓库（`test/.tmp/`）里放 JS + Python 小模块，断言 import 边、深度、扇入扇出、入口打分、路线顺序、`unresolved` 逐条可见、缓存二次运行只解析变过的文件。
+- **检查命令**：`node --test test/map.test.js test/terms.test.js test/home.test.js test/config.test.js test/cli.test.js`
+- **冒烟**：`node lib/map.js .lore` 生成 `.lore/map.json`；再跑一次，缓存命中（`generated.at` 变化但抽取耗时显著下降）。
+- **人工**：打开 `map.json`，抽查 `lib/hook.js` 的 `downstream` 含 `lib/journal.js`、`lib/sync.js` 的层为「编排层」、路线前 3 步合理。
+
+## 3. P2 写页与组装
+
+### 3.1 目标
+
+AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页面由 `assemble` 拼成 8 个编号节；失败不写半页。
+
+### 3.2 任务
+
+1. **`lib/write.js`（新）**
+   - `SEGMENT_SCHEMA`（规格 §8.1 的 JSON 原样）、`buildPrompt({page, map, glossary, previous})`、`parseSegments(text)`（dsh 文本兜底）、`validateSegments(obj)`、`snapshotRepo(repoRoot)` / `assertNoBoundaryChange(before, after)`、`writePage({loreDir, repoRoot, page, backend, now})`。
+   - 产物：`.lore/.state/write/<page>.json`（四段 + `writer` 溯源 + `at`）。
+   - 越界闸：调用前后快照对比，变了就本页失败并报告，不写页。
+   - 模型替换：后端回报的 `requested` / `actual` 不一致时写入 `writer.replaced`，留给 lint 出警告。
+2. **`lib/assemble.js`（新）**
+   - `assemblePage({page, map, write, glossary, journal})` → 完整 markdown（frontmatter + 8 节）；决策史用现有 token 机制物化。
+   - `sectionsOf(markdown)` → 供 manifest 建索引。
+3. **`lib/sync.js`（重写）**
+   - `planSync`（六类 reason，见规格 §10）、`writeSync`、`finalizeSync`（组装 + 盖戳 + 重建 HOME/manifest/graph + 写 `.lore/.state/gates.json` 的占位）。
+   - 保留旧 CLI 形状：`sync plan` / `sync finalize`，新增 `sync write`；`node lib/sync.js plan <loreDir>` 参数不变。
+4. **`lib/backend.js`（改）**
+   - 新增 `mcodeBackend()`：`mcode exec --input - --cwd … --file … --output-schema … --model … --effort … --permission off --timeout … --output-format json`；解析 `requestedModel` / `modelReplacement`。
+   - `enabled` 列表（默认 `["mcode","dsh"]`）：failover 只在 enabled 内；claude/codex/opencode 保留代码、默认不启用。
+5. **`lib/manifest.js`（改）**：新增 `layer` / `tour_step` / `gates` / `writer` 字段；sections 索引由 `assemble.sectionsOf` 生成。
+6. **`lib/hook.js`（改）**：post-commit 只跑 `map` + `finalize`，永不跑 AI。
+
+### 3.3 文件清单
+
+- 新增：`lib/write.js`、`lib/assemble.js`、`test/write.test.js`、`test/assemble.test.js`
+- 修改：`lib/sync.js`、`lib/backend.js`、`lib/manifest.js`、`lib/hook.js`、`test/sync.test.js`、`test/backend.test.js`、`test/manifest.test.js`、`test/hook.test.js`
+- 不动：`lib/journal.js`、`lib/atom.js`、`lib/fold.js`、`lib/evidence.js`、`lib/confirm.js`
+
+### 3.4 验收
+
+- **单测**：schema 拒绝多余字段 / 超长 / 缺 `breaksAt` / `pitfalls` 不以 `@ 文件` 结尾；dsh 文本兜底解析；越界闸（夹具里让假后端改一个跟踪文件 → 本页失败）；模型替换写入 `writer.replaced`；组装出的页面 8 节齐全、决策史 token 已物化。
+- **检查命令**：`node --test test/write.test.js test/assemble.test.js test/sync.test.js test/backend.test.js test/manifest.test.js test/hook.test.js`
+- **冒烟**：在 `test/.tmp/` 的夹具仓库跑 `node lib/sync.js plan` → 手工喂一个假后端 → `node lib/sync.js write` → `node lib/sync.js finalize`，断言页面文件出现且 `git status` 只多 `.lore/`。
+
+## 4. P3 闸门与术语表
+
+### 4.1 目标
+
+页面写完要过检查；术语表由程序抽候选、AI 写一句人话；冷读者小测只报 warn。
+
+### 4.2 任务
+
+1. **`lib/glossary.js`（新）**：`readGlossary` / `writeGlossary` / `fillPlain({terms, backend})`（每批 ≤30）/ `sourceHash` 幂等。
+2. **`lib/lint.js`（重写）**：结构闸 / 术语闸 / 类比闸 / 长度闸 / 决策史闸；`pattern` 二次校验（以 `符号 @ 文件` 结尾）；`gates.json` 读写；`planSync` 消费闸门结果。
+3. **`lib/coldreader.js`（新）**：`runColdReader({page, map, glossary, backend})` → `{recap, confusing[], analogyRisk}`；确定性判定（复述冒出本页术语表外的词 / `confusing` 非空 / 类比风险与 `breaksAt` 矛盾）；首版只写 `warn`。
+4. **`lib/doctor.js`（改）**：加「写手可用性」检查（mcode/dsh 探活），不可用明确报错。
+5. **改 `lib/sync.js`**：plan 读取 `gates.json`，把 `cold-reader-failed` 并进 worklist；连续 2 次失败标 `blocked`。
+
+### 4.3 文件清单
+
+- 新增：`lib/glossary.js`、`lib/coldreader.js`、`test/glossary.test.js`、`test/coldreader.test.js`
+- 修改：`lib/lint.js`、`lib/doctor.js`、`lib/sync.js`、`test/lint.test.js`、`test/doctor.test.js`、`test/sync.test.js`
+
+### 4.4 验收
+
+- **单测**：术语闸（未解释术语必红 + 就地解释放行 + 白名单放行）；类比闸（缺 `breaksAt` 必红）；长度闸（41 字 / 301 字必红）；结构闸（自动段与 `map.json` 不一致必红）；冷读者判定（三种红条件各一例）；`gates.json` 处置记录（修复 / 豁免）影响「通过」。
+- **检查命令**：`node --test test/glossary.test.js test/lint.test.js test/coldreader.test.js test/doctor.test.js`
+- **变异对照**：故意塞一条未解释术语 → 闸门必红；删掉 `breaksAt` → 必红；把 `map.json` 的 `layer` 改一格 → 结构闸必红。
+
+## 5. P4 消费端与清理
+
+### 5.1 目标
+
+壳按设计稿上线（深色电光蓝默认、浅色/琥珀金可切、路线带、分层地图、8 节页、术语表、设置页）；MCP 五工具；删掉旧模块；发 v1.0.0。
+
+### 5.2 任务
+
+1. **`site/shell.mjs` + `site/index.html`（重写）**：按设计稿实现——顶栏（tab / 搜索 / 外观切换 / 同步状态）、路线带、三栏（左路线+层 / 中 8 节 / 右目录+上下文）、分层地图（点选 + 搜索高亮）、术语表页、设置页；字号、配色、间距照 `docs/superpowers/notes/2026-12-03-lore-wiki-redesign/atlas.css` 的 token；正文 980px；断点照规格 §12.2。
+2. **`server.js` + `lib/serve.js`（改）**：新增 `/api/map`、`/api/glossary`、`/api/gates`、`/api/config`（读写 `.lore/.state/sync.json`）、`/api/backend/probe`；保留既有 `/api/sync/status`。
+3. **`lib/mcp.js`（重写）**：`lore_tour` / `lore_map` / `lore_glossary` / `lore_page` / `lore_ask`；`lore_page` 支持按节取。
+4. **`lib/ask.js` / `lib/section.js` / `lib/graph.js`（重写）**：检索面向新页结构；graph 输出 `map.json` 的模块/层/边。
+5. **`lib/resident.js`（改）**：只写 `AGENTS.md`（改指引：先 `lore_tour` + `lore_map` → `lore_glossary` → `lore_page`）；删除 `CLAUDE.md` 生成分支。
+6. **删除**：`lib/host.js`、`lib/i18n.js`、`lib/translate.js`、theme / flow 轴代码路径、`lintMissingDiagram` / `lintMissingMechanism` / `mermaidIssues` 及其测试。
+7. **迁移**：删旧 `.lore/wiki/`；`config.yml` 删 `axes.theme` / `axes.flow` / `language`，加 `map:` 与 `writer:`；`.mcp.json` 刷新为相对路径。
+8. **文档**：README / ROADMAP / CHANGELOG（`[1.0.0]`）/ 版本号；`docs/superpowers/notes/` 的设计稿保留。
+
+### 5.3 文件清单
+
+- 重写：`site/shell.mjs`、`site/index.html`、`lib/mcp.js`、`lib/ask.js`、`lib/section.js`、`lib/graph.js`
+- 修改：`server.js`、`lib/serve.js`、`lib/resident.js`、`lib/init.js`、`lib/migrate.js`、`README.md`、`docs/ROADMAP.md`、`CHANGELOG.md`、`package.json`、`.claude-plugin/plugin.json`
+- 删除：`lib/host.js`、`lib/i18n.js`、`lib/translate.js`、对应测试与 theme/flow 相关代码路径
+
+### 5.4 验收
+
+- **全量测试**：`node --test`（0 失败；`doctor.test.js` 的两条自指金丝雀按既有口径处理）。
+- **壳手测清单**（逐条勾）：深色默认 / 切浅色 / 切琥珀金；路线带 ←/→；地图点选 + 搜索高亮；8 节齐全；概览/深入切换；决策史展开；术语悬浮；设置页保存后 `.lore/.state/sync.json` 变化；窄屏（<1120）单栏。
+- **MCP 冒烟**：`node lib/mcp.js` 起 stdio，依次调 `lore_tour` / `lore_map` / `lore_glossary` / `lore_page` / `lore_ask`，断言都返回非空。
+- **验收目标**：规格 §2.1 七条全部通过。
+
+## 6. 阶段状态表（每次交付时填）
+
+| 阶段 | 状态 | 交付摘要 | 验收证据 |
+|---|---|---|---|
+| P1 | 未开始 | — | — |
+| P2 | 未开始 | — | — |
+| P3 | 未开始 | — | — |
+| P4 | 未开始 | — | — |
+
+## 7. 风险与回滚
+
+1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。
+2. **schema 与 prompt 漂移**：schema 是单一真源，prompt 由 `SEGMENT_SCHEMA` 生成，不手写字段说明。
+3. **冷读者误报**：首版只 warn；`gates.json` 记处置，不阻断发布。
+4. **回滚**：每阶段独立提交；P1–P3 不动 `site/`，旧壳在 P4 前始终可用；P4 前打 tag `v0.12.0-pre-redesign` 以便对比。

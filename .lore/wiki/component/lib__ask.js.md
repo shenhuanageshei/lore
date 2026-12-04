@@ -1,8 +1,8 @@
 ---
 title: lib/ask.js
-summary: 在 manifest 里按词搜页面，命中直接带出那一节
+summary: ask 是 lore 的关键词检索：按词命中页面和节，直接给内容
 last_updated: 2026-12-04
-code_sha: e223a1e
+code_sha: cea08fe
 atoms: 4
 commits: 4
 module: lib/ask.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-在 manifest 里按词搜页面，命中直接带出那一节
+ask 是 lore 的关键词检索：按词命中页面和节，直接给内容
 
 ## 02 可以把它想成
 
-**像查图书馆的目录卡：卡上只有书名和简介，命中后帮你翻到那一页。**
+**像图书馆的卡片目录：每页的标题、摘要、页号被抄成一张索引卡，读者报一个词，管理员翻卡片找出命中的页，再把那一节的原文直接抽出来摊在桌上。**
 
-这个比方在哪里不成立：但它不搜正文——词得出现在标题、摘要、页 id 或模块名里才搜得到。
+这个比方在哪里不成立：卡片上只抄了标题、摘要、页号和模块名，正文一个字没抄，所以读者问一个只在正文里出现过的词，翻遍卡片也找不到；而卡片本身得先由 sync 生成，没生成过，整个目录就是空的。
 
 ## 03 30 秒看懂
 
-lib/ask.js 是 lore 的关键词检索层：读 .lore/wiki/.manifest.json 的节索引，把查询词按空格拆开，逐轴（跳过 INDEX）扫每页的标题、摘要、id、模块名打分，再看节标题是否命中，命中就把该节标题一起带出来。formatHits 默认只给前 5 条并附上那一节的正文切片（最多 1500 字），--paths 只吐 path#节号 方便脚本消费。它全程只读不改，是 MCP lore_ask、lorehook 注入档和 CLI 共用的底座。
+ask 是 lore 的关键词检索：敲几个词，它只读 .lore/wiki/.manifest.json 这份页面目录，把查询拆成词，去每页的标题、摘要、页 id、模块名里匹配，命中按分数排序。命中到节时（标题含词，或直接写 07 这种节号），它把该节正文切一段贴出，最多 1500 字，超了提示改用 lore_page 取全节。加 --paths 只输出 path#节，方便脚本接。manifest 缺失要先跑一次 sync。
 
 ## 04 它在全局里的位置
 
@@ -49,11 +49,10 @@ lib/ask.js 是 lore 的关键词检索层：读 .lore/wiki/.manifest.json 的节
 
 ## 06 坑与边界
 
-- 搜索域只有标题、摘要、页 id、模块 id，正文里的词搜不到——想命中正文只能靠节标题 @ searchPages @ lib/ask.js
-- INDEX 轴整轴被跳过，搜「索引」这类词永远零命中 @ searchPages @ lib/ask.js
-- 节切片默认只给前 1500 字，超出就截断，完整那节要再走 lore_page 取 @ formatHits @ lib/ask.js
-- 页文件读不到时切片静默变空，输出只剩一行标题，看不出是没内容还是没读到 @ formatHits @ lib/ask.js
-- manifest 里没有的模块、层级、路线字段一律不补，命中结果只剩裸 id @ pageMetadata @ lib/ask.js
+- 搜索域只有标题、摘要、页 id 和模块名，正文不进检索，正文里的词搜不到 @ lib/ask.js
+- 节级命中只看小节标题含词或节号匹配，小节正文本身不参与打分 @ lib/ask.js
+- manifest 缺失时直接报错退出，必须先跑一次 sync 生成页面目录 @ lib/ask.js
+- formatHits 默认只出前 5 条命中，正文切片超过 1500 字就截断并提示改用 lore_page @ lib/ask.js
 
 ## 07 决策史
 

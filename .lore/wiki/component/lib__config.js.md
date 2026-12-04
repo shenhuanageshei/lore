@@ -1,8 +1,8 @@
 ---
 title: lib/config.js
-summary: 把 .lore/config.yml 切成几份给模块用的 JS 配置
+summary: 把 config.yml 里的文字设置解析成各模块能直接用的对象
 last_updated: 2026-12-04
-code_sha: 1d79eb2
+code_sha: cea08fe
 atoms: 11
 commits: 11
 module: lib/config.js
@@ -17,17 +17,17 @@ tour_step: 11
 
 ## 01 一句话
 
-把 .lore/config.yml 切成几份给模块用的 JS 配置
+把 config.yml 里的文字设置解析成各模块能直接用的对象
 
 ## 02 可以把它想成
 
-**像一个只认缩进的翻译官，把 .lore/config.yml 这段 YAML 逐段念给各模块听**
+**像给一大段 YAML 体检后分装成药方：每个解析函数认领自己那块字段，其余原样放着不管，谁也别越界。**
 
-这个比方在哪里不成立：缩进一乱、同名块一多，它就只挑缩进最小的那一块，其余全当没看见；值写得看不懂就直接报错，不猜
+这个比方在哪里不成立：缩进或键名写错时不猜、不静默补默认，直接报错中止；只有 docs 轴这种纯读取处才允许「没找到就是没有」。
 
 ## 03 30 秒看懂
 
-config.js 全是纯函数，把 YAML 文本切成五份 JS 数据：code_roots（哪些目录算代码）、docs 轴（文档来源与 docs_glob）、resident（是否注入 CLAUDE.md、是否刷新受管资产）、component.deep（模块分组与展示顺序）、map（层命名、入口覆盖、外部抽取器路径）。纪律统一：只认缩进最小的同名块，注释空行不算；不认识的值不静默回落，而是抛错并带 1-based 行号。七个模块都靠它读配置，所以这里的默认值就是全仓的默认行为。
+config.js 是 .lore/config.yml 的唯一解读器：把 YAML 文本切成对象，给七个上游模块各取所需。纪律有三条：docs 轴只认 axes 块内 docs 子块，免得别的 sources 行劫持；map 与 resident.refresh 认不出的行、重复键、非法值一律带行号报错，绝不静默回落默认值；resident.refresh 默认关，要显式 refresh: true 才刷新受管资产。CLAUDE.md 是 Claude Code 的项目记忆文件，resident: false 会关掉它的注入。
 
 ## 04 它在全局里的位置
 
@@ -49,10 +49,10 @@ config.js 全是纯函数，把 YAML 文本切成五份 JS 数据：code_roots�
 
 ## 06 坑与边界
 
-- docs 轴只认 axes 块内 docs 子块的 sources:，别处同名字段会劫持检测 @ parseConfigDocsAxis @ lib/config.js
-- map 块里认不出的直接子行一律 fail-closed 抛错带行号，绝不静默跳过 @ parseConfigMap @ lib/config.js
-- refresh 值不是 true/false 就报错；旧的标量 resident: true 仍走默认不刷新 @ parseConfigResidentRefresh @ lib/config.js
-- deep 的分组形态靠缩进层级区分，缩进不大于 deep: 就出块、不吃同级轴 @ parseConfigDeep @ lib/config.js
+- parseConfigDocsAxis 只认 axes 块内 docs 子块的 sources，块外同名 sources 行会被静默忽略，文档来源悄悄变成默认值 @ lib/config.js
+- parseConfigResidentRefresh 对未知子键、重复 refresh、非法值一律带行号抛错，配置笔误会直接中断整轮而不是回落默认值 @ lib/config.js
+- parseConfigMap 允许 entry 的序列项与键同缩进，其它同缩进子行会被当成 map 的直接子键而误解析 @ lib/config.js
+- DEFAULT_RESIDENT_REFRESH 默认关闭，AGENTS.md 与 .mcp.json 在 finalize 后不会刷新，看起来像改了配置没生效 @ lib/config.js
 
 ## 07 决策史
 

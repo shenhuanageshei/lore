@@ -1,8 +1,8 @@
 ---
 title: lib/atom.js
-summary: 原子的字段契约与校验规范，只定义不写盘
+summary: atom（原子）是决策史的最小记录单位，这里只做校验和规范化。
 last_updated: 2026-12-04
-code_sha: e223a1e
+code_sha: cea08fe
 atoms: 3
 commits: 3
 module: lib/atom.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-原子的字段契约与校验规范，只定义不写盘
+atom（原子）是决策史的最小记录单位，这里只做校验和规范化。
 
 ## 02 可以把它想成
 
-**像给一本账先钉死科目表：种类、状态、必填栏都定好，机器只填草稿，人签字才算确认。**
+**像机场的行李托运台：每件行李（原子）先过一遍安检（校验），不合规的当场退回，合规的再补齐标签栏（规范化）才放行。**
 
-这个比方在哪里不成立：断在「谁写、写到哪去」上：它不接任何写盘路径，也不是入口，只是 lib/journal.js 背后的规则来源。
+这个比方在哪里不成立：行李有禁带品（必填字段缺失）、标签日期没补零（ts 写成 2026-9-9），以及过完安检还往箱里塞私人物品——这些地方这个比喻就不成立了。
 
 ## 03 30 秒看懂
 
-lib/atom.js 只给原子定字段契约：七种 kind、四种 status；六类理解层原子必须有标题，pitfall 必须有 problem/fix/prevention。validateAtom 只列错不抛，normalizeAtom 通过后补 facets/refs 空壳并保序去重，仅机器来源（agent/miner/hook）补 status=draft，人写的保持无 status。ts 必须补零 ISO-8601，否则 lib/journal.js 切片拼路径会错位。
+lib/atom.js 定下一条决策史原子长什么样：必填 id、ts、kind，kind 分六类理解内容（决定、被否决、纠错、待决问题、证据、踩坑）加一类历史骨架 commit。validateAtom 只列错误不改数据：ts 必须是补零的 ISO-8601，因为记录层按位置切片拼分片路径，2026-9-9 会写出怪路径；六类理解原子要有标题，pitfall 还得写清问题、怎么修、怎么防。normalizeAtom 只给机器来源（agent/miner/hook）缺省补 draft，人手写的原子保持没 status，补了等于伪造来源。未知字段全留着，schema 只加不删。
 
 ## 04 它在全局里的位置
 
@@ -49,11 +49,10 @@ lib/atom.js 只给原子定字段契约：七种 kind、四种 status；六类�
 
 ## 06 坑与边界
 
-- ts 能被 Date.parse 解析就放行，会写出错位的分片路径，必须补零 ISO-8601 — isPaddedIsoTs @ lib/atom.js
-- 无差别给所有原子补 status=draft，会把 owner 手写的 decision 伪造成机器草稿 — normalizeAtom @ lib/atom.js
-- pitfall 原子只写标题不写 problem/fix/prevention，质量门会空过 — validateAtom @ lib/atom.js
-- 解析 ndjson 时直接 JSON.parse 抛错，会打断整条 journal 读取 — parseAtom @ lib/atom.js
-- confirmed 状态不带 confirmed_by，就绕过了只有 owner 能确认的纪律 — validateAtom @ lib/atom.js
+- 只靠 Date.parse 放行 ts 会让记录层按位置切片写出错位分片路径，必须先过补零 ISO-8601 校验 @ lib/atom.js
+- 缺 status 时无差别补 draft 会把 owner 手写的原子伪造成机器草稿，只有机器来源才该补 @ lib/atom.js
+- kind=pitfall 少写 problem、fix、prevention 任一项就整条校验不过 @ lib/atom.js
+- 规范化时改写而不是展开原对象，会丢掉 schema 演进留下的未知字段 @ lib/atom.js
 
 ## 07 决策史
 

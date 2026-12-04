@@ -1,8 +1,8 @@
 ---
 title: lib/coldreader.js
-summary: 冷读者小测：AI 只复述页面，判红交给确定性规则
+summary: 让模型只读页面四段复述，红线由确定性规则判
 last_updated: 2026-12-04
-code_sha: 85d0c7e
+code_sha: cea08fe
 atoms: 0
 commits: 0
 module: lib/coldreader.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-冷读者小测：AI 只复述页面，判红交给确定性规则
+让模型只读页面四段复述，红线由确定性规则判
 
 ## 02 可以把它想成
 
-**像让一个没进过车间的新人看完操作说明后复述一遍：他说错了什么不算数，只有对照车间术语表和说明里写明的失效点，才能判定他到底听懂了没。**
+**像给写好的页面做一次盲读考试：只递上框架切片和四段正文，掐掉源码，看复述会不会跑偏**
 
-这个比方在哪里不成立：这个比方只在「复述」这一步成立——真正的判红是纯字符串规则（越界术语、confusing 非空、风险与 breaksAt 无共同 token），不判断语义是否说对；而且它只喂本页四段和框架切片，页面没写进去的东西读者自然读不到，不会被判红。
+这个比方在哪里不成立：考试只查自洽、不查对错；风险和失效点用词不一致会误判，读者自己不确定也算读不懂
 
 ## 03 30 秒看懂
 
-冷读者小测是页面质量门的一道关：拿框架切片（模块、层、上下游）和本页四段去问一个完全没读过源码的 AI，它只输出 recap 复述、confusing 读不懂的点、analogyRisk 比方可能误导什么。判红不靠 AI 自觉，而由 judgeColdRead 用确定性规则做：复述里冒出本页术语表之外的词、confusing 非空、analogyRisk 声称的风险与页面自己写明的失效点 breaksAt 没有任何共同 token，任一条命中就红。默认只 warn，同一页连续两次失败才 blocked 等人；人工豁免不累计。
+AI（写页面正文的大模型）拿到框架切片和本页四段，不给源码，输出复述、哪里读不懂、比方可能误导什么。判红不由它说了算：复述冒出本页术语表之外的词、有读不懂的地方、或声称的风险和页面写明的失效点没共同词，都算红。首版只警告，同一页连挂两次才叫停等人；人工豁免过的页不累计。读不懂的点还会带回 sync 的重写指令。
 
 ## 04 它在全局里的位置
 
@@ -49,14 +49,12 @@ tour_step: 0
 
 ## 06 坑与边界
 
-- 判红第三条只靠共同 token 判定矛盾，中文按二元组切、英文按 ≥2 字符词切，措辞一换就漏判 @ lib/coldreader.js
-- containsTerm 要求术语前后不是字母数字下划线 $，术语本身含中文或短词时越界检测会误判 @ lib/coldreader.js
-- normalizeRisk 只把 none/n/a/null/无/没有/暂无/无风险 归零，其他任何非空写法都当真风险 @ lib/coldreader.js
-- stripFences 与 tryJson 是两道松耦合的兜底，围栏没闭合时靠取第一个 { 到最后一个 } 硬切，切坏了才抛 not a JSON object @ lib/coldreader.js
-- runColdReader 不传 loreDir 时只判定不落盘，failures 恒为 1、blocked 恒为 false，别拿它当累计状态读 @ lib/coldreader.js
-- backend 必须同时支持 coldRead 或 rewriteSegments，缺一个就抛 backend cannot run a cold read @ lib/coldreader.js
-- 豁免判定要求 warning 的 status 是 waived 且 reason 非空，缺 reason 会被当成没豁免从而累计失败 @ lib/coldreader.js
-- 本页失败时会把 confusing 原样存进 gates.json 当重写指令喂回 sync → write，别在写盘前把它清空 @ lib/coldreader.js
+- askColdReader：后端没有 coldRead() 或 rewriteSegments() 就直接抛错，冷读根本跑不起来 @ askColdReader @ lib/coldreader.js
+- judgeColdRead：判红靠 token 交集，读者说的风险和失效点换个词表达就被判矛盾，会误伤页面 @ judgeColdRead @ lib/coldreader.js
+- BLOCKED_AFTER_FAILURES：同一页连挂两次才 blocked，首版只写 warn；人工豁免过的页不再累计 @ BLOCKED_AFTER_FAILURES @ lib/coldreader.js
+- parseColdRead：模型输出不是 JSON 对象就抛错，围栏和多余字也得能剥掉 @ parseColdRead @ lib/coldreader.js
+- runColdReader：不传 loreDir 就只判定不落盘，gates.json 里不会留下这次记录 @ runColdReader @ lib/coldreader.js
+- termsForPage：本页术语表没登记的词就不算 outside，术语表漏词会直接漏判 @ termsForPage @ lib/write.js
 
 ## 07 决策史
 

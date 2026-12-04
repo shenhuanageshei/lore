@@ -1,8 +1,8 @@
 ---
 title: lib/docs.js
-summary: 从仓库 markdown 里确定性抽出可渲染的页面对象
+summary: 把仓库里的文档、变更日志和踩坑记录搬成静态 wiki 页面
 last_updated: 2026-12-04
-code_sha: 1d79eb2
+code_sha: cea08fe
 atoms: 14
 commits: 14
 module: lib/docs.js
@@ -17,17 +17,17 @@ tour_step: 0
 
 ## 01 一句话
 
-从仓库 markdown 里确定性抽出可渲染的页面对象
+把仓库里的文档、变更日志和踩坑记录搬成静态 wiki 页面
 
 ## 02 可以把它想成
 
-**像给一堆散落的文档装订成册：目录扫描定页序，frontmatter 拆书名与内容摘要，最后按语义贴上分类标签。**
+**像给一堆散落的笔记本做目录卡：翻目录、抽标题、抄首段、贴标签，最后整柜重排一次。**
 
-这个比方在哪里不成立：装订只认固定规矩——前缀必须是 docs、日期必须藏在文件名里、分类靠预设关键词表、CHANGELOG 标题必须带版本号或日期、踩坑必须写那三个英文标签；规矩一变就漏页或丢字段。
+这个比方在哪里不成立：一旦某篇文档不在 docs/ 下、或 CLAUDE.md 不在仓库根，目录卡就漏页；而每次重建都先清空整柜，手工加的卡片会被丢掉。
 
 ## 03 30 秒看懂
 
-lib/docs.js 是 docs 轴的确定性抽取器：不调 LLM、不写文件，只把仓库里的 markdown 变成统一的页面对象。它递归扫 docs 目录，按文件名排序、跳过隐藏项、只收 .md，再用 parseFrontmatter 拆出标题和摘要。CHANGELOG、README、ROADMAP、CLAUDE.md 踩坑记录各有专门的抽取器，元文档在哪儿由 init.js 的 findMetaDoc 去找。docGroup 按路径把页面归到设计、计划、架构等组，pairDocs 用日期加 slug 把 specs 和 plans 配成一对。
+lib/docs.js 是零依赖的文档轴提取器：把 docs/ 下的 md 文件、CHANGELOG、README、ROADMAP，以及 CLAUDE.md（给 Anthropic 的编码助手 Claude Code 用的项目说明书）里的踩坑段落，各转成一页静态 wiki。标题取 frontmatter 或首个一级标题，摘要取首段，日期从文件名里抠。buildDocsAxis 先删掉整个 wiki/docs 目录再重建，组别由路径语义决定。整条链不走大语言模型（LLM，即靠大规模语料训练出来的文本生成模型），纯字符串规则，所以结果稳定可复现。
 
 ## 04 它在全局里的位置
 
@@ -49,12 +49,12 @@ lib/docs.js 是 docs 轴的确定性抽取器：不调 LLM、不写文件，只�
 
 ## 06 坑与边界
 
-- 抽取根目录写死成 docs 前缀，换成别的目录就返回空数组 @ docsExtractor @ lib/docs.js
-- 日期只在文件名里找 yyyy-mm-dd，文件一改名日期就丢 @ extractDate @ lib/docs.js
-- 摘要取正文第一段，超过 200 字会被截断并补省略号 @ extractSummary @ lib/docs.js
-- 分组靠 SEMANTIC_DIR 关键词表，目录改名就掉进「其它」组 @ docGroup @ lib/docs.js
-- CHANGELOG 的二级标题必须带版本号或日期，否则整条被跳过 @ changelogExtractor @ lib/docs.js
-- 踩坑只认 **Problem**、**Fix**、**Prevention** 三标签格式，标签写错就抽不出 @ pitfallsExtractor @ lib/docs.js
+- rmSync 每次先 nukes 整个 wiki/docs 再重建，手工改过的生成页会被静默抹掉 @ lib/docs.js
+- findMetaDoc 只在仓库根和一层子目录里找元文档，CHANGELOG 埋得更深就整页收不到 @ lib/docs.js
+- CLAUDE.md（给 Anthropic 编码助手 Claude Code 看的项目说明书）必须放仓库根，且踩坑段要写成 **问题**/**修复**/**预防** 三行标签才抓得到 @ lib/docs.js
+- slugifyDocPath 把目录分隔符换成连字符，同名目录与同名文件可能撞 id 并被静默覆盖 @ lib/docs.js
+- docGroup 只认路径里 specs/plans/api 这类语义目录名，认不出的一律塞进「其它」组 @ lib/docs.js
+- 提取链不调大语言模型（LLM，即大规模语料训练出的文本生成模型），摘要就是原文首段，不通顺也不修饰 @ lib/docs.js
 
 ## 07 决策史
 

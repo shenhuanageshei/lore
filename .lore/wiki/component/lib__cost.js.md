@@ -1,8 +1,8 @@
 ---
 title: lib/cost.js
-summary: 每次LLM调用记一行账，超预算就把自动档挡在门外
+summary: 成本账本记每次模型调用，预算闸按版本窗口拦住超额重写
 last_updated: 2026-12-04
-code_sha: 1d79eb2
+code_sha: cea08fe
 atoms: 3
 commits: 3
 module: lib/cost.js
@@ -17,17 +17,17 @@ tour_step: 3
 
 ## 01 一句话
 
-每次LLM调用记一行账，超预算就把自动档挡在门外
+成本账本记每次模型调用，预算闸按版本窗口拦住超额重写
 
 ## 02 可以把它想成
 
-**像一本记账本兼门卫：每回LLM调用都登记一行，用满了窗口就把自动档挡在门外。**
+**像一本只记「第几页、请谁做的、做了多久、成没成」的流水账，旁边有个按版本发工资的闸门：预算用完，这个版本就不再开新活儿。**
 
-这个比方在哪里不成立：账本容得下人工手写的坏行（坏JSON跳过并计数），门卫却只认配置里的上限；上限为null时直接放行。
+这个比方在哪里不成立：三处会失真：token 拿不到却写 0（闸永远不响）、账本里混进坏行（读账直接崩）、预算按提交而不是按版本切窗口（每个版本都像没花过钱）。
 
 ## 03 30 秒看懂
 
-lib/cost.js 做两件事。一是记账：runner 每调一次 LLM 就往 .lore/.state/cost.ndjson 追加一行（ts/page/backend/ms/ok/tokens/version），成功失败都记；后端不回报 token 时 tokens 键不写，绝不用 0 冒充，否则预算闸永远算不出超支。二是预算闸：按版本（最近 git tag）切窗口，计量维度可选 tokens/calls/ms，没显式配就用 calls 兜底，因为三个 CLI 后端都不回报用量。超上限时自动档不启动，只能人工清预算或发新 tag 放行。
+这是编排层的成本账本与预算闸。每次 LLM（大模型）调用，runner（跑批调度进程，负责一版页重写）都无条件往 .lore/.state/cost.ndjson 追加一行，记下页面、后端、耗时、成败。token 用量拿不到就留空，绝不写 0 冒充。预算按「每个版本」算：窗口键取最近的 git tag，取不到就按全部账目合计，宁可多算也不放过。计量维度可回退：tokens、calls、ms——三个后端都不报 token，所以默认按 calls（账目条数）兜底，否则闸永远算不出超支。超支时自动档不启动，等人工清空预算或发新 tag 开新窗口。
 
 ## 04 它在全局里的位置
 
@@ -49,11 +49,11 @@ lib/cost.js 做两件事。一是记账：runner 每调一次 LLM 就往 .lore/.
 
 ## 06 坑与边界
 
-- tokens 拿不到就留空，写 0 冒充会让预算闸永远算不出超支 @ lib/cost.js
-- 三个 CLI 后端都不回报 token，只按 tokens 计预算闸永不触发 @ lib/cost.js
-- 未显式选计量维度时要用 calls 兜底，别硬套 tokens @ lib/cost.js
-- 版本戳取不到 tag 时按全部账目合计，宁多算不可不闸 @ lib/cost.js
-- 非法预算值在配置层就归一成 null，budgetStatus 里不再兜查 @ lib/cost.js
+- token 用量拿不到时必须留空，写 0 会让预算闸永远算不出超支 @ lib/cost.js
+- 版本戳取不到 git tag 时用 unknown，账目全部计入窗口，宁多算不漏闸 @ lib/cost.js
+- 未显式选维度时按 calls 兜底，只按 token 计预算在三个 CLI 后端上恒为 0 @ lib/cost.js
+- 坏行只跳过并计数，账本会被人工追加所以读账不能崩 @ lib/cost.js
+- ms 非有限值的行按 0 计，既不虚增也不让它击落闸 @ lib/cost.js
 
 ## 07 决策史
 

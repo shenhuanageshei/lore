@@ -84,6 +84,18 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 5. **`lib/manifest.js`（改）**：新增 `layer` / `tour_step` / `gates` / `writer` 字段；sections 索引由 `assemble.sectionsOf` 生成。
 6. **`lib/hook.js`（改）**：post-commit 只跑 `map` + `finalize`，永不跑 AI（实现为内部 verb `sync refresh`：一个进程顺序跑 map → finalize）。
 
+### 3.3 文件清单
+
+- 新增：`lib/write.js`、`lib/assemble.js`、`test/write.test.js`、`test/assemble.test.js`
+- 修改：`lib/sync.js`、`lib/backend.js`、`lib/manifest.js`、`lib/hook.js`、`test/sync.test.js`、`test/backend.test.js`、`test/manifest.test.js`、`test/hook.test.js`
+- 不动：`lib/journal.js`、`lib/atom.js`、`lib/fold.js`、`lib/evidence.js`、`lib/confirm.js`
+
+### 3.4 验收
+
+- **单测**：schema 拒绝多余字段 / 超长 / 缺 `breaksAt` / `pitfalls` 不以 `@ 文件` 结尾；dsh 文本兜底解析；越界闸（夹具里让假后端改一个跟踪文件 → 本页失败）；模型替换写入 `writer.replaced`；组装出的页面 8 节齐全、决策史 token 已物化。
+- **检查命令**：`node --test test/write.test.js test/assemble.test.js test/sync.test.js test/backend.test.js test/manifest.test.js test/hook.test.js`
+- **冒烟**：在 `test/.tmp/` 的夹具仓库跑 `node lib/sync.js plan` → 手工喂一个假后端 → `node lib/sync.js write` → `node lib/sync.js finalize`，断言页面文件出现且 `git status` 只多 `.lore/`。
+
 ### 3.5 P2 实施决定（2026-12-04，已落地）
 
 1. **模块 → 页面路径**：页面身份 = map 的模块 id；落盘 `wiki/component/<模块 id 的 / 换成 __>.md`；manifest 用 frontmatter 的 `module` 还原模块 id。
@@ -98,18 +110,6 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 ### 3.6 插画决定（2026-12-04 owner 拍板）
 
 类比小插画 = **内置小图库**：预置 12–16 张手绘风格 SVG（账本 / 地图 / 管道 / 漏斗 / 齿轮 / 传送带 等通用比喻），assemble 按 `metaphor` 关键词匹配，匹配不到就不放图；零 AI 成本。落地在 P4 壳渲染前完成（P2 的 assemble 先渲染纯文字类比卡，不阻塞）。
-
-### 3.3 文件清单
-
-- 新增：`lib/write.js`、`lib/assemble.js`、`test/write.test.js`、`test/assemble.test.js`
-- 修改：`lib/sync.js`、`lib/backend.js`、`lib/manifest.js`、`lib/hook.js`、`test/sync.test.js`、`test/backend.test.js`、`test/manifest.test.js`、`test/hook.test.js`
-- 不动：`lib/journal.js`、`lib/atom.js`、`lib/fold.js`、`lib/evidence.js`、`lib/confirm.js`
-
-### 3.4 验收
-
-- **单测**：schema 拒绝多余字段 / 超长 / 缺 `breaksAt` / `pitfalls` 不以 `@ 文件` 结尾；dsh 文本兜底解析；越界闸（夹具里让假后端改一个跟踪文件 → 本页失败）；模型替换写入 `writer.replaced`；组装出的页面 8 节齐全、决策史 token 已物化。
-- **检查命令**：`node --test test/write.test.js test/assemble.test.js test/sync.test.js test/backend.test.js test/manifest.test.js test/hook.test.js`
-- **冒烟**：在 `test/.tmp/` 的夹具仓库跑 `node lib/sync.js plan` → 手工喂一个假后端 → `node lib/sync.js write` → `node lib/sync.js finalize`，断言页面文件出现且 `git status` 只多 `.lore/`。
 
 ## 4. P3 闸门与术语表
 

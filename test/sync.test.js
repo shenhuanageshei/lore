@@ -197,6 +197,70 @@ test('planSync: blocked 页不再自动重写（即使源又变了），blocked 
   assert.ok(plan.issues.some(i => i.kind === 'page-blocked' && i.page === 'lib/a.js'));
 });
 
+test('planSync: 默认 warn 档下冷读者失败仍进工单（cold-reader-failed），但绝不 blocked', async () => {
+  const { root, lore } = setup();
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+    version: 1,
+    pages: {
+      'lib/a.js': {
+        cold_reader: { status: 'warn', recap: '它记录最小事实。', confusing: ['看不懂 hook 为什么要等'] },
+        failures: 3, blocked: false,
+        cold_reader_reasons: ['confusing 非空：看不懂 hook 为什么要等'],
+      },
+    },
+  }) + '\n');
+  const plan = planSync(lore);
+  const item = plan.worklist.find(w => w.page === 'lib/a.js');
+  assert.equal(item.reason, 'cold-reader-failed');            // warn 不挡重写：仍进工单
+  assert.equal(item.ai, true);
+  assert.match(item.instruction, /看不懂 hook 为什么要等/);
+  assert.equal(item.cold_reader.recap, '它记录最小事实。');
+  assert.deepEqual(item.cold_reader.confusing, ['看不懂 hook 为什么要等']);
+  assert.deepEqual(plan.blocked, []);                          // 绝不 blocked
+  assert.equal(plan.issues.some(i => i.kind === 'page-blocked'), false);
+});
+
+test('planSync: enforce=true 才把 object blocked 页排除；默认 warn 档把它按可重写处理', async () => {
+  const { root, lore } = setup();
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+    version: 1,
+    pages: {
+      'lib/a.js': {
+        cold_reader: { status: 'blocked', recap: '连续读不懂。', confusing: [] },
+        failures: 2, blocked: true, reason: '冷读者连续两次读不懂',
+      },
+    },
+  }) + '\n');
+
+  // 默认配置（无 coldReader 块 → enforce=false）：blocked 记录按 warn 消费，页仍可重写。
+  const defaultPlan = planSync(lore);
+  assert.equal(defaultPlan.worklist.some(w => w.page === 'lib/a.js'), true);
+  assert.deepEqual(defaultPlan.blocked, []);
+
+  // 显式冷读者闸门：enforce=true → blocked，工单排除。
+  writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\ncoldReader:\n  enforce: true\n');
+  const blockedPlan = planSync(lore);
+  assert.equal(blockedPlan.worklist.some(w => w.page === 'lib/a.js'), false);
+  assert.deepEqual(blockedPlan.blocked.map(b => b.page), ['lib/a.js']);
+  assert.ok(blockedPlan.issues.some(i => i.kind === 'page-blocked' && i.page === 'lib/a.js'));
+
+  // 调用方显式覆盖档位（enforce=false）优先于配置。
+  const overridden = planSync(lore, { enforce: false });
+  assert.equal(overridden.worklist.some(w => w.page === 'lib/a.js'), true);
+  assert.deepEqual(overridden.blocked, []);
+});
+
+test('planSync: 非法 coldReader.enforce 报 config-invalid（绝不静默回落）', async () => {
+  const { lore } = setup();
+  writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\ncoldReader:\n  enforce: maybe\n');
+  const plan = planSync(lore);
+  assert.ok(plan.issues.some(i => i.kind === 'config-invalid'));
+});
+
 test('planSync: 已豁免（waived + 理由）的冷读者失败不排队', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);

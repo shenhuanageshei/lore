@@ -1,7 +1,11 @@
 // test/config.test.js —— theme / flow 轴与 language 块已随重设计删除（P4b）；本文件只覆盖保留的解析器。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseConfigCodeRoots, parseConfigDocsAxis, parseConfigDeep, DEFAULT_MAP_LAYER_NAMES, parseConfigMap, parseConfigResident, parseConfigResidentRefresh, DEFAULT_RESIDENT_REFRESH } from '../lib/config.js';
+import {
+  parseConfigCodeRoots, parseConfigDocsAxis, parseConfigDeep, DEFAULT_MAP_LAYER_NAMES, parseConfigMap,
+  parseConfigResident, parseConfigResidentRefresh, DEFAULT_RESIDENT_REFRESH,
+  parseConfigColdReaderEnforce, DEFAULT_COLD_READER_ENFORCE,
+} from '../lib/config.js';
 
 test('parseConfigCodeRoots: single-line list', () => {
   assert.deepEqual(parseConfigCodeRoots('axes:\n  component:\n    code_roots: [lib, site]\n'), ['lib', 'site']);
@@ -229,4 +233,42 @@ test('parseConfigResidentRefresh: 非法值 / 空值 / 未知子键 / 重复键 
 test('parseConfigResidentRefresh: 只认缩进最小的 resident:（其他同名块不劫持）', () => {
   const cfg = 'axes:\n  resident:\n    refresh: true\nresident:\n  refresh: false\n';
   assert.equal(parseConfigResidentRefresh(cfg), false);
+});
+
+// ---------- coldReader.enforce（规格 §9「首版只报 warn、不阻断」的档位开关） ----------
+
+test('parseConfigColdReaderEnforce: 缺 coldReader 块 → 默认 false', () => {
+  assert.equal(DEFAULT_COLD_READER_ENFORCE, false);
+  assert.equal(parseConfigColdReaderEnforce('axes:\n  component:\n    code_roots: [lib]\n'), false);
+  assert.equal(parseConfigColdReaderEnforce(''), false);
+  assert.equal(parseConfigColdReaderEnforce(undefined), false);
+  assert.equal(parseConfigColdReaderEnforce('# coldReader:\n#   enforce: true\n'), false);   // 纯注释不算配置
+  assert.equal(parseConfigColdReaderEnforce('coldReader:\n'), false);                        // 空块 = 不覆盖默认
+});
+
+test('parseConfigColdReaderEnforce: 块内 enforce 两值；注释 / CRLF / 引号都容忍', () => {
+  assert.equal(parseConfigColdReaderEnforce('coldReader:\n  enforce: true\n'), true);
+  assert.equal(parseConfigColdReaderEnforce('coldReader:\n  enforce: false\n'), false);
+  assert.equal(parseConfigColdReaderEnforce('coldReader:   # 档位\r\n  # 说明行\r\n  enforce: true\r\n'), true);
+  assert.equal(parseConfigColdReaderEnforce("coldReader:\n  enforce: 'true'\n"), true);
+  assert.equal(parseConfigColdReaderEnforce('coldReader:\n  enforce: true   # 行尾注释\n'), true);
+});
+
+test('parseConfigColdReaderEnforce: 非法值 / 空值 / 未知子键 / 非块形态 / 重复键 一律报错并带行号', () => {
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  enforce: maybe\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  enforce: maybe\n'), /invalid coldReader\.enforce/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  enforce:\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  enforce: 1\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  enforce: yes\n'), /invalid coldReader\.enforce/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  bogus: true\n'), /config\.yml:2/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  enforce: true\n  enforce: false\n'), /duplicate/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader:\n  enforce: true\n    nested: 1\n'), /config\.yml:3/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader: true\n'), /must be a block/);
+  assert.throws(() => parseConfigColdReaderEnforce('coldReader: { enforce: true }\n'), /must be a block/);
+  assert.throws(() => parseConfigColdReaderEnforce('axes: {}\ncoldReader:\n  enforce: nope\n'), /config\.yml:3/);
+});
+
+test('parseConfigColdReaderEnforce: 只认缩进最小的 coldReader:（其他同名块不劫持）', () => {
+  const cfg = 'axes:\n  coldReader:\n    enforce: true\ncoldReader:\n  enforce: false\n';
+  assert.equal(parseConfigColdReaderEnforce(cfg), false);
 });

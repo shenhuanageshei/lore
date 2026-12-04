@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import {
   judgeColdRead, parseColdReadPageText, readColdReadHome, readColdReadPage, runColdReader,
 } from '../lib/coldreader.js';
-import { readGates } from '../lib/lint.js';
+import { readGates, buildGates } from '../lib/lint.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'lore-cold-')); }
 
@@ -62,43 +62,53 @@ test('judgeColdRead: 干净复述 / analogyRisk=none → 通过；本页术语�
   assert.equal(covered.ok, true, covered.reasons.join('；'));
 });
 
-test('runColdReader: 首次失败只写 warn（cold_reader=failed / failures=1 / blocked=false）', async () => {
+test('runColdReader: 默认 warn 档连续失败只记 warn 对象（recap + confusing），绝不写 blocked / 不进 lint 欠账', async () => {
   const dir = tmp();
   try {
     mkdirSync(join(dir, '.state'), { recursive: true });
-    const backend = fake({ recap: '原子是账本里的一条记录。', confusing: [], analogyRisk: 'none' });
-    const r = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend, loreDir: dir, now: new Date('2026-12-05T00:00:00Z') });
-    assert.equal(r.recap, '原子是账本里的一条记录。');
-    assert.equal(r.passed, false);
-    assert.equal(r.failures, 1);
-    assert.equal(r.blocked, false);
-    const gates = readGates(dir);
-    assert.equal(gates.pages['lib/a.js'].cold_reader, 'failed');
-    assert.equal(gates.pages['lib/a.js'].failures, 1);
-    assert.equal(gates.pages['lib/a.js'].blocked, false);
-    const ws = Object.values(gates.pages['lib/a.js'].warnings ?? {});
-    assert.equal(ws.length, 1);
-    assert.equal(ws[0].gate, 'cold-reader');
-    assert.equal(ws[0].status, 'unhandled');
+    const backend = fake({ recap: '原子是账本里的一条记录。', confusing: ['看不懂 hook 为什么要等'], analogyRisk: 'none' });
+    for (let i = 1; i <= 3; i++) {
+      const r = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend, loreDir: dir, now: new Date('2026-12-05T00:00:00Z') });
+      assert.equal(r.recap, '原子是账本里的一条记录。');
+      assert.equal(r.passed, false);
+      assert.equal(r.status, 'warn');
+      assert.equal(r.failures, i);
+      assert.equal(r.blocked, false);
+      const rec = readGates(dir).pages['lib/a.js'];
+      assert.deepEqual(rec.cold_reader, {
+        status: 'warn', recap: '原子是账本里的一条记录。', confusing: ['看不懂 hook 为什么要等'],
+      });
+      assert.equal(rec.failures, i);
+      assert.equal(rec.blocked, false);
+      // warn 不写 lint 的 unhandled warning：warn 不进 passed 判定。
+      assert.deepEqual(rec.warnings ?? {}, {});
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('runColdReader: 连续 2 次失败 → blocked:true；成功后清零并删掉 warn', async () => {
+test('runColdReader: enforce=true 沿用旧行为——首次 warn、连续 2 次失败 blocked；成功后清零', async () => {
   const dir = tmp();
   try {
     mkdirSync(join(dir, '.state'), { recursive: true });
     const bad = fake({ recap: '原子是账本里的一条记录。', confusing: [], analogyRisk: 'none' });
-    const first = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir });
+    const first = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir, enforce: true });
+    assert.equal(first.failures, 1);
+    assert.equal(first.status, 'warn');
     assert.equal(first.blocked, false);
-    const second = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir });
+    assert.equal(readGates(dir).pages['lib/a.js'].cold_reader.status, 'warn');
+
+    const second = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir, enforce: true });
     assert.equal(second.failures, 2);
+    assert.equal(second.status, 'blocked');
     assert.equal(second.blocked, true);
     const blockedGates = readGates(dir);
     assert.equal(blockedGates.pages['lib/a.js'].blocked, true);
-    assert.equal(blockedGates.pages['lib/a.js'].cold_reader, 'blocked');   // 三态：pass / failed / blocked
+    assert.deepEqual(blockedGates.pages['lib/a.js'].cold_reader, {
+      status: 'blocked', recap: '原子是账本里的一条记录。', confusing: [],
+    });
 
     const good = fake({ recap: '它只负责记录。', confusing: [], analogyRisk: 'none' });
-    const third = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: good, loreDir: dir });
+    const third = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: good, loreDir: dir, enforce: true });
     assert.equal(third.passed, true);
     assert.equal(third.failures, 0);
     assert.equal(third.blocked, false);
@@ -108,6 +118,49 @@ test('runColdReader: 连续 2 次失败 → blocked:true；成功后清零并删
     assert.equal(gates.pages['lib/a.js'].blocked, false);
     assert.deepEqual(gates.pages['lib/a.js'].warnings ?? {}, {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runColdReader: enforce 缺省读 .lore/config.yml 的 coldReader.enforce', async () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, '.state'), { recursive: true });
+    writeFileSync(join(dir, 'config.yml'), 'coldReader:\n  enforce: true\n');
+    const bad = fake({ recap: '原子是账本里的一条记录。', confusing: [], analogyRisk: 'none' });
+    const first = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir });
+    assert.equal(first.blocked, false);
+    assert.equal(first.enforce, true);
+    const second = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir });
+    assert.equal(second.blocked, true);
+    assert.equal(readGates(dir).pages['lib/a.js'].cold_reader.status, 'blocked');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('gates: warn 对象不进 lint 的 passed 判定；blocked 对象仍算 blocked', () => {
+  const warnPrior = {
+    pages: {
+      'lib/a.js': {
+        cold_reader: { status: 'warn', recap: '它记录最小事实。', confusing: [] },
+        failures: 1, blocked: false,
+      },
+    },
+  };
+  const warnBuilt = buildGates({ warnings: [], prior: warnPrior });
+  assert.equal(warnBuilt.summary.passed, true);          // warn 不进 passed 判定
+  assert.equal(warnBuilt.summary.warnings, 0);
+  assert.deepEqual(warnBuilt.blocked, []);
+  assert.equal(warnBuilt.file.pages['lib/a.js'].cold_reader.status, 'warn');   // 记录原样保留
+
+  const blockedPrior = {
+    pages: {
+      'lib/b.js': {
+        cold_reader: { status: 'blocked', recap: '连续读不懂。', confusing: [] },
+        failures: 2, blocked: true,
+      },
+    },
+  };
+  const blockedBuilt = buildGates({ warnings: [], prior: blockedPrior });
+  assert.equal(blockedBuilt.summary.passed, false);      // blocked 仍是闸门
+  assert.deepEqual(blockedBuilt.blocked.map(b => b.page), ['lib/b.js']);
 });
 
 test('runColdReader: 已豁免（waived + 理由）的失败不累计、不 blocked', async () => {
@@ -135,6 +188,7 @@ test('runColdReader: 已豁免（waived + 理由）的失败不累计、不 bloc
     assert.equal(r.blocked, false);
     const gates = readGates(dir);
     assert.equal(gates.pages['lib/a.js'].blocked, false);
+    assert.equal(gates.pages['lib/a.js'].cold_reader.status, 'warn');   // 豁免仍是 warn 档，不阻断
     assert.equal(gates.pages['lib/a.js'].warnings['cold-reader:lib/a.js:cold-reader'].status, 'waived');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

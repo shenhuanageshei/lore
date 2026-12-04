@@ -992,50 +992,56 @@ test('coldread --page：合格复述 → pass 写 gates；退出码 0（输出�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('coldread：复述出现本页术语表外的词 → failed 并点名词；退出码 1', async () => {
+test('coldread 默认 warn 档：失败 → gates 记 warn 对象（recap + confusing），输出档位，退出码 0', async () => {
   const { root, lore } = coldRepo();
   try {
     const backend = fakeColdReader({ recap: '账本是原子的集合。', confusing: [], analogyRisk: 'none' });
     const sink = [];
     const code = await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
     const text = sink.join('\n');
-    assert.equal(code, 1, text);
-    assert.match(text, /❌ failed：复述冒出本页术语表之外的词：账本/);
-    assert.match(text, /处置：warn（首版不阻断/);
-    const gates = readColdGates(lore);
-    assert.equal(gates.pages['lib/a.js'].cold_reader, 'failed');
-    assert.equal(gates.pages['lib/a.js'].failures, 1);
-    assert.equal(gates.pages['lib/a.js'].blocked, false);
-    assert.match(gates.pages['lib/a.js'].reason, /账本/);
+    assert.equal(code, 0, text);                                  // warn 级信号不做阻断级动作
+    assert.match(text, /档位：本次以 warn 记录（coldReader\.enforce=false）/);
+    assert.match(text, /❌ warn：复述冒出本页术语表之外的词：账本/);
+    assert.match(text, /处置：warn —— 本次以 warn 记录（coldReader\.enforce=false）/);
+    const rec = readColdGates(lore).pages['lib/a.js'];
+    assert.deepEqual(rec.cold_reader, { status: 'warn', recap: '账本是原子的集合。', confusing: [] });
+    assert.equal(rec.failures, 1);
+    assert.equal(rec.blocked, false);
+    assert.match(rec.reason, /账本/);
+    assert.deepEqual(rec.warnings ?? {}, {});                     // warn 不进 lint 的 passed 判定
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('coldread：confusing 非空 → failed（读者卡住的原话写进 gates.confusing 供 sync 喂回）', async () => {
+test('coldread：confusing 非空 → warn 对象（读者原话写进 gates 供 sync 喂回），退出码 0', async () => {
   const { root, lore } = coldRepo();
   try {
     const backend = fakeColdReader({ recap: '它只负责记录。', confusing: ['不知道账房是什么'], analogyRisk: 'none' });
     const sink = [];
     const code = await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
     const text = sink.join('\n');
-    assert.equal(code, 1, text);
-    assert.match(text, /❌ failed：confusing 非空：不知道账房是什么/);
-    const gates = readColdGates(lore);
-    assert.deepEqual(gates.pages['lib/a.js'].confusing, ['不知道账房是什么']);
+    assert.equal(code, 0, text);
+    assert.match(text, /❌ warn：confusing 非空：不知道账房是什么/);
+    const rec = readColdGates(lore).pages['lib/a.js'];
+    assert.equal(rec.cold_reader.status, 'warn');
+    assert.deepEqual(rec.cold_reader.confusing, ['不知道账房是什么']);
+    assert.deepEqual(rec.confusing, ['不知道账房是什么']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('coldread：连续 2 次失败 → blocked（停下来等人）；成功后回到 pass 并清零', async () => {
+test('coldread coldReader.enforce=true：连续 2 次失败 → blocked（停下来等人）；成功后回到 pass 并清零', async () => {
   const { root, lore } = coldRepo();
   try {
+    writeFileSync(join(lore, 'config.yml'), 'coldReader:\n  enforce: true\n');
     const bad = fakeColdReader({ recap: '账本是原子的集合。', confusing: [], analogyRisk: 'none' });
     const first = [];
     assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend: bad, out: s => first.push(s), err: s => first.push(s) }), 1);
-    assert.match(first.join('\n'), /failed/);
+    assert.match(first.join('\n'), /档位：coldReader\.enforce=true/);
+    assert.match(first.join('\n'), /❌ warn/);
     const second = [];
     assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend: bad, out: s => second.push(s), err: s => second.push(s) }), 1);
     assert.match(second.join('\n'), /❌ blocked：/);
-    assert.match(second.join('\n'), /处置：blocked —— 连续 2 次失败，停下来等人/);
-    assert.equal(readColdGates(lore).pages['lib/a.js'].cold_reader, 'blocked');
+    assert.match(second.join('\n'), /处置：blocked —— 连续 2 次失败，停下来等人（coldReader\.enforce=true/);
+    assert.equal(readColdGates(lore).pages['lib/a.js'].cold_reader.status, 'blocked');
 
     const good = fakeColdReader({ recap: '它只负责记录。', confusing: [], analogyRisk: 'none' });
     const third = [];
@@ -1067,13 +1073,13 @@ test('coldread --home：首页切片 = HOME.md + 路线前 3 步摘要；词表�
     const gates = readColdGates(lore);
     assert.equal(gates.pages.HOME.cold_reader, 'pass');
 
-    // 首页词表 = HOME + 前 3 步各页：YAML（lib/d.js，不在前 3 步）算「术语表之外」→ 红
+    // 首页词表 = HOME + 前 3 步各页：YAML（lib/d.js，不在前 3 步）算「术语表之外」→ warn（默认档不阻断）
     const red = fakeColdReader({ recap: 'YAML 配置写在这里。', confusing: [], analogyRisk: 'none' });
     const sink2 = [];
     const code2 = await main(['coldread', '.lore', '--home'], { cwd: root, backend: red, out: s => sink2.push(s), err: s => sink2.push(s) });
-    assert.equal(code2, 1, sink2.join('\n'));
-    assert.match(sink2.join('\n'), /❌ failed：复述冒出本页术语表之外的词：YAML/);
-    assert.equal(readColdGates(lore).pages.HOME.cold_reader, 'failed');
+    assert.equal(code2, 0, sink2.join('\n'));
+    assert.match(sink2.join('\n'), /❌ warn：复述冒出本页术语表之外的词：YAML/);
+    assert.equal(readColdGates(lore).pages.HOME.cold_reader.status, 'warn');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

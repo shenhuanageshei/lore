@@ -718,6 +718,60 @@ test('glossary 参数错误：--max 非正整数 / 未 init → exit 1 + 用法'
   }
 });
 
+test('glossary ← 术语闸：候选含 gates 的 terminology 词；写入后 lint 的对应告警消失（假后端）', async () => {
+  const root = tmp();
+  const lore = loreOf(root);
+  try {
+    mkdirSync(join(lore, 'wiki', 'component'), { recursive: true });
+    writeFileSync(join(lore, 'map.json'), JSON.stringify({
+      version: 1,
+      modules: ['a', 'b'].map(n => ({
+        id: 'lib/' + n + '.js', sources: ['lib/' + n + '.js'], layer: 0, layerName: '入口层',
+        extracted: true, downstream: [], upstream: [],
+      })),
+      edges: [], entryPoints: [], tour: [], unresolved: [],
+    }, null, 2) + '\n');
+    for (const n of ['a', 'b']) {
+      writeFileSync(join(lore, 'wiki', 'component', 'lib__' + n + '.js.md'),
+        '---\ntitle: lib/' + n + '.js\nmodule: lib/' + n + '.js\nsummary: LLM 写页\n---\n## 01 一句话\nLLM 写页。\n');
+    }
+
+    // 第一次 lint：LLM 是候选（两页重复）但不在术语表 → 术语闸报警并写进 gates.json。
+    const lint1 = [];
+    assert.equal(main(['lint', '.lore'], { cwd: root, out: s => lint1.push(s), err: () => {} }), 1);
+    const text1 = lint1.join('\n');
+    assert.match(text1, /\[terminology\] lib\/a\.js · term:LLM/);
+    assert.equal(existsSync(join(lore, 'glossary.json')), false);
+
+    // glossary：闸门点名的 LLM 成为候选（打 fromGate 标记），输出里能看到「其中来自闸门的 N 个」。
+    const backend = fakeGlossaryBackend();
+    const sink = [];
+    const code = await main(['glossary', '.lore'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
+    const text = sink.join('\n');
+    assert.equal(code, 0, text);
+    assert.match(text, /候选 \d+ 个（其中来自闸门的 1 个）/);
+    assert.match(text, /写入 1/);
+    const saved = JSON.parse(readFileSync(join(lore, 'glossary.json'), 'utf8'));
+    const llm = saved.terms.find(t => t.term === 'LLM');
+    assert.ok(llm, JSON.stringify(saved.terms));
+    assert.equal(llm.plain, 'LLM 的人话');
+    // 来源仍是既有三来源（symbol）——闸门只负责「点名」，不覆盖 provenance；
+    // 否则闸门告警被 lint 清掉后 sourceHash 漂移，同一批词会被重复丢给 AI。
+    assert.equal(llm.source, 'symbol');
+
+    // 第二次 lint：LLM 已进术语表 → 术语闸对应告警消失（用假后端，不调真实 AI）。
+    const lint2 = [];
+    main(['lint', '.lore'], { cwd: root, out: s => lint2.push(s), err: () => {} });
+    assert.doesNotMatch(lint2.join('\n'), /\[terminology\]/);
+    const gates = JSON.parse(readFileSync(join(lore, '.state', 'gates.json'), 'utf8'));
+    const termWarnings = [];
+    for (const rec of Object.values(gates.pages)) {
+      for (const w of Object.values(rec.warnings ?? {})) if (w.gate === 'terminology') termWarnings.push(w);
+    }
+    assert.deepEqual(termWarnings, []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 function lintRepo(modules) {
   const root = tmp();
   const lore = loreOf(root);

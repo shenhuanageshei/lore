@@ -2,6 +2,118 @@
   "version": 1,
   "terms": [
     {
+      "term": "AGENTS",
+      "plain": "仓库根部的 AGENTS.md，供编码 agent 常驻读取的项目说明文件",
+      "appearsIn": [
+        "lib/config.js",
+        "lib/init.js",
+        "lib/migrate.js",
+        "lib/mine.js",
+        "lib/resident.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "e81655b9a8c7bc36e37c479847b6a8423353c702dd101762356274880cb44bff",
+      "metaphor": null
+    },
+    {
+      "term": "AI",
+      "plain": "大模型：lore 用它生成术语、地图和页面正文",
+      "appearsIn": [
+        "lib/assemble.js",
+        "lib/backend.js",
+        "lib/coldreader.js",
+        "lib/home.js",
+        "lib/hook.js",
+        "lib/lint.js",
+        "lib/map.js",
+        "lib/mcp.js",
+        "lib/sync.js",
+        "lib/terms.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "34c3e495a009e23c55ef03565ad80a5b5ddb31ea9a6709a349eab655c5ddea0c",
+      "metaphor": null
+    },
+    {
+      "term": "APIs",
+      "plain": "本机 HTTP 接口，形如 /api/config、/api/sync，供前端读写配置",
+      "appearsIn": [
+        "lib/portal.js",
+        "lib/runner.js",
+        "server.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "225c74535755c6849e2230245c4992a538dcdfb4db554e11b86fa742b9d152d0",
+      "metaphor": null
+    },
+    {
+      "term": "AXIS_ORDER",
+      "plain": "manifest 里的轴排序白名单，决定首页、索引、组件、文档各轴的展示先后。",
+      "appearsIn": [
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "9fbd487c8cf6598468e39c1110b6623788090d5c1852a991f3530470ce09da71",
+      "metaphor": null
+    },
+    {
+      "term": "AtomRejected",
+      "plain": "journal 写入前校验失败抛出的错：原子不合规则一个字节都不落盘。",
+      "appearsIn": [
+        "lib/journal.js",
+        "lib/mine.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "3110ac9345291dc49e36cac8fbced05d51f95013baacad2cb7f1878676b825df",
+      "metaphor": null
+    },
+    {
+      "term": "Authored",
+      "plain": "git 提交里的共同作者署名行（如 Co-Authored-By），只是签名不是原因，lore 会剥掉。",
+      "appearsIn": [
+        "lib/fold.js",
+        "lib/mine.js",
+        "lib/sync.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "77b8e22ca15d5459e9f80c40f9dc9952a834aeeaefadceb38b58119866e06586",
+      "metaphor": null
+    },
+    {
+      "term": "Auto",
+      "plain": "自动档（auto）：sync 档位之一，由 runner 在后台定时自动重写过时页面，无需人工触发。",
+      "appearsIn": [
+        "lib/runner.js",
+        "lib/syncstate.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "da875dfd0234be82457664b49610fe45111b3140524eb907f7a0dd814ad00c8a",
+      "metaphor": null
+    },
+    {
+      "term": "B1",
+      "plain": "同步控制台第一期（B1 控制面）：提供 manual/notify 档位、控制 API 与壳控制台，零 LLM。",
+      "appearsIn": [
+        "lib/syncstate.js",
+        "server.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "7d903e8fbee58bd1fdbda273979bfbcbb8464b03c918acb644fe34b000963b3e",
+      "metaphor": null
+    },
+    {
+      "term": "Bash",
+      "plain": "命令行 shell 解释器；本仓库已去掉对它的依赖，改用纯 Node + git 执行命令。",
+      "appearsIn": [
+        "lib/config.js",
+        "lib/manifest.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "987c07f54a474c95efccc0d282b6705a9df800d77c494e44f0773b3520f53708",
+      "metaphor": null
+    },
+    {
       "term": "CLI",
       "plain": "命令行界面：在终端敲命令来操作 lore 的方式，比如 lore ask、lore sync 这类子命令。",
       "appearsIn": [
@@ -11,6 +123,29 @@
       ],
       "source": "symbol",
       "sourceHash": "2a2cdfd53a5b233a7b2aed6a9ade49de1bf7e35304ed3f6b1b6698396f880dac",
+      "metaphor": null
+    },
+    {
+      "term": "CRLF",
+      "plain": "Windows 的行尾（回车+换行），算指纹前统一成纯换行，避免同内容算两份。",
+      "appearsIn": [
+        "lib/config.js",
+        "lib/fingerprint.js",
+        "lib/manifest.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "8eff665ef2eb41397b5c79d01bc70e7e4b4a48738c6eedfbf244a6464baef0a0",
+      "metaphor": null
+    },
+    {
+      "term": "Decision",
+      "plain": "决策史小节（Decision history），记录当初为什么这么设计、后来改过什么。",
+      "appearsIn": [
+        "lib/section.js",
+        "lib/sync.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "db8144ae721a90da5d10062f6d83bc950f54cdf376c7a8e3e8f57ef935f2ccfb",
       "metaphor": null
     },
     {
@@ -28,8 +163,48 @@
       "metaphor": null
     },
     {
+      "term": "HEAD",
+      "plain": "git 当前分支最新的那个提交，用来判断某页是否落后于代码。",
+      "appearsIn": [
+        "lib/hook.js",
+        "lib/lint.js",
+        "lib/manifest.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "edd19b4ab030c76375038affde6ce7a96a7dc5886939445f7cb2db2027831b76",
+      "metaphor": null
+    },
+    {
+      "term": "ISO",
+      "plain": "国际标准日期时间格式，指补零的 YYYY-MM-DDTHH:MM:SS 时间戳串",
+      "appearsIn": [
+        "lib/atom.js",
+        "lib/journal.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "516f2992602d5e028fdefe7339d5bba17d1799a100e629e8a7cc26d31490435a",
+      "metaphor": null
+    },
+    {
+      "term": "LLM",
+      "plain": "大语言模型，lore 靠它读源码并重写 wiki 页面",
+      "appearsIn": [
+        "lib/atom.js",
+        "lib/backend.js",
+        "lib/cost.js",
+        "lib/docs.js",
+        "lib/home.js",
+        "lib/init.js",
+        "lib/runner.js",
+        "lib/sync.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "0d1ad4411efa99ded89c72453edc05a16c9e2b1407e23922735c8cc1f4dd4b3a",
+      "metaphor": null
+    },
+    {
       "term": "LORE_JOURNAL",
-      "plain": "决策史占位令牌 {{LORE_JOURNAL}}，finalize 时展开成真正的决策史正文。",
+      "plain": "决策史占位令牌 LORE_JOURNAL 令牌，finalize 时展开成真正的决策史正文。",
       "appearsIn": [
         "lib/ask.js",
         "lib/assemble.js",
@@ -39,6 +214,41 @@
       ],
       "source": "symbol",
       "sourceHash": "c3636f175a9ead695b117c62089d679cd47a392032d41c60d4600435ff67b53b",
+      "metaphor": null
+    },
+    {
+      "term": "Python",
+      "plain": "一门编程语言，lore 用它兜底静态服务并解析 Python 代码",
+      "appearsIn": [
+        "lib/init.js",
+        "lib/map.js",
+        "lib/serve.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "8cbdaa9d7b02883d4c6abcd479e8e201366642c71927d09e6489461752253904",
+      "metaphor": null
+    },
+    {
+      "term": "README",
+      "plain": "仓库根目录的项目说明文档，介绍这是什么、怎么用",
+      "appearsIn": [
+        "lib/docs.js",
+        "lib/noise.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "a85b5b7c2fe8d4371a11800a5d50d2bb0a06bdcd921ce18e0626f1fa385b3543",
+      "metaphor": null
+    },
+    {
+      "term": "ROADMAP",
+      "plain": "项目规划文档，列出接下来要做的功能和进度",
+      "appearsIn": [
+        "lib/docs.js",
+        "lib/serve.js",
+        "server.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "85e8cad233cb659b97304f26246b8e5415ed8116cda236856e63e4ab330b238d",
       "metaphor": null
     },
     {
@@ -53,6 +263,32 @@
       ],
       "source": "symbol",
       "sourceHash": "58085f1973e28f30aa289ac3a2120516bb5f90199b41ca2597f6911136df806a",
+      "metaphor": null
+    },
+    {
+      "term": "Windows",
+      "plain": "微软的桌面操作系统，本项目需特殊处理其 .cmd 启动方式",
+      "appearsIn": [
+        "lib/backend.js",
+        "lib/doctor.js",
+        "lib/fingerprint.js",
+        "lib/portal.js",
+        "lib/repos.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "c7ffde7bb83be87dff6f62800ed0b65505e26f0d49b0d60bb2b09ef49c1fccea",
+      "metaphor": null
+    },
+    {
+      "term": "YAML",
+      "plain": "一种靠缩进表示层级的配置文件写法，lore 用它写 .lore/config.yml。",
+      "appearsIn": [
+        "lib/config.js",
+        "lib/init.js",
+        "lib/sync.js"
+      ],
+      "source": "symbol",
+      "sourceHash": "d8a671fc6863ee4f7abb339cd67a3fb90d488f29e86af6a8d1dbfd5524fa416c",
       "metaphor": null
     },
     {
@@ -160,6 +396,18 @@
       ],
       "source": "config",
       "sourceHash": "91a9a2690059cadf6de15d5a5bcf8203c14e40b9c73316ea340d3d388a86921d",
+      "metaphor": null
+    },
+    {
+      "term": "sources",
+      "plain": "声明某个页面或模块由哪些源文件构成的清单，配置和 map.json 里都有。",
+      "appearsIn": [
+        "lib/config.js",
+        "lib/init.js",
+        "lib/manifest.js"
+      ],
+      "source": "config",
+      "sourceHash": "66f0bc33b3b3c759b6d91b279f3b14c4580e475f538e6b5e17f27d7e5fd6c212",
       "metaphor": null
     },
     {

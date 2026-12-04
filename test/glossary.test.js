@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   GLOSSARY_VERSION, GLOSSARY_SCHEMA, DEFAULT_FILL_BATCH_SIZE, MAX_FILL_BATCH_SIZE,
-  readGlossary, writeGlossary, sourceHashFor, extractConfigKeys, listGlossaryPages, collectCandidates,
+  GATE_SOURCE, readGlossary, writeGlossary, sourceHashFor, extractConfigKeys, listGlossaryPages,
+  collectCandidates, gateTermCandidates, readGateTermCandidates,
   parsePlainOutput, fillPlain, sanitizePlainJournalToken, JOURNAL_TOKEN_PLAIN,
 } from '../lib/glossary.js';
 
@@ -125,6 +126,131 @@ test('collectCandidates: 把 config 键喂给 terms.collectTermCandidates；结�
     assert.deepEqual(hit.appearsIn, ['lib/config.js', 'lib/doctor.js']);
     assert.match(hit.sourceHash, /^[0-9a-f]{64}$/);
     assert.equal(hit.sourceHash, sourceHashFor(hit));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('gateTermCandidates: 只取 terminology:term:* 告警词；对象 / 数组两种 warnings 形状都认；其余闸忽略', () => {
+  const gates = {
+    version: 1,
+    pages: {
+      'lib/a.js': {
+        warnings: {
+          'terminology:lib/a.js:term:LLM': { gate: 'terminology', key: 'term:LLM' },
+          'structure:lib/a.js:x': { gate: 'structure', key: 'x' },
+          'pitfalls:lib/a.js:item:abc': { gate: 'pitfalls', key: 'item:abc' },
+        },
+      },
+      'lib/b.js': {
+        warnings: [
+          { id: 'terminology:lib/b.js:term:LLM', gate: 'terminology', key: 'term:LLM' },
+          { id: 'terminology:lib/b.js:term:ISO', key: 'term:ISO' },              // 缺 gate：按 key 认
+          { id: 'terminology:term:Windows', gate: 'terminology' },              // 缺 key：按 id 认（旧手写）
+          { id: 'length:lib/b.js:summary', gate: 'length', key: 'summary' },
+        ],
+      },
+      'lib/c.js': { warnings: { 'terminology:lib/c.js:term:ISO': { gate: 'terminology', key: 'term:ISO' } } },
+    },
+  };
+  assert.deepEqual(gateTermCandidates(gates), [
+    { term: 'ISO', appearsIn: ['lib/b.js', 'lib/c.js'] },
+    { term: 'LLM', appearsIn: ['lib/a.js', 'lib/b.js'] },
+    { term: 'Windows', appearsIn: ['lib/b.js'] },
+  ]);
+  assert.deepEqual(gateTermCandidates({ version: 1, pages: {} }), []);
+  assert.deepEqual(gateTermCandidates(null), []);
+});
+
+test('collectCandidates: 第四来源 = gates 的 terminology 告警词（单页 / 不在三来源也收；闸门置顶）', () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, 'wiki', 'component'), { recursive: true });
+    mkdirSync(join(dir, '.state'), { recursive: true });
+    writeFileSync(join(dir, 'map.json'), JSON.stringify(mapFixture(), null, 2));
+    writeFileSync(join(dir, 'config.yml'), 'doctor:\n  capture_rate_min: 5\n');
+    page(dir, 'component/doctor.md', '阈值 `capture_rate_min` 控制捕获率。', { module: 'lib/doctor.js' });
+    page(dir, 'component/config.md', 'capture_rate_min 默认 5，喂给 doctor。', { module: 'lib/config.js' });
+    const gates = {
+      version: 1,
+      pages: {
+        'lib/doctor.js': {
+          warnings: {
+            // Kubernetes 不在三来源里、页面正文也没有它 → 仍然必须成为候选（只是闸门点名）。
+            'terminology:lib/doctor.js:term:Kubernetes': { gate: 'terminology', key: 'term:Kubernetes' },
+            'terminology:lib/doctor.js:term:capture_rate_min': { gate: 'terminology', key: 'term:capture_rate_min' },
+          },
+        },
+        'lib/config.js': {
+          warnings: {
+            'terminology:lib/config.js:term:Kubernetes': { gate: 'terminology', key: 'term:Kubernetes' },
+          },
+        },
+      },
+    };
+    writeFileSync(join(dir, '.state', 'gates.json'), JSON.stringify(gates), 'utf8');
+
+    const cs = collectCandidates({ loreDir: dir });
+    const kubernetes = cs.find(c => c.term === 'Kubernetes');
+    assert.ok(kubernetes, JSON.stringify(cs.map(c => c.term)));
+    assert.equal(kubernetes.source, GATE_SOURCE);       // 三来源里没有 → 第四个来源 gate
+    assert.equal(kubernetes.fromGate, true);
+    assert.deepEqual(kubernetes.appearsIn, ['lib/config.js', 'lib/doctor.js']);
+    assert.equal(kubernetes.sourceHash, sourceHashFor(kubernetes));
+
+    // 与既有候选（config 来源的 capture_rate_min）重合 → 只打闸门标记：
+    // source / appearsIn 保持既有 provenance（sourceHash 不随闸门出现/消失漂移）。
+    const upgraded = cs.find(c => c.term === 'capture_rate_min');
+    assert.ok(upgraded, JSON.stringify(cs.map(c => c.term)));
+    assert.equal(upgraded.source, 'config');
+    assert.equal(upgraded.fromGate, true);
+    assert.deepEqual(upgraded.appearsIn, ['lib/config.js', 'lib/doctor.js']);
+
+    // 闸门来源置顶（--max 才能一次补齐行话）；其余候选仍按词排序。
+    assert.equal(cs[0].term, 'Kubernetes');
+    assert.equal(cs[1].term, 'capture_rate_min');
+    const others = cs.filter(c => c.source !== GATE_SOURCE).map(c => c.term);
+    assert.deepEqual(others, [...others].sort());
+
+    // 注入 gates 对象 / 显式路径 = 默认路径同一结果；显式 null 关闭闸门来源（仍走三来源）。
+    assert.deepEqual(collectCandidates({ loreDir: dir, gates }), cs);
+    const gatesPath = join(dir, 'injected-gates.json');
+    writeFileSync(gatesPath, JSON.stringify(gates), 'utf8');
+    assert.deepEqual(collectCandidates({ loreDir: dir, gates: gatesPath }), cs);
+    const without = collectCandidates({ loreDir: dir, gates: null });
+    assert.equal(without.some(c => c.fromGate), false);
+    assert.equal(without.some(c => c.source === GATE_SOURCE), false);
+    assert.equal(without.find(c => c.term === 'capture_rate_min').source, 'config');
+    // 幂等保证：闸门只加标记，不改既有词的 sourceHash——否则术语进表、lint 清掉告警后，
+    // 同一批词会因 hash 变化被重新丢给 AI。
+    assert.equal(upgraded.sourceHash, without.find(c => c.term === 'capture_rate_min').sourceHash);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('collectCandidates: 无 gates 文件时行为不变（仍是三来源 + 按词排序）', () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, 'wiki', 'component'), { recursive: true });
+    writeFileSync(join(dir, 'map.json'), JSON.stringify(mapFixture(), null, 2));
+    writeFileSync(join(dir, 'config.yml'), 'doctor:\n  capture_rate_min: 5\n');
+    page(dir, 'component/doctor.md', '阈值 `capture_rate_min` 控制捕获率。', { module: 'lib/doctor.js' });
+    page(dir, 'component/config.md', 'capture_rate_min 默认 5，喂给 doctor。', { module: 'lib/config.js' });
+
+    const cs = collectCandidates({ loreDir: dir });
+    assert.equal(cs.some(c => c.fromGate), false);
+    assert.equal(cs.some(c => c.source === GATE_SOURCE), false);
+    assert.deepEqual(cs.map(c => c.term), [...cs.map(c => c.term)].sort());
+    assert.deepEqual(cs, collectCandidates({ loreDir: dir, gates: null }));
+    assert.equal(cs.find(c => c.term === 'capture_rate_min').source, 'config');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('collectCandidates: 坏 gates.json / 非法注入值 → 明确抛错（不静默当没有闸门来源）', () => {
+  const dir = tmp();
+  try {
+    writeFileSync(join(dir, 'map.json'), JSON.stringify({ version: 1, modules: [], edges: [], entryPoints: [], tour: [], unresolved: [] }));
+    mkdirSync(join(dir, '.state'), { recursive: true });
+    writeFileSync(join(dir, '.state', 'gates.json'), '{not json', 'utf8');
+    assert.throws(() => collectCandidates({ loreDir: dir }), /gates\.json is not valid JSON/);
+    assert.throws(() => readGateTermCandidates({ gates: 42 }), /gates must be/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

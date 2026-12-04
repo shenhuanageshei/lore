@@ -95,6 +95,10 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 7. **05 节暂缺「对外函数表」**：需要 map.json 带 `exports`/`symbols`，P1 投影未含；P4 前决定是否扩展。
 8. **长度闸按 Unicode 码点**计（比 JSON Schema 的 UTF-16 计数更严）。
 
+### 3.6 插画决定（2026-12-04 owner 拍板）
+
+类比小插画 = **内置小图库**：预置 12–16 张手绘风格 SVG（账本 / 地图 / 管道 / 漏斗 / 齿轮 / 传送带 等通用比喻），assemble 按 `metaphor` 关键词匹配，匹配不到就不放图；零 AI 成本。落地在 P4 壳渲染前完成（P2 的 assemble 先渲染纯文字类比卡，不阻塞）。
+
 ### 3.3 文件清单
 
 - 新增：`lib/write.js`、`lib/assemble.js`、`test/write.test.js`、`test/assemble.test.js`

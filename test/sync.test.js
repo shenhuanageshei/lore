@@ -147,21 +147,28 @@ test('planSync: reason user-requested carries the queued instruction → AI', as
   assert.equal(a.ai, true);
 });
 
-test('planSync: reason cold-reader-failed from gates.json placeholder contract → AI', async () => {
+test('planSync: enforce=true 时 cold-reader-failed（旧字符串占位）进工单 → AI', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);
   finalizeSync(lore, '2026-12-04T00:00:00Z');
   writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
     version: 1, pages: { 'lib/a.js': { cold_reader: 'failed' } },
   }) + '\n');
+  // 首版只报 warn 不阻断（默认 enforce=false）：失败不进工单；enforce=true 才保持现状。
+  const warnPlan = planSync(lore);
+  assert.equal(warnPlan.worklist.some(w => w.page === 'lib/a.js'), false);
+  writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\ncoldReader:\n  enforce: true\n');
   const plan = planSync(lore);
-  assert.equal(plan.worklist.find(w => w.page === 'lib/a.js').reason, 'cold-reader-failed');
+  const item = plan.worklist.find(w => w.page === 'lib/a.js');
+  assert.equal(item.reason, 'cold-reader-failed');
+  assert.equal(item.ai, true);
 });
 
-test('planSync: cold-reader-failed 把 confusing 喂回 instruction（进重写队列）', async () => {
+test('planSync: enforce=true 时 cold-reader-failed 把 confusing 喂回 instruction（进重写队列）', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);
   finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\ncoldReader:\n  enforce: true\n');
   writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
     version: 1,
     pages: {
@@ -178,7 +185,7 @@ test('planSync: cold-reader-failed 把 confusing 喂回 instruction（进重写�
   assert.deepEqual(item.cold_reader.confusing, ['看不懂 hook 为什么要等']);
 });
 
-test('planSync: blocked 页不再自动重写（即使源又变了），blocked / page-blocked 可见', async () => {
+test('planSync: enforce=true 下 blocked 页不再自动重写（即使源又变了）；warn 档绝不阻断', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);
   await seed(lore, root, 'lib/b.js', SEGMENTS_B);
@@ -191,13 +198,22 @@ test('planSync: blocked 页不再自动重写（即使源又变了），blocked 
   }) + '\n');
   writeFileSync(join(root, 'lib', 'a.js'), 'export const a = 2;\n');
   run(root, 'commit', '-aqm', 'change a');
+
+  // 默认 warn 档：旧 blocked 记录不再挡路——源变了照常进工单（AI），且绝不 blocked。
+  const warnPlan = planSync(lore);
+  assert.equal(warnPlan.worklist.find(w => w.page === 'lib/a.js').reason, 'source-changed');
+  assert.deepEqual(warnPlan.blocked, []);
+  assert.equal(warnPlan.issues.some(i => i.kind === 'page-blocked'), false);
+
+  // enforce=true：blocked 照旧排除工单并报告。
+  writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\ncoldReader:\n  enforce: true\n');
   const plan = planSync(lore);
   assert.equal(plan.worklist.some(w => w.page === 'lib/a.js'), false);
   assert.deepEqual(plan.blocked.map(b => b.page), ['lib/a.js']);
   assert.ok(plan.issues.some(i => i.kind === 'page-blocked' && i.page === 'lib/a.js'));
 });
 
-test('planSync: 默认 warn 档下冷读者失败仍进工单（cold-reader-failed），但绝不 blocked', async () => {
+test('planSync: 默认 warn 档下冷读者失败不进工单、绝不 blocked（warn 只报）', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);
   finalizeSync(lore, '2026-12-04T00:00:00Z');
@@ -211,18 +227,27 @@ test('planSync: 默认 warn 档下冷读者失败仍进工单（cold-reader-fail
       },
     },
   }) + '\n');
+
+  // enforce=false（默认）：warn 信号不驱动重写——不进工单。
   const plan = planSync(lore);
-  const item = plan.worklist.find(w => w.page === 'lib/a.js');
-  assert.equal(item.reason, 'cold-reader-failed');            // warn 不挡重写：仍进工单
+  assert.equal(plan.worklist.some(w => w.page === 'lib/a.js'), false);
+  assert.equal(plan.fresh, 1);                                 // a 全新；b 没 seed 仍是 new
+  assert.deepEqual(plan.blocked, []);
+  assert.equal(plan.issues.some(i => i.kind === 'page-blocked'), false);
+
+  // enforce=true 时保持现状：进工单（cold-reader-failed）并把 confusing 喂回 instruction。
+  writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\ncoldReader:\n  enforce: true\n');
+  const enforced = planSync(lore);
+  const item = enforced.worklist.find(w => w.page === 'lib/a.js');
+  assert.equal(item.reason, 'cold-reader-failed');
   assert.equal(item.ai, true);
   assert.match(item.instruction, /看不懂 hook 为什么要等/);
   assert.equal(item.cold_reader.recap, '它记录最小事实。');
   assert.deepEqual(item.cold_reader.confusing, ['看不懂 hook 为什么要等']);
-  assert.deepEqual(plan.blocked, []);                          // 绝不 blocked
-  assert.equal(plan.issues.some(i => i.kind === 'page-blocked'), false);
+  assert.deepEqual(enforced.blocked, []);
 });
 
-test('planSync: enforce=true 才把 object blocked 页排除；默认 warn 档把它按可重写处理', async () => {
+test('planSync: enforce=true 才把 object blocked 页排除；warn 档不进工单也不阻断', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);
   finalizeSync(lore, '2026-12-04T00:00:00Z');
@@ -236,9 +261,9 @@ test('planSync: enforce=true 才把 object blocked 页排除；默认 warn 档�
     },
   }) + '\n');
 
-  // 默认配置（无 coldReader 块 → enforce=false）：blocked 记录按 warn 消费，页仍可重写。
+  // 默认配置（无 coldReader 块 → enforce=false）：warn 档既不阻断也不进工单。
   const defaultPlan = planSync(lore);
-  assert.equal(defaultPlan.worklist.some(w => w.page === 'lib/a.js'), true);
+  assert.equal(defaultPlan.worklist.some(w => w.page === 'lib/a.js'), false);
   assert.deepEqual(defaultPlan.blocked, []);
 
   // 显式冷读者闸门：enforce=true → blocked，工单排除。
@@ -248,9 +273,9 @@ test('planSync: enforce=true 才把 object blocked 页排除；默认 warn 档�
   assert.deepEqual(blockedPlan.blocked.map(b => b.page), ['lib/a.js']);
   assert.ok(blockedPlan.issues.some(i => i.kind === 'page-blocked' && i.page === 'lib/a.js'));
 
-  // 调用方显式覆盖档位（enforce=false）优先于配置。
+  // 调用方显式覆盖档位（enforce=false）优先于配置 → 不进工单、不阻断。
   const overridden = planSync(lore, { enforce: false });
-  assert.equal(overridden.worklist.some(w => w.page === 'lib/a.js'), true);
+  assert.equal(overridden.worklist.some(w => w.page === 'lib/a.js'), false);
   assert.deepEqual(overridden.blocked, []);
 });
 
@@ -261,10 +286,11 @@ test('planSync: 非法 coldReader.enforce 报 config-invalid（绝不静默回�
   assert.ok(plan.issues.some(i => i.kind === 'config-invalid'));
 });
 
-test('planSync: 已豁免（waived + 理由）的冷读者失败不排队', async () => {
+test('planSync: 已豁免（waived + 理由）的冷读者失败不排队（enforce=true 也不）', async () => {
   const { root, lore } = setup();
   await seed(lore, root, 'lib/a.js', SEGMENTS_A);
   finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\ncoldReader:\n  enforce: true\n');
   writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
     version: 1,
     pages: {
@@ -330,6 +356,64 @@ test('planSync: fresh pages are not in the worklist', async () => {
   const plan = planSync(lore);
   assert.deepEqual(plan.worklist, []);
   assert.equal(plan.fresh, 2);
+});
+
+// ---------------------------------------------------------------------------
+// 机械类 reason 清零（2026-12-05 修复）：finalize 重算「位置 / 本页用到的词」后，
+// 把当次 map / glossary 指纹记进页面 frontmatter，下一轮 planSync 不再报
+// map-changed / glossary-changed——否则工单永远非空、机械类页永远重算不完。
+// ---------------------------------------------------------------------------
+test('planSync: map 变化 → finalize 重算并记下当次指纹 → 下一轮 map-changed 消失', async () => {
+  const { root, lore } = setup();
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  await seed(lore, root, 'lib/b.js', SEGMENTS_B);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+
+  // 写页之后地图变了（真实链路：lore map 在 finalize 之前重跑）。
+  const map = baseMap();
+  map.modules[0].layer = 2;
+  map.modules[0].layerName = '基础层';
+  map.modules[0].downstream = [];
+  writeMapFile(lore, map);
+
+  const before = planSync(lore);
+  assert.equal(before.worklist.find(w => w.page === 'lib/a.js').reason, 'map-changed');
+  assert.equal(before.ai, 0);
+
+  finalizeSync(lore, '2026-12-05T00:00:00Z');
+  const after = planSync(lore);
+  assert.deepEqual(after.worklist, []);
+  assert.equal(after.mechanical, 0);
+  assert.equal(after.ai, 0);
+  assert.equal(after.fresh, 2);
+
+  // 指纹记在页面 frontmatter（可查、随页面进 git）。
+  const { data } = parseFrontmatter(readFileSync(join(lore, 'wiki', 'component', 'lib__a.js.md'), 'utf8'));
+  assert.match(data.map_fp, /^[0-9a-f]{64}$/);
+  assert.match(data.glossary_fp, /^[0-9a-f]{64}$/);
+});
+
+test('planSync: glossary 变化 → finalize 重算并记下当次指纹 → 下一轮 glossary-changed 消失', async () => {
+  const glossary = {
+    version: 1,
+    terms: [{ term: 'hook', plain: 'v1', appearsIn: ['lib/a.js'], sourceHash: 'h1' }],
+  };
+  const { root, lore } = setup({ glossary });
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  await seed(lore, root, 'lib/b.js', SEGMENTS_B);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+
+  glossary.terms[0].sourceHash = 'h2';
+  writeFileSync(join(lore, 'glossary.json'), JSON.stringify(glossary, null, 2) + '\n');
+
+  const before = planSync(lore);
+  assert.equal(before.worklist.find(w => w.page === 'lib/a.js').reason, 'glossary-changed');
+  assert.equal(before.ai, 0);
+
+  finalizeSync(lore, '2026-12-05T00:00:00Z');
+  const after = planSync(lore);
+  assert.deepEqual(after.worklist, []);
+  assert.equal(after.mechanical, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -414,6 +498,41 @@ test('writeSync: gates.json 缺失 / 坏 JSON 不报错，mustExplain 为空', a
     assert.ok(prompts.length > 0);
     assert.ok(prompts.every(p => !/必须解释的词/.test(p)));
   }
+});
+
+test('writeSync: warn 档冷读者失败不单独重写；因 source-changed 重写时 confusing 作为附加提示进 mustExplain', async () => {
+  const { root, lore } = setup();
+  await seed(lore, root, 'lib/a.js', SEGMENTS_A);
+  await seed(lore, root, 'lib/b.js', SEGMENTS_B);
+  finalizeSync(lore, '2026-12-04T00:00:00Z');
+  writeFileSync(join(lore, '.state', 'gates.json'), JSON.stringify({
+    version: 1,
+    pages: {
+      'lib/a.js': {
+        cold_reader: { status: 'warn', recap: '它记录最小事实。', confusing: ['看不懂 hook 为什么要等'] },
+        failures: 1, blocked: false,
+        cold_reader_reasons: ['confusing 非空：看不懂 hook 为什么要等'],
+      },
+    },
+  }) + '\n');
+
+  // enforce=false（默认）：冷读者失败本身不产生工单 → 不调写手。
+  const idle = fake(SEGMENTS_A);
+  const skipped = await writeSync(lore, { backends: [idle] });
+  assert.equal(idle.calls, 0);
+  assert.equal(skipped.written, 0);
+
+  // a 的源码变了 → 因 source-changed 重写；confusing 作为附加提示注入（mustExplain 通道）。
+  writeFileSync(join(root, 'lib', 'a.js'), 'export const a = 2;\n');
+  run(root, 'commit', '-aqm', 'change a');
+  const prompts = [];
+  const backend = fake(SEGMENTS_A, { onCall: ({ page, prompt }) => prompts.push({ id: page.id, prompt }) });
+  const r = await writeSync(lore, { backends: [backend] });
+  assert.equal(r.written, 1);
+  const a = prompts.find(p => p.id === 'lib/a.js');
+  assert.ok(a);
+  assert.match(a.prompt, /^## 必须解释的词$/m);
+  assert.match(a.prompt, /看不懂 hook 为什么要等/);
 });
 
 test('writeSync: model replacement is surfaced in the result and on stderr (human names)', async () => {

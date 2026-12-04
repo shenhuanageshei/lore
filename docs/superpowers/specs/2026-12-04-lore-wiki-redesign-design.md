@@ -100,7 +100,8 @@
 ```json
 {
   "version": 1,
-  "generated": { "at": "2026-12-04T00:20:00+08:00", "sha": "8b2c39a", "extractor": "builtin-1" },
+  "generated": { "at": "2026-12-04T00:20:00+08:00", "sha": "8b2c39a", "extractor": "builtin-1",
+                 "cache": { "hit": 11, "miss": 0, "corrupt": false } },
   "modules": [
     { "id": "lib/hook.js", "sources": ["lib/hook.js"], "layer": 0, "layerName": "入口层",
       "depth": 0, "fanIn": 1, "fanOut": 2, "upstream": ["git"], "downstream": ["lib/journal.js", "lib/atom.js"],
@@ -115,12 +116,14 @@
 
 - `evidence` 只到"文件 + 符号"，**不写行号**（2026-10-19 定案：全库带行号的锚点实测 100% 漂移）。
 - `unresolved` 有多少列多少，不静默丢弃。
+- `downstream` = 本模块 import 的模块（读下去的方向，顺依赖读的下一步）；`upstream` = 依赖 / 触发本模块的模块（入边）；外部包只进 `upstream`，不计入扇入扇出（2026-12-04 P1 实施中写死口径）。
+- `generated.cache` 记录本次抽取的命中 / 未命中 / 缓存是否损坏；损坏时降级全量重算并把 `corrupt: true` 写出来，不崩、不假装命中。
 
 ### 6.2 怎么算
 
 1. **抽取**：逐文件抽 import 与顶层符号（抽取器接口见 §6.3）。
 2. **解析**：把 import 解析到文件（相对路径、目录 index 折叠）；解析不到进 `unresolved`。
-3. **聚合**：文件 → 模块（模块 = `code_roots` 末段或 `deep` 声明的源文件集合；跨 root 同基名合并，源范围取并集）。
+3. **聚合**：**模块粒度 = 源文件**（一个文件一个模块，`id` = 仓库相对路径）；`deep` 声明**只**用于把跨 root 的同基名源文件并成一页（一个模块，`sources` 取并集、`id` 取字典序最小源）。—— 2026-12-04 P1 实施中确认：按 `code_roots` 末段聚合会生成 `lib` 这种超大模块，路线与上下游全部失去意义。
 4. **拓扑**：从入口 BFS 得 `depth`；`fanIn` / `fanOut`。
 5. **分层**：按 depth 分桶 → 入口层（最浅）/ 编排层（中间）/ 基础层（最深）；`config.map.layers` 可覆盖命名与归属。
 6. **入口打分**：文件名命中 `index|main|app|server|cli|__main__` +3；根级或一层深 +1；扇出前 10% +1；扇入后 25% +1。
@@ -344,6 +347,8 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 | 12-04 | 默认深色 + 电光蓝；浅色主题 + 琥珀金可切 | 科技感；白天读长文用浅色 |
 | 12-04 | 正文 980px | 1180 偏长（59 字 / 行），更窄又回到"太窄" |
 | 12-04 | 采纳评审建议 1–6（补布局区间 / warn 通过条件 / 壳部件归 P4 / write 中间产物 / 示例分数改 5 / pattern 锚定） | 顾问 PASS；逐条提议经 owner 同意 |
+| 12-04 | 模块粒度 = 源文件；`deep` 只做跨 root 同基名并页 | 按 root 末段聚合会生成超大模块，路线/上下游失效 |
+| 12-04 | `map.json` 增 `generated.cache`；上下游口径写死 | 缓存损坏必须可见；口径不写会被各页各解 |
 
 ## 18. 术语对照
 

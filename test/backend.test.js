@@ -1,7 +1,7 @@
 // test/backend.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, resolveBackendChain, BackendError } from '../lib/backend.js';
@@ -277,7 +277,11 @@ test('mcodeBackend: argv 含 --output-schema / --permission off / --file / --mod
   assert.equal(s.args[s.args.indexOf('--model') + 1], 'model-x');
   assert.equal(s.args[s.args.indexOf('--effort') + 1], 'high');
   assert.equal(s.args[s.args.indexOf('--permission') + 1], 'off');
-  assert.equal(s.args[s.args.indexOf('--timeout') + 1], '600');
+  // --timeout 是带单位的 duration（mcode README：30s / 2m）；裸数字会被当成缺省值，
+  // 实测 240 传进去 5.5 秒就超时。锁死「数字 + s/m」形态，防回归成纯数字。
+  const timeoutArg = s.args[s.args.indexOf('--timeout') + 1];
+  assert.match(timeoutArg, /^\d+[sm]$/);
+  assert.equal(timeoutArg, '600s');
   assert.equal(s.args[s.args.indexOf('--output-format') + 1], 'json');
   assert.equal(s.args[s.args.indexOf('--diagnostics-dir') + 1], '/diag');
   assert.equal(s.prompt, 'PROMPT');                                    // prompt 走 stdin
@@ -286,15 +290,39 @@ test('mcodeBackend: argv 含 --output-schema / --permission off / --file / --mod
   assert.deepEqual(JSON.parse(res.text), SEGMENTS);
 });
 
-test('mcodeBackend: diagnostics 缺省落在 .lore/.state/（不污染仓库其它位置）', async () => {
+test('mcodeBackend: 240000ms → --timeout 240s（真实超时单位，不是裸数字）', async () => {
+  const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
+  const b = mcodeBackend({ spawnFn, env: {} });
+  await b.rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA, timeoutMs: 240_000 });
+  const arg = spawnFn.seen.args[spawnFn.seen.args.indexOf('--timeout') + 1];
+  assert.match(arg, /^\d+[sm]$/, '必须是 240s / 4m 这类 duration');
+  assert.equal(arg, '240s');
+});
+
+test('mcodeBackend: diagnostics 缺省落在 .lore/.state/ 且每次是空目录（mcode 要求 empty）', async () => {
   const root = mkdtempSync(join(tmpdir(), 'lore-mc-diag-'));
   try {
-    const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
+    let diagAtSpawn = null;
+    const spawnFn = fakeMcSpawn({
+      stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }),
+      onSpawn: (cmd, args) => {
+        const diag = args[args.indexOf('--diagnostics-dir') + 1];
+        diagAtSpawn = { diag, entries: existsSync(diag) ? readdirSync(diag) : null };
+      },
+    });
     const b = mcodeBackend({ spawnFn, env: {} });
     await b.rewriteSegments({ page: {}, repoRoot: root, prompt: 'p', schema: SEGMENT_SCHEMA });
     const diag = spawnFn.seen.args[spawnFn.seen.args.indexOf('--diagnostics-dir') + 1];
     assert.ok(diag.replaceAll('\\', '/').startsWith(root.replaceAll('\\', '/') + '/.lore/.state/'), diag);
     assert.equal(existsSync(diag), true);
+    // mcode 实测：Diagnostics directory must be empty. 固定复用目录会让第二次调用必失败。
+    assert.deepEqual(diagAtSpawn.entries, []);
+    // 第二次调用也是新的空目录，不复用上一次的
+    const spawnFn2 = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
+    await mcodeBackend({ spawnFn: spawnFn2, env: {} }).rewriteSegments({ page: {}, repoRoot: root, prompt: 'p', schema: SEGMENT_SCHEMA });
+    const diag2 = spawnFn2.seen.args[spawnFn2.seen.args.indexOf('--diagnostics-dir') + 1];
+    assert.notEqual(diag2, diag);
+    assert.deepEqual(existsSync(diag2) ? readdirSync(diag2) : null, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

@@ -12,6 +12,7 @@ import {
   stripFrontmatter, parseFrontmatter, renderMarkdown, escapeHtml,
   buildHomeModel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
   renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail,
+  emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote, EMPTY_PAGES_HINT,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
   buildGlossaryModel, renderGlossaryView,
   normalizeConfig, validateConfigPatch, renderConfigView, renderConfigRail,
@@ -405,6 +406,51 @@ test('home: 空地图 → 可见空态文案，不是空白/undefined', () => {
   assert.match(renderTourList(model, null), /路线还没算出来/);
   assert.match(renderHomeRail(model), /术语表还没生成/);
   assert.equal(renderHomeMap(model).includes('undefined'), false);
+});
+
+test('manifest 404：空骨架走空态（不是红条）；真 500 / 坏 JSON / 网络错误仍报错', () => {
+  assert.deepEqual(emptyManifest(), { axes: [] });
+  assert.equal(isEmptyManifest({ axes: [] }), true);
+  assert.equal(isEmptyManifest({ axes: [{ id: 'component', pages: [] }] }), true);
+  assert.equal(isEmptyManifest({ axes: [{ id: 'component', pages: [PAGE] }] }), false);
+  assert.equal(isEmptyManifest(null), true);
+
+  const notFound = Object.assign(new Error('响应不是 JSON（HTTP 404）'), { status: 404 });
+  assert.deepEqual(classifyManifestFailure(notFound), { missing: true, error: null });
+  const server = Object.assign(new Error('HTTP 500'), { status: 500 });
+  assert.deepEqual(classifyManifestFailure(server), { missing: false, error: 'HTTP 500' });
+  const badJson = Object.assign(new Error('响应不是 JSON（HTTP 200）'), { status: 200 });
+  assert.deepEqual(classifyManifestFailure(badJson), { missing: false, error: '响应不是 JSON（HTTP 200）' });
+  assert.deepEqual(classifyManifestFailure(new Error('Failed to fetch')),
+    { missing: false, error: 'Failed to fetch' });
+
+  assert.equal(EMPTY_PAGES_HINT, '还没有页面 —— 先跑 <code>lore sync</code> 生成');
+  const note = emptyPagesNote();
+  assert.match(note, /^<p class="note empty-hint">/);
+  assert.match(note, /还没有页面 —— 先跑 <code>lore sync<\/code> 生成/);
+  assert.doesNotMatch(note, /error-state/);
+
+  // 结构：404 分支只把 missing 交给空骨架；BOOT_ERROR 只接非 404 的真异常。
+  assert.match(SHELL_HTML, /const state = classifyManifestFailure\(e\);/);
+  assert.match(SHELL_HTML, /MANIFEST_MISSING = state\.missing;/);
+  assert.match(SHELL_HTML, /BOOT_ERROR = state\.error;/);
+  // 页面视图在空 manifest 下走可读空态，不落到「无此页」红字。
+  assert.match(SHELL_HTML, /if \(isEmptyManifest\(MANIFEST\)\) \{[\s\S]*?还没有页面[\s\S]*?return;/);
+});
+
+test('hero 标题不在 .prose 窄容器里：全宽 hero slot + hb-copy；1440/2000 断点留白足够', () => {
+  const heroIdx = SHELL_HTML.indexOf('id="hero-band"');
+  const mainIdx = SHELL_HTML.indexOf('<div class="main" id="main">');
+  const proseIdx = SHELL_HTML.indexOf('<article class="prose" id="prose">');
+  assert.ok(heroIdx > 0, 'index.html 必须有 hero slot');
+  assert.ok(heroIdx < mainIdx, 'hero slot 必须在三栏网格之前（不在 .prose 里）');
+  assert.ok(mainIdx < proseIdx);
+  assert.match(SHELL_HTML, /#hero-band\{max-width:1560px;margin:0 auto\}/);
+  assert.match(SHELL_HTML, /@media \(min-width:2000px\)\{#hero-band\{max-width:2080px\}\}/);
+  assert.match(SHELL_HTML, /\.hb\{[^}]*grid-template-columns:minmax\(0,1fr\) minmax\(0,600px\)/);
+  assert.match(SHELL_HTML, /\.hb-copy\{min-width:0\}/);
+  const hero = renderHomeHero(buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY }));
+  assert.match(hero, /<div class="hb"><div class="hb-copy">/);
 });
 
 test('route band: 首页 + 路线步；无页面的步不可点；箭头只落在有页面的步骤上', () => {

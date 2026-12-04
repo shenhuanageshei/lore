@@ -247,6 +247,42 @@ test('写手探活：mcode 可用 / dsh 不可用 → available 只列可用，o
   assert.equal(w.reason, 'ok');
 });
 
+test('写手探活：Windows 上 .cmd 的 mcode 与执行同口径走 shell:true（不再误报不可用）', () => {
+  const calls = [];
+  const exec = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return ''; };
+  const w = checkWriter({ exec, mcodeBin: 'G:/tools/mcode.cmd', dshBin: 'dsh', platform: 'win32' });
+  assert.equal(w.probes.mcode.ok, true);
+  assert.deepEqual(w.available.includes('mcode'), true);
+  // shell 模式下 --version 拼进命令行、args 留空：避免 DEP0190 污染 doctor stderr
+  assert.deepEqual(calls[0].args, []);
+  assert.equal(calls[0].opts.shell, true);
+  assert.equal(calls[0].cmd, 'G:/tools/mcode.cmd --version');   // 无空格 → 不额外加引号
+
+  // 直 .exe / 裸命令仍走直 exec；非 Windows 的 .cmd 也不加 shell（与执行同口径）
+  const exeCalls = [];
+  checkWriter({
+    exec: (cmd, args, opts) => { exeCalls.push({ cmd, args, opts }); return ''; },
+    mcodeBin: 'G:/tools/mcode.exe', dshBin: 'dsh', platform: 'win32',
+  });
+  assert.notEqual(exeCalls[0].opts.shell, true);
+
+  const posixCalls = [];
+  checkWriter({
+    exec: (cmd, args, opts) => { posixCalls.push({ cmd, args, opts }); return ''; },
+    mcodeBin: '/opt/mcode.cmd', dshBin: 'dsh', platform: 'linux',
+  });
+  assert.notEqual(posixCalls[0].opts.shell, true);
+
+  // 含空格的 .cmd 路径：shell:true 下自己补引号（与 backend 的 shellQuote 同一份实现）
+  const spacedCalls = [];
+  checkWriter({
+    exec: (cmd, args, opts) => { spacedCalls.push({ cmd, args, opts }); return ''; },
+    mcodeBin: 'C:/Program Files/mcode.cmd', dshBin: 'dsh', platform: 'win32',
+  });
+  assert.equal(spacedCalls[0].cmd, '"C:/Program Files/mcode.cmd" --version');
+  assert.equal(spacedCalls[0].opts.shell, true);
+});
+
 test('diagnose: writer 读数进报告；formatReport 不可用时醒目 FAIL（不静默换写手）', () => {
   const dir = tmp();
   try {

@@ -144,10 +144,15 @@ body.norail .rail,body.norail .left{display:none}
 #update-bar{width:100%;text-align:left;background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:var(--r);padding:9px 14px;margin:0 0 14px;cursor:pointer;color:var(--ink);font-size:13px}
 
 /* ── 首页 hero ── */
+/* hero 必须在 .prose(980) 之外、与 .main 同宽：塞进正文列会把标题挤成一条竖线。 */
+#hero-band{max-width:1560px;margin:0 auto}
+#hero-band:empty{display:none}
+@media (min-width:2000px){#hero-band{max-width:2080px}}
 .hero-band{position:relative;overflow:hidden;margin-top:22px;border:1px solid var(--line);border-radius:var(--r);
   background:radial-gradient(1100px 420px at 80% 0%,var(--accent-soft),transparent 62%),var(--card)}
 .hero-band::before{content:"";position:absolute;inset:0;background-image:radial-gradient(var(--line-2) 1px,transparent 1px);background-size:22px 22px;opacity:.5;pointer-events:none}
 .hb{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,600px);gap:40px;align-items:center;padding:38px 40px}
+.hb-copy{min-width:0}
 .eyebrow{font:600 11.5px var(--font-mono);letter-spacing:.16em;color:var(--accent);text-transform:uppercase}
 .hb h1{font:300 clamp(34px,2.2vw + 14px,60px)/1.12 var(--font-display);letter-spacing:-.02em;margin:12px 0 16px}
 .lede{font-size:1.08em;line-height:1.75;color:var(--ink-2);max-width:36em}
@@ -367,7 +372,7 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
   </div>
 </div></header>
 <nav class="route" id="route-band"><div class="wrap"></div></nav>
-<main class="wrap"><div class="main" id="main">
+<main class="wrap"><div id="hero-band"></div><div class="main" id="main">
   <aside class="left" id="left-rail"></aside>
   <article class="prose" id="prose"><div class="loading-state"><b>正在载入…</b><span>读取 manifest / map.json / 页面正文。</span></div></article>
   <aside class="rail" id="rail"></aside>
@@ -378,6 +383,7 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
 import {
   PREFS_STORAGE_KEY, resolvePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
   buildHomeModel, renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail,
+  emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote,
   renderLeftRail, buildRouteOrder, routeNeighbors, renderRouteBand,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
   buildGlossaryModel, renderGlossaryView, renderConfigView, renderConfigRail,
@@ -395,6 +401,7 @@ const LS = {
 };
 
 let MANIFEST = { axes: [] };
+let MANIFEST_MISSING = false;   // 404 = 还没 sync 过；空骨架照常渲染，不报红条
 let FLAT = {};
 let MAP = null;
 let GLOSSARY = null;
@@ -445,13 +452,18 @@ function wireAppearance() {
 // ---------------------------------------------------------------------------
 // 取数（动态内容一律 no-store；错误带出服务端 JSON 的 error，不吞异常）
 // ---------------------------------------------------------------------------
+function httpError(message, status) {
+  const e = new Error(message);
+  e.status = status;   // 404 与 500 / 坏 JSON 必须区分：前者是空态，后者才报错
+  return e;
+}
 async function fetchJson(url) {
   const res = await fetch(url, { cache: 'no-store' });
   const text = await res.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; }
-  catch (e) { throw new Error('响应不是 JSON（HTTP ' + res.status + '）'); }
-  if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
+  catch (e) { throw httpError('响应不是 JSON（HTTP ' + res.status + '）', res.status); }
+  if (!res.ok) throw httpError((body && body.error) || ('HTTP ' + res.status), res.status);
   return body;
 }
 
@@ -492,6 +504,8 @@ function route() {
   const hash = currentHash();
   const view = viewOf(hash);
   syncTabs(view, hash);
+  const heroSlot = $('#hero-band');
+  if (heroSlot && view !== 'home') heroSlot.innerHTML = '';
   if (view === 'home') return renderHome(hash);
   if (view === 'glossary') return renderGlossary();
   if (view === 'config') return renderConfig();
@@ -508,14 +522,17 @@ function renderHome(scrollTarget) {
   const prose = $('#prose');
   const rail = $('#rail');
   const left = $('#left-rail');
+  const hero = $('#hero-band');
   $('#route-band .wrap').innerHTML = renderRouteBand({ map: MAP, manifest: MANIFEST }, 'home');
+  if (hero) hero.innerHTML = renderHomeHero(HOME_MODEL);   // hero 在三栏网格之外，标题不会被 .prose 挤窄
   left.innerHTML = renderLeftRail(HOME_MODEL, MANIFEST, 'home');
   let html = '';
   if (BOOT_ERROR) html += errorHtml('页面目录加载失败', BOOT_ERROR, '外壳其余部分照常可用；目录恢复后刷新本页即可。');
   if (MAP_ERROR) html += errorHtml('地图取不到', MAP_ERROR, '先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，再刷新。');
-  html += renderHomeHero(HOME_MODEL);
   html += '<div class="tiles">' + renderHomeTiles(HOME_MODEL) + '</div>';
-  if (HOME_MODEL.pageCount === 0) {
+  if (MANIFEST_MISSING) {
+    html += emptyPagesNote();   // 柔和提示：404 是「还没 sync」，不是错误
+  } else if (!BOOT_ERROR && HOME_MODEL.pageCount === 0) {
     html += emptyHtml('还没有页面。', '地图算出来后跑 <code>lore sync write</code> + <code>lore sync finalize</code>，每页会出现 8 个编号节。');
   }
   html += '<section class="sec" id="home-map"><div class="sec-h"><span class="sec-n">01</span><h2>这个仓库由哪几块组成</h2>'
@@ -753,6 +770,13 @@ async function renderPage(key) {
   if (!HOME_MODEL) HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
   if (!page) {
     $('#route-band .wrap').innerHTML = renderRouteBand({ map: MAP, manifest: MANIFEST }, key);
+    // 空 manifest（还没 sync 过）不是「无此页」错误：给可读空态，不甩红字 404。
+    if (isEmptyManifest(MANIFEST)) {
+      prose.innerHTML = '<div class="crumbs"><span>' + escapeHtml(key) + '</span></div><h1>还没有页面</h1>'
+        + emptyPagesNote('目录为空时页面视图只显示空态；首页仍可查看地图与路线。');
+      rail.innerHTML = '';
+      return;
+    }
     prose.innerHTML = '<div class="crumbs"><span>404</span></div><h1>无此页</h1>'
       + errorHtml('没有这个页面', key, '左栏目录或首页地图里点一个模块试试。');
     rail.innerHTML = '';
@@ -1211,7 +1235,10 @@ function wirePolling() {
     try {
       const fresh = await (await fetch(BASE + 'wiki/.manifest.json', { cache: 'no-store' })).json();
       if (!fresh || !Array.isArray(fresh.axes)) return;
-      if (LAST_GENERATED && fresh.generated && fresh.generated !== LAST_GENERATED) {
+      // 404 空态下第一次出现 manifest 也要接住：否则 sync 完成后要手动刷新才看得到。
+      const wasMissing = MANIFEST_MISSING;
+      if (wasMissing) { MANIFEST_MISSING = false; BOOT_ERROR = null; }
+      if (wasMissing || (LAST_GENERATED && fresh.generated && fresh.generated !== LAST_GENERATED)) {
         MANIFEST = fresh;
         rebuildIndex();
         const prose = $('#prose');
@@ -1247,10 +1274,19 @@ async function boot() {
   wirePolling();
   $('#prose').innerHTML = loadingHtml('正在载入 manifest / map.json / 术语表 / 设置…');
   try {
-    MANIFEST = await fetchJson(BASE + 'wiki/.manifest.json');
+    const body = await fetchJson(BASE + 'wiki/.manifest.json');
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.axes)) {
+      throw httpError('manifest 结构不合法（缺 axes）', 200);
+    }
+    MANIFEST = body;
+    MANIFEST_MISSING = false;
   } catch (e) {
-    MANIFEST = { axes: [] };
-    BOOT_ERROR = e.message || String(e);
+    // 404 = 还没 sync 过 → 空骨架照常渲染（路线/地图/统计都还在），不是错误。
+    // 非 404 / 坏 JSON / 网络失败才是真异常 → BOOT_ERROR 红条，绝不静默吞掉。
+    const state = classifyManifestFailure(e);
+    MANIFEST = emptyManifest();
+    MANIFEST_MISSING = state.missing;
+    BOOT_ERROR = state.error;
   }
   rebuildIndex();
   LAST_GENERATED = MANIFEST.generated || null;

@@ -727,6 +727,36 @@ function renderAnalogy(body) {
 }
 
 // ---------------------------------------------------------------------------
+// manifest 取数状态（P4 dogfood）：404 = 「还没 sync 过」的空骨架，不是错误；
+// 只有非 404 / 坏 JSON / 网络错误才是真异常，外壳必须把它报出来（不静默吞掉）。
+// ---------------------------------------------------------------------------
+export const EMPTY_PAGES_HINT = '还没有页面 —— 先跑 <code>lore sync</code> 生成';
+
+export function emptyManifest() {
+  return { axes: [] };
+}
+
+// 空骨架 / 所有轴都没有页面 → 页面视图应显示「还没有页面」，而不是红字 404。
+export function isEmptyManifest(manifest) {
+  const axes = Array.isArray(manifest?.axes) ? manifest.axes : [];
+  if (axes.length === 0) return true;
+  return axes.every(axis => !Array.isArray(axis?.pages) || axis.pages.length === 0);
+}
+
+// fetch 错误 → {missing, error}。404 归「还没生成」，其余（非 404 / 坏 JSON / 网络）保留为错误。
+export function classifyManifestFailure(error) {
+  const status = Number(error?.status ?? error?.response?.status);
+  if (status === 404) return { missing: true, error: null };
+  return { missing: false, error: error?.message ? String(error.message) : String(error) };
+}
+
+// 柔和提示：不是 error-state 红条，只是一行 note。extra 是纯文本（会转义）。
+export function emptyPagesNote(extra = '') {
+  return '<p class="note empty-hint">' + EMPTY_PAGES_HINT + '。'
+    + (extra ? ' ' + escapeHtml(extra) : '') + '</p>';
+}
+
+// ---------------------------------------------------------------------------
 // 首页（规格 §11：一句话定位 + 统计数字 + 路线 + 分层地图 + 变了什么 + 术语入口）
 // ---------------------------------------------------------------------------
 export function buildHomeModel({ map = null, manifest = null, glossary = null } = {}) {
@@ -952,7 +982,7 @@ export function renderHomeRail(model) {
 }
 
 export function renderHomeHero(model) {
-  return '<section class="hero-band"><div class="hb"><div>'
+  return '<section class="hero-band"><div class="hb"><div class="hb-copy">'
     + '<p class="eyebrow">LORE 仓库 · 活文档</p>'
     + '<h1>从零开始读懂这个仓库</h1>'
     + '<p class="lede">' + (model.empty

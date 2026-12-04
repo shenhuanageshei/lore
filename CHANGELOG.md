@@ -3,6 +3,37 @@
 All notable changes to **lore** are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow semver.
 
+## [1.0.0] — 2026-12-05
+
+**页面重设计：地图册式阅读台。** 从「多轴合成页」改为「确定性骨架 + 薄 prose」——地图由程序算出，AI 只写四段，页面由引擎拼装。设计：`docs/superpowers/specs/2026-12-04-lore-wiki-redesign-design.md`；实施计划：`docs/superpowers/plans/2026-12-04-lore-wiki-redesign.md`。
+
+### 新增
+
+- **代码地图**（`lib/map.js`，零 AI）：六语言内置抽取 → import 解析 → 模块聚合 → BFS 拓扑 → 三层分桶 → 入口打分 → 5–15 步路线；`map.json` 进 git；缓存键 = 路径 + size + mtime + 抽取器版本，损坏可降级且可见。
+- **四段契约**（`lib/write.js`）：AI 只写 `summary` / `analogy` / `thirtySeconds` / `pitfalls`，JSON Schema 单一真源；越界闸跑前跑后指纹比对；模型被替换可见。
+- **页面组装**（`lib/assemble.js`）：8 个编号节 + 右栏；决策史由引擎物化，不经过模型往返。
+- **六类 stale**：`new` / `source-changed` / `user-requested` / `cold-reader-failed` 叫 AI；`map-changed` / `glossary-changed` 只重算机械段。
+- **五道确定性闸**（`lib/lint.js`）：结构 / 术语 / 类比 / 长度 / 决策史 + `gates.json` 处置记录；`lint.passed` 才是通过线。
+- **冷读者小测**（`lib/coldreader.js`）：复述 + 确定性判，首版只报 warn，连续 2 次失败标 `blocked`。
+- **术语表**（`lib/glossary.js`）：程序抽候选、AI 写一句人话，每批 ≤30，`sourceHash` 幂等。
+- **壳**（`site/`）：深色电光蓝默认 / 浅色琥珀金可切、`?theme=` 生效；正文 980、三档断点；首页分层地图可点选搜索；术语表与设置页。
+- **server 五端点**：`/api/map`、`/api/glossary`、`/api/gates`、`/api/config`、`/api/backend/probe`，动态内容 `no-store`。
+- **MCP 五工具**：`lore_tour` / `lore_map` / `lore_glossary` / `lore_page` / `lore_ask`。
+- **写手**：`mcode`（`--output-schema` 强约束，默认）+ `dsh`（文本兜底，同一 schema 校验）。
+
+### 变更（破坏性）
+
+- wiki 页结构改为 8 个编号节，页面路径 `.lore/wiki/component/<module-id>.md`；`.lore/wiki/` 不再进 `.gitignore`（页面随 git 跟踪，fresh clone 直接可读）。
+- MCP 工具收敛：`lore_neighbors` 删除，能力并入 `lore_map(module)`。
+- 后端：`claude` / `codex` / `opencode` 链保留代码但默认不启用；配置面只有 `mcode` / `dsh`。
+
+### 移除
+
+- `lib/host.js`、`lib/i18n.js`、`lib/translate.js`、`site/mermaid.min.js`；`theme` / `flow` 轴与 mermaid / 缺图 / 机制档闸；`.graph.json` 产物；多宿主 `CLAUDE.md` 生成（resident 只写 `AGENTS.md`）。
+
+### 已知
+
+- 本仓 `doctor` 的 2 条自指金丝雀仍红：post-commit hook 缺失 + journal 断流（环境事实，非代码回归）；装上 hook 并恢复捕获后转绿。
 ## [Unreleased]
 
 **三处静默故障 + 一处自我破坏循环**（2026-10-19 → 10-20 的排查与修复）

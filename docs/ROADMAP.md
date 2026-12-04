@@ -1,5 +1,7 @@
 # lore 路线图
 
+> 2026-12-05：**v1.0.0 页面重设计（地图册式阅读台）已发布**——地图由程序算、AI 只写四段、页面由引擎拼 8 节；见 `CHANGELOG.md` 与 `docs/superpowers/specs/2026-12-04-lore-wiki-redesign-design.md`。下文是历史迭代记录，保留供追溯。
+>
 > v0.1.0 = 捕获三源 + journal + 三轴合成 + lint + serve + ask（核心闭环完整）。
 > 下面是后续迭代，按价值/依赖排序。每项仍走 spec → plan → TDD → 审查 → 合并。
 > 母 spec：`docs/superpowers/specs/2026-05-31-lore-repo-wiki-design.md`。

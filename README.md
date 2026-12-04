@@ -2,9 +2,9 @@
 
 > **代码仓库的活文档 —— 同时面向人和 AI agent，缺一不可：**
 > **① 人读友好**：为什么这么设计、关键决策、时间线、最新架构、各类数据流，一眼看懂，不用 grep 源码。
-> **② agent 友好的 wiki + graph**：机器可遍历的结构（节点 + 边），让 agent 查文档 / 顺图谱推理，而非重读代码。
+> **② agent 友好的 wiki + 代码地图**：机器可遍历的结构（模块 + 边），让 agent 先建框架再下钻，而非重读代码。
 >
-> 捕获每个决策与变更 → 合成多轴 wiki（+graph）→ 人读、agent 查。
+> 捕获每个决策与变更 → 算出代码地图 → 合成 8 节 wiki → 人读、agent 查。
 > 零外部依赖 · 零侵入目标仓库 · 确定性核心可测 / 创造性 prose 交给 agent。
 
 ---
@@ -16,7 +16,7 @@
 lore 把这些**决策与架构知识沉淀成 git 内的活文档**：
 
 - **捕获**（durable）：每个 commit 自动留一条带 what/when/files/component 的耐久原子（抗上下文压缩的地板）；agent 在决策当下补「为什么」；miner 回填历史。
-- **合成**（synthesize）：把代码 + journal 原子合成多轴 wiki 页（component / theme / flow），每页含「当前架构 / 决策历史 / 交叉链接」三段。
+- **合成**（synthesize）：先把代码算成地图（模块 / 依赖边 / 分层 / 阅读路线，零 AI），再让 AI 只写四段（一句话 / 类比 / 30 秒 / 坑），页面由引擎拼成 8 个编号节——结构确定性、prose 才交给模型。
 - **消费**（consume）：agent 带问题查 wiki（合成页 token 远低于重读代码），浏览器壳给人看。
 
 知识活在 `.lore/` 内、随 git 跟踪 → 「commit X 时架构长啥样」「这条质量主线怎么演进」全靠 git 原生历史免费拿到，分支局部 wiki 匹配分支代码。
@@ -27,13 +27,13 @@ lore 是**带 `func @ file` 锚点的导航层，不是源码替代**——agent
 
 - **强优势**：① **大型多模块 repo 的 agent 冷启动**（跨文件建框架，repo 越大越省）；② **散在多文件的清单型事实**（入口全景 / dispatch 表 / 过滤原因全集——wiki 一张表 vs 源码十几次 grep，实测某子管道问题 wiki 省 55% token、1/3 工具调用）；③ **决策史 / 「为什么不那样做」**（源码注释和 git log 都查不动）。
 - **弱优势**：小 repo（几个文件，源码一眼看完）装了优势不明显——lore 的价值随 repo 规模和模块数增长。
-- **正确姿势**：wiki 建框架 + 锚点下钻源码的**混合流程**（resident-mode 已把这条路径注入每个 agent 的 CLAUDE.md）；纯 wiki 到不了实现层细节，纯源码冷启动慢——混合才是最优。
+- **正确姿势**：`lore_tour` + `lore_map` 建框架 → `lore_page` 下钻（页内锚点 `func @ file`）的**混合流程**（resident 机制把这条路径注入每个 agent 的 AGENTS.md）；纯 wiki 到不了实现层细节，纯源码冷启动慢——混合才是最优。
 
 **让 agent 真的用起来（三档可选）**：CLAUDE.md 注入是 session 级软提示、长对话会稀释。要更硬的「每轮注入」，可选装 `UserPromptSubmit` hook：
 
 | 档 | 装法 | 行为 |
 |---|---|---|
-| **软**（默认） | 零配置 | CLAUDE.md resident，session 开头一次 |
+| **软**（默认） | 零配置 | AGENTS.md resident，session 开头一次 |
 | **中** | `node lib/lorehook.js install notice` | 每轮注入「先 lore_ask 建框架 + 锚点下钻」提示 |
 | **强** | `node lib/lorehook.js install inject` | 每轮**门控**：代码问题才自动跑 lore_ask、把命中切片注入 context（agent 开局就有框架）；闲聊不注入 |
 

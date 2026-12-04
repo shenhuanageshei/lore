@@ -285,6 +285,32 @@ test('parseConfigMap: layers 命名 / 归属覆盖 / entry / extractors 全解�
   assert.deepEqual(r.extractors, { './ext/custom.js': ['.xyz', '.abc'], './ext/plain.js': [] });
 });
 
+test('parseConfigMap: 序列项与 key 同缩进也归给前一个 key（合法 YAML，2026-12-04 P1 评审）', () => {
+  const cfg = [
+    'map:',
+    '  entry:',
+    '  - lib/cli.js',
+    '  - server.js',
+    '  extractors:',
+    '  - ./ext/custom.js',
+    '  layers:',
+    '    entry: 入口',
+  ].join('\n') + '\n';
+  const r = parseConfigMap(cfg);
+  assert.deepEqual(r.entry, ['lib/cli.js', 'server.js']);
+  assert.deepEqual(r.extractors, { './ext/custom.js': [] });
+  assert.equal(r.layers.entry, '入口');
+});
+
+test('parseConfigMap: 无法识别的直接子行抛错并带行号（不静默跳过）', () => {
+  assert.throws(() => parseConfigMap('map:\n  entry: [lib/cli.js]\n  bogus: nope\n'), /config\.yml:3/);
+  assert.throws(() => parseConfigMap('map:\n  entry: [lib/cli.js]\n  bogus: nope\n'), /bogus: nope/);
+  // layers 块内的未知子行同样报错（行号 4）
+  assert.throws(() => parseConfigMap('map:\n  layers:\n    entry: 入口\n    mystery: 1\n'), /config\.yml:4/);
+  // entry 块内的非序列行同样报错（行号 4）
+  assert.throws(() => parseConfigMap('map:\n  entry:\n    - a.js\n    oops\n'), /config\.yml:4/);
+});
+
 test('parseConfigMap: 块列表形 entry、注释行、CRLF 都容忍；块外配置照旧可解析', () => {
   const cfg = 'map:   # 地图配置\r\n  entry:\r\n    - lib/cli.js\r\n    - server.js\r\n  # 注释行不算配置\r\naxes:\r\n  component:\r\n    code_roots: [lib]\r\n    deep:\r\n      lib: [hook]\r\n';
   const r = parseConfigMap(cfg);

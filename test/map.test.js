@@ -10,6 +10,7 @@ import {
   aggregateModules, assignLayers, buildMap, buildTour, builtinExtractors, extractFile,
   resolveImports, scoreEntries, topology, writeMap,
 } from '../lib/map.js';
+import * as mapModule from '../lib/map.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'lore-map-')); }
 function put(root, rel, text) {
@@ -92,6 +93,30 @@ test('builtinExtractors: Go / Rust / Java / TS 各抽一条 import', () => {
   assert.ok(ts.symbols.some(s => s.name === 'Shape' && s.kind === 'type'));
 });
 
+test('extractFile: 字符串字面量里的 import / require 不产生假边（2026-12-04 P1 评审）', () => {
+  const root = tmp();
+  try {
+    const p = put(root, 'lib/trap.js', [
+      'const a = "import { b } from \'./b.js\'";',
+      'const c = \'require("./c.js")\';',
+      'const d = `export { x } from "./x.js"`;',
+      "const e = 'just text, no import here';",
+    ].join('\n') + '\n');
+    const r = extractFile(p);
+    assert.deepEqual(r.imports, []);
+    assert.deepEqual(r.symbols.map(s => s.name), ['a', 'c', 'd', 'e']);
+
+    // 真实 import 与字符串里的假 import 并存时，只抽真实的那几条（偏移不被字符串吞掉）
+    const p2 = put(root, 'lib/mixed.js', [
+      'const fake = "import nope from \'./fake.js\'";',
+      "import { real } from './real.js';",
+      "require('./req.js');",
+    ].join('\n') + '\n');
+    const m = extractFile(p2);
+    assert.deepEqual(m.imports.map(i => i.specifier).sort(), ['./real.js', './req.js']);
+  } finally { cleanup(root); }
+});
+
 test('extractFile: 未知语言降级为文件级依赖（extracted:false，不编造边）', () => {
   const root = tmp();
   try {
@@ -135,6 +160,28 @@ test('resolveImports: Python 相对 import 解析到同目录文件', () => {
     assert.deepEqual(r.edges.map(e => [e.from, e.to]), [['tools/pipeline.py', 'tools/helper.py']]);
     assert.deepEqual(r.external.map(e => e.package), ['os']);
     assert.deepEqual(r.unresolved, []);
+  } finally { cleanup(root); }
+});
+
+test('resolveImports: 真实存在但非模块的资产（.json）→ 不进 unresolved、不建边（2026-12-04 P1 评审）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/a.js', "import data from './x.json';\n");
+    put(root, 'lib/x.json', '{"answer":42}\n');
+    // 全链路：extractFile 抽到 './x.json'，解析为真实存在的非模块资产
+    const parsed = extractFile(join(root, 'lib/a.js'));
+    assert.deepEqual(parsed.imports.map(i => i.specifier), ['./x.json']);
+    const r = resolveImports([{ path: 'lib/a.js', imports: parsed.imports }], root);
+    assert.deepEqual(r.edges, []);
+    assert.deepEqual(r.unresolved, []);
+    assert.deepEqual(r.external, []);
+
+    // 真找不到的 .json 仍然进 unresolved（不静默吞掉）
+    const missing = resolveImports([
+      { path: 'lib/a.js', imports: [{ specifier: './y.json', symbol: 'import' }] },
+    ], root);
+    assert.deepEqual(missing.unresolved.map(u => u.specifier), ['./y.json']);
+    assert.deepEqual(missing.edges, []);
   } finally { cleanup(root); }
 });
 
@@ -257,6 +304,11 @@ test('scoreEntries: 文件名 +3 · 根级/一层深 +1 · 扇出前 10% +1 · �
 
 // ---------- 路线 ----------
 
+test('map: 不再导出未使用的 TOUR_MIN_STEPS（模块不足 5 时列全部是既有口径）', () => {
+  assert.equal(Object.prototype.hasOwnProperty.call(mapModule, 'TOUR_MIN_STEPS'), false);
+  assert.equal(typeof mapModule.TOUR_MAX_STEPS, 'number');
+});
+
 test('buildTour: 从最高分入口 BFS，取 5–15 步、组内扇入降序；why 是模板句', () => {
   const modules = Array.from({ length: 20 }, (_, i) => ({
     id: 'm/' + String(i).padStart(2, '0') + '.js',
@@ -335,6 +387,41 @@ test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / �
   } finally { cleanup(root); }
 });
 
+test('buildMap: modules 带 extracted / language（deep 多源 = 每个源都解析成功才 true）', () => {
+  const root = tmp();
+  try {
+    put(root, 'a/pipeline.js', "import helper from './helper.js';\nexport function run() { return helper; }\n");
+    put(root, 'a/helper.js', 'export const helper = 1;\n');
+    put(root, 'a/legacy.rb', "require 'json'\nclass Legacy; end\n");
+    put(root, 'b/pipeline.py', 'import os\n\ndef run():\n    return os.getcwd()\n');
+    put(root, 'b/legacy.js', 'export const legacy = 1;\n');
+    const cfg = {
+      codeRoots: ['a', 'b'],
+      deep: {
+        a: { order: ['pipeline', 'legacy'], groups: [] },
+        b: { order: ['pipeline', 'legacy'], groups: [] },
+      },
+      map: {},
+      now: '2026-12-04T00:00:00Z',
+    };
+    const map = buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: cfg });
+
+    const helper = mod(map, 'a/helper.js');
+    assert.equal(helper.extracted, true);
+    assert.equal(helper.language, 'js');
+
+    const pipeline = mod(map, 'a/pipeline.js');          // deep 双源：js + python
+    assert.deepEqual(pipeline.sources, ['a/pipeline.js', 'b/pipeline.py']);
+    assert.equal(pipeline.extracted, true);
+    assert.equal(pipeline.language, null, '多语言模块 language 必须为 null');
+
+    const legacy = mod(map, 'a/legacy.rb');              // deep 双源：.rb（抽不出）+ js
+    assert.deepEqual(legacy.sources, ['a/legacy.rb', 'b/legacy.js']);
+    assert.equal(legacy.extracted, false, '任一源解析不出 → extracted:false');
+    assert.equal(legacy.language, null, '含未知语言的模块 language 必须为 null');
+  } finally { cleanup(root); }
+});
+
 test('buildMap: 缓存二次运行只解析变过的文件（键 = 相对路径 + size + mtime）', () => {
   const root = fixture();
   try {
@@ -372,6 +459,39 @@ test('buildMap: 缓存损坏 → 降级重算且可见（不崩、不假装命�
     assert.equal(map.generated.cache.miss, 6);
     assert.equal(map.modules.length, 6);
     // 缓存已被重写成合法 JSON → 下一次是纯命中
+    const next = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(next.generated.cache, { hit: 6, miss: 0, corrupt: false });
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 抽取器版本不匹配 = 正常升级（corrupt:false，全量重算）', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    const cachePath = join(loreDir, 'cache', 'extract.json');
+    const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
+    raw.extractor = 'builtin-0';                        // 模拟引擎升级
+    writeFileSync(cachePath, JSON.stringify(raw) + '\n');
+
+    const upgraded = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(upgraded.generated.cache, { hit: 0, miss: 6, corrupt: false });
+    // 升级后的缓存已是新版本 → 下一次纯命中
+    const next = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(next.generated.cache, { hit: 6, miss: 0, corrupt: false });
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 缓存结构不对（缺 files）→ corrupt:true（与正常升级区分）', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 1, extractor: 'builtin-1' }) + '\n');
+    const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.equal(map.generated.cache.corrupt, true);
+    assert.equal(map.generated.cache.hit, 0);
+    assert.equal(map.generated.cache.miss, 6);
     const next = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
     assert.deepEqual(next.generated.cache, { hit: 6, miss: 0, corrupt: false });
   } finally { cleanup(root); }

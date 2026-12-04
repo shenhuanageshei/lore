@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { readMigrations, appendMigration, alignShell, SHELL_FILES, alignHookStub, renderHookStub, HOOK_MARKER, alignResidentAssets, alignConfig, CONFIG_BLOCKS, alignGitignore, alignGitattributes, GITIGNORE_LINES, alignAssets } from '../lib/migrate.js';
+import { readMigrations, appendMigration, alignShell, SHELL_FILES, alignHookStub, renderHookStub, HOOK_MARKER, alignResidentAssets, alignConfig, CONFIG_BLOCKS, alignGitignore, alignGitattributes, GITIGNORE_LINES, STALE_GITIGNORE_LINES, alignAssets } from '../lib/migrate.js';
 import { writeEnabledHosts } from '../lib/host.js';
 import { installResident } from '../lib/resident.js';
 import { renderConfigYaml } from '../lib/init.js';
@@ -341,20 +341,46 @@ test('renderConfigYaml: 从 CONFIG_BLOCKS 拼装 —— 含全部块 + 动态 co
   }
 });
 
-test('alignGitignore: 四行补缺（含 per-human 边界）+ 已有行保留 + 幂等 + 删行 applied 不复活', () => {
+test('alignGitignore: 补缺行（含 cache / per-human 边界）+ 已有行保留 + 幂等 + 删行 applied 不复活', () => {
   const root = tmp();
   try {
     writeFileSync(join(root, '.gitignore'), 'node_modules/\n.lore/.state/\n');
     const applied = new Set(); const rec = id => applied.add(id);
     const a1 = alignGitignore(root, applied, rec);
-    assert.equal(a1.length, 3);                                          // wiki + site + human（.state 已在）
+    assert.equal(a1.length, 3);                                          // cache + site + human（.state 已在）
     const txt = readFileSync(join(root, '.gitignore'), 'utf8');
     assert.match(txt, /^node_modules\/$/m);                              // 已有行保留
     for (const l of GITIGNORE_LINES) assert.ok(txt.split(/\r?\n/).some(x => x.trim() === l));
     assert.deepEqual(alignGitignore(root, applied, rec), []);            // 幂等
-    // 用户删 wiki 行 → applied → 不复活
-    writeFileSync(join(root, '.gitignore'), txt.split('\n').filter(l => l !== '.lore/wiki/').join('\n'));
+    // 用户删 cache 行 → applied → 不复活
+    writeFileSync(join(root, '.gitignore'), txt.split('\n').filter(l => l !== '.lore/cache/').join('\n'));
     assert.deepEqual(alignGitignore(root, applied, rec), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('alignGitignore: 已存在的 .lore/wiki/ 行被主动删除；不含则永不再出现（2026-12-04 P1 评审）', () => {
+  const root = tmp();
+  try {
+    writeFileSync(join(root, '.gitignore'), 'node_modules/\n.lore/wiki/\n.lore/.state/\n');
+    const applied = new Set(); const rec = id => applied.add(id);
+    const a1 = alignGitignore(root, applied, rec);
+    assert.ok(a1.some(x => x.asset === 'gitignore:.lore/wiki/' && x.action === 'removed'));
+    assert.equal(GITIGNORE_LINES.includes('.lore/wiki/'), false);
+    assert.deepEqual(STALE_GITIGNORE_LINES, ['.lore/wiki/']);
+    const txt = readFileSync(join(root, '.gitignore'), 'utf8');
+    assert.doesNotMatch(txt, /^\.lore\/wiki\/$/m);                       // 旧忽略行消失
+    assert.match(txt, /^node_modules\/$/m);                              // 其它行原样保留
+    for (const l of GITIGNORE_LINES) assert.ok(txt.split(/\r?\n/).includes(l));
+    assert.deepEqual(alignGitignore(root, applied, rec), []);            // 幂等 + 不复活
+
+    // 不含该行的 .gitignore → 永远不会被加回
+    const root2 = tmp();
+    try {
+      writeFileSync(join(root2, '.gitignore'), 'node_modules/\n');
+      const applied2 = new Set();
+      alignGitignore(root2, applied2, id => applied2.add(id));
+      assert.doesNotMatch(readFileSync(join(root2, '.gitignore'), 'utf8'), /\.lore\/wiki\//);
+    } finally { rmSync(root2, { recursive: true, force: true }); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

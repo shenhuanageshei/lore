@@ -54,7 +54,7 @@
 
 ### 2.4 验收
 
-- **单测**：夹具仓库（`test/.tmp/`）里放 JS + Python 小模块，断言 import 边、深度、扇入扇出、入口打分、路线顺序、`unresolved` 逐条可见、缓存二次运行只解析变过的文件。
+- **单测**：夹具仓库（系统临时目录 `mkdtempSync`，跑完即删）里放 JS + Python 小模块，断言 import 边、深度、扇入扇出、入口打分、路线顺序、`unresolved` 逐条可见、缓存二次运行只解析变过的文件。
 - **检查命令**：`node --test test/map.test.js test/terms.test.js test/home.test.js test/config.test.js test/cli.test.js`
 - **冒烟**：`node lib/map.js .lore` 生成 `.lore/map.json`；再跑一次，缓存命中（`generated.at` 变化但抽取耗时显著下降）。
 - **人工**：打开 `map.json`，抽查 `lib/hook.js` 的 `downstream` 含 `lib/journal.js`、`lib/sync.js` 的层为「编排层」、路线前 3 步合理。
@@ -155,10 +155,26 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 
 | 阶段 | 状态 | 交付摘要 | 验收证据 |
 |---|---|---|---|
-| P1 | 已交付 · 已验收 | 地图 / 术语候选 / 首页渲染（零 AI）；规格按实施确认同步 | 提交 `eb3619d`（11 文件 +2059/−8）；宿主验收 86/86；全量 915 项 / 912 过（2 条红为既存 doctor 自指金丝雀）；规格同步 `7bdfcd2` |
+| P1 | 已交付 · 验收后修复轮中 | 地图 / 术语候选 / 首页渲染器（零 AI；finalize 接线在 P2） | 提交 `eb3619d`；宿主验收 86/86；全量 915 项 / 912 过；代码评审 11 条发现（2 🔴）→ 见 §6.2 修复轮 |
 | P2 | 未开始 | — | — |
 | P3 | 未开始 | — | — |
 | P4 | 未开始 | — | — |
+
+### 6.2 P1 代码评审修复轮（2026-12-04）
+
+评审产出 11 条（2 🔴 / 7 🟡 / 2 🔵，`VERDICT: FAIL`）。修复轮范围 = 代码 7 条：
+
+1. 🔴 `modules` 投影补 `extracted` / `language`（deep 多源 = 每个源都解析成功才算 `true`）；
+2. 🔴 `lib/migrate.js` 的 `GITIGNORE_LINES` 删掉 `.lore/wiki/`，并主动删除已存在的该行（否则 finalize 加回来）；
+3. 🟡 `.json` 等「解析得到但非模块」的引用不计入 `unresolved`；
+4. 🟡 `parseConfigMap` 支持与 key 同缩进的块序列，无法识别的子行报错而非静默丢弃；
+5. 🔵 缓存区分「版本不匹配（重算，corrupt=false）」与「结构损坏（corrupt=true）」；
+6. 🔵 删除未使用的 `TOUR_MIN_STEPS` 导出；
+7. 🔵 JS import 抽取先屏蔽字符串字面量，避免字符串里的 import 造假边。
+
+文档侧同轮修正：规格 §6.1 增 `extracted`/`language` 与缓存语义、§16 术语统一（`layers.assign` + `entry`，钉边不算 P1）；计划 §2.4 夹具改用系统临时目录。
+
+暂缓：`terms.configKeys` 的生产者留到 P3 术语表接线；`renderHomeFromMap` 的 finalize 接线留到 P2。
 
 ### 6.1 评审缺口记录
 

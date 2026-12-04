@@ -103,7 +103,8 @@
   "generated": { "at": "2026-12-04T00:20:00+08:00", "sha": "8b2c39a", "extractor": "builtin-1",
                  "cache": { "hit": 11, "miss": 0, "corrupt": false } },
   "modules": [
-    { "id": "lib/hook.js", "sources": ["lib/hook.js"], "layer": 0, "layerName": "入口层",
+    { "id": "lib/hook.js", "sources": ["lib/hook.js"], "extracted": true, "language": "js",
+      "layer": 0, "layerName": "入口层",
       "depth": 0, "fanIn": 1, "fanOut": 2, "upstream": ["git"], "downstream": ["lib/journal.js", "lib/atom.js"],
       "entryScore": 5, "reasons": ["文件名命中入口词", "根级", "扇出前 10%"] }
   ],
@@ -117,7 +118,8 @@
 - `evidence` 只到"文件 + 符号"，**不写行号**（2026-10-19 定案：全库带行号的锚点实测 100% 漂移）。
 - `unresolved` 有多少列多少，不静默丢弃。
 - `downstream` = 本模块 import 的模块（读下去的方向，顺依赖读的下一步）；`upstream` = 依赖 / 触发本模块的模块（入边）；外部包只进 `upstream`，不计入扇入扇出（2026-12-04 P1 实施中写死口径）。
-- `generated.cache` 记录本次抽取的命中 / 未命中 / 缓存是否损坏；损坏时降级全量重算并把 `corrupt: true` 写出来，不崩、不假装命中。
+- `generated.cache` 记录本次抽取的命中 / 未命中 / 缓存是否损坏；损坏时降级全量重算并把 `corrupt: true` 写出来，不崩、不假装命中。抽取器**版本升级**不算损坏（只是全量重算，`corrupt: false`），只有 JSON / 结构坏了才算。
+- `extracted` 表示该模块的源文件是否都被内置抽取器解析过（deep 多源模块 = 每个源都解析成功）；任一源解析不出（如 `.rb` / `.kt`）则 `false`，该模块只是文件级降级。它必须在产物里可见，不能和「解析成功但零 import」混为一谈。`language` 记模块语言，多语言模块为 `null`。
 
 ### 6.2 怎么算
 
@@ -317,7 +319,7 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 
 ## 16. 风险与开放问题
 
-1. **抽取质量决定地图质量**：多语言仓库降级为文件级依赖；缓解 = `unresolved` 必须可见 + `config.map.overrides` 可人工钉边 / 钉层。
+1. **抽取质量决定地图质量**：多语言仓库降级为文件级依赖（模块上标 `extracted: false`）；缓解 = `unresolved` 必须可见 + `config.map.layers.assign`（钉层）+ `config.map.entry`（钉入口）。「钉边」P1 不交付，登记为后续。
 2. **冷读者小测的确定性判法会误报**：首版只 warn。
 3. **类比可能编造**：缓解 = `breaksAt` 强制非空 + 类比闸查与仓库级比喻冲突 + 冷读者 `analogyRisk`。
 4. **`--file` 附源码有上限**：截断必须显式标注。

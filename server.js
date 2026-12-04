@@ -9,6 +9,10 @@ import { translationSourceHash } from './lib/i18n.js';
 import { writeSyncMode, writeSyncConfig, appendRewriteRequest, readRewriteRequests,
   readSyncConfig, readBudgetConfig, runnerAlive, readAutoRuns } from './lib/syncstate.js';
 import { budgetStatus, versionStamp } from './lib/cost.js';
+import { readMap } from './lib/write.js';
+import { readGlossary } from './lib/glossary.js';
+import { readGates } from './lib/lint.js';
+import { detectAvailableBackends } from './lib/backend.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
@@ -23,9 +27,91 @@ async function readJson(req) {
 }
 
 function sendJson(res, status, value) {
-  res.writeHead(status, { 'content-type': 'application/json' });
+  // 动态内容一律 no-store（本仓踩过 no-cache 的坑：无验证器时浏览器仍吃 disk cache，
+  // 于是「server 是新的、用户看到旧的」。127.0.0.1 重下零体感）。
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(value) + '\n');
   return true;   // handleApi 各分支 `return sendJson(...)` 即「已处理」——调用方据此停止后续路由
+}
+
+// 错误文案不暴露仓库外的绝对路径（root 用 .lore 代替）；原始异常照常打到 stderr，不吞。
+function publicMessage(root, err) {
+  const abs = resolve(root);
+  const msg = String(err?.message ?? err ?? 'unknown error');
+  return msg.split(abs).join('.lore');
+}
+
+// --- GET/PUT /api/config（规格 §11 设置页）---
+// 只写 .lore/.state/sync.json：写手 / 模型 / 强度 / 额外规则 / 档位。
+// 预算在 budget.json（lore 只读它，不在这个端点里改）；凭证不归 lore。
+const ENABLED_WRITERS = Object.freeze(['mcode', 'dsh']);
+const ALL_WRITERS = Object.freeze(['mcode', 'dsh', 'claude', 'codex', 'opencode']);
+const CONFIG_MODES = new Set(['manual', 'notify', 'auto']);
+
+function readRawStateJson(path) {
+  try { return JSON.parse(readFileSync(path, 'utf8')) ?? {}; } catch { return {}; }
+}
+
+function readConfigView(root) {
+  const stateDir = join(root, '.state');
+  const sync = readSyncConfig(stateDir);
+  const raw = readRawStateJson(join(stateDir, 'sync.json'));
+  const budget = readBudgetConfig(stateDir);
+  const text = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return {
+    mode: sync.mode,
+    writer: ENABLED_WRITERS.includes(raw.writer) ? raw.writer : ENABLED_WRITERS[0],
+    model: text(raw.model),
+    effort: text(raw.effort),
+    rules: text(raw.rules),
+    enabled: [...ENABLED_WRITERS],
+    writers: ALL_WRITERS.map(name => ({ name, enabled: ENABLED_WRITERS.includes(name) })),
+    budget: { configured: budget.budget !== null, budget: budget.budget, dimension: budget.dimension },
+  };
+}
+
+function validateConfigPatch(body) {
+  const errors = [];
+  const value = {};
+  const allowed = new Set(['writer', 'model', 'effort', 'rules', 'mode']);
+  for (const key of Object.keys(body ?? {})) {
+    if (!allowed.has(key)) errors.push('unsupported field "' + key + '"');
+  }
+  if ('writer' in body) {
+    if (!ENABLED_WRITERS.includes(body.writer)) errors.push('writer must be one of mcode / dsh (others are kept disabled)');
+    else value.writer = body.writer;
+  }
+  for (const key of ['model', 'effort', 'rules']) {
+    if (!(key in body)) continue;
+    const raw = body[key];
+    if (raw === null || raw === '') { value[key] = null; continue; }
+    if (typeof raw !== 'string') { errors.push(key + ' must be a string'); continue; }
+    const trimmed = raw.trim();
+    const max = key === 'rules' ? 4000 : key === 'model' ? 200 : 40;
+    if ([...trimmed].length > max) errors.push(key + ' is too long (max ' + max + ' chars)');
+    else value[key] = trimmed === '' ? null : trimmed;
+  }
+  if ('mode' in body) {
+    if (!CONFIG_MODES.has(body.mode)) errors.push('mode must be manual / notify / auto');
+    else value.mode = body.mode;
+  }
+  return { errors, value };
+}
+
+function applyConfigPatch(stateDir, value) {
+  if ('mode' in value) writeSyncMode(stateDir, value.mode);   // 档位写入口只有一个（lib/syncstate.js）
+  const rest = {};
+  for (const key of ['writer', 'model', 'effort', 'rules']) if (key in value) rest[key] = value[key];
+  if (!Object.keys(rest).length) return;
+  const p = join(stateDir, 'sync.json');
+  const raw = readRawStateJson(p);
+  const next = { ...raw };
+  for (const [key, stored] of Object.entries(rest)) {
+    if (stored === null) delete next[key];                    // null = 清空回默认，不留键
+    else next[key] = stored;
+  }
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(p, JSON.stringify(next, null, 2) + '\n');
 }
 
 // Only accept the local-loopback Host header on write APIs — blocks DNS-rebinding
@@ -205,8 +291,9 @@ function versionStampCached(repoRoot, exec, ttlMs = VERSION_STAMP_TTL_MS, now = 
   return value;
 }
 
-export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS } = {}) {
-  if (req.method === 'POST' && pathname.startsWith('/api/') && !localHost(req)) {
+export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends } = {}) {
+  // 写 API 都必须过 localhost Host 检查（防 DNS-rebinding）；PUT 与 POST 同权。
+  if ((req.method === 'POST' || req.method === 'PUT') && pathname.startsWith('/api/') && !localHost(req)) {
     sendJson(res, 403, { error: 'forbidden host' });
     return true;
   }
@@ -368,6 +455,95 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     }
   }
 
+  // --- P4 消费端数据源（规格 §11；全部只读或只写 .state，动态内容 no-store）---
+  if (pathname === '/api/map') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    try {
+      return sendJson(res, 200, readMap(root));
+    } catch (e) {
+      const message = publicMessage(root, e);
+      // readMap 对坏 JSON 只回 JSON.parse 原文（不带文件名）——这里补上「哪个文件坏了」，别让读者猜。
+      const text = /map\.json/.test(message) ? message : 'map.json: ' + message;
+      return sendJson(res, /map\.json missing/.test(text) ? 404 : 500, { error: text });
+    }
+  }
+
+  if (pathname === '/api/glossary') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    try {
+      // 未生成（缺文件）= 空态，不是错误：壳要能显示「术语表还没生成」而不是报错页。
+      const glossary = readGlossary(root);
+      return sendJson(res, 200, glossary ?? { version: 1, terms: [] });
+    } catch (e) {
+      return sendJson(res, 500, { error: publicMessage(root, e) });
+    }
+  }
+
+  if (pathname === '/api/gates') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    try {
+      return sendJson(res, 200, readGates(root));
+    } catch (e) {
+      return sendJson(res, 500, { error: publicMessage(root, e) });
+    }
+  }
+
+  if (pathname === '/api/config') {
+    if (req.method === 'GET') {
+      try {
+        return sendJson(res, 200, readConfigView(root));
+      } catch (e) {
+        return sendJson(res, 500, { error: publicMessage(root, e) });
+      }
+    }
+    if (req.method === 'PUT') {
+      let body;
+      try { body = await readJson(req); }
+      catch { return sendJson(res, 400, { error: 'bad json' }); }
+      const checked = validateConfigPatch(body);
+      if (checked.errors.length) return sendJson(res, 400, { error: checked.errors.join('; ') });
+      try {
+        // 只写 .lore/.state/sync.json：不改 budget.json、不碰仓库外任何路径。
+        applyConfigPatch(join(root, '.state'), checked.value);
+        return sendJson(res, 200, { ok: true, config: readConfigView(root) });
+      } catch (e) {
+        return sendJson(res, 500, { error: publicMessage(root, e) });
+      }
+    }
+    return sendJson(res, 405, { error: 'method not allowed' });
+  }
+
+  if (pathname === '/api/backend/probe') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let body;
+    try { body = await readJson(req); }
+    catch { return sendJson(res, 400, { error: 'bad json' }); }
+    const requested = body?.backend == null ? null : String(body.backend);
+    if (requested !== null && !ALL_WRITERS.includes(requested)) {
+      return sendJson(res, 400, { error: 'unknown backend: ' + requested });
+    }
+    const order = requested !== null ? [requested] : [...ENABLED_WRITERS];
+    try {
+      const started = Date.now();
+      const available = await probeFn({ order });
+      const list = Array.isArray(available) ? available : [];
+      const backends = {};
+      for (const name of ALL_WRITERS) {
+        backends[name] = { enabled: ENABLED_WRITERS.includes(name), ok: list.includes(name) };
+      }
+      return sendJson(res, 200, {
+        ok: list.length > 0,
+        requested,
+        available: list,
+        backends,
+        elapsedMs: Date.now() - started,
+      });
+    } catch (e) {
+      // 探测本身抛错 = 明确失败（绝不假装可用）
+      return sendJson(res, 500, { error: publicMessage(root, e) });
+    }
+  }
+
   return false;   // 非 API 路径
 }
 
@@ -376,11 +552,17 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
 // 已发（流已开始 pipe）就只能结束响应；error 打进 stderr——长时进程里静默的 500 无法诊断。
 function failInternal(res, req, e) {
   console.error(`lore: unhandled error on ${req.method} ${req.url}: ${e?.stack ?? e}`);
-  if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
-  if (!res.writableEnded) res.end('internal error');
+  // /api/* 的错误一律 JSON {error}（规格 §11：错误返回 JSON，不吞异常）。
+  const isApi = /^\/(?:[^/]+\/)?api\//.test(String(req.url ?? ''));
+  if (!res.headersSent) {
+    res.writeHead(500, isApi
+      ? { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+      : { 'content-type': 'text/plain; charset=utf-8' });
+  }
+  if (!res.writableEnded) res.end(isApi ? JSON.stringify({ error: 'internal error' }) + '\n' : 'internal error');
 }
 
-export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS } = {}) {
+export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends } = {}) {
   const root = normalize(rootDir).replace(/[/\\]+$/, '');
   return http.createServer(async (req, res) => {
     let pathname;
@@ -393,7 +575,7 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
     // fs 之类的意外抛错（readSyncConfig / readFileSync / readAutoRuns）会一路冒到这里。
     // 注意：既有的显式分支本来就是正常返回，走不到 catch——兜底不吞任何正常路径。
     try {
-      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs })) return;
+      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn })) return;
       // 跨仓 manifest 同源路由（R4 🟡#1）：只在 per-repo server 上开——portal 自己就是聚合者，
       // 壳在 portal 形态下走 /<repo>/… 本就是同源，无需（也不该）多一条读路径。
       if (serveCrossManifest(req, res, pathname, reposPath)) return;

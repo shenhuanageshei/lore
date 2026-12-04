@@ -1054,3 +1054,254 @@ test('wireRepoSwitch: per-repo → manifestRoot 同源 /cross/、portalRoot 仍�
   assert.equal(onPortal.peek().cur, 'alpha');
 });
 
+// ===========================================================================
+// P4 消费端 API（设计规格 §11）：map / glossary / gates / config / backend probe
+// 口径：动态内容一律 no-store；错误返回 JSON {error}；PUT /api/config 只写 .state/sync.json。
+// ===========================================================================
+function p4Fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'lore-p4-api-'));
+  mkdirSync(join(root, '.state'), { recursive: true });
+  mkdirSync(join(root, 'wiki'), { recursive: true });
+  writeFileSync(join(root, 'wiki', '.manifest.json'), JSON.stringify({ generated: 'g1', axes: [] }));
+  writeFileSync(join(root, 'map.json'), JSON.stringify({
+    version: 1,
+    generated: { at: '2026-12-04T00:20:00+08:00', sha: 'abc1234' },
+    modules: [{ id: 'lib/hook.js', layer: 0, layerName: '入口层', sources: ['lib/hook.js'], upstream: [], downstream: [] }],
+    edges: [], entryPoints: [], tour: [{ step: 1, module: 'lib/hook.js', why: '入口' }], unresolved: [],
+  }));
+  writeFileSync(join(root, 'glossary.json'), JSON.stringify({
+    version: 1,
+    terms: [{ term: '原子', plain: '一条最小的记录。', appearsIn: ['lib/hook.js'], source: 'symbol' }],
+  }));
+  writeFileSync(join(root, '.state', 'gates.json'), JSON.stringify({
+    version: 1, pages: { 'lib/hook.js': { warnings: [], failures: 0 } },
+  }));
+  return root;
+}
+
+const jsonGet = (port, path) => fetch('http://127.0.0.1:' + port + path);
+
+test('GET /api/map: 返回 map.json（模块/边/路线）+ no-store；缺失 404、坏 JSON 500 且不泄露绝对路径', async () => {
+  const root = p4Fixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  try {
+    const r = await jsonGet(port, '/api/map');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.equal(r.headers.get('content-type'), 'application/json; charset=utf-8');
+    const body = await r.json();
+    assert.equal(body.version, 1);
+    assert.equal(body.modules[0].id, 'lib/hook.js');
+    assert.equal(body.tour.length, 1);
+
+    // 缺失 → 404 JSON（壳据此显示「地图取不到」的可见错误态）
+    const empty = syncFixture();
+    const s2 = createServer(empty);
+    const p2 = await listen(s2);
+    try {
+      const miss = await jsonGet(p2, '/api/map');
+      assert.equal(miss.status, 404);
+      assert.match((await miss.json()).error, /map\.json missing/);
+      // 坏 JSON → 500 JSON；错误文案不暴露仓库外的绝对路径
+      writeFileSync(join(empty, 'map.json'), '{ broken');
+      const bad = await jsonGet(p2, '/api/map');
+      assert.equal(bad.status, 500);
+      const text = await bad.text();
+      assert.equal(text.includes(empty), false, '错误里不许出现绝对路径');
+      assert.match(JSON.parse(text).error, /map\.json/);
+    } finally { s2.close(); rmSync(empty, { recursive: true, force: true }); }
+
+    // 方法不对 → 405 JSON
+    const post = await fetch('http://127.0.0.1:' + port + '/api/map', { method: 'POST' });
+    assert.equal(post.status, 405);
+    assert.equal((await post.json()).error, 'method not allowed');
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('GET /api/glossary: 未生成 = 空态 200（不是错误）；有效文件原样返回；坏文件 500', async () => {
+  const root = p4Fixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  try {
+    const r = await jsonGet(port, '/api/glossary');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.json();
+    assert.equal(body.terms.length, 1);
+    assert.equal(body.terms[0].term, '原子');
+
+    const empty = syncFixture();
+    rmSync(join(empty, 'glossary.json'), { force: true });
+    const s2 = createServer(empty);
+    const p2 = await listen(s2);
+    try {
+      const miss = await jsonGet(p2, '/api/glossary');
+      assert.equal(miss.status, 200);                       // 空态由壳渲染，不是错误页
+      assert.deepEqual(await miss.json(), { version: 1, terms: [] });
+      writeFileSync(join(empty, 'glossary.json'), JSON.stringify({ version: 1 }));
+      const bad = await jsonGet(p2, '/api/glossary');
+      assert.equal(bad.status, 500);
+      assert.match((await bad.json()).error, /glossary\.json/);
+    } finally { s2.close(); rmSync(empty, { recursive: true, force: true }); }
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('GET /api/gates: 缺文件 → 空占位（pages:{}）；有效记录原样返回；坏文件 500', async () => {
+  const root = p4Fixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  try {
+    const r = await jsonGet(port, '/api/gates');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.equal((await r.json()).pages['lib/hook.js'].failures, 0);
+
+    const empty = syncFixture();
+    const s2 = createServer(empty);
+    const p2 = await listen(s2);
+    try {
+      const miss = await jsonGet(p2, '/api/gates');
+      assert.equal(miss.status, 200);
+      assert.deepEqual(await miss.json(), { version: 1, pages: {} });
+      mkdirSync(join(empty, '.state'), { recursive: true });
+      writeFileSync(join(empty, '.state', 'gates.json'), JSON.stringify({ version: 1 }));
+      const bad = await jsonGet(p2, '/api/gates');
+      assert.equal(bad.status, 500);
+      assert.match((await bad.json()).error, /gates\.json/);
+    } finally { s2.close(); rmSync(empty, { recursive: true, force: true }); }
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('GET /api/config: 默认值 + 五个写手（后三个未启用）+ 预算读数（只读）', async () => {
+  const root = p4Fixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  try {
+    const r = await jsonGet(port, '/api/config');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.json();
+    assert.equal(body.mode, 'notify');
+    assert.equal(body.writer, 'mcode');
+    assert.deepEqual(body.enabled, ['mcode', 'dsh']);
+    assert.deepEqual(body.writers.map(w => w.name), ['mcode', 'dsh', 'claude', 'codex', 'opencode']);
+    assert.deepEqual(body.writers.map(w => w.enabled), [true, true, false, false, false]);
+    assert.deepEqual(body.budget, { configured: false, budget: null, dimension: 'calls' });
+    assert.equal(body.model, null);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('PUT /api/config: 写入 .state/sync.json（只写这一个文件）；读回一致；非法不落盘', async () => {
+  const root = p4Fixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  const put = body => fetch('http://127.0.0.1:' + port + '/api/config', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    const ok = await put({ writer: 'dsh', model: '', effort: 'high', rules: '例子用中文变量名', mode: 'auto' });
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.config.writer, 'dsh');
+    assert.equal(body.config.mode, 'auto');
+    assert.equal(body.config.effort, 'high');
+    assert.equal(body.config.model, null);                 // 空串 = 清空
+    assert.equal(body.config.rules, '例子用中文变量名');
+
+    // 只写 sync.json：sync.json 里有全部新字段，没有凭空造 budget.json 等文件
+    const state = join(root, '.state');
+    const raw = JSON.parse(readFileSync(join(state, 'sync.json'), 'utf8'));
+    assert.equal(raw.writer, 'dsh');
+    assert.equal(raw.mode, 'auto');
+    assert.equal(raw.model, undefined);                    // null 不留键
+    assert.equal(existsSync(join(state, 'budget.json')), false);
+
+    const readBack = await (await jsonGet(port, '/api/config')).json();
+    assert.equal(readBack.writer, 'dsh');
+    assert.equal(readBack.mode, 'auto');
+
+    // 非法：未启用写手 / 未知字段 / 非法档位 / 坏 JSON —— 400 且不改盘
+    assert.equal((await put({ writer: 'claude' })).status, 400);
+    assert.equal((await put({ nope: 1 })).status, 400);
+    assert.equal((await put({ mode: 'hyper' })).status, 400);
+    const badJson = await fetch('http://127.0.0.1:' + port + '/api/config', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{',
+    });
+    assert.equal(badJson.status, 400);
+    const after = await (await jsonGet(port, '/api/config')).json();
+    assert.equal(after.writer, 'dsh');
+    assert.equal(after.mode, 'auto');
+
+    // 非 localhost Host → 403（PUT 与 POST 同权，防 DNS-rebinding）
+    const status403 = await new Promise((resolve, reject) => {
+      const rq = http.request(
+        { host: '127.0.0.1', port, path: '/api/config', method: 'PUT',
+          headers: { 'content-type': 'application/json', host: 'evil.example' } },
+        res => { res.resume(); resolve(res.statusCode); });
+      rq.on('error', reject);
+      rq.end(JSON.stringify({ writer: 'mcode' }));
+    });
+    assert.equal(status403, 403);
+    assert.equal((await (await jsonGet(port, '/api/config')).json()).writer, 'dsh');   // 403 没改盘
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('POST /api/backend/probe: 探活结果结构化（注入 probeFn）；未知写手 400；失败也 500 JSON', async () => {
+  const root = p4Fixture();
+  const calls = [];
+  const server = createServer(root, { probeFn: async ({ order }) => { calls.push(order); return order.includes('mcode') ? ['mcode'] : []; } });
+  const port = await listen(server);
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/api/backend/probe', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ backend: 'mcode' }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.deepEqual(body.available, ['mcode']);
+    assert.equal(body.backends.mcode.ok, true);
+    assert.equal(body.backends.dsh.ok, false);
+    assert.equal(body.backends.dsh.enabled, true);
+    assert.equal(body.backends.claude.enabled, false);
+    assert.equal(Number.isFinite(body.elapsedMs), true);
+    assert.deepEqual(calls[0], ['mcode']);
+
+    const unknown = await fetch('http://127.0.0.1:' + port + '/api/backend/probe', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ backend: 'ghost' }),
+    });
+    assert.equal(unknown.status, 400);
+
+    // 探测抛错 = 明确失败（绝不假装可用）
+    const broken = createServer(root, { probeFn: async () => { throw new Error('probe exploded'); } });
+    const p2 = await listen(broken);
+    try {
+      const fail = await fetch('http://127.0.0.1:' + p2 + '/api/backend/probe', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}),
+      });
+      assert.equal(fail.status, 500);
+      assert.match((await fail.json()).error, /probe exploded/);
+    } finally { broken.close(); }
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('P4 API: 五个新端点都发 cache-control: no-store（动态内容不缓存）', async () => {
+  const root = p4Fixture();
+  const server = createServer(root, { probeFn: async () => ['mcode'] });
+  const port = await listen(server);
+  try {
+    const gets = ['/api/map', '/api/glossary', '/api/gates', '/api/config'];
+    for (const path of gets) {
+      const r = await jsonGet(port, path);
+      assert.equal(r.headers.get('cache-control'), 'no-store', path);
+    }
+    const probe = await fetch('http://127.0.0.1:' + port + '/api/backend/probe', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}),
+    });
+    assert.equal(probe.headers.get('cache-control'), 'no-store');
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+

@@ -1,1059 +1,1094 @@
-<!DOCTYPE html>
-<html lang="zh">
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-accent="blue">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>lore wiki</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lore · 活文档</title>
 <style>
-  /* ===== 设计 tokens（设计 §5.2，逐值固定——改一个值就是改了整套视觉语言）===== */
-  :root {
-    --bg:#F4F6F9;     /* 画布 */
-    --pan:#FFFFFF;    /* 面板 */
-    --pan2:#F8FAFC;   /* 次级 */
-    --bd:#E2E7EE;     /* 边框 */
-    --bd2:#CFD7E2;    /* 强调边框 */
-    --fg:#0F1319;     /* 正文 */
-    --mut:#5B6473;    /* 次要（5.97:1） */
-    --dim:#6B7280;    /* 弱（4.83:1，达标 ≥4.5:1；不得回退 #8A94A3） */
-    --acc:#5B5BD6;    /* 主色 */
-    --acc2:#0E7490;   /* 副色 */
-    --amber:#B45309;  /* 陈旧 */
-    --ok:#15803D;     /* 成功 */
-    --bad:#DC2626;    /* 危险 */
-    /* D1：字体只用字体栈，绝不 @import / CDN——本机装了就用，没装就降级，不因字体缺失破版。 */
-    --font:Inter,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
-    --ease:cubic-bezier(.16,1,.3,1);
-    --shadow:0 1px 2px rgba(16,24,40,.05), 0 24px 48px -28px rgba(16,24,40,.22);
-    --shadow-1:0 1px 2px rgba(16,24,40,.05);
-    color-scheme:light;
-    /* 旧变量名 → 新 token 角色：壳里 615 行脚本仍按旧名写内联样式（var(--fg-dim)/var(--panel)/…），
-       别名一旦删掉，控制台与表单会静默褪色（不是重构，是破坏）。 */
-    --panel:var(--pan); --sidebar:var(--pan2); --border:var(--bd); --accent:var(--acc);
-    --accent-dim:var(--bd2); --fg-dim:var(--dim); --fg-bright:var(--fg);
-    --warn:var(--amber); --green:var(--ok); --yellow:var(--amber); --red:var(--bad);
-    --code-bg:var(--pan2); --comp:var(--acc); --flow:var(--acc2); --theme:var(--amber); --docs:var(--ok);
-  }
-  /* D10：dark / sepia 保留既有色值，只重映射到上面的角色名——本期只保证不破版，不做对比度重校
-     （浅色才是 §5.2 的校色对象）。--dim 与 --mut 同值：旧调色板只有一个次级灰阶，不新造色值。 */
-  :root[data-theme="dark"] {
-    --bg:#1a1b26; --pan:#1f2130; --pan2:#16161e; --bd:#2a2e42; --bd2:#3d59a1;
-    --fg:#c0caf5; --mut:#565f89; --dim:#565f89;
-    --acc:#7aa2f7; --acc2:#7dcfff; --amber:#e0af68; --ok:#9ece6a; --bad:#f7768e;
-    color-scheme:dark;
-  }
-  :root[data-theme="sepia"] {
-    --bg:#f4ecd8; --pan:#e7dcc0; --pan2:#ece2c8; --bd:#d9c9a3; --bd2:#cdb892;
-    --fg:#5b4636; --mut:#9c8b73; --dim:#9c8b73;
-    --acc:#9a6a3a; --acc2:#7a6a3a; --amber:#9a6a20; --ok:#6b7536; --bad:#a8443a;
-    color-scheme:light;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font: 13.5px/1.66 var(--font); background: var(--bg); color: var(--fg);
-    height: 100vh; overflow: hidden; -webkit-font-smoothing: antialiased; }
-  ::-webkit-scrollbar { width: 10px; height: 10px; }
-  ::-webkit-scrollbar-thumb { background: var(--bd2); border-radius: 8px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  .hidden { display: none; }
+/* ===== 主题 token（规格 §12.1；与 docs/superpowers/notes/2026-12-03-lore-wiki-redesign/atlas.css 同值）===== */
+:root{
+  --font-display:'Inter','Noto Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif;
+  --font-sans:'Inter','Noto Sans SC','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono','Cascadia Mono',Consolas,'Noto Sans SC',ui-monospace,monospace;
+  --font-serif:'Noto Serif SC','Source Han Serif SC','Songti SC','STSong',Georgia,serif;
+  --r:6px; --r-sm:3px; --pad:clamp(20px,2.2vw,56px);
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#0B0E13; --paper-2:#10141B; --card:#141A23; --card-2:#19212C;
+  --ink:#E8EEF6; --ink-2:#B4C0CF; --muted:#7F8C9D; --dim:#5E6B7C;
+  --line:rgba(255,255,255,.09); --line-2:rgba(255,255,255,.2);
+  --accent:#4C8DFF; --accent-2:#7FB0FF; --accent-soft:rgba(76,141,255,.14); --accent-on:#06101F;
+  --ok:#3DDC97; --warn:#F5B942; --bad:#FF6B6B;
+  --l0:#4C8DFF; --l1:#2DD4BF; --l2:#94A3B8;
+  --glow:0 0 0 1px rgba(76,141,255,.45),0 0 22px rgba(76,141,255,.28);
+  --shadow:0 14px 36px rgba(0,0,0,.45);
+}
+html[data-theme="light"]{
+  color-scheme:light;
+  --paper:#F4F6F9; --paper-2:#E9EDF2; --card:#FCFDFE; --card-2:#F1F4F8;
+  --ink:#0E1520; --ink-2:#334155; --muted:#5F6B7C; --dim:#8792A3;
+  --line:rgba(14,21,32,.1); --line-2:rgba(14,21,32,.24);
+  --accent:#2563EB; --accent-2:#1D4ED8; --accent-soft:rgba(37,99,235,.1); --accent-on:#FCFDFE;
+  --ok:#0E9F6E; --warn:#B45309; --bad:#DC2626;
+  --l0:#2563EB; --l1:#0E7490; --l2:#64748B;
+  --glow:0 0 0 1px rgba(37,99,235,.4),0 0 16px rgba(37,99,235,.2);
+  --shadow:0 10px 28px rgba(14,21,32,.1);
+}
+html[data-theme="dark"][data-accent="gold"]{ --accent:#E0A94A; --accent-2:#F2C87E; --accent-soft:rgba(224,169,74,.15); --accent-on:#1A1204; --l0:#E0A94A; --l1:#C98A5B; --glow:0 0 0 1px rgba(224,169,74,.5),0 0 22px rgba(224,169,74,.3); }
+html[data-theme="light"][data-accent="gold"]{ --accent:#A16207; --accent-2:#854D0E; --accent-soft:rgba(161,98,7,.1); --accent-on:#FCFDFE; --l0:#A16207; --l1:#B45309; --glow:0 0 0 1px rgba(161,98,7,.4),0 0 16px rgba(161,98,7,.2); }
+html[data-theme="dark"][data-accent="teal"]{ --accent:#2DD4BF; --accent-2:#5EEAD4; --accent-soft:rgba(45,212,191,.15); --accent-on:#04201C; --l0:#2DD4BF; --l1:#38BDF8; --glow:0 0 0 1px rgba(45,212,191,.5),0 0 22px rgba(45,212,191,.3); }
+html[data-theme="light"][data-accent="teal"]{ --accent:#0F766E; --accent-2:#115E59; --accent-soft:rgba(15,118,110,.1); --accent-on:#FCFDFE; --l0:#0F766E; --l1:#0369A1; --glow:0 0 0 1px rgba(15,118,110,.4),0 0 16px rgba(15,118,110,.2); }
 
-  /* ===== 布局（设计 §5.3）：快捷键栏 / 品牌行 · 三列 · 状态行 ===== */
-  #app { display: grid; grid-template-columns: 264px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
-  /* 检查器（阶段 C 起有内容）出现时才让出第三列——空着不占宽度 */
-  #app:has(#inspector:not([hidden])) { grid-template-columns: 264px minmax(0, 1fr) 268px; }
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--font-sans);font-size:clamp(16px,.4vw + 9px,18px);line-height:1.8;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:var(--font-mono);font-size:.86em;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:1px 5px;white-space:nowrap}
+button{font-family:inherit;color:inherit}
+kbd{font:600 11px var(--font-mono);border:1px solid var(--line-2);border-radius:var(--r-sm);padding:1px 5px}
+.wrap{max-width:2480px;margin:0 auto;padding:0 var(--pad);min-width:0}
+.hidden{display:none!important}
 
-  /* ---- 顶栏 ① 快捷键栏 ---- */
-  #topbar { grid-column: 1 / -1; grid-row: 1; position: relative; z-index: 20;
-    display: flex; flex-direction: column; background: var(--pan); border-bottom: 1px solid var(--bd); }
-  #fkeys { display: flex; align-items: center; gap: 3px; flex-wrap: wrap;
-    padding: 6px 16px; background: var(--pan2); border-bottom: 1px solid var(--bd); }
-  .fkey { display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-    font: 500 11px/1 var(--mono); padding: 7px 9px; border-radius: 8px;
-    border: 1px solid var(--bd); background: var(--pan); color: var(--mut);
-    transition: transform 180ms var(--ease); }
-  .fkey i { font-style: normal; color: var(--acc); }
-  .fkey:hover:not(:disabled) { border-color: var(--bd2); color: var(--fg); transform: translateY(-1px); }
-  .fkey:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-  /* 无内容的键保持 disabled：静态 HTML 里恒在（D9 无 JS 外壳非空白），但绝不注册成死键（D8） */
-  .fkey:disabled { cursor: default; color: var(--dim); opacity: .62; background: transparent; border-style: dashed; }
-  .fkey:disabled i { color: var(--dim); }
+/* ── 顶栏 ── */
+.bar{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--paper) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;gap:4px;height:56px}
+.logo{font:700 20px/1 var(--font-display);letter-spacing:.05em;margin-right:16px;white-space:nowrap}
+.logo i{font-style:normal;color:var(--accent)}
+.tab{font-size:14px;color:var(--muted);padding:7px 13px;border-radius:var(--r);border:1px solid transparent;background:none;cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--ink);background:var(--paper-2)}
+.tab.on{color:var(--ink);background:var(--card);border-color:var(--line)}
+.searchbox{position:relative;margin-left:auto;display:flex;align-items:center;gap:8px;width:min(420px,34vw);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:7px 12px;color:var(--muted);font-size:13.5px}
+.searchbox input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ink);font:inherit}
+.searchbox input::placeholder{color:var(--dim)}
+.search-results{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:70;background:var(--card);border:1px solid var(--line-2);border-radius:var(--r);box-shadow:var(--shadow);max-height:min(420px,60vh);overflow:auto}
+.search-results .hit{display:grid;gap:2px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 13px;cursor:pointer;color:var(--ink)}
+.search-results .hit:last-child{border-bottom:0}
+.search-results .hit:hover{background:var(--paper-2)}
+.search-results .hit b{font:600 13.5px var(--font-sans)}
+.search-results .hit span{font-size:12.5px;color:var(--muted)}
+.sync{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);margin-left:12px;white-space:nowrap;background:none;border:1px solid transparent;border-radius:var(--r);padding:5px 8px;cursor:pointer}
+.sync:hover{border-color:var(--line);color:var(--ink)}
+.sync .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 25%,transparent)}
+.sync.stale .dot,.sync.warn .dot{background:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 25%,transparent)}
+.sync.off .dot,.sync.unknown .dot{background:var(--dim);box-shadow:none}
+.sync.busy .dot{background:var(--accent);animation:lb-pulse 1.2s infinite}
+@keyframes lb-pulse{50%{opacity:.35}}
+.appear{position:relative;margin-left:10px}
+.popover{position:absolute;right:0;top:calc(100% + 8px);width:268px;background:var(--card);border:1px solid var(--line-2);border-radius:var(--r);box-shadow:var(--shadow);padding:14px;display:none;z-index:60}
+.popover.open{display:block}
+.popover h4{font:700 10.5px/1 var(--font-mono);letter-spacing:.12em;color:var(--dim);text-transform:uppercase;margin:0 0 8px}
+.popover .grp{margin-bottom:14px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 12px;font-size:13.5px;color:var(--ink-2);cursor:pointer}
+.seg button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-on);font-weight:600}
+.seg button.off,.seg button:disabled{color:var(--dim);border-style:dashed;cursor:not-allowed;background:none}
+.swatches{display:flex;gap:8px}
+.swatches button{width:34px;height:26px;border-radius:var(--r-sm);border:2px solid var(--line-2);cursor:pointer}
+.swatches button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink)}
 
-  /* ---- 顶栏 ② 品牌 · 搜索 · 重写 · 收纳（主题/语言/sync 灯）---- */
-  #topbar-main { position: relative; display: flex; align-items: center; gap: 14px;
-    padding: 9px 16px; flex-wrap: wrap; }
-  #brand { display: flex; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -.02em; color: var(--fg); }
-  #brand::before { content: "◆"; display: grid; place-items: center; width: 24px; height: 24px;
-    border-radius: 8px; font-size: 11px; color: #fff;
-    background: linear-gradient(140deg, var(--acc), var(--acc2)); }
-  #brand .dim { font: 400 11.5px/1 var(--mono); color: var(--dim); font-weight: 400; }
-  #search { flex: 1; min-width: 150px; max-width: 360px; }
-  #search input { width: 100%; padding: 8px 12px; border-radius: 10px; font: 400 12px/1.4 var(--font);
-    background: var(--pan); border: 1px solid var(--bd); color: var(--fg); box-shadow: var(--shadow-1) inset; }
-  #search input::placeholder { color: var(--dim); }
-  #search input:focus { outline: 2px solid color-mix(in srgb, var(--acc) 32%, transparent);
-    outline-offset: 1px; border-color: var(--acc); }
-  #rewrite-page { padding: 8px 12px; border-radius: 10px; cursor: pointer;
-    font: 500 11.5px/1 var(--font); border: 1px solid transparent; color: #fff;
-    background: linear-gradient(140deg, var(--acc), color-mix(in srgb, var(--acc2) 45%, var(--acc)));
-    transition: transform 180ms var(--ease); }
-  #rewrite-page:hover:not(:disabled) { transform: translateY(-1px); }
-  #rewrite-page:active:not(:disabled) { transform: scale(.975); }
-  #rewrite-page:disabled { background: none; border-color: var(--bd); color: var(--dim); cursor: default; }
-  #topbar-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  #theme, #language, #repo-switch { background: var(--pan); border: 1px solid var(--bd); color: var(--mut);
-    padding: 7px 9px; border-radius: 10px; font: 500 11.5px/1 var(--font); cursor: pointer; }
-  #theme:hover, #language:hover, #repo-switch:hover { border-color: var(--bd2); color: var(--fg); }
-  #theme:focus-visible, #language:focus-visible, #repo-switch:focus-visible {
-    outline: 2px solid var(--acc); outline-offset: 1px; border-color: var(--acc); }
-  #portal-home { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px;
-    color: var(--mut); text-decoration: none; background: var(--pan); border: 1px solid var(--bd); font-size: 13px; }
-  #portal-home:hover { border-color: var(--bd2); color: var(--fg); }
-  #sync-light { display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 12px;
-    border: 1px solid var(--bd); background: var(--pan); color: var(--mut);
-    cursor: pointer; user-select: none; white-space: nowrap; font: 400 11px/1 var(--mono); }
-  #sync-light:hover { border-color: var(--bd2); color: var(--fg); }
-  #sync-light .ind { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-  #sync-light.stale .ind { background: var(--amber); }
-  #sync-light.off .ind { background: var(--dim); }
-  #sync-light.busy .ind { background: var(--acc); animation: lb-pulse 1.2s infinite; }
-  @keyframes lb-pulse { 50% { opacity: .35; } }
-  /* 收纳组里的弹出面板：锚在顶栏下沿（顶栏高度由内容决定，不写死像素） */
-  #sync-panel { position: absolute; top: calc(100% + 8px); right: 16px; z-index: 50; width: 300px;
-    background: var(--pan); border: 1px solid var(--bd2); border-radius: 12px;
-    padding: 12px 14px; box-shadow: var(--shadow); font-size: 12.5px; color: var(--fg); }
-  #sync-panel .row { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; gap: 8px; }
-  #sync-panel .dim { color: var(--dim); }
-  .seg { display: inline-flex; border: 1px solid var(--bd); border-radius: 8px; overflow: hidden; }
-  .seg button { background: none; border: none; padding: 4px 10px; cursor: pointer;
-    color: var(--fg); font: 400 12px/1.4 var(--font); }
-  .seg button.on { background: var(--acc); color: #fff; font-weight: 600; }
-  .seg button:disabled { color: var(--dim); cursor: not-allowed; opacity: .6; }
-  #sync-panel .actions button { background: var(--pan2); border: 1px solid var(--bd); border-radius: 8px;
-    padding: 5px 10px; margin-right: 6px; margin-top: 8px; cursor: pointer; color: var(--fg);
-    font: 400 12px/1.4 var(--font); }
-  #sync-panel .actions button:hover:not(:disabled) { border-color: var(--acc); color: var(--acc); }
-  #sync-panel .actions button:disabled { color: var(--dim); cursor: not-allowed; opacity: .6; }
-  #sync-panel[hidden] { display: none; }
-  .console-sec { background: var(--pan); border: 1px solid var(--bd); border-radius: 12px;
-    padding: 14px 16px; margin-bottom: 14px; box-shadow: var(--shadow-1); }
-  .console-sec h3 { margin: 0 0 10px; color: var(--fg); font-size: 15px; }
-  .console-sec table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .console-sec th { text-align: left; color: var(--dim); font: 500 10px/1.4 var(--mono);
-    text-transform: uppercase; letter-spacing: .12em; padding: 5px 8px; border-bottom: 1px solid var(--bd); }
-  .console-sec td { padding: 7px 8px; border-bottom: 1px solid var(--bd); }
-  .console-sec .tag { padding: 2px 8px; border-radius: 12px; font-size: 11px; }
-  .console-sec .tag.w { background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--amber); }
-  .console-sec .tag.q { background: color-mix(in srgb, var(--acc) 10%, transparent); color: var(--acc); }
-  .console-sec button { background: var(--pan2); border: 1px solid var(--bd); border-radius: 8px;
-    padding: 4px 10px; cursor: pointer; color: var(--fg); font-size: 12px; }
-  .console-sec button:hover:not(:disabled) { border-color: var(--acc); color: var(--acc); }
-  .console-sec button:disabled { color: var(--dim); cursor: not-allowed; opacity: .6; }
-  #update-bar { background: color-mix(in srgb, var(--acc) 8%, transparent); border: 1px solid color-mix(in srgb, var(--acc) 30%, transparent);
-    border-radius: 10px; padding: 8px 14px; margin-bottom: 14px; cursor: pointer; color: var(--fg); font-size: 13px; }
-  #update-bar:hover { border-color: var(--acc); color: var(--acc); }
+/* ── 路线带 ── */
+.route{background:var(--paper-2);border-bottom:1px solid var(--line)}
+.route .wrap{display:flex;align-items:center;gap:14px;padding:11px 0 13px;overflow:hidden}
+.route .lbl{font:600 11px var(--font-mono);letter-spacing:.12em;color:var(--dim);white-space:nowrap;text-transform:uppercase}
+.stops{flex:1;display:flex;align-items:center;min-width:0;overflow-x:auto;scrollbar-width:thin}
+.stop{display:flex;align-items:center;gap:8px;background:none;border:0;color:var(--muted);font:500 13px var(--font-mono);cursor:pointer;padding:5px 8px;border-radius:var(--r);white-space:nowrap;flex:none}
+.stop:hover{color:var(--ink);background:var(--card)}
+.stop .d{width:10px;height:10px;border-radius:50%;border:2px solid var(--dim);flex:none;transition:.15s}
+.stop.done .d{background:var(--dim);border-color:var(--dim)}
+.stop.now{color:var(--ink);font-weight:700}
+.stop.now .d{width:14px;height:14px;background:var(--accent);border-color:var(--accent);box-shadow:var(--glow)}
+.leg{flex:1;height:2px;background:var(--line-2);margin:0 2px;min-width:12px}
+.leg.done{background:var(--accent)}
+.rnav{display:flex;gap:6px;flex:none}
+.rbtn{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:var(--r);padding:6px 12px;font-size:13px;cursor:pointer;white-space:nowrap}
+.rbtn:hover:not(:disabled){border-color:var(--line-2)}
+.rbtn:disabled{color:var(--dim);cursor:not-allowed;border-style:dashed}
 
-  /* ---- 目录树列 ---- */
-  #sidebar { grid-column: 1; grid-row: 2; background: var(--pan2); border-right: 1px solid var(--bd);
-    overflow-y: auto; padding: 14px 0; }
-  .axis { margin-bottom: 6px; }
-  .axis-h { display: flex; align-items: center; gap: 7px; padding: 7px 14px 5px;
-    font: 500 10px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--dim);
-    cursor: pointer; user-select: none; }
-  .axis-h .dot { width: 7px; height: 7px; border-radius: 50%; }
-  .axis-h .caret { margin-left: auto; font-size: 9px; transition: transform 180ms var(--ease); }
-  .axis.collapsed .caret { transform: rotate(-90deg); }
-  .axis.collapsed .links { display: none; }
-  .dot.component { background: var(--acc); }
-  .dot.flow { background: var(--acc2); }
-  .dot.theme { background: var(--amber); }
-  .theme-children { padding-left: 12px; border-left: 1px solid var(--bd); margin: 2px 0 6px; }
-  .dot.docs { background: var(--ok); }
-  .dot.index { background: var(--dim); }
-  .dot.HOME { background: var(--acc); }
-  .dot.INDEX { background: var(--dim); }
-  .links a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px 6px 26px;
-    color: var(--fg); text-decoration: none; font-size: 12.5px; border-left: 2px solid transparent;
-    border-radius: 0 8px 8px 0; }
-  .links a:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
-  .links a.active { background: color-mix(in srgb, var(--acc) 10%, transparent);
-    border-left-color: var(--acc); color: var(--acc); font-weight: 500; }
-  .links a .stale { margin-left: auto; font: 500 10px/1 var(--mono); color: var(--amber); }
-  .links a .when { flex-basis: 100%; font: 400 10px/1.4 var(--mono); color: var(--dim); }
-  .links a.hidden { display: none; }
-  .links .grp { padding: 6px 14px 2px 26px; font: 500 9.5px/1.4 var(--mono); letter-spacing: .12em;
-    color: var(--dim); text-transform: uppercase; }
-  .grp-toggle { cursor: pointer; user-select: none; }
-  .grp-toggle:hover { color: var(--fg); }
-  .grp-toggle .caret { display: inline-block; width: 10px; font-size: 9px; }
-  .dgrp.closed .grp-rows { display: none; }
-  #sidebar.searching .dgrp .grp-rows { display: block; }   /* 搜索穿透：临时展开全部组 */
-  #sidebar.searching .grp-toggle { display: none; }        /* 搜索态平铺命中行，组头让位 */
-  .plan-badge { display: inline-block; padding: 1px 7px; border-radius: 12px; font-size: 10px;
-    border: 1px solid var(--bd2); color: var(--acc); margin-left: 6px; cursor: pointer; }
-  .plan-badge:hover { border-color: var(--acc); background: var(--pan); }
-  #cross-hits { border-top: 1px dashed var(--bd2); margin-top: 10px; padding-top: 4px; }
-  #cross-hits a { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 26px;
-    color: var(--fg); text-decoration: none; font-size: 12.5px; }
-  #cross-hits a:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
-  .cross-repo { padding: 1px 7px; border-radius: 12px; font-size: 10px;
-    border: 1px solid var(--bd); color: var(--dim); white-space: nowrap; }
+/* ── 三栏（规格 §12.2）── */
+.main{display:grid;grid-template-columns:minmax(0,980px) minmax(400px,1fr);gap:36px;padding:30px 0 110px;align-items:start;max-width:1560px;margin:0 auto}
+.prose{min-width:0;max-width:980px}
+.rail{position:sticky;top:64px;display:grid;gap:14px;min-width:0;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));align-content:start}
+.rail .wide{grid-column:1/-1}
+.left{display:none}
+.left:empty{display:none!important}
+@media (min-width:2000px){
+  .main{grid-template-columns:320px minmax(0,980px) minmax(420px,1fr);max-width:2080px}
+  .left{display:grid;gap:14px;position:sticky;top:64px;align-self:start;min-width:0}
+}
+@media (min-width:2000px){
+  /* 术语表 / 设置页没有左栏内容：不给空列占 320px（左栏空时整列不参与布局） */
+  body[data-view="glossary"] .main, body[data-view="config"] .main{grid-template-columns:minmax(0,980px) minmax(420px,1fr);max-width:1560px}
+}
+@media (min-width:1440px) and (max-width:1999px){
+  .main{grid-template-columns:minmax(0,980px) minmax(400px,1fr);max-width:1560px}
+}
+@media (min-width:1120px) and (max-width:1439px){
+  .main{grid-template-columns:minmax(0,1fr) 400px;max-width:none}
+}
+@media (max-width:1119px){
+  .main{grid-template-columns:minmax(0,1fr);gap:24px}
+  .rail{position:static;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+}
+body.norail .main{grid-template-columns:minmax(0,980px)}
+body.norail .rail,body.norail .left{display:none}
+.rail-toggle{position:fixed;right:14px;bottom:54px;z-index:45}
 
-  /* ---- 正文列（D11：ch 定宽 ≤76ch）---- */
-  #main { grid-column: 2; grid-row: 2; overflow-y: auto; padding: 0; }
-  #meta { background: var(--pan); border-bottom: 1px solid var(--bd); box-sizing: border-box;
-    padding: 11px 40px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; align-items: center;
-    max-width: calc(76ch + 80px); margin: 0 auto; }
-  #meta .chip { display: flex; align-items: center; gap: 6px; color: var(--mut);
-    font: 500 10.5px/1 var(--mono); letter-spacing: .04em; }
-  #meta .chip b { color: var(--fg); font-weight: 500; }
-  #meta .chip.stale { color: var(--amber); }
-  #meta .chip.fresh { color: var(--ok); }
-  #meta button.chip { font: inherit; cursor: pointer; border: 1px solid currentColor;
-    background: transparent; border-radius: 8px; padding: 3px 8px; }
-  #meta button.chip:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-  #content { padding: 30px 40px 80px; max-width: 76ch; margin: 0 auto; }
-  #content h1 { font-size: clamp(23px, 2.6vw, 29px); line-height: 1.2; letter-spacing: -.02em;
-    color: var(--fg); margin: 8px 0 18px; padding-bottom: 10px; border-bottom: 1px solid var(--bd); }
-  #content h2 { font-size: 13px; font-weight: 600; color: var(--fg); margin: 32px 0 12px;
-    display: flex; align-items: center; gap: 10px; }
-  #content h2::after { content: ""; flex: 1; height: 1px;
-    background: linear-gradient(90deg, var(--bd), transparent); }
-  #content h3 { font-size: 15px; color: var(--fg); margin: 22px 0 8px; }
-  #content p { margin: 10px 0; }
-  #content ul, #content ol { margin: 10px 0 10px 24px; }
-  #content li { margin: 4px 0; }
-  #content code { background: color-mix(in srgb, var(--acc) 7%, transparent);
-    border: 1px solid color-mix(in srgb, var(--acc) 15%, transparent); padding: 1px 6px; border-radius: 8px;
-    font-family: var(--mono); font-size: 11.5px; color: var(--fg); }
-  #content pre { background: var(--pan2); padding: 14px 16px; border-radius: 12px; overflow-x: auto;
-    margin: 12px 0; border: 1px solid var(--bd); }
-  #content pre code { background: none; border: none; padding: 0; color: var(--fg); font-size: 12px; }
-  #content a { color: var(--acc); text-decoration: none; border-bottom: 1px solid var(--bd2); }
-  #content a:hover { border-bottom-color: var(--acc); }
-  #content a.wikilink { color: var(--acc2); border-bottom-color: transparent;
-    background: color-mix(in srgb, var(--acc2) 10%, transparent); padding: 1px 7px; border-radius: 8px; }
-  #content a.wikilink::before { content: "🔗 "; font-size: 11px; }
-  #content blockquote { border-left: 3px solid var(--acc2); padding: 5px 16px; margin: 12px 0;
-    color: var(--mut); background: color-mix(in srgb, var(--acc2) 5%, transparent); border-radius: 0 10px 10px 0; }
-  #content table { border-collapse: collapse; margin: 14px 0; width: 100%; font-size: 12.5px; }
-  #content th, #content td { border: 1px solid var(--bd); padding: 7px 12px; text-align: left; }
-  #content th { background: var(--pan2); color: var(--fg); font-weight: 600; }
-  #content hr { border: none; border-top: 1px solid var(--bd); margin: 22px 0; }
-  .tl { border-left: 1px solid var(--bd2); padding-left: 18px; margin: 14px 0; }
-  .tl-item { position: relative; margin: 16px 0; }
-  .tl-item::before { content: ""; position: absolute; left: -23px; top: 6px; width: 8px; height: 8px;
-    border-radius: 50%; background: var(--acc); }
-  .tl-item .when { font: 400 10.5px/1.4 var(--mono); color: var(--dim); }
-  .tl-item .badge { font-size: 10px; padding: 1px 7px; border-radius: 12px; margin-left: 6px; }
-  .badge.extracted { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
-  .badge.inferred { background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--amber); }
-  #content .mermaid { cursor: zoom-in; }
+/* ── 状态 / 空态 ── */
+.loading-state,.empty-state,.error-state{display:grid;gap:6px;background:var(--card);border:1px dashed var(--line-2);border-radius:var(--r);padding:16px 18px;margin:14px 0;font-size:.95em;color:var(--muted)}
+.loading-state b,.empty-state b,.error-state b{color:var(--ink);font:600 1em var(--font-sans)}
+.error-state{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));border-style:solid}
+.error-state b{color:var(--bad)}
+.warn-text{color:var(--warn);font-size:.9em;line-height:1.6;margin-top:9px}
+#update-bar{width:100%;text-align:left;background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:var(--r);padding:9px 14px;margin:0 0 14px;cursor:pointer;color:var(--ink);font-size:13px}
 
-  /* ---- 检查器列（§5.4 引出线注记；阶段 C 起有内容，空着则 hidden 不占位）---- */
-  #inspector { grid-column: 3; grid-row: 2; overflow-y: auto; background: var(--pan2);
-    border-left: 1px solid var(--bd); padding: 18px 14px; display: grid; gap: 12px; align-content: start; }
-  #inspector[hidden] { display: none; }
+/* ── 首页 hero ── */
+.hero-band{position:relative;overflow:hidden;margin-top:22px;border:1px solid var(--line);border-radius:var(--r);
+  background:radial-gradient(1100px 420px at 80% 0%,var(--accent-soft),transparent 62%),var(--card)}
+.hero-band::before{content:"";position:absolute;inset:0;background-image:radial-gradient(var(--line-2) 1px,transparent 1px);background-size:22px 22px;opacity:.5;pointer-events:none}
+.hb{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,600px);gap:40px;align-items:center;padding:38px 40px}
+.eyebrow{font:600 11.5px var(--font-mono);letter-spacing:.16em;color:var(--accent);text-transform:uppercase}
+.hb h1{font:300 clamp(34px,2.2vw + 14px,60px)/1.12 var(--font-display);letter-spacing:-.02em;margin:12px 0 16px}
+.lede{font-size:1.08em;line-height:1.75;color:var(--ink-2);max-width:36em}
+.hb-art{width:100%;height:auto;display:block}
+.hb-art .glow{filter:drop-shadow(0 0 6px var(--accent))}
+.intents{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:26px}
+.intent{background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;text-align:left}
+.intent .k{font:600 10.5px var(--font-mono);letter-spacing:.1em;color:var(--accent);text-transform:uppercase}
+.intent b{display:block;font:600 1.02em/1.4 var(--font-display);margin:4px 0 2px}
+.intent em{font-style:normal;display:block;font-size:.86em;color:var(--muted);line-height:1.6}
+@media (max-width:1100px){.hb{grid-template-columns:1fr}.intents{grid-template-columns:1fr}}
 
-  /* ---- 阶段 C 视觉①：引出线注记（正文角标 ↔ 右栏注记，设计 §5.4）---- */
-  /* 角标（引出线的正文端）：renderAnchors 产出的 <sup class="anchor-ref">，点它高亮右栏对应注记 */
-  #content .anchor-ref { font: 500 10px/1 var(--mono); color: var(--acc); cursor: pointer;
-    margin-left: 2px; padding: 1px 5px; border-radius: 8px;
-    background: color-mix(in srgb, var(--acc) 12%, transparent); }
-  #content .anchor-ref:hover { background: color-mix(in srgb, var(--acc) 24%, transparent); }
-  #content .anchor-ref:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-  /* 注记（引出线的右栏端）：一条一块，编号 = 正文出现顺序；anchor 原样显示（D7：不重解析、不改行号） */
-  #inspector .insp-title { font: 500 10px/1.4 var(--mono); text-transform: uppercase;
-    letter-spacing: .12em; color: var(--dim); }
-  #inspector .note { display: grid; gap: 5px; padding: 9px 10px; border-radius: 10px;
-    border: 1px solid var(--bd); background: var(--pan);
-    transition: transform 200ms var(--ease), opacity 200ms var(--ease); }
-  #inspector .note-n { font: 500 10.5px/1 var(--mono); color: var(--acc); }
-  /* D15：文件级锚点（源未给行号）的显式标注。文件级锚点的确定性**低于**行级锚点，必须看得见——
-     渲染成一样就是伪造确定性（不变量⑧）。用既有 weak/amber token 与既有 10.5px mono 刻度，不新增字号档。 */
-  #inspector .note-src { font: 500 10.5px/1 var(--mono); color: var(--amber); }
-  #inspector .note-anchor { font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
-    color: var(--fg); word-break: break-all; }
-  /* 点角标 → 高亮（验收 ③）：换色瞬时生效，transition 只挂 transform/opacity（§5.2「只动 transform/opacity」） */
-  #inspector .note.flash { border-color: var(--acc); transform: translateX(3px);
-    background: color-mix(in srgb, var(--acc) 9%, transparent); }
+/* ── 标题 / 章节 / 统计 ── */
+.crumbs{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--dim);flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;font:600 11.5px var(--font-mono);border-radius:var(--r-sm);padding:3px 9px;border:1px solid}
+.chip.l0{color:var(--l0);background:color-mix(in srgb,var(--l0) 12%,transparent);border-color:color-mix(in srgb,var(--l0) 35%,transparent)}
+.chip.l1{color:var(--l1);background:color-mix(in srgb,var(--l1) 12%,transparent);border-color:color-mix(in srgb,var(--l1) 35%,transparent)}
+.chip.l2{color:var(--l2);background:color-mix(in srgb,var(--l2) 12%,transparent);border-color:color-mix(in srgb,var(--l2) 35%,transparent)}
+.chip.step{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+h1{font:300 clamp(30px,2vw + 12px,52px)/1.16 var(--font-display);letter-spacing:-.02em;margin:12px 0 14px}
+.meta{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--dim);margin-top:14px;align-items:center}
+.modes{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--r);overflow:hidden;margin-left:auto}
+.modes button{background:none;border:0;padding:6px 15px;font-size:13.5px;color:var(--muted);cursor:pointer}
+.modes button.on{background:var(--accent);color:var(--accent-on);font-weight:600}
+p{margin:10px 0}
+.sec{margin-top:46px;scroll-margin-top:120px}
+.sec-h{display:flex;align-items:baseline;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.sec-n{font:800 clamp(30px,2.2vw,46px)/1 var(--font-display);color:var(--line-2);letter-spacing:-.03em}
+.sec-h h2{font:600 1.28em/1.35 var(--font-display)}
+.src{font:700 10.5px/1 var(--font-mono);letter-spacing:.1em;padding:4px 7px;border-radius:var(--r-sm);text-transform:uppercase}
+.src.prog{color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent)}
+.src.ai{color:var(--accent);background:var(--accent-soft)}
+.note{font-size:.86em;color:var(--muted)}
+body.deep .sec.dp{display:block}
+body:not(.deep) .sec.dp{display:none}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0 4px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.tile b{display:block;font:700 clamp(24px,1.8vw,34px)/1.1 var(--font-display);color:var(--accent);letter-spacing:-.01em}
+.tile span{font:600 11px var(--font-mono);letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.tile small{display:block;font-size:12.5px;color:var(--dim);margin-top:2px}
+@media (max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}}
 
-  /* ---- 阶段 C 视觉②：决策史 = 修改记录表（设计 §5.4 / D6）---- */
-  /* 版本 / 日期是读数 → JetBrains Mono（§5.2 的字体分工）。class 由 route() 精确打在决策史那张表上，
-     不用文字启发式，别的表格不连坐。 */
-  #content .journal-table td:first-child, #content .journal-table td:nth-child(2) {
-    font-family: var(--mono); font-size: 11.5px; color: var(--mut); white-space: nowrap; }
-  #content .journal-table .dh-ver { color: var(--acc); }
+/* ── 类比卡 ── */
+.analogy{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 136px;gap:22px;align-items:start;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r);padding:20px 22px}
+.analogy.no-art{grid-template-columns:1fr}
+.analogy .metaphor{font-size:1.06em}
+.breaks{margin-top:14px;padding:12px 14px;border:1px dashed var(--line-2);border-radius:var(--r-sm);background:var(--paper-2);font-size:.92em;line-height:1.7;color:var(--ink-2)}
+.breaks b{color:var(--ink)}
+.spot{width:136px;height:136px;color:var(--accent)}
 
-  /* ---- 底部状态行（§5.3 / §5.5：可操作 + 燃料读数；D9：无 JS 时静态读数不空白）---- */
-  #statusline { grid-column: 1 / -1; grid-row: 3; display: flex; align-items: center; gap: 16px;
-    flex-wrap: wrap; padding: 9px 16px; background: var(--pan); border-top: 1px solid var(--bd);
-    font: 400 10.5px/1 var(--mono); letter-spacing: .06em; color: var(--dim); }
-  #statusline b { color: var(--fg); font-weight: 500; }
-  #statusline .live { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); }
-  /* 状态行的「live」呼吸点：**刻意不走 §5.2 的 150–300ms 动效档**，留痕说明理由——
-     那一档说的是「一次状态变化的过渡」时长（transition 的一次性动作），而这里是**常驻**状态指示灯：
-     300ms 的无限循环是频闪（光敏性癫痫风险），不是动效，对齐它反而违反 §5.2 的另外两条
-     （「只动 opacity」「尊重 prefers-reduced-motion」）。
-     2.4s 沿用既有的 lb-pulse 关键帧（纯 opacity、不触发布局），与 #sync-light.busy 的 1.2s 同族——
-     读数灯的时间语言一致，不新造曲线；prefers-reduced-motion: reduce 时由下方媒体查询全局关停。 */
-  #statusline .live::before { content: ""; width: 6px; height: 6px; border-radius: 50%;
-    background: var(--ok); animation: lb-pulse 2.4s infinite; }
-  #statusline .cap-none { color: var(--amber); }
-  #statusline .cap-unknown { color: var(--dim); }
-  #statusline .warn { color: var(--amber); }
-  #statusline .budget { color: var(--bad); }
-  /* 「队列 N」是**可操作**读数（§5.5 硬项）：点开既有 sync 面板，不是装饰遥测 */
-  #statusline .queue { font: inherit; letter-spacing: inherit; background: none; cursor: pointer;
-    border: 1px solid transparent; border-radius: 8px; padding: 4px 8px; color: var(--amber);
-    transition: transform 180ms var(--ease); }
-  #statusline .queue:hover:not(:disabled) { border-color: var(--bd2); transform: translateY(-1px); }
-  #statusline .queue:disabled { color: var(--dim); cursor: default; }
+/* ── 表格 / 坑 / 时间线 / 术语 ── */
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card);margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:.95em}
+th{text-align:left;font:700 11px/1.4 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;background:var(--ink);color:var(--paper);padding:11px 14px;white-space:nowrap}
+td{padding:11px 14px;vertical-align:top;border-bottom:1px solid var(--line)}
+tbody tr:nth-child(even){background:var(--card-2)}
+tr:last-child td{border-bottom:0}
+td.k{color:var(--ink-2);white-space:nowrap}
+html[data-theme="dark"] th{background:var(--card-2);color:var(--ink);border-bottom:1px solid var(--line-2)}
+.pit{list-style:none;display:grid;gap:10px;padding:0}
+.pit li{display:grid;grid-template-columns:26px 1fr;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:13px 15px}
+.pit .n{width:26px;height:26px;border-radius:var(--r-sm);background:var(--accent-soft);color:var(--accent);font:700 12px var(--font-mono);display:grid;place-items:center}
+.tl{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,1fr);overflow-x:auto;padding:6px 0 2px}
+.tl-i{position:relative;padding:26px 18px 6px 0;text-align:left;background:none;border:0;border-top:2px solid var(--line-2);cursor:pointer;font:inherit;color:var(--ink)}
+.tl-i::before{content:"";position:absolute;top:-8px;left:0;width:14px;height:14px;border-radius:50%;background:var(--paper);border:2px solid var(--dim);transition:.15s}
+.tl-i:hover::before{border-color:var(--ink)}
+.tl-i.on{border-top-color:var(--accent)}
+.tl-i.on::before{background:var(--accent);border-color:var(--accent);box-shadow:var(--glow)}
+.tl-i .date{font:600 12.5px var(--font-mono);color:var(--dim)}
+.tl-i .t{font-size:.95em;line-height:1.6;margin-top:2px}
+.tl-detail{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.tl-detail .hd{font:600 12px var(--font-mono);letter-spacing:.06em;color:var(--dim);margin-bottom:6px}
+.terms{display:flex;flex-wrap:wrap;gap:10px}
+.termcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:11px 14px;min-width:210px;flex:1 1 240px}
+.termcard b{font:600 13.5px var(--font-mono)}
+.termcard p{font-size:.88em;line-height:1.65;color:var(--ink-2);margin:3px 0 0}
+.term{font:inherit;color:inherit;background:none;border:0;border-bottom:1.5px dotted var(--accent);padding:0;cursor:help}
+.term:hover{background:var(--accent-soft)}
+.pop{position:fixed;z-index:80;max-width:330px;background:var(--card);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r);padding:12px 15px;font-size:.88em;line-height:1.65;box-shadow:var(--shadow);display:none}
+.pop b{font-family:var(--font-mono);font-size:.95em;color:var(--accent)}
+.dotlist{display:grid;gap:8px;padding-left:0;list-style:none}
+.dotlist li{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:9px 13px;font-size:.93em}
+.empty-state .note{margin:0}
 
-  /* ---- Mermaid 灯箱 ---- */
-  #lb { position: fixed; inset: 0; z-index: 99; display: none; background: rgba(15,19,25,.78); }
-  #lb.open { display: block; }
-  #lb-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
-  #lb-stage svg { position: absolute; top: 50%; left: 50%; transform-origin: 0 0; cursor: grab; max-width: none;
-    background: var(--pan); border-radius: 16px; padding: 16px; box-shadow: var(--shadow); }
-  #lb-stage.dragging svg { cursor: grabbing; }
-  #lb-bar { position: absolute; top: 14px; right: 16px; display: flex; gap: 8px; z-index: 1; }
-  #lb-bar button { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.35);
-    width: 34px; height: 34px; border-radius: 10px; font-size: 16px; cursor: pointer; }
-  #lb-bar button:hover { background: rgba(255,255,255,.25); }
+/* ── 右栏卡片 / 目录 / 检查 ── */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:15px 17px}
+.card h3{font:700 11px/1 var(--font-mono);letter-spacing:.12em;color:var(--dim);margin-bottom:12px;text-transform:uppercase}
+.toc{list-style:none;display:grid;gap:2px;padding:0}
+.toc-link{display:block;width:100%;text-align:left;background:none;border:0;border-left:2px solid transparent;font-size:.9em;color:var(--ink-2);padding:5px 9px;border-radius:var(--r-sm);cursor:pointer}
+.toc-link:hover{background:var(--paper-2)}
+.toc-link.on{color:var(--ink);background:var(--paper-2);border-left-color:var(--accent);font-weight:600}
+.checks{list-style:none;display:grid;gap:8px;font-size:.9em;padding:0}
+.checks li{display:grid;grid-template-columns:18px 1fr;gap:9px;align-items:start}
+.checks .ic{color:var(--ok);font-weight:800}
+.checks .ic.w{color:var(--bad)}
+.checks .ic.u{color:var(--dim)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:.9em}
+.kv dt{color:var(--dim)}
+.kv dd{margin:0;word-break:break-word}
+.ask{width:100%;border:1px solid var(--line-2);background:var(--paper-2);border-radius:var(--r);padding:9px 11px;font:inherit;font-size:.9em;color:var(--ink);outline:0}
+.ask:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.btn{border:1px solid var(--line-2);background:var(--card);border-radius:var(--r);padding:7px 14px;font:600 .88em var(--font-sans);color:var(--ink);cursor:pointer;display:inline-block}
+.btn:hover{background:var(--paper-2);text-decoration:none}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-on)}
+.btn.primary:hover{filter:brightness(1.1)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.nb{width:100%;height:auto;display:block}
 
-  /* ---- 窄屏（阶段 D 验收 2：隐藏检查器 / 折叠目录 / 保留状态行）---- */
-  @media (max-width: 1080px) {
-    #app, #app:has(#inspector:not([hidden])) { grid-template-columns: 224px minmax(0, 1fr); }
-    #inspector { display: none; }
-  }
-  @media (max-width: 760px) {
-    #app, #app:has(#inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
-    #sidebar { display: none; }
-    #content { padding: 22px 18px 60px; }
-    #meta { padding: 10px 18px; }
-  }
-  /* 动效全部只动 transform/opacity，且尊重系统的「减少动态效果」 */
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { transition: none !important; animation: none !important; }
-  }
+/* ── 左栏：路线 + 模块 ── */
+.vroute{list-style:none;display:grid;gap:2px;padding:0}
+.vroute li{display:grid;grid-template-columns:18px 1fr;gap:10px;padding:7px 8px;border-radius:var(--r);position:relative}
+.vroute li::before{content:"";position:absolute;left:15px;top:26px;bottom:-4px;width:2px;background:var(--line-2)}
+.vroute li:last-child::before{display:none}
+.vroute .d{width:12px;height:12px;border-radius:50%;border:2px solid var(--dim);margin-top:6px;background:var(--paper);flex:none}
+.vroute li.done .d{background:var(--dim)}
+.vroute li.now{background:var(--accent-soft)}
+.vroute li.now .d{background:var(--accent);border-color:var(--accent);box-shadow:var(--glow)}
+.vroute b{font:600 13px var(--font-mono);display:block;word-break:break-all}
+.vroute em{font-style:normal;font-size:13px;color:var(--muted);line-height:1.55;display:block}
+.navmods{display:grid;gap:8px}
+.navmods .mb{border-radius:var(--r);padding:8px 10px;font:700 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line)}
+.navmods .mb.l0{color:var(--l0);background:color-mix(in srgb,var(--l0) 8%,transparent)}
+.navmods .mb.l1{color:var(--l1);background:color-mix(in srgb,var(--l1) 8%,transparent)}
+.navmods .mb.l2{color:var(--l2);background:color-mix(in srgb,var(--l2) 8%,transparent)}
+.navmods .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.navmods .chips a{font:500 11.5px var(--font-mono);background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:2px 7px;color:var(--ink-2);text-transform:none;letter-spacing:0;word-break:break-all}
+.navmods .chips a.here{border-color:var(--accent);color:var(--accent);font-weight:700;box-shadow:var(--glow)}
+.navmods .chips a:hover{border-color:var(--line-2);text-decoration:none}
+
+/* ── 分层地图 ── */
+.mapwrap{position:relative;margin-top:12px;padding:26px 20px 20px;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;
+  background:radial-gradient(900px 320px at 50% 0%,var(--accent-soft),transparent 70%),var(--card)}
+.mapwrap::before{content:"";position:absolute;inset:0;background-image:radial-gradient(var(--line-2) 1px,transparent 1px);background-size:22px 22px;opacity:.45;pointer-events:none}
+.mapwrap svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;color:var(--line-2);z-index:0}
+.mapwrap svg .e{transition:opacity .15s}
+.mapwrap svg .e.dim{opacity:.1}
+.mapwrap svg .e.hot{color:var(--accent)}
+.strata{position:relative;display:grid;gap:26px;z-index:1}
+.band{position:relative;border:1px dashed var(--line-2);border-radius:var(--r);padding:30px 16px 16px;background:color-mix(in srgb,var(--l0) 5%,transparent)}
+.band[data-layer="1"]{background:color-mix(in srgb,var(--l1) 5%,transparent)}
+.band[data-layer="2"]{background:color-mix(in srgb,var(--l2) 5%,transparent)}
+.band-h{position:absolute;top:9px;left:14px;right:14px;display:flex;gap:10px;align-items:baseline}
+.band-h b{font:700 11px var(--font-mono);letter-spacing:.12em;text-transform:uppercase}
+.band[data-layer="0"] .band-h b{color:var(--l0)}
+.band[data-layer="1"] .band-h b{color:var(--l1)}
+.band[data-layer="2"] .band-h b{color:var(--l2)}
+.band-h span{font-size:12.5px;color:var(--muted)}
+.band-h .bm{margin-left:auto;font:500 11.5px var(--font-mono);color:var(--dim)}
+.nodes{display:flex;flex-wrap:wrap;gap:12px}
+.node{position:relative;text-align:left;width:238px;background:var(--card-2);border:1px solid var(--line);border-left:3px solid var(--l0);border-radius:var(--r-sm);padding:10px 12px 11px;cursor:pointer;transition:.15s;color:var(--ink)}
+.band[data-layer="1"] .node{border-left-color:var(--l1)}
+.band[data-layer="2"] .node{border-left-color:var(--l2)}
+.node:hover{border-color:var(--line-2);transform:translateY(-1px)}
+.node.nopage{opacity:.82}
+.node .n-top{display:flex;justify-content:space-between;font:600 9.5px var(--font-mono);letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
+.node b{display:block;font:600 12.5px var(--font-mono);margin:3px 0 2px;word-break:break-all}
+.node .n-sum{display:block;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.node.sel{border-color:var(--accent);box-shadow:var(--glow)}
+.node.dim{opacity:.28}
+.node.hit{outline:2px solid var(--warn);outline-offset:2px}
+.mapinfo{margin-top:16px;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r);padding:13px 16px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:.9em;position:relative;z-index:1}
+.mapinfo b{font-family:var(--font-mono)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--dim);margin-top:12px;position:relative;z-index:1}
+.legend i{display:inline-block;width:26px;height:0;border-top:2px solid var(--line-2);vertical-align:middle;margin-right:6px}
+.legend i.dash{border-top-style:dashed}
+.tourlist{list-style:none;display:grid;gap:10px;padding:0;margin:12px 0}
+.tourlist li{display:grid;grid-template-columns:34px 1fr;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:11px 14px}
+.step-no{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font:700 12px var(--font-mono)}
+.tourlist b{font:600 13.5px var(--font-mono);word-break:break-all}
+.tourlist .note{display:block}
+
+/* ── 术语表筛选 / 表单 ── */
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 14px}
+.filters button{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:6px 14px;font-size:.9em;color:var(--ink-2);cursor:pointer}
+.filters button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-on);font-weight:600}
+td .where{display:flex;gap:6px;flex-wrap:wrap}
+.form{display:grid;gap:20px;max-width:780px;margin:26px 0}
+.field{display:grid;gap:7px}
+.field label{font:600 .95em var(--font-sans)}
+.field .hint{font-size:.84em;color:var(--dim);line-height:1.6}
+.input,.select{width:100%;border:1px solid var(--line-2);background:var(--paper-2);border-radius:var(--r);padding:9px 12px;font:inherit;font-size:.95em;color:var(--ink);outline:0}
+.input:focus,.select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.input:disabled{opacity:.55;cursor:not-allowed}
+.feed{list-style:none;display:grid;gap:9px;font-size:.9em;padding:0}
+.feed li{display:grid;grid-template-columns:62px 1fr;gap:10px}
+.feed time{font:600 12px var(--font-mono);color:var(--dim);padding-top:2px}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
 </style>
 </head>
-<body>
-<div id="app">
-  <header id="topbar">
-    <!-- ① 快捷键栏：F1–F5 在静态 HTML 里恒在（D9 无 JS 外壳非空白），
-         但默认全部 disabled —— JS 只启用「本页真有内容」的键，绝不出现点了没反应的死键（D8）。 -->
-    <div id="fkeys" role="group" aria-label="快捷键">
-      <button class="fkey" data-fkey="F1" disabled><i>F1</i>Wiki</button>
-      <button class="fkey" data-fkey="F2" disabled><i>F2</i>检索</button>
-      <button class="fkey" data-fkey="F3" disabled><i>F3</i>决策史</button>
-      <button class="fkey" data-fkey="F4" disabled><i>F4</i>检查</button>
-      <button class="fkey" data-fkey="F5" disabled><i>F5</i>重写</button>
-    </div>
-    <!-- ② 品牌 · 搜索 · 重写 · 收纳（语言/主题/sync 灯） -->
-    <div id="topbar-main">
-      <div id="brand">lore <span class="dim">// .lore/wiki</span></div>
-      <div id="search"><input id="q" placeholder="搜索页面 (title + 摘要)" autocomplete="off"></div>
-      <button id="rewrite-page" disabled title="重写这页">✏️ 重写这页</button>
-      <div id="topbar-tools">
-        <select id="language" title="Language"></select>
-        <select id="theme" title="主题">
-          <option value="light">☀ 亮</option>
-          <option value="dark">🌙 暗</option>
-          <option value="sepia">🌿 护眼</option>
-        </select>
-        <div id="sync-light" title="sync 状态"><span class="ind"></span><span id="sync-light-text">…</span></div>
-      </div>
-      <div id="sync-panel" hidden>
-        <div class="row"><span class="dim">档位</span>
-          <span class="seg">
-            <button data-mode="manual">手动</button>
-            <button data-mode="notify">提醒</button>
-            <button data-mode="auto">全自动</button>
-          </span>
-        </div>
-        <div class="row" id="sync-auto-info" hidden><span class="dim">auto</span><span id="sync-auto-info-text"></span></div>
-        <div class="row"><span class="dim">待重写</span><span id="sync-stale-summary">—</span></div>
-        <div class="row"><span class="dim">上次机械刷新</span><span id="sync-last">—</span></div>
-        <div class="actions">
-          <button id="sync-finalize">⟳ 立即刷新</button>
-          <button id="sync-queue-all">✍ 重写排队</button>
-          <button id="sync-detail">详情 →</button>
-        </div>
-      </div>
-    </div>
-  </header>
-  <nav id="sidebar"></nav>
-  <main id="main">
-    <div id="meta"></div>
-    <article id="content"></article>
-  </main>
-  <aside id="inspector" hidden></aside>
-  <!-- 底部状态行（§5.3 / §5.5）：静态读数先立着（D9 无 JS 不空白），JS 到位后填真值。
-       「队列」是按钮不是文字——点得进去才不是装饰性遥测（§5.5 硬项）。 -->
-  <div id="statusline" role="status">
-    <span id="status-capture" class="cap-unknown">CAPTURE unknown</span>
-    <span id="status-rate">决策捕获率 unknown</span>
-    <span id="status-gap">断流 unknown</span>
-    <span id="status-pages">unknown 页</span>
-    <button id="status-queue" class="queue" disabled title="同步面板：本页数据未就绪">队列 unknown</button>
-    <span id="status-stamp">--:--</span>
-    <span id="status-budget" class="budget" hidden></span>
+<body class="deep">
+<header class="bar"><div class="wrap">
+  <span class="logo" id="brand">lore<i>.</i></span>
+  <button class="tab" data-tab="home">从零开始</button>
+  <button class="tab" data-tab="map">地图</button>
+  <button class="tab" data-tab="glossary">术语表</button>
+  <button class="tab" data-tab="decisions">决策史</button>
+  <button class="tab" data-tab="config">设置</button>
+  <div class="searchbox">
+    <input id="q" placeholder="搜一个词、一个问题、一个文件名…" autocomplete="off" aria-label="搜索">
+    <kbd>/</kbd>
+    <div class="search-results hidden" id="search-results" role="listbox"></div>
   </div>
-</div>
-
-<div id="lb">
-  <div id="lb-bar">
-    <button id="lb-in" title="放大">＋</button>
-    <button id="lb-out" title="缩小">−</button>
-    <button id="lb-reset" title="复位">⟲</button>
-    <button id="lb-close" title="关闭 (ESC)">✕</button>
+  <button class="sync unknown" id="sync-pill" title="同步状态（点开设置）"><i class="dot"></i><span id="sync-pill-text">同步状态未知</span></button>
+  <div class="appear">
+    <button class="btn" id="appear-btn">外观</button>
+    <div class="popover" id="appear-pop">
+      <div class="grp"><h4>主题</h4><div class="seg">
+        <button data-set-theme="dark">深色</button><button data-set-theme="light">浅色</button>
+      </div></div>
+      <div class="grp"><h4>强调色</h4><div class="swatches">
+        <button data-set-accent="blue" style="background:#4C8DFF" title="电光蓝"></button>
+        <button data-set-accent="gold" style="background:#E0A94A" title="琥珀金"></button>
+        <button data-set-accent="teal" style="background:#2DD4BF" title="青绿"></button>
+      </div></div>
+      <p class="note" style="margin:0">选择记在这台电脑的浏览器里；也可以用 <code>?theme=light&amp;accent=gold</code> 直接指定。</p>
+    </div>
   </div>
-  <div id="lb-stage"></div>
-</div>
-
+</div></header>
+<nav class="route" id="route-band"><div class="wrap"></div></nav>
+<main class="wrap"><div class="main" id="main">
+  <aside class="left" id="left-rail"></aside>
+  <article class="prose" id="prose"><div class="loading-state"><b>正在载入…</b><span>读取 manifest / map.json / 页面正文。</span></div></article>
+  <aside class="rail" id="rail"></aside>
+</div></main>
+<button class="btn rail-toggle" id="rail-toggle">收起侧栏</button>
+<div class="pop" id="term-pop"></div>
 <script type="module">
 import {
-  stripFrontmatter, renderMarkdown, buildPageIndex, preprocessWikilinks,
-  buildNavModel, buildMeta, chooseInitialLanguage, resolveLocalizedPage,
-  baseFromPathname, buildConsoleModel, pollDecide, buildDocsRows, buildCrossRepoIndex,
-  buildThemeRows, budgetNotice, buildStatusLine,
-  renderAnchors, renderNoteHtml, renderDecisionTable, isDecisionHeading,
+  PREFS_STORAGE_KEY, resolvePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
+  buildHomeModel, renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail,
+  renderLeftRail, buildRouteOrder, routeNeighbors, renderRouteBand,
+  buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
+  buildGlossaryModel, renderGlossaryView, renderConfigView, renderConfigRail,
+  buildCrossRepoIndex, searchManifestPages, searchGlossaryTerms, renderSearchResults,
+  validateConfigPatch, moduleMatches, escapeHtml,
 } from './shell.mjs';
 
-// per-repo serve 下 BASE="/"（行为同旧 ../wiki）；portal 下 BASE="/<repo>/"。
 const BASE = baseFromPathname(location.pathname);
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
-const mapMermaidTheme = t => (t === 'dark' ? 'dark' : 'default');
-const themedSrc = (src, t) => `%%{init: {'theme':'${mapMermaidTheme(t)}'}}%%\n` + src;   // per-diagram 主题指令：每次渲染重新定主题，绕过 mermaid 全局 init 的主题缓存
+const LS = {
+  get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* 隐私模式：偏好只在本会话生效 */ } },
+};
 
-let mermaidLoad = null;   // Promise once mermaid.min.js has been injected + initialized
-function ensureMermaid() {
-  if (!mermaidLoad) {
-    mermaidLoad = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = './mermaid.min.js';
-      s.onload = () => {
-        try {
-          window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: mapMermaidTheme(document.documentElement.getAttribute('data-theme')) });
-          resolve();
-        } catch (e) { mermaidLoad = null; reject(e); }
-      };
-      s.onerror = (e) => { mermaidLoad = null; reject(e); };
-      document.head.appendChild(s);
-    });
-  }
-  return mermaidLoad;
-}
-
-let MANIFEST = { axes: [] }, PAGE_INDEX = {}, FLAT = {}, SELECTED_LANG = 'en';
-// 首屏数据读取失败的原因（null = 正常）。非空 → route() 在正文区给出**可见**的失败提示，
-// 而不是把「取不到目录」伪装成「无此页」的 404（那会让读者以为是自己点错了页）。
+let MANIFEST = { axes: [] };
+let FLAT = {};
+let MAP = null;
+let GLOSSARY = null;
+let GATES = null;
+let CONFIG = null;
+let SYNC_STATUS = null;
+let HOME_MODEL = null;
 let BOOT_ERROR = null;
-
-// 首屏 manifest 读取。为什么单独抽出来：它是**唯一没有容错的第一跳数据源**——
-// pollTick / fetchSyncStatus / createVisitSensor 都各有 try/catch，唯独它裸奔：fetch 瞬时失败或
-// JSON 损坏 → 未处理拒绝 → boot() 断在第一条 await 上，侧栏 / 路由 / F 键全不启动，
-// 壳停在死骨架（F1–F5 全 disabled）直到手动刷新。口径必须与同文件其它数据源一致。
-// 顺带把「合法 JSON 但结构不对」也算失败：下游 firstPageKey / buildNavModel 都会裸访 MANIFEST.axes。
-async function loadManifest() {
-  const res = await fetch(BASE + 'wiki/.manifest.json', { cache: 'no-store' });   // 同 pollTick：绕开 python serve 的启发式缓存
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const m = await res.json();
-  if (!Array.isArray(m?.axes)) throw new Error('manifest 缺少 axes');
-  return m;
-}
-
-async function boot() {
-  try {
-    MANIFEST = await loadManifest();
-  } catch (err) {
-    // 退到安全默认（空目录）+ 记下原因：其余接线照常执行，route() 把原因显示在正文区。
-    // 不在这里重试：重试要重跑下面那串 wire*，会重复绑定事件（同一个监听器叠两份）。
-    // 15s 轮询是既有的自愈路径——manifest 恢复后它会弹「内容已更新」提示条让读者一点回正文。
-    MANIFEST = { axes: [] };
-    BOOT_ERROR = err?.message || String(err);
-  }
-  PAGE_INDEX = buildPageIndex(MANIFEST);
-  FLAT = {};
-  for (const ax of MANIFEST.axes) for (const p of ax.pages) FLAT[`${ax.id}/${p.id}`] = p;
-  SELECTED_LANG = chooseInitialLanguage(MANIFEST, localStorage.getItem('lore-language'));
-  buildSidebar();
-  wireSearch();
-  wireTheme();
-  wireShortcuts();   // 快捷键栏 F1–F5：只启用「本页真有内容」的键（D8）
-  wireInspector();   // 引出线注记：正文角标 ↔ 右栏注记的高亮交互（事件委托，正文重建不丢绑）
-  wireLanguage();
-  await fetchSyncStatus();
-  wireSyncConsole();
-  renderSyncLight();
-  wireRepoSwitch();   // portal 形态才生效（fire-and-forget，不阻塞 route）
-  LAST_GENERATED = MANIFEST.generated ?? null;
-  schedulePoll(15000);
-  window.addEventListener('hashchange', route);
-  route();
-}
-
-function wireLanguage() {
-  const sel = document.getElementById('language');
-  const cfg = MANIFEST.language ?? { default: 'en', available: ['en'] };
-  sel.innerHTML = cfg.available.map(lang => `<option value="${lang}">${lang}</option>`).join('');
-  sel.value = SELECTED_LANG;
-  sel.style.display = cfg.available.length > 1 ? '' : 'none';
-  sel.addEventListener('change', async () => {
-    SELECTED_LANG = sel.value;
-    localStorage.setItem('lore-language', SELECTED_LANG);
-    try {
-      await fetch(BASE + 'api/preferences', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ language: SELECTED_LANG }),
-      });
-    } catch { /* static (python) server has no API; localStorage still persists */ }
-    route();
-  });
-}
-
-function buildSidebar() {
-  const nav = document.getElementById('sidebar');
-  const linkHtml = (ax, p) => `<a href="#${ax.id}/${p.id}" data-key="${ax.id}/${p.id}"
-     data-search="${(p.title + ' ' + (p.summary||'')).toLowerCase()}">
-    ${p.title}${p.stale ? `<span class="stale">⚠${p.stale}</span>` : ''}</a>`;
-  const DOCS_ICON = { '项目状态': '📌', '设计与计划': '📐', 'notes': '📝' };
-  const docsGroupsState = () => {
-    try { return JSON.parse(localStorage.getItem('lore-docs-groups') || '{}'); } catch { return {}; }
-  };
-  const docsHtml = (ax) => {
-    const opened = docsGroupsState();
-    return buildDocsRows(ax.pages).map(g => {
-      const open = g.group in opened ? !!opened[g.group] : !g.collapsed;
-      const rows = g.rows.map(r => `<a href="#${ax.id}/${r.page.id}" data-key="${ax.id}/${r.page.id}"
-         data-search="${(r.page.title + ' ' + (r.page.summary || '') + ' ' + r.page.id + (r.planPage ? ' ' + r.planPage.id : '')).toLowerCase()}">
-        ${r.displayTitle}${r.planPage ? `<span class="plan-badge" data-plan="${ax.id}/${r.planPage.id}" title="查看实施计划">plan</span>` : ''}${r.page.last_updated ? `<span class="when">📅 ${r.page.last_updated}</span>` : ''}</a>`).join('');
-      return `<div class="dgrp${open ? '' : ' closed'}" data-group="${g.group}">
-        <div class="grp grp-toggle"><span class="caret">${open ? '▾' : '▸'}</span>${DOCS_ICON[g.group] ?? ''} ${g.group} (${g.rows.length})</div>
-        <div class="grp-rows">${rows}</div>
-      </div>`;
-    }).join('');
-  };
-  const themeHtml = (ax) => buildThemeRows(ax.pages).map(row => {
-    const kids = row.groups.map(g =>
-      (g.group ? `<div class="grp">▸ ${g.group}</div>` : '') + g.rows.map(k => linkHtml(ax, k)).join('')
-    ).join('');
-    return linkHtml(ax, row.page) + (kids ? `<div class="theme-children">${kids}</div>` : '');
-  }).join('');
-  const pagesHtml = (ax) => {
-    if (ax.id === 'docs') return docsHtml(ax);
-    if (ax.id === 'theme') return themeHtml(ax);
-    if (ax.id !== 'component') return ax.pages.map(p => linkHtml(ax, p)).join('');
-    let out = '', lastGroup = null;                          // component 轴：按连续 group 插小标题
-    for (const p of ax.pages) {
-      const g = p.group || '';
-      if (g && g !== lastGroup) out += `<div class="grp">▸ ${g}</div>`;
-      lastGroup = g;
-      out += linkHtml(ax, p);
-    }
-    return out;
-  };
-  nav.innerHTML = buildNavModel(MANIFEST).map(ax => `
-    <div class="axis" data-axis="${ax.id}">
-      <div class="axis-h"><span class="dot ${ax.id}"></span>${ax.label}<span class="caret">▼</span></div>
-      <div class="links">${pagesHtml(ax)}</div>
-    </div>`).join('');
-  nav.querySelectorAll('.axis-h').forEach(h =>
-    h.onclick = () => h.parentElement.classList.toggle('collapsed'));
-  nav.querySelectorAll('.grp-toggle').forEach(h => h.onclick = () => {
-    const box = h.parentElement;
-    const nowOpen = box.classList.toggle('closed') === false;
-    h.querySelector('.caret').textContent = nowOpen ? '▾' : '▸';
-    const st = docsGroupsState();
-    st[box.dataset.group] = nowOpen;
-    localStorage.setItem('lore-docs-groups', JSON.stringify(st));
-  });
-  nav.querySelectorAll('.plan-badge').forEach(b => b.onclick = (e) => {
-    e.preventDefault(); e.stopPropagation();               // 别触发外层 <a> 的 spec 跳转
-    location.hash = b.dataset.plan;
-  });
-}
-
-function renderMeta(page) {
-  const cls = { plain: 'chip', stale: 'chip stale', fresh: 'chip fresh' };
-  const chips = buildMeta(page).chips.map(c => c.action === 'queue'
-    ? `<button class="${cls[c.kind]}" data-queue-page="${c.path}">${c.icon} ${c.text}</button>`
-    : `<span class="${cls[c.kind]}">${c.icon} ${c.text}</span>`).join('');
-  // 「✏️ 重写这页」=带指令的质量改进（不限 stale，fresh 也能点）——和机械「排队同步」分开概念。docs 物化页不重写 prose。
-  const rewrite = page.axis === 'docs' ? ''
-    : `<button class="chip" data-rewrite-page="${page.path}" title="按你的要求改进这页（可填具体指令）">✏️ 重写这页</button>`;
-  return chips + rewrite;
-}
-
-function renderTranslateState(page, localized) {
-  if (!localized.missing && !localized.stale) return '';
-  const text = localized.stale ? `translation stale: ${localized.lang}` : `translation missing: ${localized.lang}`;
-  return `<button id="translate-page" class="chip stale" data-page="${page.path}" data-lang="${localized.lang}">🌐 ${text}</button>`;
-}
-
-// 往 innerHTML 里塞外部/运行时字符串（错误信息、hash）前的最小转义。**保持单行**：
-// test/shell.test.js 按整行抽它（花括号配对抽取器会被这里面的正则与对象字面量带偏）。
-const escapeHtml = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-// 单调递增的导航序号：每次 route() 领一个，每个 await 之后比对——过期的那次渲染直接丢弃。
-// 为什么必须有：连续两次 hash 切换会并发跑两个 route()，慢的那个后落地会把新页整体覆盖回旧页
-// （经典 SPA 竞态：先点 A 后点 B，屏幕上却是 A）。序号在**函数第一行**就领，
-// 这样连「切到 #console」这种同步分支也能让在途的页渲染作废。
+let MAP_ERROR = null;
+let GLOSSARY_ERROR = null;
+let GATES_ERROR = null;
+let CONFIG_ERROR = null;
+let CURRENT_KEY = 'home';
+let LAST_GENERATED = null;
 let ROUTE_SEQ = 0;
+let PROBE_RESULT = null;
+let WRITER_PICK = null;
+let MODE_PICK = null;
+let PREFS = resolvePrefs({ query: location.search, stored: parseStoredPrefs(LS.get(PREFS_STORAGE_KEY)) });
 
-// 404 面板：**已知但取不到**的页走这里（hash 不在 manifest 里 / 页文件非 2xx）。
-// 两处入口共用一份文案，免得两处漂移。清空注记栏是硬要求：404 页没有锚点，
-// 残留上一页的注记会把读者引到不存在的行号上。
-function renderNotFound(hash) {
-  document.getElementById('meta').innerHTML = '';
-  document.getElementById('content').innerHTML = `<h1>404</h1><p>无此页：<code>${escapeHtml(hash)}</code></p>`;
-  renderInspector([]);
+// ---------------------------------------------------------------------------
+// 主题 / 外观
+// ---------------------------------------------------------------------------
+function applyPrefs() {
+  const root = document.documentElement;
+  root.setAttribute('data-theme', PREFS.theme);
+  root.setAttribute('data-accent', PREFS.accent);
+  root.style.colorScheme = PREFS.theme;
+  $$('[data-set-theme]').forEach(function (b) { b.classList.toggle('on', b.dataset.setTheme === PREFS.theme); });
+  $$('[data-set-accent]').forEach(function (b) { b.classList.toggle('on', b.dataset.setAccent === PREFS.accent); });
 }
 
-// manifest 没读到时的正文区提示（可见的错误，既不是死骨架、也不是误导性的 404）：
-// 外壳其余部分照常可用（搜索 / 主题 / sync 面板 / 状态行），15s 轮询若自愈会弹提示条让读者回来。
-function renderBootFailure() {
-  document.getElementById('meta').innerHTML = '';
-  document.getElementById('content').innerHTML =
-    '<h1>⚠ 页面目录加载失败</h1>'
-    + `<p>读取 <code>wiki/.manifest.json</code> 失败：<code>${escapeHtml(BOOT_ERROR)}</code></p>`
-    + '<p>侧栏目录与正文暂时为空；数据恢复后刷新本页即可。搜索 / 主题 / sync 面板仍可用。</p>';
-  renderInspector([]);
+function wireAppearance() {
+  $$('[data-set-theme]').forEach(function (b) {
+    b.onclick = function () { PREFS = resolvePrefs({ query: { theme: b.dataset.setTheme, accent: PREFS.accent } }); applyPrefs(); LS.set(PREFS_STORAGE_KEY, serializePrefs(PREFS)); };
+  });
+  $$('[data-set-accent]').forEach(function (b) {
+    b.onclick = function () { PREFS = resolvePrefs({ query: { theme: PREFS.theme, accent: b.dataset.setAccent } }); applyPrefs(); LS.set(PREFS_STORAGE_KEY, serializePrefs(PREFS)); };
+  });
+  const btn = $('#appear-btn');
+  const pop = $('#appear-pop');
+  if (btn && pop) {
+    btn.onclick = function (e) { e.stopPropagation(); pop.classList.toggle('open'); };
+    document.addEventListener('click', function (e) { if (!pop.contains(e.target) && e.target !== btn) pop.classList.remove('open'); });
+  }
 }
 
-// 正文「核身」失败（网络断 / fetch 抛错）：必须显示**加载失败**，不许静默停在上页——
-// 停在上页会让读者以为当前 hash 就是屏幕上那份内容，比空白更坏的谎。
-function renderLoadError(hash, err) {
-  document.getElementById('meta').innerHTML = '';
-  document.getElementById('content').innerHTML =
-    '<h1>⚠ 页面加载失败</h1>'
-    + `<p><code>${escapeHtml(hash)}</code> 的正文没能取到：<code>${escapeHtml(err?.message || err)}</code></p>`
-    + '<p>网络恢复后点 F1 或左侧目录重进本页即可。</p>';
-  renderInspector([]);
+// ---------------------------------------------------------------------------
+// 取数（动态内容一律 no-store；错误带出服务端 JSON 的 error，不吞异常）
+// ---------------------------------------------------------------------------
+async function fetchJson(url) {
+  const res = await fetch(url, { cache: 'no-store' });
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; }
+  catch (e) { throw new Error('响应不是 JSON（HTTP ' + res.status + '）'); }
+  if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
+  return body;
 }
 
-async function route() {
-  const seq = ++ROUTE_SEQ;      // 领号：本函数每个 await 之后都要比对，过期就丢弃这一次渲染
-  const hash = location.hash.slice(1) || firstPageKey();
-  const page = FLAT[hash];
-  if (hash === 'console') {
-    document.querySelectorAll('#sidebar a').forEach(a => a.classList.remove('active'));
-    renderInspector([]);        // 切到控制台也要清空注记：残留上一页的注记比空栏更坏
-    renderConsolePage();
-    document.getElementById('main').scrollTop = 0;   // 仅导航时回顶；操作读回的重渲染保留滚动位
+// ---------------------------------------------------------------------------
+// 状态片段
+// ---------------------------------------------------------------------------
+function loadingHtml(text) {
+  return '<div class="loading-state"><b>正在载入…</b><span>' + escapeHtml(text) + '</span></div>';
+}
+function errorHtml(title, error, hint) {
+  return '<div class="error-state"><b>' + escapeHtml(title) + '</b><span>'
+    + escapeHtml(error && error.message ? error.message : String(error || '未知错误'))
+    + '</span>' + (hint ? '<span>' + hint + '</span>' : '') + '</div>';
+}
+function emptyHtml(title, hint) {
+  return '<div class="empty-state"><b>' + escapeHtml(title) + '</b><span>' + hint + '</span></div>';
+}
+
+// ---------------------------------------------------------------------------
+// 路由
+// ---------------------------------------------------------------------------
+function currentHash() { return decodeURIComponent((location.hash || '').replace(/^#/, '') || 'home'); }
+
+function viewOf(hash) {
+  if (hash === 'home' || hash === 'map' || hash === 'decisions') return 'home';
+  if (hash === 'glossary') return 'glossary';
+  if (hash === 'config') return 'config';
+  return 'page';
+}
+
+function syncTabs(view, hash) {
+  // 读页面时「从零开始」保持点亮（与设计稿 page.html 一致）；地图/决策史是首页锚点，各自点亮。
+  const active = hash === 'map' || hash === 'decisions' ? hash : (view === 'page' ? 'home' : view);
+  $$('[data-tab]').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === active); });
+}
+
+function route() {
+  const hash = currentHash();
+  const view = viewOf(hash);
+  syncTabs(view, hash);
+  if (view === 'home') return renderHome(hash);
+  if (view === 'glossary') return renderGlossary();
+  if (view === 'config') return renderConfig();
+  return renderPage(hash);
+}
+
+// ---------------------------------------------------------------------------
+// 首页
+// ---------------------------------------------------------------------------
+function renderHome(scrollTarget) {
+  CURRENT_KEY = 'home';
+  const seq = ++ROUTE_SEQ;
+  HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
+  const prose = $('#prose');
+  const rail = $('#rail');
+  const left = $('#left-rail');
+  $('#route-band .wrap').innerHTML = renderRouteBand({ map: MAP, manifest: MANIFEST }, 'home');
+  left.innerHTML = renderLeftRail(HOME_MODEL, MANIFEST, 'home');
+  let html = '';
+  if (BOOT_ERROR) html += errorHtml('页面目录加载失败', BOOT_ERROR, '外壳其余部分照常可用；目录恢复后刷新本页即可。');
+  if (MAP_ERROR) html += errorHtml('地图取不到', MAP_ERROR, '先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，再刷新。');
+  html += renderHomeHero(HOME_MODEL);
+  html += '<div class="tiles">' + renderHomeTiles(HOME_MODEL) + '</div>';
+  if (HOME_MODEL.pageCount === 0) {
+    html += emptyHtml('还没有页面。', '地图算出来后跑 <code>lore sync write</code> + <code>lore sync finalize</code>，每页会出现 8 个编号节。');
+  }
+  html += '<section class="sec" id="home-map"><div class="sec-h"><span class="sec-n">01</span><h2>这个仓库由哪几块组成</h2>'
+    + '<span class="src prog">程序算的</span></div>'
+    + '<p class="note">每个方框是一块代码，连线表示「谁用谁」。颜色 = 所在的层，层的意思是「离用户的命令有多远」。'
+    + '<b>点一个方框</b>，只看它用谁、谁用它；在顶部搜索框里打字，会直接高亮匹配的模块。</p>'
+    + renderHomeMap(HOME_MODEL) + '</section>';
+  html += '<section class="sec" id="home-tour"><div class="sec-h"><span class="sec-n">02</span><h2>从哪读起</h2>'
+    + '<span class="src prog">程序算的</span></div>' + renderTourList(HOME_MODEL, MANIFEST) + '</section>';
+  html += '<section class="sec" id="home-decisions"><div class="sec-h"><span class="sec-n">03</span><h2>决策史</h2>'
+    + '<span class="src prog">程序算的</span></div>'
+    + '<p class="note">每条决策的完整原因（为什么这么改、改在哪个版本）在页面 07 节；这里按决策条数把最厚的几页排出来。</p>'
+    + (HOME_MODEL.topDecisions.length
+      ? '<ul class="dotlist">' + HOME_MODEL.topDecisions.map(function (item) {
+        return '<li><a href="#' + escapeHtml(item.key) + '">' + escapeHtml(item.title) + '</a>'
+          + ' · <b>' + item.atoms + '</b> 条决策</li>';
+      }).join('') + '</ul>'
+      : emptyHtml('还没有决策记录。', '跑 <code>lore mine</code> 回填历史提交，决策史会出现在每页 07 节。'))
+    + '</section>';
+  if (HOME_MODEL.unresolved > 0) {
+    const rows = (MAP && MAP.unresolved ? MAP.unresolved : []).slice(0, 20).map(function (u) {
+      return '<li><code>' + escapeHtml(u.file) + '</code> ← <code>' + escapeHtml(u.specifier) + '</code>（' + escapeHtml(u.reason || '解析不到') + '）</li>';
+    }).join('');
+    html += '<section class="sec" id="home-unresolved"><div class="sec-h"><span class="sec-n">04</span><h2>没认出来的引用</h2>'
+      + '<span class="src prog">程序算的</span></div><p class="note">解析不到的 import 逐条列出，不静默丢弃。</p>'
+      + '<ul class="dotlist">' + rows + '</ul></section>';
+  }
+  prose.innerHTML = html;
+  rail.innerHTML = renderHomeRail(HOME_MODEL);
+  document.body.classList.add('deep');
+  document.body.dataset.view = 'home';
+  wireMap();
+  annotateTerms(prose);
+  applySearchHighlight($('#q') ? $('#q').value : '');
+  const main = $('#main');
+  if (scrollTarget === 'map' && $('#home-map')) { $('#home-map').scrollIntoView({ block: 'start' }); }
+  else if (scrollTarget === 'decisions' && $('#home-decisions')) { $('#home-decisions').scrollIntoView({ block: 'start' }); }
+  else if (main) window.scrollTo({ top: 0 });
+  if (seq !== ROUTE_SEQ) return;
+}
+
+// ---------------------------------------------------------------------------
+// 术语表
+// ---------------------------------------------------------------------------
+function renderGlossary() {
+  CURRENT_KEY = 'glossary';
+  const seq = ++ROUTE_SEQ;
+  const prose = $('#prose');
+  const rail = $('#rail');
+  $('#route-band .wrap').innerHTML = renderRouteBand({ map: MAP, manifest: MANIFEST }, 'glossary');
+  $('#left-rail').innerHTML = '';
+  document.body.dataset.view = 'glossary';
+  if (GLOSSARY_ERROR) {
+    prose.innerHTML = '<p class="eyebrow">LORE 仓库 · 术语表</p><h1>术语表</h1>'
+      + errorHtml('术语表取不到', GLOSSARY_ERROR, '术语表文件坏了：修好 <code>.lore/glossary.json</code> 后刷新。');
+    rail.innerHTML = renderGlossaryRail();
     return;
   }
-  document.querySelectorAll('#sidebar a').forEach(a =>
-    a.classList.toggle('active', a.dataset.key === hash));
+  if (!GLOSSARY) {
+    prose.innerHTML = '<p class="eyebrow">LORE 仓库 · 术语表</p><h1>术语表</h1>'
+      + loadingHtml('正在取术语表…');
+    rail.innerHTML = renderGlossaryRail();
+    return;
+  }
+  const model = buildGlossaryModel(GLOSSARY, MANIFEST);
+  prose.innerHTML = renderGlossaryView(model);
+  rail.innerHTML = renderGlossaryRail();
+  wireGlossaryFilters();
+  annotateTerms(prose);
+  window.scrollTo({ top: 0 });
+  if (seq !== ROUTE_SEQ) return;
+}
+
+function renderGlossaryRail() {
+  return '<section class="card"><h3>这张表怎么长大</h3><ul class="checks">'
+    + '<li><span class="ic">1</span><span><b>程序</b>从代码里找出「反复出现的专业词」，当候选。</span></li>'
+    + '<li><span class="ic">2</span><span><b>AI</b> 给每个新候选写一句人话。</span></li>'
+    + '<li><span class="ic">3</span><span><b>程序</b>已经有的词，源没变就不重写——所以这张表很少花钱。</span></li></ul></section>'
+    + '<section class="card"><h3>和以前有什么不同</h3><p class="note" style="margin:0">'
+    + '以前「概览不许用术语」只是文档里的一句话，没有任何检查，所以必然腐化。现在：页面里出现表里没有的词，会被拦下来重写。</p></section>'
+    + '<section class="card"><h3>为什么值得做</h3><p class="note" style="margin:0">'
+    + 'AI 写第 17 页时不知道第 3 页解释过什么。给它一张统一的词表，它就没法各写各的。</p></section>';
+}
+
+function wireGlossaryFilters() {
+  const buttons = $$('[data-glossary-filters] button');
+  const rows = $$('#prose tbody tr');
+  buttons.forEach(function (b) {
+    b.onclick = function () {
+      buttons.forEach(function (x) { x.classList.toggle('on', x === b); });
+      const f = b.dataset.filter;
+      rows.forEach(function (r) { r.style.display = (f === 'all' || r.dataset.src === f) ? '' : 'none'; });
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 设置
+// ---------------------------------------------------------------------------
+function renderConfig() {
+  CURRENT_KEY = 'config';
+  const seq = ++ROUTE_SEQ;
+  const prose = $('#prose');
+  const rail = $('#rail');
+  $('#route-band .wrap').innerHTML = renderRouteBand({ map: MAP, manifest: MANIFEST }, 'config');
+  $('#left-rail').innerHTML = '';
+  document.body.dataset.view = 'config';
+  if (CONFIG_ERROR) {
+    prose.innerHTML = '<p class="eyebrow">设置</p><h1>设置</h1>'
+      + errorHtml('设置读不到', CONFIG_ERROR, '控制 API 不可用（静态 serve / portal 没起）时设置页只读。');
+    rail.innerHTML = renderConfigRail();
+    return;
+  }
+  if (!CONFIG) {
+    prose.innerHTML = '<p class="eyebrow">设置</p><h1>设置</h1>' + loadingHtml('正在取设置…');
+    rail.innerHTML = renderConfigRail();
+    return;
+  }
+  WRITER_PICK = null;
+  MODE_PICK = null;
+  prose.innerHTML = renderConfigView(CONFIG, { probeResult: PROBE_RESULT })
+    + '<p class="note" data-config-msg style="margin-top:10px"></p>';
+  rail.innerHTML = renderConfigRail();
+  wireConfig();
+  window.scrollTo({ top: 0 });
+  if (seq !== ROUTE_SEQ) return;
+}
+
+function selectedWriter() {
+  return WRITER_PICK || (CONFIG && CONFIG.writer) || 'mcode';
+}
+function selectedMode() {
+  return MODE_PICK || (CONFIG && CONFIG.mode) || 'notify';
+}
+
+function wireConfig() {
+  const modelInput = $('[data-config="model"]');
+  const syncModelState = function () {
+    if (!modelInput) return;
+    const writer = selectedWriter();
+    modelInput.disabled = writer === 'dsh';
+    modelInput.title = writer === 'dsh' ? 'dsh 不使用自定义模型（这一项不生效）' : '';
+  };
+  $$('[data-writer]').forEach(function (b) {
+    if (b.disabled) return;
+    b.onclick = function () {
+      WRITER_PICK = b.dataset.writer;
+      $$('[data-writer]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      syncModelState();
+    };
+  });
+  $$('[data-mode-group] button').forEach(function (b) {
+    b.onclick = function () {
+      MODE_PICK = b.dataset.mode;
+      $$('[data-mode-group] button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    };
+  });
+  syncModelState();
+  const saveBtn = $('[data-config-save]');
+  const probeBtn = $('[data-backend-probe]');
+  if (saveBtn) saveBtn.onclick = saveConfig;
+  if (probeBtn) probeBtn.onclick = probeBackend;
+}
+
+function configMessage(text, isError) {
+  const el = $('[data-config-msg]');
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = isError ? 'var(--bad)' : 'var(--muted)';
+}
+
+async function saveConfig() {
+  const patch = {
+    writer: selectedWriter(),
+    mode: selectedMode(),
+    model: $('[data-config="model"]') ? $('[data-config="model"]').value : '',
+    effort: $('[data-config="effort"]') ? $('[data-config="effort"]').value : '',
+    rules: $('[data-config="rules"]') ? $('[data-config="rules"]').value : '',
+  };
+  const checked = validateConfigPatch(patch);
+  if (!checked.ok) { configMessage('保存失败：' + checked.errors.join('；'), true); return; }
+  const btn = $('[data-config-save]');
+  if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+  configMessage('保存中…', false);
+  try {
+    const res = await fetch(BASE + 'api/config', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(checked.value),
+    });
+    const body = await res.json().catch(function () { return null; });
+    if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
+    CONFIG = body.config || CONFIG;
+    CONFIG_ERROR = null;
+    renderConfig();
+    configMessage('已保存（写入 .lore/.state/sync.json）。', false);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+    configMessage('保存失败：' + (e.message || e), true);
+  }
+}
+
+async function probeBackend() {
+  const btn = $('[data-backend-probe]');
+  if (btn) { btn.disabled = true; btn.textContent = '测试中…'; }
+  configMessage('正在探活写手（可能要几秒）…', false);
+  const t0 = Date.now();
+  try {
+    const res = await fetch(BASE + 'api/backend/probe', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ backend: selectedWriter() }),
+    });
+    const body = await res.json().catch(function () { return null; });
+    if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
+    PROBE_RESULT = { ok: body.ok !== false, available: body.available || [], backends: body.backends || {}, elapsedMs: Date.now() - t0 };
+    renderConfig();
+    configMessage(PROBE_RESULT.ok ? '测试通过：' + (PROBE_RESULT.available.join(' / ') || '无可用写手') : '测试失败：写手不可用', !PROBE_RESULT.ok);
+  } catch (e) {
+    PROBE_RESULT = { ok: false, available: [], error: e.message || String(e), elapsedMs: Date.now() - t0 };
+    if (btn) { btn.disabled = false; btn.textContent = '测试连接'; }
+    configMessage('测试失败：' + (e.message || e), true);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 页面
+// ---------------------------------------------------------------------------
+async function renderPage(key) {
+  const seq = ++ROUTE_SEQ;
+  CURRENT_KEY = key;
+  const page = FLAT[key];
+  const prose = $('#prose');
+  const rail = $('#rail');
+  document.body.dataset.view = 'page';
+  document.body.classList.add('deep');
+  $('#left-rail').innerHTML = '';
+  if (!HOME_MODEL) HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
   if (!page) {
-    if (BOOT_ERROR) renderBootFailure(); else renderNotFound(hash);
+    $('#route-band .wrap').innerHTML = renderRouteBand({ map: MAP, manifest: MANIFEST }, key);
+    prose.innerHTML = '<div class="crumbs"><span>404</span></div><h1>无此页</h1>'
+      + errorHtml('没有这个页面', key, '左栏目录或首页地图里点一个模块试试。');
+    rail.innerHTML = '';
     return;
   }
-  const localized = resolveLocalizedPage(page, SELECTED_LANG);
+  $('#route-band .wrap').innerHTML = renderRouteBand({ map: MAP, manifest: MANIFEST }, key);
+  if (HOME_MODEL) $('#left-rail').innerHTML = renderLeftRail(HOME_MODEL, MANIFEST, key);
+  prose.innerHTML = loadingHtml('正在取「' + key + '」的正文…');
+  rail.innerHTML = '';
   let raw;
   try {
-    const res = await fetch(BASE + 'wiki/' + localized.path, { cache: 'no-store' });   // python serve 的启发式缓存会吃掉刚 finalize 的新内容
-    if (seq !== ROUTE_SEQ) return;                     // 过期：新的一次导航已经落地，丢弃这一次（并发防护）
-    // 页文件缺失时 serveStatic 回 404 + 正文 'not found'——不查 res.ok 就会把这行字符串
-    // 当 markdown 渲染成正文（读者看到「not found」四个字当页面），必须走既有 404 分支。
-    if (!res.ok) { renderNotFound(hash); return; }
+    const res = await fetch(BASE + 'wiki/' + page.path, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     raw = await res.text();
-    if (seq !== ROUTE_SEQ) return;                     // 正文 await 之后再比一次：慢的那份不许落地
-  } catch (err) {
     if (seq !== ROUTE_SEQ) return;
-    renderLoadError(hash, err); return;
+  } catch (e) {
+    if (seq !== ROUTE_SEQ) return;
+    prose.innerHTML = '<div class="crumbs"><b>' + escapeHtml(key) + '</b></div><h1>页面加载失败</h1>'
+      + errorHtml('正文没能取到', e, '页文件缺失或服务不可用；网络恢复后刷新即可。');
+    return;
   }
-  // 阶段 C 的渲染管线（验收 ①）——顺序是硬约束，两步分别落在不同层次：
-  //   ① renderDecisionTable：**md 层次**的改造（决策史哨兵区的列表 → 三列表格 md，
-  //      内部就是 parseDecisionLog 的三列结果 + 空态判定：无决策史小节 / 无列表 → 原样返回，
-  //      所以无决策史的页不会长出空表头），必须发生在 renderMarkdown **之前**（表格渲染器吃 md）。
-  //   ② renderAnchors：**HTML 层次**的插标（给锚点插上标角标，并给出右栏注记模型；两形态见 D15——
-  //      行级 `fn @ file:line` 与文件级 `fn @ file` 都收，但区别渲染），
-  //      必须发生在 renderMarkdown **之后**（它按标签切段、要跳过 <pre>/mermaid，md 源里没有标签）。
-  const { html, notes } = renderAnchors(
-    preprocessWikilinks(renderMarkdown(renderDecisionTable(stripFrontmatter(raw))), PAGE_INDEX));
-  document.getElementById('meta').innerHTML = renderMeta(page) + renderTranslateState(page, localized);
-  document.getElementById('content').innerHTML = html;
-  renderInspector(notes);       // 每次切页**重建**注记栏（验收 ⑤：不残留上一页注记）
-  tagDecisionTable();           // 决策史表的排版钩子（版本/日期用 mono）；没有该表就什么都不做
-  const mNodes = document.querySelectorAll('#content .mermaid');
-  if (mNodes.length) {
-    const tNow = document.documentElement.getAttribute('data-theme');
-    mNodes.forEach(div => { if (div.dataset.src == null) div.dataset.src = div.textContent; div.textContent = themedSrc(div.dataset.src, tNow); });   // 存纯源码 + 注入当前主题指令再渲染
-    try { await ensureMermaid(); await window.mermaid.run({ nodes: mNodes }); }
-    catch { /* missing asset or bad diagram: leave source text visible, page stays usable */ }
-    mNodes.forEach(div => { if (div.querySelector('svg')) div.onclick = () => LB.open(div); });
-  }
-  // mermaid 的 await 同样是一次让出点：这一段时间里读者可能已经切到别页，下面的接线读的是
-  // **当前 DOM**（`#meta button[data-rewrite-page]` 等），过期的这次不许再碰新页的元素。
+  const model = buildPageModel({
+    page: Object.assign({}, page, { key, writer: page.writer || null }),
+    markdown: raw, map: MAP, glossary: GLOSSARY, gates: GATES, manifest: MANIFEST,
+  });
   if (seq !== ROUTE_SEQ) return;
-  const translateBtn = document.getElementById('translate-page');
-  if (translateBtn) {
-    translateBtn.onclick = async () => {
-      translateBtn.disabled = true;
-      translateBtn.textContent = '🌐 translation requested';
+  prose.innerHTML = renderPageHeader(model) + renderPageBody(model);
+  rail.innerHTML = renderPageRail(model, { wikiHref: BASE + 'wiki/' });
+  wirePage();
+  annotateTerms(prose);
+  window.scrollTo({ top: 0 });
+  pingVisit(page.path);
+}
+
+function wirePage() {
+  // 概览 / 深入（默认深入：与设计稿 page.html 一致；概览隐藏 05–07）
+  document.body.classList.add('deep');
+  $$('[data-mode]').forEach(function (b) {
+    b.classList.toggle('on', b.dataset.mode === 'deep');
+    b.onclick = function () {
+      const deep = b.dataset.mode === 'deep';
+      document.body.classList.toggle('deep', deep);
+      $$('[data-mode]').forEach(function (x) { x.classList.toggle('on', x === b); });
+    };
+  });
+  // 目录 scroll-spy
+  const links = $$('.toc-link');
+  links.forEach(function (link) {
+    link.onclick = function () {
+      const target = document.getElementById(link.dataset.toc);
+      if (target) target.scrollIntoView({ block: 'start' });
+    };
+  });
+  if (links.length && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        links.forEach(function (a) { a.classList.toggle('on', a.dataset.toc === entry.target.id); });
+      });
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    links.forEach(function (a) { const el = document.getElementById(a.dataset.toc); if (el) io.observe(el); });
+  }
+  // 决策时间线
+  const items = $$('.tl-i');
+  const detail = $('[data-tl-detail]');
+  items.forEach(function (item) {
+    item.onclick = function () {
+      items.forEach(function (x) { x.classList.toggle('on', x === item); });
+      if (detail) detail.innerHTML = '<div class="hd">' + escapeHtml(item.dataset.date) + ' · ' + escapeHtml(item.dataset.sha) + '</div>' + escapeHtml(item.dataset.why);
+    };
+  });
+  // 改这一页 → 排队重写
+  const rewrite = $('[data-rewrite-page]');
+  const msg = $('[data-rewrite-msg]');
+  if (rewrite) {
+    rewrite.onclick = async function () {
+      const input = $('[data-rewrite-input]');
+      const instruction = input ? input.value.trim() : '';
+      rewrite.disabled = true;
+      if (msg) msg.textContent = '排队中…';
       try {
-        await fetch(BASE + 'api/translation-requests', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ page: translateBtn.dataset.page, target_lang: translateBtn.dataset.lang }),
+        const res = await fetch(BASE + 'api/sync/rewrite-requests', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ page: rewrite.dataset.rewritePage, instruction: instruction || undefined }),
         });
-      } catch {
-        translateBtn.textContent = `run: node lib/translate.js plan .lore ${translateBtn.dataset.page} ${translateBtn.dataset.lang}`;
+        const body = await res.json().catch(function () { return null; });
+        if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
+        if (msg) msg.textContent = instruction ? '已排队（带你的要求）。' : '已排队（通用重写）。';
+      } catch (e) {
+        if (msg) msg.textContent = '排队不可用：' + (e.message || e) + '（静态 serve 没有写 API）';
+      } finally {
+        rewrite.disabled = false;
       }
     };
   }
-  // 机械徽标点击=排队/同步（追代码 / 补缺结构，无指令）。徽标住 #meta（不是 #content）
-  document.querySelectorAll('#meta button[data-queue-page]').forEach(b => b.onclick = async () => {
-    b.disabled = true; b.textContent = '排队中…';
-    try {
-      const res = await fetch(BASE + 'api/sync/rewrite-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: b.dataset.queuePage }) });
-      if (!res.ok) throw new Error(String(res.status));
-      b.textContent = '已排队 ✍（auto 档后台消化；或会话跑 /lore:sync）';
-    } catch { b.textContent = '⚠ 排队不可用（静态服务）——/lore:serve 重启后可用'; }
+}
+
+function pingVisit(path) {
+  if (!path) return;
+  fetch(BASE + 'api/human/visit', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: path }),
+  }).catch(function () { /* 阅读路径绝不被遥测挡住 */ });
+}
+
+// ---------------------------------------------------------------------------
+// 术语悬浮（原地把已知术语标成 .term，悬停出人话）
+// ---------------------------------------------------------------------------
+function annotateTerms(root) {
+  const terms = (GLOSSARY && Array.isArray(GLOSSARY.terms) ? GLOSSARY.terms : [])
+    .filter(function (t) { return t && typeof t.term === 'string' && t.term.length >= 2; })
+    .sort(function (a, b) { return b.term.length - a.term.length; })
+    .slice(0, 40);
+  if (!terms.length || !root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: function (node) {
+      const parent = node.parentElement;
+      if (!parent) return NodeFilter.FILTER_REJECT;
+      if (parent.closest('code, pre, a, button, .term, .termcard, .node, .kv')) return NodeFilter.FILTER_REJECT;
+      return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
   });
-  // 「✏️ 重写这页」=带指令的质量改进：弹框填要求 → 进队列带 instruction → runner/sync 按你的意图重写
-  document.querySelectorAll('#meta button[data-rewrite-page]').forEach(b => b.onclick = async () => {
-    const instruction = prompt('重写要求（留空 = 通用重写/追代码；填写 = 按你的要求改进这页，例：精简概览段、加个调用例子、换个叙述角度）');
-    if (instruction === null) return;   // 取消
-    b.disabled = true; b.textContent = '排队中…';
-    try {
-      const res = await fetch(BASE + 'api/sync/rewrite-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: b.dataset.rewritePage, instruction }) });
-      if (!res.ok) throw new Error(String(res.status));
-      b.textContent = instruction.trim() ? '已排队 ✏️（带指令 · auto 档后台消化 / 或 /lore:sync）' : '已排队 ✍（通用重写）';
-    } catch { b.textContent = '⚠ 排队不可用（静态服务）'; }
-  });
-  document.getElementById('main').scrollTop = 0;
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(function (node) { wrapFirstTerm(node, terms, 0); });
 }
 
-// --- 阶段 C 视觉①：引出线注记栏（#inspector，设计 §5.4 / D4 / D8）---
-// 为什么每次 route() 都**重建**而不是增量更新：注记是本页正文的派生数据（编号 = 正文出现顺序），
-// 切页残留上一页的注记会把读者引到不存在的行号上——比空栏更坏。故「无注记」与「清空」走同一条路径：
-// 先清空，再决定显示与否。
-// 空白态是硬要求（验收 ⑥）：notes 为空 → 保持 hidden，绝不出现空注记栏，也不占第三列宽度
-// （#app 的 :has(#inspector:not([hidden])) 只在真有内容时才让出 268px）。F4 的 enabled() 看的也是这个 hidden。
-const FLASH_MS = 1400;        // 验收 ③：约 1.4 秒后移除高亮
-let flashTimer = null;
-
-// F4「开关检查器」（D8）的判据：**本页有没有注记**，而不是「检查器当前是否可见」。
-// 若判据取 visibility，收起检查器就会把 F4 自己关掉——「收起」成了不可逆的死状态（D8 禁死键）。
-let INSPECTOR_NOTES = [];
-let INSPECTOR_OPEN = false;
-let currentNoteN = null;      // `[` / `]` 的游标：当前定位到第几号注记（切页重置）
-
-function cancelFlash() {
-  clearTimeout(flashTimer); flashTimer = null;
-  document.querySelectorAll('#inspector .note.flash').forEach(el => el.classList.remove('flash'));
-}
-
-function renderInspector(notes) {
-  const box = document.getElementById('inspector');
-  box.innerHTML = '';                              // 重建：先清空（切页不残留）
-  cancelFlash();                                   // 重建即撤销上一页遗留的高亮计时器
-  INSPECTOR_NOTES = notes;                         // F4 / `[` `]` 的判据（与可见性解耦，见上）
-  currentNoteN = null;                             // 切页游标归零，不带到下一页的编号上
-  if (!notes.length) { box.hidden = true; INSPECTOR_OPEN = false; return; }
-  // D7 + D15：行级锚点逐字原样显示（生成时刻的 file:line，不重解析、不改写行号）；
-  // 文件级锚点（源未给行号）**不显示行号**并由 renderNoteHtml 显式标注——区别渲染是硬要求，
-  // 故单条的 HTML 由 shell.mjs 的纯函数产出（可在 Node 里断言），这里只做拼装。
-  box.innerHTML = `<div class="insp-title">引出线注记 · ${notes.length}</div>`
-    + notes.map(renderNoteHtml).join('');
-  box.hidden = false;
-  INSPECTOR_OPEN = true;                           // 每页默认展开（收起是读者在**本页**的手动状态，不跨页继承）
-}
-
-// F4 的开关（D8：「F4 = 聚焦/**开关**检查器」）。收起只是把这一列藏掉——注记模型仍在
-// INSPECTOR_NOTES 里，所以还能再展开；展开时滚进视口（原来是 hidden 的，不滚就等于没开）。
-function openInspector() {
-  if (!INSPECTOR_NOTES.length) return;             // 无注记 → 不展开空栏（验收 ⑥）
-  document.getElementById('inspector').hidden = false;
-  INSPECTOR_OPEN = true;
-}
-
-function closeInspector() {
-  document.getElementById('inspector').hidden = true;
-  INSPECTOR_OPEN = false;
-}
-
-function toggleInspector() {
-  if (INSPECTOR_OPEN) closeInspector();
-  else { openInspector(); document.getElementById('inspector').scrollIntoView({ block: 'nearest' }); }
-  refreshShortcuts();                              // 按钮标题要说实话（展开/收起），否则 UI 在骗人
-}
-
-// D8 后半：`[` / `]` 在注记间跳转（上一条 / 下一条）。
-// 到端点**环绕**：末条再按 `]` 回第一条——否则「按了没反应」正是 D8 要禁的死键形态。
-// 目标注记不在视口内才滚动（block:'nearest' 的语义），并高亮之（与点角标同一条高亮路径）。
-function navNote(dir) {
-  if (!INSPECTOR_NOTES.length) return;
-  const ns = INSPECTOR_NOTES.map(n => n.n);
-  const i = ns.indexOf(currentNoteN);
-  const next = i < 0
-    ? (dir > 0 ? ns[0] : ns[ns.length - 1])        // 还没定位过：向前从第一条、向后从最后一条起
-    : ns[(i + dir + ns.length) % ns.length];
-  currentNoteN = next;
-  openInspector();                                 // 收起时先展开：否则「高亮了一条看不见的注记」
-  refreshShortcuts();
-  flashNote(next);
-  document.getElementById(`note-${next}`)?.scrollIntoView({ block: 'nearest' });
-}
-
-// 输入控件里的方括号是**正文**，不是快捷键（搜索框里打 `[` 不该跳注记）。F1–F5 不受此限：
-// 功能键在输入框里也打不出字符，屏蔽它们只会让快捷键在搜索时失效。
-const isTyping = t => !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
-  || t.tagName === 'SELECT' || t.isContentEditable);
-
-// 点正文角标 → 对应注记高亮约 1.4s；点别处取消（验收 ③）。
-// 用 document 上的**事件委托**（而非逐角标绑）：正文每次 route() 整块重建，
-// 逐角标 addEventListener 会在重建后丢绑——那正是「点了没反应」的死键形态（D8 禁止）。
-function flashNote(n) {
-  cancelFlash();
-  const el = document.getElementById(`note-${n}`);
-  if (!el) return;                                 // 注记栏被清空（切页竞态）时静默无操作，不报错
-  el.classList.add('flash');
-  flashTimer = setTimeout(() => { el.classList.remove('flash'); flashTimer = null; }, FLASH_MS);
-}
-
-function wireInspector() {
-  document.addEventListener('click', e => {
-    const badge = e.target.closest?.('.anchor-ref');
-    if (badge) flashNote(badge.dataset.anchorN); else cancelFlash();   // 点角标=高亮；点任何别处=取消
-  });
-  // 角标是 role="button" tabindex="0"（renderAnchors 产出）：键盘也要能触发，否则它是死控件。
-  document.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const badge = e.target.closest?.('.anchor-ref');
-    if (!badge) return;
-    e.preventDefault();                            // 空格默认滚页；这里它是「按下按钮」
-    flashNote(badge.dataset.anchorN);
-  });
-  // D8 后半：`[` `]` 注记间跳转。只在注记存在时生效（INSPECTOR_NOTES 判据，同 F4）。
-  document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key !== '[' && e.key !== ']') return;
-    if (isTyping(e.target)) return;
-    if (!INSPECTOR_NOTES.length) return;           // 无注记 → 不注册（不抢浏览器默认行为）
-    e.preventDefault();
-    navNote(e.key === ']' ? 1 : -1);
-  });
-}
-
-// 决策史表的排版钩子：md 表格渲染器不产 class，而版本/日期两列要按 §5.2 的字体分工用 mono。
-// 用「决策史小节里的第一张表」精确定位（不用文字启发式），别的表格不连坐；没有表则什么都不做。
-function tagDecisionTable() {
-  const h = decisionSection();
-  if (!h) return;
-  for (let el = h.nextElementSibling; el && el.tagName !== 'H2'; el = el.nextElementSibling) {
-    if (el.tagName === 'TABLE') { el.classList.add('journal-table'); return; }
+function wrapFirstTerm(node, terms, depth) {
+  if (!node || !node.parentNode || depth > 24) return;
+  const text = node.nodeValue || '';
+  let best = null;
+  for (const t of terms) {
+    const i = text.indexOf(t.term);
+    if (i === -1) continue;
+    if (!best || i < best.index || (i === best.index && t.term.length > best.term.term.length)) best = { index: i, term: t };
   }
+  if (!best) return;
+  const before = text.slice(0, best.index);
+  const after = text.slice(best.index + best.term.term.length);
+  const parent = node.parentNode;
+  const afterNode = document.createTextNode(after);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'term';
+  btn.dataset.term = best.term.term;
+  btn.dataset.plain = best.term.plain || '（术语表还没写人话）';
+  btn.textContent = best.term.term;
+  parent.replaceChild(afterNode, node);
+  parent.insertBefore(btn, afterNode);
+  parent.insertBefore(document.createTextNode(before), btn);
+  wrapFirstTerm(afterNode, terms, depth + 1);
 }
 
-const RO_ATTR = 'disabled title="只读模式（portal 或 python server）——本地 /lore:serve --node 可操作"';
+function wireTermPop() {
+  const pop = $('#term-pop');
+  if (!pop) return;
+  document.addEventListener('mouseover', function (e) {
+    const el = e.target.closest ? e.target.closest('.term') : null;
+    if (!el) return;
+    pop.innerHTML = '<b>' + escapeHtml(el.dataset.term || '') + '</b><br>' + escapeHtml(el.dataset.plain || '');
+    pop.style.display = 'block';
+    const r = el.getBoundingClientRect();
+    pop.style.top = (r.bottom + 8) + 'px';
+    pop.style.left = Math.min(window.innerWidth - 350, Math.max(10, r.left - 10)) + 'px';
+  });
+  document.addEventListener('mouseout', function (e) {
+    if (e.target.closest && e.target.closest('.term')) pop.style.display = 'none';
+  });
+}
 
-function renderConsolePage() {
-  const m = buildConsoleModel(MANIFEST, SYNC_STATUS);
-  const modeDesc = { manual: '一切手动——commit 不触发任何后台动作', notify: 'commit 后自动机械刷新（决策史/manifest/stale），prose 重写排队提醒', auto: 'commit 静默期后自动重写 stale 页（后台只读 LLM，质量门把关）' };
-  const rows = m.stalePages.map(p => `
-    <tr><td><a href="#${p.key}">${p.key}</a></td>
-      <td><span class="tag w">⚠ ${p.stale} commits</span></td>
-      <td>${p.last_updated || '—'}</td>
-      <td>${QUEUED_PAGES.has(p.path)
-        ? '<span class="tag q">已排队 ✓</span>'
-        : `<button data-queue="${p.path}" ${SYNC_API_OK ? '' : RO_ATTR}>✍ 排队</button>`}</td></tr>`).join('');
-  document.getElementById('meta').innerHTML = '';
-  document.getElementById('content').innerHTML = `
-    <h1>⚙ 同步控制台</h1>
-    <div class="console-sec">
-      <h3>档位</h3>
-      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-        <span class="seg" id="console-seg">
-          <button data-mode="manual" ${SYNC_API_OK ? '' : RO_ATTR}>手动</button>
-          <button data-mode="notify" ${SYNC_API_OK ? '' : RO_ATTR}>提醒</button>
-          <button data-mode="auto" ${SYNC_API_OK ? '' : RO_ATTR}>全自动</button>
-        </span>
-        <span style="color:var(--fg-dim);font-size:12.5px">${modeDesc[m.mode] ?? ''}</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:12.5px">
-        <span style="color:var(--fg-dim)">auto 参数：</span>
-        <label>静默 <input id="cfg-debounce" type="number" min="0" max="1440" value="${SYNC_STATUS?.config?.debounce_minutes ?? 10}"
-          style="width:54px;background:var(--bg);border:1px solid var(--border);color:var(--fg);border-radius:5px;padding:2px 6px" ${SYNC_API_OK ? '' : 'disabled'}> 分钟</label>
-        <label>每日 <input id="cfg-schedule" type="text" placeholder="HH:MM 或留空" value="${SYNC_STATUS?.config?.schedule ?? ''}"
-          style="width:90px;background:var(--bg);border:1px solid var(--border);color:var(--fg);border-radius:5px;padding:2px 6px" ${SYNC_API_OK ? '' : 'disabled'}></label>
-        <label>单次 ≤ <input id="cfg-maxpages" type="number" min="1" max="50" value="${SYNC_STATUS?.config?.max_pages ?? 5}"
-          style="width:46px;background:var(--bg);border:1px solid var(--border);color:var(--fg);border-radius:5px;padding:2px 6px" ${SYNC_API_OK ? '' : 'disabled'}> 页</label>
-        <label>后端 <select id="cfg-backend"
-          style="background:var(--bg);border:1px solid var(--border);color:var(--fg);border-radius:5px;padding:2px 6px" ${SYNC_API_OK ? '' : 'disabled'}>
-          <option value="auto"${(SYNC_STATUS?.config?.backend ?? 'auto') === 'auto' ? ' selected' : ''}>auto（探测）</option>
-          <option value="dsh"${SYNC_STATUS?.config?.backend === 'dsh' ? ' selected' : ''}>dsh</option>
-          <option value="claude"${SYNC_STATUS?.config?.backend === 'claude' ? ' selected' : ''}>claude</option>
-          <option value="codex"${SYNC_STATUS?.config?.backend === 'codex' ? ' selected' : ''}>codex</option>
-          <option value="opencode"${SYNC_STATUS?.config?.backend === 'opencode' ? ' selected' : ''}>opencode</option>
-        </select></label>
-        <button id="cfg-save" ${SYNC_API_OK ? '' : RO_ATTR}>保存</button>
-        <span id="cfg-msg" style="color:var(--fg-dim)"></span>
-      </div>
-    </div>
-    <div class="console-sec">
-      <h3>待重写队列（manifest stale &gt; 0）</h3>
-      ${m.staleTotal ? `<table><tr><th>页面</th><th>落后</th><th>正文最后重写</th><th></th></tr>${rows}</table>` : '<p style="color:var(--fg-dim)">全部新鲜 ✓</p>'}
-      <div style="margin-top:10px">
-        ${(() => {
-          const unq = m.stalePages.filter(p => p.path && !QUEUED_PAGES.has(p.path)).length;
-          if (!SYNC_API_OK) return `<button id="console-queue-all" ${RO_ATTR}>✍ 全部排队</button>`;
-          if (!m.staleTotal) return '<button id="console-queue-all" disabled>✍ 全部排队</button>';
-          if (!unq) return `<button id="console-queue-all" disabled>✓ 已排队 ${m.staleTotal} 页</button>`;
-          return `<button id="console-queue-all">✍ 全部排队 (${unq})</button>`;
-        })()}
-        <button id="console-finalize" ${SYNC_API_OK ? '' : RO_ATTR}>⟳ 立即机械刷新</button>
-      </div>
-    </div>
-    <div class="console-sec">
-      <h3>状态</h3>
-      <table>
-        <tr><td style="color:var(--fg-dim)">上次机械刷新</td><td>${m.lastFinalize ? new Date(m.lastFinalize).toLocaleString() : '—'}</td></tr>
-        <tr><td style="color:var(--fg-dim)">已排队请求</td><td>${queuedCountText()}${QUEUED_OK ? ` —— ${m.mode === 'auto' ? '后台 runner 自动消化' : '下次会话 /lore:sync 优先消化'}` : ''}</td></tr>
-      </table>
-    </div>
-    <div class="console-sec">
-      <h3>自动重写任务历史</h3>
-      ${SYNC_RUNS.length ? `<table><tr><th>时间</th><th>页数</th><th>结果</th><th>详情</th></tr>${
-        SYNC_RUNS.map(r => {
-          const ok = r.pages.filter(p => p.ok).length;
-          const fails = r.pages.filter(p => !p.ok);
-          const ub = (r.pages ?? []).find(p => p.backend)?.backend;   // 成功行也显示实际后端（spec D6：控制台可见）
-          return `<tr><td>${new Date(r.ts).toLocaleString()}</td><td>${r.pages.length}</td>
-            <td>${ok ? `<span class="tag q">✓ ${ok}</span>` : ''}${fails.length ? ` <span class="tag w">✗ ${fails.length}</span>` : ''}</td>
-            <td style="color:var(--fg-dim);font-size:12px">${fails.slice(0, 2).map(f => `${f.page.split('/').pop()}${f.backend ? ' · ' + f.backend : ''}: ${f.reason}`).join('；') || `${Math.round(r.total_ms / 1000)}s${ub ? ' · ' + ub : ''}`}</td></tr>`;
-        }).join('')}</table>` : '<p style="color:var(--fg-dim)">暂无运行记录（auto 档触发后在此显示）</p>'}
-    </div>`;
-  document.querySelectorAll('#console-seg button').forEach(b => {
-    b.classList.toggle('on', b.dataset.mode === m.mode);
-    b.onclick = async () => {
-      try {
-        await fetch(BASE + 'api/sync/mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: b.dataset.mode }) });
-      } catch {}
-      await fetchSyncStatus(); renderSyncLight(); renderConsolePage();   // 失败也读回真值（统一失败语义）
-    };
-  });
-  document.querySelectorAll('#content button[data-queue]').forEach(b => b.onclick = async () => {
-    b.disabled = true; b.textContent = '排队中…';                // 即时反馈；重渲染后变「已排队 ✓」tag
-    try {
-      await fetch(BASE + 'api/sync/rewrite-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: b.dataset.queue }) });
-    } catch {}
-    await fetchSyncStatus(); renderSyncLight(); renderConsolePage();
-  });
-  const qa = document.getElementById('console-queue-all');
-  if (qa) qa.onclick = async () => {
-    qa.disabled = true; qa.textContent = '排队中…';
-    for (const p of m.stalePages) if (p.path && !QUEUED_PAGES.has(p.path)) {
-      try { await fetch(BASE + 'api/sync/rewrite-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: p.path }) }); } catch {}
+// ---------------------------------------------------------------------------
+// 分层地图：连线 + 点选 + 搜索高亮
+// ---------------------------------------------------------------------------
+function currentMapEl() { return $('.mapwrap'); }
+
+function drawMapEdges() {
+  const mw = currentMapEl();
+  if (!mw) return;
+  const svg = mw.querySelector('svg');
+  const strata = mw.querySelector('.strata');
+  if (!svg || !strata) return;
+  let edges = [];
+  try { edges = JSON.parse(mw.dataset.edges || '[]'); } catch (e) { edges = []; }
+  const m = strata.getBoundingClientRect();
+  if (!m.width || !m.height) return;
+  svg.setAttribute('viewBox', '0 0 ' + Math.round(m.width) + ' ' + Math.round(m.height));
+  let html = '';
+  edges.forEach(function (edge) {
+    const na = mw.querySelector('[data-id="' + cssEscape(edge[0]) + '"]');
+    const nb = mw.querySelector('[data-id="' + cssEscape(edge[1]) + '"]');
+    if (!na || !nb) return;
+    const ra = na.getBoundingClientRect();
+    const rb = nb.getBoundingClientRect();
+    const x1 = ra.left + ra.width / 2 - m.left, y1 = ra.bottom - m.top;
+    const x2 = rb.left + rb.width / 2 - m.left, y2 = rb.top - m.top;
+    const same = na.closest('.band') === nb.closest('.band');
+    const tag = ' data-a="' + escapeHtml(edge[0]) + '" data-b="' + escapeHtml(edge[1]) + '"';
+    if (same) {
+      html += '<path class="e"' + tag + ' d="M' + x1 + ',' + (y1 + 1) + ' C' + x1 + ',' + (y1 + 10) + ' ' + x2 + ',' + (y1 + 10) + ' ' + x2 + ',' + (y1 + 1) + '" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3"/>';
+    } else {
+      const dy = Math.max(18, (y2 - y1) / 2);
+      html += '<path class="e"' + tag + ' d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + (y1 + dy) + ' ' + x2 + ',' + (y2 - dy) + ' ' + x2 + ',' + y2 + '" fill="none" stroke="currentColor" stroke-width="1.3"/>';
+      html += '<circle class="e"' + tag + ' cx="' + x2 + '" cy="' + y2 + '" r="2.8" fill="currentColor"/>';
     }
-    await fetchSyncStatus(); renderSyncLight(); renderConsolePage();
-  };
-  const fz = document.getElementById('console-finalize');
-  if (fz) fz.onclick = async () => {
-    try { await fetch(BASE + 'api/sync/finalize', { method: 'POST' }); startFastPoll(); }
-    catch { await fetchSyncStatus(); renderSyncLight(); renderConsolePage(); }   // server 挂了 → 降级态亮出（与面板同语义）
-  };
-  const cs = document.getElementById('cfg-save');
-  if (cs) cs.onclick = async () => {
-    const msg = document.getElementById('cfg-msg');
-    cs.disabled = true; msg.textContent = '保存中…';
-    try {
-      const r = await fetch(BASE + 'api/sync/config', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          debounce_minutes: Number(document.getElementById('cfg-debounce').value),
-          schedule: document.getElementById('cfg-schedule').value.trim() || null,
-          max_pages: Number(document.getElementById('cfg-maxpages').value),
-          backend: document.getElementById('cfg-backend').value,
-        }) });
-      msg.textContent = r.ok ? '✓ 已保存' : '✗ 参数不合法（静默 0-1440 / HH:MM / 1-50 页 / 后端 auto|dsh|claude|codex|opencode）';
-    } catch { msg.textContent = '✗ 保存失败'; }
-    cs.disabled = false;
-    await fetchSyncStatus(); renderSyncLight();            // 读回真值（面板摘要同步刷新）
-  };
+  });
+  svg.innerHTML = html;
 }
 
-function firstPageKey() {
-  for (const ax of MANIFEST.axes) if (ax.pages[0]) return `${ax.id}/${ax.pages[0].id}`;
-  return '';
+function cssEscape(value) {
+  return String(value).replace(/["\\]/g, '\\$&');
 }
 
-// 仓库切换（两种形态统一）：portal 下相对跳 /<name>/site/；per-repo 下响应带 portal 端口
-// → 跳 portal 绝对 URL（portal 没起则跳转失败，自然提示用户 /lore:portal start）。
-// 旧 server / python 静态下 /repos.json 404 → catch 静默跳过，零影响。
-let REPOS_INFO = null;        // {repos, portalRoot, cur} —— 切换器与跨 repo 搜索共用
-async function wireRepoSwitch() {
-  try {
-    const info = await (await fetch('/repos.json')).json();
-    const repos = info.repos;
-    if (!Array.isArray(repos) || repos.length === 0) return;
-    const onPortal = BASE !== '/';
-    const cur = onPortal ? BASE.replaceAll('/', '') : (info.current ?? '');
-    // 两个「根」不能混用（代码评审 R4 🟡#1）：
-    //   portalRoot   = **跳转**用：跨仓导航是换文档，浏览器不做 CORS 检查 → per-repo 下必须是 portal 绝对 URL；
-    //   manifestRoot = **fetch** 用：跨源读响应会被 CORS 拦（本机 server 刻意不发 ACAO，那是本地工具
-    //                  不该开的读口子）→ 必须同源：portal 形态相对 '/'，per-repo 形态走本 server 的
-    //                  /cross/<repo>/… 同源路由。原先两者共用一个 portalRoot，于是每次跨仓 manifest 拉取
-    //                  都是注定被拦的跨端口请求。
-    const portalRoot = onPortal ? '/' : `http://127.0.0.1:${info.portal}/`;
-    const manifestRoot = onPortal ? '/' : '/cross/';
-    REPOS_INFO = { repos, portalRoot, manifestRoot, cur };
-    const home = document.createElement('a');
-    home.id = 'portal-home'; home.href = portalRoot; home.textContent = '🏠'; home.title = '仓库列表（portal）';
-    const sel = document.createElement('select');
-    sel.id = 'repo-switch'; sel.title = '切换仓库';
-    sel.innerHTML = repos.map(r => `<option value="${r}"${r === cur ? ' selected' : ''}>${r}</option>`).join('');
-    sel.onchange = () => { location.href = portalRoot + encodeURIComponent(sel.value) + '/site/'; };
-    const brand = document.getElementById('brand');
-    brand.after(sel);
-    brand.after(home);
-  } catch { /* repos.json 不可达（旧 server / python）→ 无切换 UI */ }
+function wireMap() {
+  const mw = currentMapEl();
+  if (!mw) return;
+  const nodes = $$('.node', mw);
+  const info = mw.querySelector('[data-mapinfo]');
+  let meta = {};
+  try { meta = JSON.parse(mw.dataset.meta || '{}'); } catch (e) { meta = {}; }
+  let edges = [];
+  try { edges = JSON.parse(mw.dataset.edges || '[]'); } catch (e) { edges = []; }
+  const neighbor = function (candidate, id) {
+    return edges.some(function (e) { return (e[0] === id && e[1] === candidate) || (e[1] === id && e[0] === candidate); });
+  };
+  const select = function (id) {
+    const on = id ? mw.querySelector('[data-id="' + cssEscape(id) + '"]') : null;
+    nodes.forEach(function (n) {
+      n.classList.toggle('sel', n === on);
+      n.classList.toggle('dim', !!on && n !== on && !neighbor(n.dataset.id, id));
+    });
+    $$('.e', mw.querySelector('svg')).forEach(function (p) {
+      const hot = !!on && (p.dataset.a === id || p.dataset.b === id);
+      p.classList.toggle('hot', hot);
+      p.classList.toggle('dim', !!on && !hot);
+    });
+    if (!info) return;
+    if (!on) { info.innerHTML = '<span class="note">点任意一个方框：只看它用谁、谁用它。</span>'; return; }
+    const item = meta[id] || {};
+    const uses = (item.uses && item.uses.length) ? item.uses.map(function (x) { return '<code>' + escapeHtml(x) + '</code>'; }).join(' ') : '<span class="note">无（或只依赖外部包）</span>';
+    const usedBy = (item.usedBy && item.usedBy.length) ? item.usedBy.map(function (x) { return '<code>' + escapeHtml(x) + '</code>'; }).join(' ') : '<span class="note">无（没有其它模块依赖它）</span>';
+    info.innerHTML = '<span><b>' + escapeHtml(id) + '</b></span><span>层：' + escapeHtml(item.layerName || '未知层') + '</span>'
+      + '<span>路线第 ' + escapeHtml(item.step || '—') + ' 步</span><span>它用：' + uses + '</span><span>谁用它：' + usedBy + '</span>'
+      + (item.pageKey ? '<span><a href="#' + escapeHtml(item.pageKey) + '">打开这一页 →</a></span>' : '');
+  };
+  nodes.forEach(function (n) {
+    n.onclick = function (e) { e.stopPropagation(); select(n.classList.contains('sel') ? null : n.dataset.id); };
+  });
+  mw.addEventListener('click', function () { select(null); });
+  drawMapEdges();
 }
 
-// 跨 repo 搜索（portal 余项兑现）：搜索词非空时懒加载其他 repo 的 manifest，
-// 命中列在侧栏底部「其他仓库」区，点击跳对应 repo（portal 相对 / per-repo 经 portal 绝对）。
-// 缓存语义（两种 null 与两种空）：
-//   CROSS_INDEX === null  → 还没加载 **或** 上次是**瞬时**失败（退避窗口过后可重试）；
-//   CROSS_INDEX === []    → 已加载：没有别的仓 / 没有命中 / 其它仓压根没有 manifest（确定性失败，再试也还是 404）。
-//   CROSS_INFLIGHT 管重入，不参与「加载过没有」的判定——混用就是上一轮那个「一次失败永不再试」的根因。
-let CROSS_INDEX = null;       // 懒加载缓存；null=未加载（**也等于「上次瞬时失败，可重试」**）
-let CROSS_INFLIGHT = false;   // 在途标志：重入防护与「结果缓存」是两件事，必须分开记（见下）
-let CROSS_RETRY_AT = 0;       // 退避截止（时间戳）：**可重试**的失败在此前一律不重发
-const CROSS_BACKOFF_MS = 30000;   // 退避窗口。为什么要它：见下方 ensureCrossIndex 的失败分类——没有窗口，
-                                  // 一次瞬时故障会退化成「每一次按键重发一批注定失败的请求」（本轮修的 bug）。
+window.addEventListener('resize', function () { drawMapEdges(); });
+
+// ---------------------------------------------------------------------------
+// 顶部搜索（manifest + 术语 + 跨仓）与地图高亮
+// ---------------------------------------------------------------------------
+let REPOS_INFO = null;
+
+function applySearchHighlight(term) {
+  if (!HOME_MODEL) return;
+  const q = String(term || '').trim();
+  $$('.node').forEach(function (n) { n.classList.toggle('hit', !!q && moduleMatches(HOME_MODEL.meta, { id: n.dataset.id }, q)); });
+}
+
+function wireSearch() {
+  const input = $('#q');
+  const box = $('#search-results');
+  if (!input || !box) return;
+  let timer = null;
+  input.addEventListener('input', function () {
+    clearTimeout(timer);
+    timer = setTimeout(async function () {
+      const term = input.value.trim();
+      applySearchHighlight(term);
+      if (!term) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      let cross = [];
+      if (REPOS_INFO) {
+        await ensureCrossIndex();
+        cross = (CROSS_INDEX || []).filter(function (x) { return x.search.includes(term.toLowerCase()); }).slice(0, 6)
+          .map(function (x) { return { repo: x.repo, title: x.title, href: REPOS_INFO.portalRoot + encodeURIComponent(x.repo) + '/site/#' + x.key }; });
+      }
+      box.innerHTML = renderSearchResults({
+        pages: searchManifestPages(MANIFEST, term),
+        terms: searchGlossaryTerms(GLOSSARY, term),
+        cross: cross,
+        term: term,
+      });
+      box.classList.remove('hidden');
+    }, 120);
+  });
+  box.addEventListener('click', function (e) {
+    const hit = e.target.closest('.hit');
+    if (!hit) return;
+    if (hit.dataset.go) { location.hash = hit.dataset.go; box.classList.add('hidden'); input.value = ''; }
+    else if (hit.dataset.termJump) { location.hash = 'glossary'; box.classList.add('hidden'); }
+    else if (hit.dataset.href) { location.href = hit.dataset.href; }
+  });
+  document.addEventListener('click', function (e) {
+    if (!box.contains(e.target) && e.target !== input) box.classList.add('hidden');
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && !isTyping(e.target)) { e.preventDefault(); input.focus(); input.select(); }
+    if (e.key === 'Escape' && document.activeElement === input) { input.value = ''; input.dispatchEvent(new Event('input')); input.blur(); }
+  });
+}
+
+function isTyping(target) {
+  if (!target) return false;
+  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable;
+}
+
+// ---------------------------------------------------------------------------
+// 跨仓索引（portal 形态）。状态声明与函数体是 test/server.test.js 的白盒切片目标：
+// 变量名、顺序与保证语义都不要改形状（R4 🟡#1 的回归靠它）。
+// ---------------------------------------------------------------------------
+let CROSS_INDEX = null;
+let CROSS_INFLIGHT = false;
+let CROSS_RETRY_AT = 0;
+const CROSS_BACKOFF_MS = 30000;
+
 async function ensureCrossIndex() {
   if (CROSS_INFLIGHT || CROSS_INDEX !== null || !REPOS_INFO) return;
-  // 窗口内直接返回：既不是「一次失败永不再试」（上一轮修的 bug），也不是「每次按键重发」
-  // （本轮修的 bug）——窗口过去后照样能重试，功能没被锁死，只是不再按键级空转。
   if (Date.now() < CROSS_RETRY_AT) return;
   CROSS_INFLIGHT = true;
   try {
-    const others = REPOS_INFO.repos.filter(r => r !== REPOS_INFO.cur);
-    const entries = await Promise.all(others.map(async repo => {
-      // 必须同源（manifestRoot）：per-repo 形态下跨端口 fetch 会被浏览器 CORS 拦掉
-      // （本机 server 刻意不发 access-control-allow-origin）——那条链路 100% 失败，且每次按键重发。
+    const others = REPOS_INFO.repos.filter(function (r) { return r !== REPOS_INFO.cur; });
+    const entries = await Promise.all(others.map(async function (repo) {
       try {
-        const res = await fetch(`${REPOS_INFO.manifestRoot}${encodeURIComponent(repo)}/wiki/.manifest.json`, { cache: 'no-store' });
-        // 拿到响应但非 2xx = **确定性失败**（该仓没 sync 过 / 没登记）：再试一万次也还是 404，别重发。
-        if (!res.ok) return { repo, manifest: null, retriable: false };
-        return { repo, manifest: await res.json(), retriable: false };
-      } catch {
-        // 连响应都没拿到（网络错 / JSON 坏）= **瞬时失败**，只有这种才值得重试（且带退避）。
-        return { repo, manifest: null, retriable: true };
+        const res = await fetch(REPOS_INFO.manifestRoot + encodeURIComponent(repo) + '/wiki/.manifest.json', { cache: 'no-store' });
+        if (!res.ok) return { repo: repo, manifest: null, retriable: false };
+        return { repo: repo, manifest: await res.json(), retriable: false };
+      } catch (e) {
+        return { repo: repo, manifest: null, retriable: true };
       }
     }));
-    const ok = entries.filter(e => e.manifest);
-    // 为什么不能再用 `CROSS_INDEX = []` 当在途占位：portal 瞬时不可用（其它仓 manifest 全失败）时，
-    // 它会存下一个**看起来像结果**的空数组，而 `CROSS_INDEX !== null` 的守卫让跨仓搜索**永不再试**，
-    // 直到整页刷新——一次瞬时故障 = 该功能静默死掉（且没有任何提示）。
-    // 三种结局：
-    //   ① 拉到过东西（含部分成功）→ 建索引，不重复请求；
-    //   ② 一个响应都没拿到（全是瞬时失败）→ 复位 null 供重试，但压退避窗口，杜绝按键级重发；
-    //   ③ 响应拿到了却都没有 manifest（确定性失败）/ 压根没有别的仓 → 落空数组 =「已加载，没有更多可拉」。
-    const transient = entries.filter(e => e.retriable);
+    const ok = entries.filter(function (e) { return e.manifest; });
+    const transient = entries.filter(function (e) { return e.retriable; });
     if (transient.length > 0 && ok.length === 0) {
       CROSS_INDEX = null;
       CROSS_RETRY_AT = Date.now() + CROSS_BACKOFF_MS;
@@ -1062,423 +1097,189 @@ async function ensureCrossIndex() {
       CROSS_RETRY_AT = 0;
     }
   } finally {
-    CROSS_INFLIGHT = false;   // 成败都放行：否则一次抛错会把跨仓索引一起永久锁死
+    CROSS_INFLIGHT = false;
   }
 }
 
-function renderCrossHits(term) {
-  let box = document.getElementById('cross-hits');
-  if (!term || !CROSS_INDEX || !CROSS_INDEX.length || !REPOS_INFO) { if (box) box.remove(); return; }
-  const hits = CROSS_INDEX.filter(x => x.search.includes(term)).slice(0, 12);
-  if (!hits.length) { if (box) box.remove(); return; }
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'cross-hits';
-    document.getElementById('sidebar').appendChild(box);
-  }
-  // 转义（遗留 🔵#16）：repo 名与页标题来自**别的仓的 manifest**，即本壳信任模型之外的另一份机器
-  // 产物（评审已认定这不是漏洞——数据源同样是机器写的注册表）。补 esc 的是**一致性**：本文件其余
-  // 拼 innerHTML 的地方（renderNotFound / renderLoadError / 侧栏）一律转义，唯独这里没有——
-  // 一处例外就是下一次「这块为什么不转义」的追问，以及某个仓名带 `<` 时的静默破版。
-  box.innerHTML = `<div class="grp">🌐 其他仓库 (${hits.length})</div>` + hits.map(h =>
-    `<a href="${escapeHtml(REPOS_INFO.portalRoot)}${encodeURIComponent(h.repo)}/site/#${escapeHtml(h.key)}">`
-    + `<span class="cross-repo">${escapeHtml(h.repo)}</span>${escapeHtml(h.title)}</a>`).join('');
-}
-
-function wireSearch() {
-  document.getElementById('q').addEventListener('input', async e => {
-    const term = e.target.value.toLowerCase().trim();
-    document.getElementById('sidebar').classList.toggle('searching', !!term);   // 搜索穿透折叠组
-    if (term && REPOS_INFO) { await ensureCrossIndex(); }
-    renderCrossHits(term);
-
-    document.querySelectorAll('#sidebar .links a').forEach(a =>
-      a.classList.toggle('hidden', term && !a.dataset.search.includes(term)));
-    document.querySelectorAll('.axis').forEach(ax => {
-      const any = [...ax.querySelectorAll('a')].some(a => !a.classList.contains('hidden'));
-      ax.style.display = any ? '' : 'none';
-    });
-  });
-}
-
-// --- 快捷键栏（设计 §5.3 顶部 / D5 / D8）---
-// 纪律：**只注册有内容的键**——点了没反应的按钮就是死键（§5.5 明确禁止装饰性控件）。
-// 静态 HTML 里五个键恒在且 disabled（D9：无 JS 时外壳非空白），本块按当前状态逐个启用。
-//
-// 可用性取决于「当前页渲染出了什么」（决策史小节 / #meta 的重写按钮），而正文是 route() 在客户端
-// 注入的（SPA，§1.1 事实 4）——故用 MutationObserver 在正文落地后再刷新一次可用性，
-// **不改 route() / renderMeta 的既有逻辑**。
-const FKEY = {
-  F1: {
-    title: 'Wiki 首页',
-    enabled: () => firstPageKey() !== '',
-    run: () => { location.hash = firstPageKey(); },
-  },
-  F2: {
-    title: '检索：聚焦搜索框',
-    enabled: () => !!document.getElementById('q'),
-    run: () => { const q = document.getElementById('q'); q.focus(); q.select(); },
-  },
-  F3: {
-    title: '决策史：跳到本页的决策史小节',
-    enabled: () => !!decisionSection(),
-    run: () => decisionSection()?.scrollIntoView({ block: 'start' }),
-  },
-  F4: {
-    // D8：本期检查器只有引出线注记（阶段 C 才有内容）→ 无注记时不注册，避免死键。
-    // title 是函数：开关状态变了标题要跟着变（「检查」按下去到底是开还是关，按钮得说清楚）。
-    title: () => (INSPECTOR_OPEN ? '检查：收起引出线注记栏' : '检查：展开引出线注记栏'),
-    enabled: () => INSPECTOR_NOTES.length > 0,     // 判据是「有注记」，不是「当前可见」（收起后仍要能再开）
-    run: () => toggleInspector(),
-  },
-  F5: {
-    // D5：F5 是浏览器刷新键，整页重载会打断阅读 → **恒 preventDefault**（见下方 keydown）；
-    // 有可重写的正文时才真的重写（docs 物化页 / 控制台没有重写按钮 → 只吃掉这次刷新）。
-    title: '重写这页',
-    enabled: () => !!rewriteButton(),
-    run: () => rewriteButton()?.click(),
-  },
-};
-
-// 本页的决策史小节：fold 物化的 `## Decision history` / `## 决策史`。没有 → F3 不注册。
-// 判定**不在这里**（遗留 🔵#10）：本行原先自带一个带 `/i` 的正则，与 shell.mjs 的大小写敏感
-// 版本、lib/sync.js 的前缀版本三方各说各话——小写 `## decision history` 会让 F3 亮起，而
-// renderDecisionTable 不转表。现在只有一处口径（shell.mjs 的 isDecisionHeading），
-// 三处一致由 test/shell.test.js 的交叉断言守住。
-const decisionSection = () => [...document.querySelectorAll('#content h2')]
-  .find(h => isDecisionHeading(h.textContent)) ?? null;
-
-// 「✏️ 重写这页」按钮由既有 renderMeta 产出、住 #meta（不在 #content）。F5 与顶栏按钮都
-// **委托它 .click()**——不复制一份排队逻辑（复制出来的第二套迟早与 route() 里那份漂移）。
-const rewriteButton = () => document.querySelector('#meta button[data-rewrite-page]');
-
-// FKEY 条目的标题：纯字符串是常态；F4 的标题是函数（开/关是两个不同的动作，得分别说）
-const slotTitle = spec => (typeof spec.title === 'function' ? spec.title() : spec.title);
-
-// 快捷键动作的**唯一入口**：鼠标 click 与 F1–F5 键盘路径都汇到这里，再不重复 run() 里的逻辑。
-// 未知键静默返回（静态 markup 与 FKEY 表的键一一对应，走到这里说明表被改漏了，不该抛给用户）。
-function runFkey(key) {
-  const spec = FKEY[key];
-  if (spec) spec.run();
-}
-
-function refreshShortcuts() {
-  for (const btn of document.querySelectorAll('#fkeys .fkey')) {
-    const spec = FKEY[btn.dataset.fkey];
-    const on = !!spec && spec.enabled();
-    const label = spec ? slotTitle(spec) : '';     // F4 的标题随开/关变 → 允许 title 是函数（其余键仍是字符串）
-    btn.disabled = !on;
-    btn.title = spec ? (on ? label : `${label}（本页无内容）`) : '';
-  }
-  const rb = document.getElementById('rewrite-page');
-  const canRewrite = !!rewriteButton();
-  rb.disabled = !canRewrite;
-  rb.title = canRewrite
-    ? '按你的要求改进这页（可填具体指令）'
-    : '当前页没有可重写的正文（docs 物化页 / 控制台）';
-}
-
-function wireShortcuts() {
-  document.getElementById('rewrite-page').onclick = () => rewriteButton()?.click();
-  // 按钮的**唯一动作入口**（审计 🔴#1）。FKEY 里五个键各自写好了 run()，却从没人调用它——
-  // 「定义了 handler 但没接线」正是 D8 要禁的死键：鼠标点没反应，键盘 btn.click() 也只是
-  // 触发一次**没有监听者**的 click，同样没反应。
-  // 用容器上的事件委托（不是逐按钮 .onclick）：静态 markup 里的五个键恒在、不会重建，
-  // 但委托少一处「漏绑一个键」的机会，与 wireSearch/wireInspector 的既有写法一致。
-  document.getElementById('fkeys').addEventListener('click', e => {
-    const btn = e.target.closest?.('.fkey');
-    if (!btn || btn.disabled) return;    // disabled 的键浏览器本就不派发 click，这里再挡一道不绕过 enabled 判定
-    runFkey(btn.dataset.fkey);
-  });
-  document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;    // Ctrl+F5 之类的组合键留给浏览器
-    if (!/^F[1-5]$/.test(e.key)) return;
-    if (e.key === 'F5') e.preventDefault();            // D5：刷新键会打断阅读，恒吃掉
-    const btn = document.querySelector(`#fkeys .fkey[data-fkey="${e.key}"]`);
-    if (!btn || btn.disabled) return;                  // 未注册的键不额外抢浏览器默认行为
-    e.preventDefault();
-    btn.click();                                       // 走上面那条 click 委托 → runFkey：键盘与鼠标**同一条**动作路径
-  });
-  // 正文 / 页面元数据都是客户端注入的：落地后重刷可用性（只改 disabled/title，不再触发 mutation）
-  new MutationObserver(refreshShortcuts).observe(document.getElementById('main'), { childList: true, subtree: true });
-  window.addEventListener('hashchange', refreshShortcuts);
-  refreshShortcuts();
-}
-
-function wireTheme() {
-  const sel = document.getElementById('theme');
-  // 默认亮色（设计 §5.1 浅色精密工作台）；dark / sepia 仍是可切换的两档（D10）
-  const saved = localStorage.getItem('lore-theme') || 'light';
-  document.documentElement.setAttribute('data-theme', saved);
-  sel.value = saved;
-  sel.addEventListener('change', () => {
-    document.documentElement.setAttribute('data-theme', sel.value);
-    localStorage.setItem('lore-theme', sel.value);
-    if (mermaidLoad) {   // mermaid already on this page → re-theme + re-render its diagrams
-      window.mermaid?.initialize({ startOnLoad: false, securityLevel: 'strict', theme: mapMermaidTheme(sel.value) });
-      route();
+async function wireRepoSwitch() {
+  try {
+    const info = await (await fetch('/repos.json')).json();
+    const repos = info.repos;
+    if (!Array.isArray(repos) || repos.length === 0) return;
+    const onPortal = BASE !== '/';
+    const cur = onPortal ? BASE.replaceAll('/', '') : (info.current ?? '');
+    const portalRoot = onPortal ? '/' : 'http://127.0.0.1:' + info.portal + '/';
+    const manifestRoot = onPortal ? '/' : '/cross/';
+    REPOS_INFO = { repos: repos, portalRoot: portalRoot, manifestRoot: manifestRoot, cur: cur };
+    const sel = document.createElement('select');
+    sel.id = 'repo-switch';
+    sel.title = '切换仓库';
+    if (sel.style) {
+      sel.style.background = 'var(--card)';
+      sel.style.border = '1px solid var(--line)';
+      sel.style.color = 'var(--muted)';
+      sel.style.borderRadius = '6px';
+      sel.style.padding = '6px 8px';
+      sel.style.font = '500 11.5px var(--font-sans)';
     }
-  });
+    const esc = function (value) {
+      const s = String(value == null ? '' : value);
+      let out = '';
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charAt(i);
+        if (c === '&') out += '&amp;';
+        else if (c === '<') out += '&lt;';
+        else if (c === '>') out += '&gt;';
+        else if (c === '"') out += '&quot;';
+        else out += c;
+      }
+      return out;
+    };
+    sel.innerHTML = repos.map(function (r) {
+      return '<option value="' + esc(r) + '"' + (r === cur ? ' selected' : '') + '>' + esc(r) + '</option>';
+    }).join('');
+    sel.onchange = function () { location.href = portalRoot + encodeURIComponent(sel.value) + '/site/'; };
+    const brand = document.getElementById('brand');
+    if (brand && brand.after) brand.after(sel);
+  } catch (e) { /* repos.json 不可达（旧 serve / python）→ 无切换 UI */ }
 }
 
-// --- B1 同步控制台（spec 2026-06-09-lore-sync-console）---
-let SYNC_STATUS = null;        // GET /api/sync/status 结果；API 不可用（python/portal）→ null
-let SYNC_API_OK = false;
-let QUEUED_PAGES = new Set();  // 已排队 page path（渲染「已排队 ✓」）
-// 「列表端点读到了吗」必须与「读到几条」分开记（D13）：只记条数的话，一次失败就只剩 size=0，
-// 而 0 是「测出来是零」、拿不到是「测不出来」——混同就会把「列表端点挂了」渲染成「0 条排队请求」。
-// 这正是 buildStatusLine 上一轮刚从纯函数里堵掉的反模式，调用点不许再把它放回来。
-let QUEUED_OK = false;         // false = 没读到（还没轮询到 / rewrite-requests 失败）→ 读数一律 unknown
-let SYNC_RUNS = [];            // auto 任务历史（console 表格消费）
-
-// 队列读数的两个出口，都按 D13 区分「测出来是零」与「测不出来」：
-//   ① 状态行的提示语形参 —— 取不到传 undefined，让 buildStatusLine 落到 unknown 分支（真值 0 必须显式传 0）；
-//   ② 控制台的「已排队请求」单元格 —— 取不到报 unknown，不报 0 条。
-function queuedArg() { return QUEUED_OK ? QUEUED_PAGES.size : undefined; }
-function queuedCountText() { return QUEUED_OK ? `${QUEUED_PAGES.size} 条` : 'unknown（列表端点读不到）'; }
-
-// 三段 fetch 各自独立失败，**不许连坐**：主 status 的 fetch+parse 在自己的 try 里，
-// 二次列表（rewrite-requests / runs）各在自己的嵌套 try 里。为什么必须拆开：原先一个 try 包住三段，
-// 一旦 rewrite-requests 抛错（而 status 其实成功了），catch 会把**已经解析好的 status 载荷整个丢掉**
-// ——SYNC_STATUS=null / SYNC_API_OK=false，状态行与 sync 灯无谓地降级成 unknown/静态，
-// 而这正是本期核心交付（状态行的燃料读数）的数据源。二次列表失败只清它自己那一份读数。
-async function fetchSyncStatus() {
-  try {
-    const r = await fetch(BASE + 'api/sync/status');
-    if (!r.ok) throw new Error();
-    SYNC_STATUS = await r.json();
-    SYNC_API_OK = true;
-  } catch {
-    SYNC_STATUS = null; SYNC_API_OK = false;   // 主 status 失败：维持现状降级（状态行转静态读数）
-  }
-  try {
-    const q = await fetch(BASE + 'api/sync/rewrite-requests');
-    // 与主 status **同口径**：先判 `res.ok` 再 `.json()`（遗留 🔵#8）。此前只看 json 能不能解析——
-    // 于是任何「非 2xx + body 恰好是合法 JSON」的中间层（python serve 的错误页 / 代理 / 未来某个
-    // 返回 {error:…} 的路由）都会被当成真数据：队列读数会报一个不该存在的「0 条排队请求」。
-    // 解析成功 ≠ 请求成功，这两件事必须分开判。
-    if (!q.ok) throw new Error(String(q.status));
-    const qj = await q.json();
-    QUEUED_PAGES = new Set((qj.requests ?? []).map(x => x.page));
-    QUEUED_OK = true;                                          // 读到了：真值 0 也照报 0
-  } catch { QUEUED_PAGES = new Set(); QUEUED_OK = false; }     // 读不到：清空 + 标未读到（读数出口据此报 unknown）
-  try {
-    const rr = await fetch(BASE + 'api/sync/runs');
-    if (!rr.ok) throw new Error(String(rr.status));             // 同上：非 2xx 的 JSON body 不是任务史
-    SYNC_RUNS = (await rr.json()).runs ?? [];
-  }
-  catch { SYNC_RUNS = []; }
+// ---------------------------------------------------------------------------
+// 顶栏 / 路线 / 快捷键 / 轮询
+// ---------------------------------------------------------------------------
+function goRoute(dir) {
+  const order = buildRouteOrder({ map: MAP, manifest: MANIFEST });
+  const nav = routeNeighbors(order, CURRENT_KEY);
+  const target = dir > 0 ? nav.next : nav.prev;
+  if (target && target.key) location.hash = target.key;
 }
 
-// --- manifest 轮询：15s 慢轮询常驻；操作后 1s×10 快轮询（秒级反馈）。纯 GET，三 serve 形态全兼容。
-let LAST_GENERATED = null, POLL_TIMER = null, FAST_LEFT = 0;
-
-async function pollTick() {
-  if (document.hidden) return;                                   // 后台 tab 不空转
-  let fresh;
-  try { fresh = await (await fetch(BASE + 'wiki/.manifest.json', { cache: 'no-store' })).json(); }   // 绕过 python serve 启发式缓存
-  catch { return; }
-  // 坏 manifest（合法 JSON 但缺 axes / axes 非数组 / 整个是 null）不得让 15s 轮询变成未处理拒绝风暴：
-  // 下一行曾是 `for (const ax of fresh.axes)` 裸访——每 15 秒一次 TypeError。这里放弃这一轮
-  // （与 buildVisitPathIndex / buildConsoleModel 的 `?? []` 同口径：测不出就什么都不做），
-  // 同时**不推进 LAST_GENERATED、不拿坏数据重建侧栏**——把读者正在看的目录清空比空转一轮坏得多。
-  // 下一轮 15s 后照常重试，天然自愈。
-  const axes = Array.isArray(fresh?.axes) ? fresh.axes : null;
-  if (!axes) return;
-  const currentKey = location.hash.slice(1) || firstPageKey();   // 与 route 对齐：落地页（无 hash）也能出提示条
-  const before = JSON.stringify(FLAT[currentKey] ?? null);
-  const flatNew = {};
-  for (const ax of axes) for (const p of (ax?.pages ?? [])) flatNew[`${ax.id}/${p.id}`] = p;
-  const d = pollDecide(LAST_GENERATED, fresh.generated, JSON.stringify(flatNew[currentKey] ?? null) !== before);
-  LAST_GENERATED = fresh.generated;
-  if (!d.changed) return;
-  MANIFEST = fresh; PAGE_INDEX = buildPageIndex(MANIFEST); FLAT = flatNew;
-  BOOT_ERROR = null;   // 目录已经读到 → 首屏的失败态解除（状态行的页数/队列读数不再停在 unknown）
-  if (d.rebuildSidebar) {
-    buildSidebar();   // 全量重建 → 把瞬态 UI 状态接回来：active 高亮 + 搜索过滤
-    const hash = location.hash.slice(1) || firstPageKey();
-    document.querySelectorAll('#sidebar a').forEach(a => a.classList.toggle('active', a.dataset.key === hash));
-    const q = document.getElementById('q');
-    if (q.value.trim()) q.dispatchEvent(new Event('input'));
-  }
-  await fetchSyncStatus(); renderSyncLight();
-  if (location.hash.slice(1) === 'console') renderConsolePage();
-  if (d.showUpdateBar) showUpdateBar();
-  if (FAST_LEFT > 0) { FAST_LEFT = 0; schedulePoll(15000); }     // 快轮询命中 → 回落慢轮询
-}
-
-function schedulePoll(ms) {
-  clearInterval(POLL_TIMER);
-  POLL_TIMER = setInterval(async () => {
-    await pollTick();
-    if (FAST_LEFT > 0 && --FAST_LEFT === 0) schedulePoll(15000); // 快轮询用尽未命中 → 回落
-  }, ms);
-}
-
-function startFastPoll() { FAST_LEFT = 10; schedulePoll(1000); }
-
-function showUpdateBar() {
-  if (document.getElementById('update-bar')) return;
-  const bar = document.createElement('div');
-  bar.id = 'update-bar';
-  bar.textContent = '⟳ 内容已更新，点击刷新本页';
-  bar.onclick = () => { bar.remove(); route(); };
-  document.getElementById('content').prepend(bar);
-}
-
-// 底部状态行（设计 §5.3 / §5.5；壳阶段 B）。读数怎么算**全在 shell.mjs 的纯函数**里（Node 可直测），
-// 这里只做三件事：把字段填进已存在的 markup、给「队列 N」接上打开 #sync-panel 的动作（§5.5 硬项：
-// 点不动就是装饰性遥测）、以及预算超限的显隐。SYNC_STATUS 为 null（python serve / portal / 未 init）时
-// 纯函数自然降级为静态读数（燃料 unknown + manifest 的页数/队列），不报错、不空白（验收 6）。
-function renderStatusLine() {
-  // manifest 没读到时不把安全默认的 `{axes: []}` 当成「测出来就是 0 页」喂进去：那是 D13 点名的
-  // 反模式（0 是「测出来是零」，取不到是「测不出」）。传 null 让页数/队列读数落到 unknown，
-  // 与正文区的失败提示一致；目录真读到之后（pollTick 恢复）BOOT_ERROR 会被清掉，读数自动回真值。
-  const line = buildStatusLine({ status: SYNC_STATUS, manifest: BOOT_ERROR ? null : MANIFEST, queued: queuedArg() });
-  const fill = (id, text, cls) => {
-    const el = document.getElementById(id);
-    el.textContent = text;
-    if (cls !== undefined) el.className = cls;
-  };
-  fill('status-capture', line.capture_text, line.capture_class);
-  fill('status-rate', line.rate_text);
-  fill('status-gap', line.gap_text);
-  fill('status-pages', line.pages_text);
-  fill('status-stamp', line.stamp_text);
-  const q = document.getElementById('status-queue');
-  q.textContent = line.queue_text;
-  q.title = line.queue_hint;
-  q.disabled = line.queue_count === null;      // 索引未就绪才禁用；有数就必须点得开
-  const b = document.getElementById('status-budget');
-  b.textContent = line.budget_text;
-  b.hidden = !line.budget_text;                // 未超限/未配置 → 一个字都不加
-}
-
-function renderSyncLight() {
-  const m = buildConsoleModel(MANIFEST, SYNC_STATUS);
-  const light = document.getElementById('sync-light');
-  light.className = m.light === 'fresh' ? '' : m.light;          // '' | 'stale' | 'off'
-  const lightText =
-    m.light === 'off' ? `手动 · ${m.staleTotal} 待写`
-    : m.light === 'busy' ? '自动重写中…'
-    : m.staleTotal ? `${m.staleTotal} 待重写` : '全新鲜';
-  // 预算超限是 auto 档停摆的唯一原因出口（S6）——没超限/没配置就一个字都不加（遥测位不塞噪音）。
-  const budget = budgetNotice(SYNC_STATUS);
-  document.getElementById('sync-light-text').textContent = budget ? `${lightText} · ${budget}` : lightText;
-  const autoInfo = document.getElementById('sync-auto-info');
-  autoInfo.hidden = m.mode !== 'auto';
-  if (m.mode === 'auto') {
-    const c = SYNC_STATUS?.config ?? {};
-    document.getElementById('sync-auto-info-text').textContent =
-      `静默 ${c.debounce_minutes ?? 10}min${c.schedule ? ' · 每日 ' + c.schedule : ''} · 单次 ≤${c.max_pages ?? 5} 页 · 后端 ${c.backend ?? 'auto'}`;
-  }
-  document.querySelectorAll('#sync-panel .seg button').forEach(b =>
-    b.classList.toggle('on', b.dataset.mode === m.mode));
-  document.getElementById('sync-stale-summary').textContent = m.staleTotal
-    ? m.stalePages.slice(0, 2).map(p => `${p.key.split('/').pop()} ⚠${p.stale}`).join(' · ') + (m.staleTotal > 2 ? ` 等${m.staleTotal}页` : '')
-    : '无';
-  document.getElementById('sync-last').textContent = m.lastFinalize
-    ? new Date(m.lastFinalize).toLocaleString() : '—';
-  for (const id of ['sync-finalize', 'sync-queue-all']) {
-    const btn = document.getElementById(id);
-    btn.disabled = !SYNC_API_OK;
-    btn.title = SYNC_API_OK ? '' : '只读模式（portal 或 python server）——本地 /lore:serve --node 可操作';
-  }
-  // 排队按钮三态：有未排队页 → 显剩余数；全部已排队 → ✓ 锁定；无 stale → 原样禁用
-  const qa = document.getElementById('sync-queue-all');
-  if (SYNC_API_OK) {
-    const unqueued = m.stalePages.filter(p => p.path && !QUEUED_PAGES.has(p.path)).length;
-    if (m.staleTotal === 0) { qa.disabled = true; qa.textContent = '✍ 重写排队'; }
-    else if (unqueued === 0) { qa.disabled = true; qa.textContent = `✓ 已排队 ${m.staleTotal} 页`; }
-    else { qa.textContent = `✍ 重写排队 (${unqueued})`; }
-  }
-  // 三个档位键同权：只读模式（SYNC_API_OK=false：python 静态服务 / portal 无 API）下**全部**禁用，
-  // 与控制台页三个键一律挂 RO_ATTR 的口径一致。
-  // 这里原带 `:not([data-mode="auto"])`——那是 auto 档「B2 解锁」时代的残留：当年 auto 在 markup 里
-  // 就写死 `disabled title="B2 解锁"`，且 onclick 绑定显式跳过它（`if (b.dataset.mode === 'auto') return // B2`），
-  // 所以只读禁用循环刻意绕开它。bc0b76e 已解锁 auto（markup 去掉 disabled、绑定去掉跳过），
-  // 这个排除条件却留了下来：只读模式下唯独 auto 仍可点，而点它 fetch 到非 2xx 不抛错 → catch 不触发
-  // → 静默重读 status → 界面毫无变化，正是 D8 禁止的死键形态。排除条件已无任何剩余语义，删除。
-  document.querySelectorAll('#sync-panel .seg button').forEach(b => {
-    b.disabled = !SYNC_API_OK;
-    b.title = SYNC_API_OK ? '' : '只读模式（portal 或 python server）——本地 /lore:serve --node 可操作';
-  });
-  // 状态行与 sync 灯同源刷新：两者读的是同一份 SYNC_STATUS / QUEUED_PAGES，不该各刷各的。
-  renderStatusLine();
-}
-
-function wireSyncConsole() {
-  const light = document.getElementById('sync-light');
-  const panel = document.getElementById('sync-panel');
-  light.onclick = () => { panel.hidden = !panel.hidden; };
-  // 状态行的「队列 N」是打开同一面板的第二个入口（§5.5 硬项：点得进去才不是装饰性遥测）。
-  document.getElementById('status-queue').onclick = () => { panel.hidden = false; };
-  document.addEventListener('click', e => {
-    // 从状态行点开面板时，这次 click 会冒泡到 document——不把入口本身算作「点在外面」，
-    // 否则面板刚开就被这同一个事件关掉（点不动的假象）。
-    if (!panel.hidden && !panel.contains(e.target) && !light.contains(e.target)
-      && !e.target.closest('#status-queue')) panel.hidden = true;
-  });
-  document.querySelectorAll('#sync-panel .seg button[data-mode]').forEach(b => {
-    b.onclick = async () => {
-      try {
-        await fetch(BASE + 'api/sync/mode', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ mode: b.dataset.mode }) });
-      } catch { /* 失败也读回真值 */ }
-      await fetchSyncStatus(); renderSyncLight();              // 读回显示（硬约束②：存→读全链路）
+function wireChrome() {
+  $$('[data-tab]').forEach(function (b) {
+    b.onclick = function () {
+      const tab = b.dataset.tab;
+      location.hash = tab === 'map' ? 'map' : tab === 'decisions' ? 'decisions' : tab;
     };
   });
-  document.getElementById('sync-finalize').onclick = async () => {
-    try {
-      await fetch(BASE + 'api/sync/finalize', { method: 'POST' });
-      startFastPoll();                                           // 快轮询秒级反馈
-    } catch { await fetchSyncStatus(); renderSyncLight(); }      // server 挂了 → 降级态自然亮出
-  };
-  document.getElementById('sync-queue-all').onclick = async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true; btn.textContent = '排队中…';            // 点击即时反馈，完成后 renderSyncLight 置「✓ 已排队 N 页」
-    const m = buildConsoleModel(MANIFEST, SYNC_STATUS);
-    for (const p of m.stalePages) {
-      if (p.path && !QUEUED_PAGES.has(p.path)) {
-        try { await fetch(BASE + 'api/sync/rewrite-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ page: p.path }) }); } catch {}
-      }
-    }
-    await fetchSyncStatus(); renderSyncLight();
-  };
-  document.getElementById('sync-detail').onclick = () => { panel.hidden = true; location.hash = 'console'; };
+  document.addEventListener('click', function (e) {
+    const go = e.target.closest ? e.target.closest('[data-go]') : null;
+    if (go && go.dataset.go) location.hash = go.dataset.go;
+    const routeBtn = e.target.closest ? e.target.closest('[data-route]') : null;
+    if (routeBtn) goRoute(Number(routeBtn.dataset.route));
+  });
+  document.addEventListener('keydown', function (e) {
+    if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'ArrowLeft') goRoute(-1);
+    if (e.key === 'ArrowRight') goRoute(1);
+  });
+  const pill = $('#sync-pill');
+  if (pill) pill.onclick = function () { location.hash = 'config'; };
+  const toggle = $('#rail-toggle');
+  if (toggle) {
+    toggle.textContent = '收起侧栏';
+    toggle.onclick = function () {
+      const closed = document.body.classList.toggle('norail');
+      toggle.textContent = closed ? '展开侧栏' : '收起侧栏';
+    };
+  }
 }
 
-const LB = (() => {
-  const lb = document.getElementById('lb'), stage = document.getElementById('lb-stage');
-  let svg = null, scale = 1, tx = 0, ty = 0, drag = null;
-  const apply = () => { if (svg) svg.style.transform = `translate(-50%,-50%) translate(${tx}px,${ty}px) scale(${scale})`; };
-  const open = async (div) => {
-    await ensureMermaid();   // 按当前壳主题重新渲染这张图（init 指令跟主题，绕过全局缓存）
-    let out;
-    try { ({ svg: out } = await window.mermaid.render('lbR' + Date.now(), themedSrc(div.dataset.src, document.documentElement.getAttribute('data-theme')))); }
-    catch { out = div.innerHTML; }   // 源码缺失/坏图 → 退回克隆已渲染的
-    stage.innerHTML = out; svg = stage.querySelector('svg');   // 保留 render 的 svg id：mermaid 的 <style> scoped 到该 id，删了主题样式全失配→节点变默认黑
-    scale = 1; tx = 0; ty = 0; apply(); lb.classList.add('open');
-  };
-  const close = () => { lb.classList.remove('open'); stage.innerHTML = ''; svg = null; };
-  const zoom = (f, cx, cy) => {                              // 以 (cx,cy) 为锚缩放
-    const ns = Math.min(8, Math.max(0.2, scale * f));
-    if (cx != null) { const r = stage.getBoundingClientRect(); const ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2;
-      tx = ox - (ox - tx) * (ns / scale); ty = oy - (oy - ty) * (ns / scale); }
-    scale = ns; apply();
-  };
-  document.getElementById('lb-in').onclick = () => zoom(1.25);
-  document.getElementById('lb-out').onclick = () => zoom(0.8);
-  document.getElementById('lb-reset').onclick = () => { scale = 1; tx = 0; ty = 0; apply(); };
-  document.getElementById('lb-close').onclick = close;
-  lb.onclick = e => { if (e.target === lb || e.target === stage) close(); };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && lb.classList.contains('open')) close(); });
-  stage.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.12 : 0.89, e.clientX, e.clientY); }, { passive: false });
-  stage.addEventListener('pointerdown', e => { drag = { x: e.clientX - tx, y: e.clientY - ty }; stage.classList.add('dragging'); stage.setPointerCapture(e.pointerId); });
-  stage.addEventListener('pointermove', e => { if (drag) { tx = e.clientX - drag.x; ty = e.clientY - drag.y; apply(); } });
-  stage.addEventListener('pointerup', e => { drag = null; stage.classList.remove('dragging'); stage.releasePointerCapture(e.pointerId); });
-  return { open };
-})();
+function renderSyncPill() {
+  const pill = $('#sync-pill');
+  const text = $('#sync-pill-text');
+  if (!pill || !text) return;
+  const modes = { manual: '手动', notify: '自动同步', auto: '全自动' };
+  const label = SYNC_STATUS ? (modes[SYNC_STATUS.mode] || '自动同步') : '同步状态未知';
+  let cls = SYNC_STATUS ? 'ok' : 'unknown';
+  if (SYNC_STATUS && SYNC_STATUS.mode === 'manual') cls = 'off';
+  if (SYNC_STATUS && SYNC_STATUS.runner_running) cls = 'busy';
+  if (SYNC_STATUS && SYNC_STATUS.budget && SYNC_STATUS.budget.exceeded) cls = 'warn';
+  pill.className = 'sync ' + cls;
+  text.textContent = label + (SYNC_STATUS && SYNC_STATUS.runner_running ? ' · 正在重写…' : '');
+}
+
+async function loadSyncStatus() {
+  try {
+    SYNC_STATUS = await fetchJson(BASE + 'api/sync/status');
+  } catch (e) { SYNC_STATUS = null; }
+  renderSyncPill();
+}
+
+function wirePolling() {
+  setInterval(async function () {
+    if (document.hidden) return;
+    try {
+      const fresh = await (await fetch(BASE + 'wiki/.manifest.json', { cache: 'no-store' })).json();
+      if (!fresh || !Array.isArray(fresh.axes)) return;
+      if (LAST_GENERATED && fresh.generated && fresh.generated !== LAST_GENERATED) {
+        MANIFEST = fresh;
+        rebuildIndex();
+        const prose = $('#prose');
+        if (prose && !$('#update-bar')) {
+          const bar = document.createElement('button');
+          bar.id = 'update-bar';
+          bar.textContent = '内容已更新，点击刷新本页';
+          bar.onclick = function () { bar.remove(); route(); };
+          prose.prepend(bar);
+        }
+      }
+      LAST_GENERATED = fresh.generated || LAST_GENERATED;
+    } catch (e) { /* 轮询失败不打断阅读 */ }
+  }, 20000);
+}
+
+// ---------------------------------------------------------------------------
+// 启动
+// ---------------------------------------------------------------------------
+function rebuildIndex() {
+  FLAT = {};
+  for (const axis of MANIFEST.axes || []) {
+    for (const page of axis.pages || []) FLAT[axis.id + '/' + page.id] = page;
+  }
+}
+
+async function boot() {
+  applyPrefs();
+  wireAppearance();
+  wireChrome();
+  wireSearch();
+  wireTermPop();
+  wirePolling();
+  $('#prose').innerHTML = loadingHtml('正在载入 manifest / map.json / 术语表 / 设置…');
+  try {
+    MANIFEST = await fetchJson(BASE + 'wiki/.manifest.json');
+  } catch (e) {
+    MANIFEST = { axes: [] };
+    BOOT_ERROR = e.message || String(e);
+  }
+  rebuildIndex();
+  LAST_GENERATED = MANIFEST.generated || null;
+  const loaders = [
+    ['map', 'api/map'],
+    ['glossary', 'api/glossary'],
+    ['gates', 'api/gates'],
+    ['config', 'api/config'],
+  ];
+  await Promise.all(loaders.map(async function (item) {
+    const key = item[0];
+    try {
+      const body = await fetchJson(BASE + item[1]);
+      if (key === 'map') { MAP = body; MAP_ERROR = null; }
+      else if (key === 'glossary') { GLOSSARY = body; GLOSSARY_ERROR = null; }
+      else if (key === 'gates') { GATES = body; GATES_ERROR = null; }
+      else { CONFIG = body; CONFIG_ERROR = null; }
+    } catch (e) {
+      if (key === 'map') { MAP = null; MAP_ERROR = e.message || String(e); }
+      else if (key === 'glossary') { GLOSSARY = null; GLOSSARY_ERROR = e.message || String(e); }
+      else if (key === 'gates') { GATES_ERROR = e.message || String(e); }
+      else { CONFIG = null; CONFIG_ERROR = e.message || String(e); }
+    }
+  }));
+  await loadSyncStatus();
+  wireRepoSwitch();
+  window.addEventListener('hashchange', route);
+  route();
+}
 
 boot();
 </script>

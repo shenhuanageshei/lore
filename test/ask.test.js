@@ -1,4 +1,4 @@
-// test/ask.test.js
+// test/ask.test.js —— 检索（P4：8 节页 + manifest 节索引；旧页 parent/kind 兼容）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -7,18 +7,28 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { searchPages, formatHits } from '../lib/ask.js';
 
+const BT = String.fromCharCode(96);
+
 function tmpDir() { return mkdtempSync(join(tmpdir(), 'lore-ask-')); }
 
+const PAGE = [
+  '---', 'title: lib/hook.js', 'summary: 每次提交悄悄记一笔。', '---',
+  '# lib/hook.js', '',
+  '## 01 一句话', '', '提交完自动记一笔。', '',
+  '## 04 它在全局里的位置', '', '| 关系 | 模块 |', '| --- | --- |', '| 它用谁 | lib/journal.js |', '',
+  '## 07 决策史', '', '- **临时分支不再触发主目录刷新** — 事故复盘。 (8b2c39a, 2026-11-30)', '',
+  '## 08 本页用到的词', '', '- ' + BT + 'hook' + BT + ' —— git 提交后自动跑的脚本。',
+].join('\n');
+
 test('formatHits: 默认带节切片内容；--paths 只列路径；长节截断；空→提示', () => {
-  const hits = [{ axis: 'component', id: 'lib', title: 'Lib', path: 'component/lib.md', score: 2, section: '① 接口' }];
-  const page = '# x\n\n<details>\n<summary><b>① 接口</b> —— 导出</summary>\n\nf(a) → b\n\n</details>\n';
-  const readPage = () => page;
+  const hits = [{ axis: 'component', id: 'lib/hook.js', title: 'lib/hook.js', path: 'component/lib__hook.js.md', score: 2, section: '07 决策史' }];
+  const readPage = () => PAGE;
   const def = formatHits(hits, { readPage });
-  assert.match(def, /component\/lib\.md#① 接口/);              // 路径#节
-  assert.match(def, /f\(a\) → b/);                             // 切片内容（不只路径）
+  assert.match(def, /component\/lib__hook\.js\.md#07 决策史/);        // 路径#节
+  assert.match(def, /事故复盘/);                                     // 切片内容（不只路径）
   const paths = formatHits(hits, { paths: true, readPage });
-  assert.equal(paths, 'component/lib.md#① 接口');               // --paths 只列路径
-  const bigPage = '# x\n\n<details>\n<summary><b>① 接口</b> —— 导出</summary>\n\n' + 'A'.repeat(3000) + '\n\n</details>\n';
+  assert.equal(paths, 'component/lib__hook.js.md#07 决策史');         // --paths 只列路径
+  const bigPage = PAGE.replace('事故复盘。', 'A'.repeat(3000));
   assert.match(formatHits(hits, { readPage: () => bigPage, sliceCap: 500 }), /截断/);
   assert.equal(formatHits([], {}), 'no matching pages');
 });
@@ -26,95 +36,49 @@ test('formatHits: 默认带节切片内容；--paths 只列路径；长节截断
 const MANIFEST = {
   axes: [
     { id: 'INDEX', pages: [{ id: 'INDEX', title: 'Index', summary: 'toc', path: 'INDEX.md' }] },
-    { id: 'component', pages: [
-      { id: 'm3_nlp', title: 'M3 NLP', summary: 'entity extraction accuracy', path: 'component/m3_nlp.md' },
-      { id: 'm1', title: 'M1 Crawler', summary: 'fetch articles', path: 'component/m1.md' },
-    ] },
-    { id: 'theme', pages: [{ id: 'quality', title: 'Quality', summary: 'accuracy and false positives', path: 'theme/quality.md' }] },
+    {
+      id: 'component',
+      pages: [
+        {
+          id: 'lib/hook.js', module: 'lib/hook.js', title: 'lib/hook.js', summary: '每次提交悄悄记一笔',
+          path: 'component/lib__hook.js.md', layer: 0, tour_step: 2,
+          sections: [
+            { heading: '01 一句话', number: '01', line: 4 },
+            { heading: '04 它在全局里的位置', number: '04', line: 8 },
+            { heading: '07 决策史', number: '07', line: 14 },
+          ],
+        },
+        {
+          id: 'lib/ask.js', module: 'lib/ask.js', title: 'lib/ask.js', summary: '关键词检索 accuracy',
+          path: 'component/lib__ask.js.md', layer: 1, tour_step: null, sections: [],
+        },
+      ],
+    },
+    {
+      id: 'theme', pages: [
+        { id: 'quality', title: 'Quality', summary: 'accuracy and false positives', path: 'theme/quality.md', sections: [] },
+      ],
+    },
   ],
 };
 
-test('searchPages: ranks by title+summary keyword hits, skips INDEX axis', () => {
+test('searchPages: 按 title/summary/id/module 命中，跳过 INDEX；分数按命中词数', () => {
   const hits = searchPages(MANIFEST, 'accuracy');
-  assert.deepEqual(hits.map(h => h.path), ['component/m3_nlp.md', 'theme/quality.md']);  // both hit, sorted by path
+  assert.deepEqual(hits.map(h => h.path), ['component/lib__ask.js.md', 'theme/quality.md']);
   assert.ok(hits.every(h => h.score === 1));
+  assert.equal(hits.some(h => h.axis === 'INDEX'), false);
+  assert.equal(searchPages(MANIFEST, 'zzz').length, 0);
+  assert.equal(searchPages(MANIFEST, '').length, 0);
 });
 
-test('searchPages: multi-term scores higher; case-insensitive', () => {
-  const hits = searchPages(MANIFEST, 'NLP Accuracy');
-  assert.equal(hits[0].path, 'component/m3_nlp.md');   // title 'M3 NLP' + summary 'accuracy' = 2 hits
-  assert.equal(hits[0].score, 2);
-});
+test('searchPages: 新 8 节页返回 module / layer / tourStep（等价新语义），旧页 parent/kind 原样透传', () => {
+  const hits = searchPages(MANIFEST, 'hook');
+  const hook = hits.find(h => h.id === 'lib/hook.js');
+  assert.equal(hook.module, 'lib/hook.js');
+  assert.equal(hook.layer, 0);
+  assert.equal(hook.tourStep, 2);
 
-test('searchPages: no match → []; does not mutate manifest', () => {
-  assert.deepEqual(searchPages(MANIFEST, 'zzz'), []);
-  const before = JSON.stringify(MANIFEST);
-  searchPages(MANIFEST, 'accuracy');
-  assert.equal(JSON.stringify(MANIFEST), before);
-});
-
-test('CLI: prints candidates; no-manifest → exit non-zero', () => {
-  const root = tmpDir();
-  try {
-    const lore = join(root, '.lore');
-    mkdirSync(join(lore, 'wiki'), { recursive: true });
-    writeFileSync(join(lore, 'wiki', '.manifest.json'), JSON.stringify(MANIFEST));
-    const out = execFileSync('node', ['lib/ask.js', lore, 'accuracy'], { cwd: process.cwd() }).toString();
-    assert.match(out, /component\/m3_nlp\.md/);
-
-    const root2 = tmpDir();
-    mkdirSync(join(root2, '.lore', 'wiki'), { recursive: true });   // no .manifest.json
-    assert.throws(() => execFileSync('node', ['lib/ask.js', join(root2, '.lore'), 'x'], { cwd: process.cwd(), stdio: 'pipe' }));
-    rmSync(root2, { recursive: true, force: true });
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-import { init } from '../lib/init.js';
-
-function gitRepo() {
-  const root = tmpDir();
-  execFileSync('git', ['init', '-q'], { cwd: root });
-  execFileSync('git', ['config', 'user.email', 't@t'], { cwd: root });
-  execFileSync('git', ['config', 'user.name', 't'], { cwd: root });
-  writeFileSync(join(root, 'f.txt'), 'x');
-  execFileSync('git', ['add', '.'], { cwd: root });
-  execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
-  return root;
-}
-
-test('integration: init → write page → sync → ask finds it', () => {
-  const root = gitRepo();
-  try {
-    mkdirSync(join(root, 'lib'), { recursive: true });
-    writeFileSync(join(root, 'lib', 'a.js'), 'export const x = 1;');
-    init({ repoRoot: root, srcSiteDir: join(process.cwd(), 'site') });
-    const lore = join(root, '.lore');
-    const compDir = join(lore, 'wiki', 'component');
-    mkdirSync(compDir, { recursive: true });
-    writeFileSync(join(compDir, 'lib.md'), `---\ntitle: Lib Core\nsummary: dedup ZSET accuracy\n---\n# component: lib\n\n## Current architecture\n\nx\n\n## Decision history\n\n{{LORE_JOURNAL}}\n\n## Cross-links\n\n- [[x]]\n`);
-    execFileSync('node', ['lib/sync.js', 'finalize', lore], { cwd: process.cwd() });   // emits manifest with the page
-
-    const out = execFileSync('node', ['lib/ask.js', lore, 'dedup accuracy'], { cwd: process.cwd() }).toString();
-    assert.match(out, /component\/lib\.md/);   // ask finds the page by its summary keywords
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('searchPages: 节级命中（heading 含词）→ 带 section 字段，分数并入；id 进搜索域', () => {
-  const manifest = { axes: [{ id: 'component', pages: [
-    { id: 'fp', title: '指纹层', summary: '', path: 'component/fp.md',
-      sections: [{ heading: '⑤ 边界 / 坑', line: 30 }, { heading: '概览', line: 5 }] },
-  ] }] };
-  const hits = searchPages(manifest, '边界');
-  assert.equal(hits.length, 1);
-  assert.equal(hits[0].section, '⑤ 边界 / 坑');     // 命中节
-  assert.ok(hits[0].score >= 1);
-  const pageHit = searchPages(manifest, '指纹');
-  assert.equal(pageHit[0].section, undefined);       // 页级命中无 section
-  assert.equal(searchPages(manifest, 'fp')[0].id, 'fp');   // 英文 slug 可搜
-});
-
-test('searchPages includes parent/kind metadata for theme-deep children', () => {
-  const manifest = {
+  const legacy = {
     axes: [{
       id: 'theme', pages: [
         { id: 'p', title: 'P', summary: 'decrypt parent', path: 'theme/p.md', sections: [] },
@@ -122,10 +86,49 @@ test('searchPages includes parent/kind metadata for theme-deep children', () => 
       ],
     }],
   };
-  const hits = searchPages(manifest, 'decrypt');
-  const c1 = hits.find(h => h.id === 'p--c1');
+  const legacyHits = searchPages(legacy, 'decrypt');
+  const c1 = legacyHits.find(h => h.id === 'p--c1');
   assert.equal(c1.parent, 'p');
   assert.equal(c1.kind, 'deep');
-  const p = hits.find(h => h.id === 'p');
-  assert.equal(p.parent, undefined);
+  assert.equal(legacyHits.find(h => h.id === 'p').parent, undefined);
+});
+
+test('searchPages: 节级命中（heading 含词）+ 节号命中（07）→ section 字段；多词加分；不改 manifest', () => {
+  const sectionHit = searchPages(MANIFEST, '决策史');
+  assert.equal(sectionHit[0].id, 'lib/hook.js');
+  assert.equal(sectionHit[0].section, '07 决策史');
+  assert.ok(sectionHit[0].score >= 1);
+
+  const numberHit = searchPages(MANIFEST, '07');
+  assert.equal(numberHit[0].section, '07 决策史');           // 节号直达
+
+  const multi = searchPages(MANIFEST, 'hook 决策史');
+  assert.equal(multi[0].id, 'lib/hook.js');
+  assert.ok(multi[0].score >= 2);
+
+  const pageOnly = searchPages(MANIFEST, 'lib/ask.js');
+  assert.equal(pageOnly[0].id, 'lib/ask.js');
+  assert.equal(pageOnly[0].section, undefined);               // 页级命中无 section
+
+  const before = JSON.stringify(MANIFEST);
+  searchPages(MANIFEST, 'accuracy');
+  assert.equal(JSON.stringify(MANIFEST), before);
+});
+
+test('CLI: 命中输出路径与节切片；无 manifest → 非零退出', () => {
+  const root = tmpDir();
+  try {
+    const lore = join(root, '.lore');
+    mkdirSync(join(lore, 'wiki', 'component'), { recursive: true });
+    writeFileSync(join(lore, 'wiki', '.manifest.json'), JSON.stringify(MANIFEST));
+    writeFileSync(join(lore, 'wiki', 'component', 'lib__hook.js.md'), PAGE);
+    const out = execFileSync('node', ['lib/ask.js', lore, '决策史'], { cwd: process.cwd() }).toString();
+    assert.match(out, /component\/lib__hook\.js\.md#07 决策史/);
+    assert.match(out, /事故复盘/);
+
+    const root2 = tmpDir();
+    mkdirSync(join(root2, '.lore', 'wiki'), { recursive: true });   // 有 wiki、无 manifest
+    assert.throws(() => execFileSync('node', ['lib/ask.js', join(root2, '.lore'), 'x'], { cwd: process.cwd(), stdio: 'pipe' }));
+    rmSync(root2, { recursive: true, force: true });
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

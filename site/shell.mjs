@@ -1,81 +1,219 @@
-// site/shell.mjs
-export function stripFrontmatter(md) {
-  if (!md.startsWith('---')) return md;
-  const end = md.indexOf('\n---', 3);
-  if (end === -1) return md;
-  return md.slice(end + 4).replace(/^\r?\n/, '');
-}
+// site/shell.mjs —— atlas 壳的纯函数层（零依赖；Node 可直测，浏览器由 site/index.html import）。
+//
+// 依据：设计规格 §11（消费端）、§12（视觉规范：主题 / 断点 / 组件 / 图清单）；
+// 实施计划 §5.2 任务 1；视觉参考 docs/superpowers/notes/2026-12-03-lore-wiki-redesign/。
+//
+// 纪律：
+//   · 纯函数：输入（manifest / map.json / glossary / gates / 页面 markdown）→ 输出（模型 / HTML 片段）；
+//     取数（fetch）与 DOM 交互只在 site/index.html 里。
+//   · 零依赖：只用标准 JS，无框架、无 CDN、无外部字体。
+//   · 不撒谎：取不到的值显示「—」/「未知」，绝不输出 undefined / [object Object] / null。
+//   · 页面结构固定：8 个编号节，缺哪节就显式显示空态文案，不伪造内容。
 
-const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const BT = String.fromCharCode(96);
+const FENCE_RE = new RegExp('^' + BT + BT + BT);
 
-// 注：inline() 只转义代码 span，**不转义周边文本**——renderMarkdown 刻意放行裸 HTML
-// （合成产物里的 <div> 时间线标记必须原样渲染）。此处安全的前提是「内容由机器生成、
-// 且只经 127.0.0.1 提供服务」。若此渲染器将来复用于**不可信输入**，要补的是这几处：
-//   ① inline() 里非构造文本的 HTML 转义 + 去掉裸 div 放行；
-//   ② 链接的 href 属性值——属性里一个裸 `"` 就能闭掉引号，把后面的文本变成标签。
-// ②这条**当下就修**（遗留 🔵#12），不等「将来复用于不可信输入」：它是属性逃逸的**唯一**字符，
-// 转义成本是一行；其余字符（`<` `>` `&`）落在带引号的属性值里不构成逃逸，仍归上面的清单。
-function inline(t) {
-  return t
-    .replace(/`([^`]+)`/g, (_, c) => `<code>${esc(c)}</code>`)
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, href) =>
-      `<a href="${String(href).replace(/"/g, '&quot;')}">${text}</a>`);
-}
+// ---------------------------------------------------------------------------
+// 主题（规格 §12.1）：html[data-theme][data-accent] + CSS 变量；默认深色 + 电光蓝。
+// ---------------------------------------------------------------------------
+export const PREFS_STORAGE_KEY = 'lore-atlas-prefs';
+export const THEMES = Object.freeze(['dark', 'light']);
+export const ACCENTS = Object.freeze(['blue', 'gold', 'teal']);
+export const DEFAULT_PREFS = Object.freeze({ theme: 'dark', accent: 'blue' });
 
-// 输入前提：**假定 LF 换行**。wiki 正文由生成侧 lib/sync.js 统一以 LF 写出，页面经 route() 的
-// fetch → serveStatic 原样返回，不经过任何 CRLF 转换路径，故当前不可触发。
-// 若将来有人**手编 wiki 页存成 CRLF**，本函数的行级正则只按 '\n' 切行、行尾会留一个 `\r`，
-// 而 `\r` 不在任何字符类里（如 `/^> ?/` 认得下 `>\r`，随后的 `replace(/^> ?/,'')` 便只剩一个 `\r`
-// 残段）。届时需与下方 DECISION_HEADING_RE 同口径把 `\r` 收进字符类——那处已为同类坑处理过
-// （见该正则上方的注释）。此处只显式化前提，不改行为。
-export function renderMarkdown(src) {
-  const lines = src.split('\n');
-  let html = '', i = 0;
-  while (i < lines.length) {
-    const ln = lines[i];
-    // passthrough raw <div ...> blocks (timeline markup) until matching depth 0
-    if (/^<div/.test(ln)) {
-      let buf = '', depth = 0;
-      do {
-        const l = lines[i];
-        depth += (l.match(/<div/g) || []).length - (l.match(/<\/div>/g) || []).length;
-        buf += l + '\n'; i++;
-      } while (i < lines.length && depth > 0);
-      html += buf; continue;
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+function queryParam(query, key) {
+  if (query == null) return null;
+  if (typeof query === 'string') {
+    const q = query.replace(/^\?/, '');
+    for (const part of q.split('&')) {
+      const i = part.indexOf('=');
+      if (i <= 0) continue;
+      try {
+        if (decodeURIComponent(part.slice(0, i)) === key) return decodeURIComponent(part.slice(i + 1));
+      } catch { /* 坏 escape 当没有这个参数 */ }
     }
-    if (/^```/.test(ln)) {
-      const lang = ln.slice(3).trim();                 // info-string after ```
-      let buf = ''; i++;
-      while (i < lines.length && !/^```/.test(lines[i])) { buf += lines[i] + '\n'; i++; }
+    return null;
+  }
+  if (typeof query.get === 'function') {
+    try { return query.get(key); } catch { return null; }
+  }
+  return hasOwn(query, key) ? query[key] : null;
+}
+
+// 只接受白名单取值；非法值忽略（不写进偏好，也不静默套一个别的值扮成用户选择）。
+export function normalizePrefs(input, fallback = DEFAULT_PREFS) {
+  const base = fallback ?? DEFAULT_PREFS;
+  const theme = THEMES.includes(input?.theme) ? input.theme : (THEMES.includes(base.theme) ? base.theme : DEFAULT_PREFS.theme);
+  const accent = ACCENTS.includes(input?.accent) ? input.accent : (ACCENTS.includes(base.accent) ? base.accent : DEFAULT_PREFS.accent);
+  return { theme, accent };
+}
+
+// 优先级：URL 参数 > localStorage > 默认（与设计稿 atlas.js 同口径）。
+export function resolvePrefs({ query = null, stored = null } = {}) {
+  let base = DEFAULT_PREFS;
+  if (stored && typeof stored === 'object') base = normalizePrefs(stored, DEFAULT_PREFS);
+  return normalizePrefs({
+    theme: queryParam(query, 'theme') ?? base.theme,
+    accent: queryParam(query, 'accent') ?? base.accent,
+  }, base);
+}
+
+export function serializePrefs(prefs) {
+  return JSON.stringify(normalizePrefs(prefs, DEFAULT_PREFS));
+}
+
+export function parseStoredPrefs(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch { return null; }
+}
+
+// ---------------------------------------------------------------------------
+// 布局断点（规格 §12.2）。数值是契约：CSS 的媒体查询与本函数必须同口径。
+// ---------------------------------------------------------------------------
+export const LAYOUT = Object.freeze({
+  proseWidth: 980,
+  wide: 2000,          // ≥2000：三栏（左 320 / 正文 980 / 右 ≥420，整体最大 2080）
+  mid: 1440,           // 1440–1999：两栏（正文 980 可收缩 + 右 ≥400，整体最大 1560）
+  narrow: 1120,        // 1120–1439：两栏（正文自适应 + 右 400）
+  leftWidth: 320,
+  railWide: 420,
+  railMid: 400,
+  railNarrow: 400,
+  maxWide: 2080,
+  maxMid: 1560,
+});
+
+// 断点判定：给窗口宽度 → 栏结构与各列宽度。UI 与测试共用这一个判定，不各写一套。
+export function layoutFor(width) {
+  const w = Number(width);
+  if (!Number.isFinite(w) || w <= 0) {
+    return { mode: 'single', columns: 1, left: false, rail: 'stacked', proseWidth: 'auto', railWidth: null, maxWidth: null };
+  }
+  if (w >= LAYOUT.wide) {
+    return { mode: 'wide', columns: 3, left: true, rail: 'side', proseWidth: LAYOUT.proseWidth, railWidth: LAYOUT.railWide, maxWidth: LAYOUT.maxWide };
+  }
+  if (w >= LAYOUT.mid) {
+    return { mode: 'mid', columns: 2, left: false, rail: 'side', proseWidth: LAYOUT.proseWidth, railWidth: LAYOUT.railMid, maxWidth: LAYOUT.maxMid };
+  }
+  if (w >= LAYOUT.narrow) {
+    return { mode: 'narrow', columns: 2, left: false, rail: 'side', proseWidth: 'auto', railWidth: LAYOUT.railNarrow, maxWidth: null };
+  }
+  return { mode: 'single', columns: 1, left: false, rail: 'stacked', proseWidth: 'auto', railWidth: null, maxWidth: null };
+}
+
+// ---------------------------------------------------------------------------
+// 小工具
+// ---------------------------------------------------------------------------
+export function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+}
+
+const dash = value => (value === null || value === undefined || value === '' ? '—' : String(value));
+const codeHtml = value => '<code>' + escapeHtml(value) + '</code>';
+
+export function fmtDate(iso) {
+  const s = String(iso ?? '');
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (!m) return dash(iso);
+  return m[1] + '-' + m[2] + '-' + m[3];
+}
+
+export function fmtDateTime(iso) {
+  const s = String(iso ?? '');
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(s);
+  if (!m) return fmtDate(iso);
+  return m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5];
+}
+
+export function countChars(text) {
+  return [...String(text ?? '')].length;
+}
+
+// ---------------------------------------------------------------------------
+// markdown（页面正文由 lib/assemble.js 生成；这里只渲染生成器会产出的子集）
+// 刻意**不**放行裸 HTML：输入是机器生成的，但渲染器仍按文本转义，避免将来复用时变成注入面。
+// ---------------------------------------------------------------------------
+export function stripFrontmatter(md) {
+  const text = String(md ?? '');
+  if (!text.startsWith('---')) return text;
+  const end = text.indexOf('\n---', 3);
+  if (end === -1) return text;
+  return text.slice(end + 4).replace(/^\r?\n/, '');
+}
+
+const NUMERIC_FM = new Set(['layer', 'tour_step', 'atoms', 'commits', 'stale']);
+
+export function parseFrontmatter(md) {
+  const text = String(md ?? '');
+  if (!text.startsWith('---')) return { data: {}, body: text };
+  const end = text.indexOf('\n---', 3);
+  if (end === -1) return { data: {}, body: text };
+  const block = text.slice(3, end).trim();
+  const body = text.slice(end + 4).replace(/^\r?\n/, '');
+  const data = {};
+  for (const line of block.split('\n')) {
+    const idx = line.indexOf(':');
+    if (idx === -1) continue;
+    const key = line.slice(0, idx).trim();
+    if (!key) continue;
+    let value = line.slice(idx + 1).trim();
+    value = value.replace(/^["']|["']$/g, '');
+    if (NUMERIC_FM.has(key)) {
+      const n = Number(value);
+      data[key] = Number.isFinite(n) ? n : 0;
+    } else {
+      data[key] = value;
+    }
+  }
+  return { data, body };
+}
+
+const INLINE_CODE_RE = new RegExp(BT + '([^' + BT + ']+)' + BT, 'g');
+
+function renderInline(text) {
+  return escapeHtml(text)
+    .replace(INLINE_CODE_RE, (_, c) => '<code>' + c + '</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => '<a href="' + href.replace(/"/g, '&quot;') + '">' + label + '</a>');
+}
+
+// 行级 markdown 渲染：标题 / 段落 / 列表 / 引用 / 表格 / 围栏代码。LF 输入约定（wiki 由 sync 以 LF 写出）。
+export function renderMarkdown(md) {
+  const lines = String(md ?? '').split('\n');
+  let html = '';
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (FENCE_RE.test(line)) {
+      const lang = line.slice(3).trim();
+      let buf = '';
       i++;
-      // mermaid source is HTML-escaped into the div; the browser decodes entities
-      // via textContent before mermaid parses, so A--&gt;B → A-->B. Escaping also
-      // prevents raw < / & in diagram labels from breaking the page HTML.
-      html += lang === 'mermaid'
-        ? `<div class="mermaid">${esc(buf)}</div>`
-        : `<pre><code>${esc(buf)}</code></pre>`;
+      while (i < lines.length && !FENCE_RE.test(lines[i])) { buf += lines[i] + '\n'; i++; }
+      i++;
+      html += '<pre data-lang="' + escapeHtml(lang) + '"><code>' + escapeHtml(buf) + '</code></pre>';
       continue;
     }
-    if (/^### /.test(ln)) { html += `<h3>${inline(ln.slice(4))}</h3>`; i++; continue; }
-    if (/^## /.test(ln))  { html += `<h2>${inline(ln.slice(3))}</h2>`; i++; continue; }
-    if (/^# /.test(ln))   { html += `<h1>${inline(ln.slice(2))}</h1>`; i++; continue; }
-    // 连续多行引用合成为**一个** blockquote：逐行产出会把一段引用切成多个各自带左边框 /
-    // 圆角 / 底色的独立盒子（引用被切碎）。与紧邻的 ul 分支同构：while 累积，再一次性包壳。
-    // 判定用 `/^> ?/`（标准引用标记允许省掉标记后那个空格）：否则引用中间的 `>` 空行会把
-    // 盒子重新切断，「多行引用不再被切碎」这个修复就漏掉最常见的一半。
-    if (/^> ?/.test(ln)) {
+    if (/^### /.test(line)) { html += '<h3>' + renderInline(line.slice(4)) + '</h3>'; i++; continue; }
+    if (/^## /.test(line)) { html += '<h3>' + renderInline(line.slice(3)) + '</h3>'; i++; continue; }
+    if (/^# /.test(line)) { html += '<h3>' + renderInline(line.slice(2)) + '</h3>'; i++; continue; }
+    if (/^> ?/.test(line)) {
       const parts = [];
-      while (i < lines.length && /^> ?/.test(lines[i])) { parts.push(inline(lines[i].replace(/^> ?/, ''))); i++; }
-      html += `<blockquote>${parts.join('\n')}</blockquote>`; continue;
+      while (i < lines.length && /^> ?/.test(lines[i])) { parts.push(renderInline(lines[i].replace(/^> ?/, ''))); i++; }
+      html += '<blockquote>' + parts.join('<br>') + '</blockquote>';
+      continue;
     }
-    if (/^---\s*$/.test(ln)) { html += '<hr>'; i++; continue; }
-    if (/^[-*] /.test(ln)) {
+    if (/^[-*] /.test(line)) {
       let buf = '<ul>';
-      while (i < lines.length && /^[-*] /.test(lines[i])) { buf += `<li>${inline(lines[i].slice(2))}</li>`; i++; }
-      html += buf + '</ul>'; continue;
+      while (i < lines.length && /^[-*] /.test(lines[i])) { buf += '<li>' + renderInline(lines[i].slice(2)) + '</li>'; i++; }
+      html += buf + '</ul>';
+      continue;
     }
-    if (/^\|/.test(ln)) {
+    if (/^\|/.test(line)) {
       const rows = [];
       while (i < lines.length && /^\|/.test(lines[i])) { rows.push(lines[i]); i++; }
       const body = rows
@@ -83,200 +221,1080 @@ export function renderMarkdown(src) {
         .map((r, ri) => {
           const cells = r.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
           const tag = ri === 0 ? 'th' : 'td';
-          return '<tr>' + cells.map(c => `<${tag}>${inline(c)}</${tag}>`).join('') + '</tr>';
+          return '<tr>' + cells.map(c => '<' + tag + '>' + renderInline(c) + '</' + tag + '>').join('') + '</tr>';
         }).join('');
-      html += `<table>${body}</table>`; continue;
+      html += '<table>' + body + '</table>';
+      continue;
     }
-    if (ln.trim() === '') { i++; continue; }
-    html += `<p>${inline(ln)}</p>`; i++;
+    if (/^---\s*$/.test(line)) { html += '<hr>'; i++; continue; }
+    if (line.trim() === '') { i++; continue; }
+    html += '<p>' + renderInline(line) + '</p>';
+    i++;
   }
   return html;
 }
 
-export function buildPageIndex(manifest) {
-  const idx = {};
-  for (const ax of manifest.axes) for (const p of ax.pages) idx[p.id] = `${ax.id}/${p.id}`;
-  return idx;
+// ---------------------------------------------------------------------------
+// 页面结构（规格 §5 / §11）：8 个编号节，顺序固定。缺失 → 显式空态，不伪造。
+// ---------------------------------------------------------------------------
+export const PAGE_SECTION_TITLES = Object.freeze({
+  '01': '一句话',
+  '02': '可以把它想成',
+  '03': '30 秒看懂',
+  '04': '它在全局里的位置',
+  '05': '入口与约定',
+  '06': '坑与边界',
+  '07': '决策史',
+  '08': '本页用到的词',
+});
+export const PAGE_SECTION_ORDER = Object.freeze(['01', '02', '03', '04', '05', '06', '07', '08']);
+export const SECTION_SOURCE = Object.freeze({
+  '01': 'ai', '02': 'ai', '03': 'ai', '04': 'prog', '05': 'prog', '06': 'ai', '07': 'prog', '08': 'prog',
+});
+export const EMPTY_SECTION_TEXT = '这一节还没有内容（生成器省略了空节，不写空壳）。';
+
+export function parseSectionHeading(heading) {
+  const text = String(heading ?? '').trim();
+  const m = /^(\d{2})\s+(.+)$/.exec(text);
+  if (m && hasOwn(PAGE_SECTION_TITLES, m[1])) return { number: m[1], title: m[2].trim() };
+  return { number: null, title: text };
 }
 
-// 遗留 🔵#6：**代码区里**的 [[id]] 不得改写成链接（只对「代码区之外的文本段」做替换）。
-// 为什么：文档正是靠「代码样式的例子」教读者怎么写 wikilink——
-//   · 行内代码 span（`` `[[m3_nlp]]` ``）与围栏代码块（``` 里的 `[[id]]`）里的是**字面样本**；
-//   · 把它渲染成真链接 = 把「一段语法示例」显示成「一个能点的链接」，读者看到的是语义，
-//     不是写法——与 §5.5 / 不变量⑧ 的同型问题（不得把展示用的字面渲染成真的语义）。
-// 顺带同口径跳过 mermaid 图源：它的 textContent 会被 site/index.html 的 route() 读回去当图源渲染，
-//   往里塞 `<a>` 标签直接画坏图（renderAnchors 早已按此跳过 pre/mermaid——见本文件下方 renderAnchors）。
-// 分段思路取自 renderAnchors：按标签切成「文本 / 标签」交替段（偶数下标文本、奇数下标标签），
-//   只在**文本段**里替换——标签属性里的 `[[`（如 title="a [[b]]"）永远碰不到。
-// **比 renderAnchors 多一步「配对」**：它按朴素深度累加跳过 pre/mermaid，那一步在正文出现
-//   **落单的** `<code>` 时会把后半页正文整片吞掉（实测 `component/mine.md`；详见函数内注释）。
-//   本函数的硬约束是「代码区外行为一字不变」，吞正文直接违约，故只认**配到闭合标签**的字面区。
-// 为什么不抽公共 helper：renderAnchors 的既有行为受本项目硬约束保护（不得回归），
-//   把它改成共用实现的风险大于这几十行刻意的重复；两处口径若将来要合并，应作为独立重构+独立回归来做。
-// 硬约束（不得回归，test/shell.test.js 逐条钉住）：代码区**外**的 [[id]] 仍成链、未知 id 仍回退
-//   `component/${id}`、带点的文件级 id（如 [[server.js]]）仍可链。
-export function preprocessWikilinks(html, pageIndex) {
-  // 按标签切段：`<code>` 行内 span、`<pre>` 围栏块（renderMarkdown 产出的 <pre><code>）、
-  // div.mermaid 图源都算「字面区」，其内的 [[id]] 保持字面。
-  const parts = html.split(/(<[^>]*>)/);
-  // 第一遍：把三类字面区的开/闭标签**配对**（栈），只有**配到闭合标签**的那一对才算字面区。
-  // 为什么必须配对、不能只累加深度（这是 renderAnchors 那份朴素深度的坑）：正文里可以出现
-  // **落单的** `<code>`——实测 `component/mine.md` 第 104 行用了双反引号代码 span（`` `…` ``），
-  // 本渲染器的 inline() 认不出双反引号语法，于是产出一个**没有闭合**的 `<code>`
-  // （该页实测 <code> 585 开 / 584 闭）。只按深度累加的话，这个落单的 `<code>` 会把**其后半页的
-  // 正文**一直吞进「字面区」：正文里 `[[lib]]` / `[[sync]]` 这些**改动前明明是链接**的真 wikilink
-  // 会整片变成死文本——那就不是修 🔵#6，而是制造了更大的回归（违反「代码区外行为一字不变」）。
-  // 配对扫描把配不到闭合标签的开放标签直接排除在字面区之外，宁可多替换一处、不少替换一处。
-  const stack = [];
-  const literalOpen = new Set();     // 已配对开标签的「段下标」
-  const literalClose = new Set();    // 已配对闭标签的「段下标」
-  for (let i = 1; i < parts.length; i += 2) {
-    const tag = parts[i];
-    const open = /^<([a-zA-Z][a-zA-Z0-9]*)\b/.exec(tag);
-    if (open) {
-      const name = open[1].toLowerCase();
-      if (name === 'code' || name === 'pre' || name === 'div') {
-        stack.push({ name, i, mermaid: name === 'div' && /\bmermaid\b/.test(tag) });
-      }
-      continue;
-    }
-    const close = /^<\/([a-zA-Z][a-zA-Z0-9]*)\s*>$/.exec(tag);
-    if (!close) continue;
-    const name = close[1].toLowerCase();
-    if (name !== 'code' && name !== 'pre' && name !== 'div') continue;
-    for (let k = stack.length - 1; k >= 0; k--) {
-      if (stack[k].name !== name) continue;
-      const hit = stack[k];
-      stack.length = k;                             // 连同未配对的内层开放标签一起丢弃
-      literalOpen.add(hit.i);
-      literalClose.add(i);
-      break;
-    }
-  }
-  // 第二遍：只在「字面区之外」的文本段里替换（深度只由上面配对过的那两组建出来）。
-  let depth = 0;
-  for (let i = 0; i < parts.length; i++) {
-    if (i % 2 === 1) {
-      if (literalOpen.has(i)) depth++;
-      else if (literalClose.has(i)) depth = Math.max(0, depth - 1);
-      continue;
-    }
-    if (!parts[i] || depth > 0) continue;
-    // id 允许 `.`：文件级页（如 server.js）的 wikilink；`.` 不在首尾防误吞省略号
-    parts[i] = parts[i].replace(/\[\[([a-zA-Z0-9_\-][a-zA-Z0-9_.\-]*[a-zA-Z0-9_\-]|[a-zA-Z0-9_\-])\]\]/g, (_, id) => {
-      const target = pageIndex[id] ?? `component/${id}`;
-      return `<a class="wikilink" href="#${target}">${id}</a>`;
-    });
-  }
-  return parts.join('');
-}
-
-export function buildNavModel(manifest) {
-  return manifest.axes.map(ax => ({ id: ax.id, label: ax.label, pages: ax.pages }));
-}
-
-export function matchesSearch(page, term) {
-  if (!term) return true;
-  const t = term.toLowerCase();
-  return (page.title + ' ' + (page.summary ?? '')).toLowerCase().includes(t);
-}
-
-export function chooseInitialLanguage(manifest, saved) {
-  const cfg = manifest.language ?? { default: 'en', available: ['en'] };
-  if (saved && cfg.available.includes(saved)) return saved;
-  const preferred = manifest.user_preferences?.language;
-  if (preferred && cfg.available.includes(preferred)) return preferred;
-  return cfg.default;
-}
-
-// Pick the file to fetch for a page given the selected language. Falls back to the
-// base (default-language) page when a translation is missing or stale, signalling
-// which via the missing/stale flags so the shell can offer a "translate" action.
-export function resolveLocalizedPage(page, selectedLang) {
-  if (!page) return null;
-  if (!selectedLang || selectedLang === page.lang) {
-    return { path: page.path, lang: page.lang, missing: false, stale: false };
-  }
-  const found = (page.translations ?? []).find(t => t.lang === selectedLang);
-  if (!found) return { path: page.path, lang: selectedLang, missing: true, stale: false };
-  if (found.stale) return { path: page.path, lang: selectedLang, missing: false, stale: true };
-  return { path: found.path, lang: selectedLang, missing: false, stale: false };
-}
-
-export function buildMeta(page) {
-  if (page.axis === 'docs') {
-    return { chips: [{ icon: '📄', text: `last-updated ${page.last_updated ?? '—'}`, kind: 'plain' }] };
-  }
-  const f = page.synthesized_from ?? { atoms: 0, commits: 0 };
-  const chips = [
-    { icon: '📅', text: `last-updated ${page.last_updated ?? '—'}`, kind: 'plain' },
-    { icon: '🔗', text: `${f.atoms} atoms · ${f.commits} commits`, kind: 'plain' },
-    { icon: '⎇', text: `code_sha ${page.code_sha ?? '—'}`, kind: 'plain' },
-  ];
-  // 机械徽标 = 排队/同步意图（追代码 / 补缺失结构，无指令）——和带指令的「✏️ 重写这页」分开概念。
-  chips.push(page.stale > 0
-    ? { icon: '⚠', text: `落后 ${page.stale} commits · 点击排队同步`, kind: 'stale', action: 'queue', path: page.path }
-    : { icon: '✓', text: '最新', kind: 'fresh' });
-  if (page.hasDiagram === false) {
-    chips.push({ icon: '🖼', text: '缺架构图 · 点击排队补', kind: 'stale', action: 'queue', path: page.path });
-  }
-  if (page.hasMechanism === false) {
-    chips.push({ icon: '📖', text: '缺机制详解 · 点击排队补', kind: 'stale', action: 'queue', path: page.path });
-  }
-  return { chips };
-}
-
-// 壳被 serve 在 <base>site/(index.html)：per-repo 下 <base> 为 "/"，portal 下为 "/<repo>/"。
-// 从文档路径推断该前缀，让 wiki/api fetch 不写死、自动命中正确前缀。
-export function baseFromPathname(pathname) {
-  const i = pathname.lastIndexOf('/site');
-  return i >= 0 ? pathname.slice(0, i + 1) : '/';
-}
-
-// B1 控制台模型：灯三态 + stale 聚合（spec 2026-06-09-lore-sync-console）。
-// status 来自 GET /api/sync/status；python 静态 server / portal 下无 API → 传 null，降级默认。
-export function buildConsoleModel(manifest, status) {
-  const stalePages = [];
-  for (const ax of manifest.axes ?? []) {
-    for (const p of ax.pages ?? []) {
-      if ((p.stale ?? 0) > 0) {
-        stalePages.push({ key: `${ax.id}/${p.id}`, title: p.title ?? p.id, stale: p.stale, last_updated: p.last_updated ?? '', path: p.path });
+// 把整页 markdown 切成 frontmatter / 导语 / H2 节。围栏代码块里的 ## 不是标题。
+export function parseSections(md) {
+  const { data, body } = parseFrontmatter(md);
+  const lines = body.split('\n');
+  const sections = [];
+  const pre = [];
+  let current = null;
+  let fence = false;
+  for (const line of lines) {
+    if (FENCE_RE.test(line)) fence = !fence;
+    if (!fence) {
+      const m = /^##\s+(.+?)\s*$/.exec(line);
+      if (m) {
+        const head = parseSectionHeading(m[1]);
+        current = { heading: m[1], number: head.number, title: head.title, lines: [] };
+        sections.push(current);
+        continue;
       }
     }
+    if (current) current.lines.push(line); else pre.push(line);
   }
-  stalePages.sort((a, b) => b.stale - a.stale || a.key.localeCompare(b.key));
-  const mode = status?.mode ?? 'notify';
   return {
-    light: mode === 'manual' ? 'off'
-      : status?.runner_running ? 'busy'
-      : (stalePages.length ? 'stale' : 'fresh'),
-    staleTotal: stalePages.length,
-    stalePages,
-    mode,
-    lastFinalize: status?.last_finalize ?? null,
+    frontmatter: data,
+    preamble: pre.join('\n').trim(),
+    sections: sections.map(s => ({ number: s.number, title: s.title, heading: s.heading, body: s.lines.join('\n').trim() })),
   };
 }
 
-// manifest 轮询判定：generated 变了 → 灯/侧栏重建；当前页条目也变了 → 正文提示条（不强刷、不丢滚动位置）。
-export function pollDecide(prevGenerated, nowGenerated, currentPageChanged) {
-  if (!nowGenerated || nowGenerated === prevGenerated) {
-    return { changed: false, rebuildSidebar: false, showUpdateBar: false };
+// 决策史列表 → 时间线条目。格式真源是 lib/sync.js 的 renderDecisionHistory：
+// - **title** — why (sha, date)（无 sha 的是 (date)），无 sha 原子另带 atom-id 载体。
+const DECISION_ID_SPAN = / ?<span class="atom-id" title="([^"]*)"[^>]*>[\s\S]*?<\/span>\s*$/;
+const DECISION_SHA_DATE = /^([0-9a-f]{4,40}),\s*(\d{4}-\d{2}-\d{2})$/i;
+const DECISION_DATE_ONLY = /^(\d{4}-\d{2}-\d{2})$/;
+
+export function parseDecisionEntries(md) {
+  const out = [];
+  for (const raw of String(md ?? '').split('\n')) {
+    let line = raw.trim();
+    if (!line || line.startsWith('<!--') || /^#{1,6}\s/.test(line)) continue;
+    if (!/^[-*]\s+/.test(line)) continue;
+    line = line.replace(/^[-*]\s+/, '');
+    let atomId = null;
+    const idm = DECISION_ID_SPAN.exec(line);
+    if (idm) { atomId = idm[1]; line = line.slice(0, idm.index).trim(); }
+    const meta = /\(([^()]*)\)\s*$/.exec(line);
+    const fields = meta ? meta[1].trim() : '';
+    const shaDate = DECISION_SHA_DATE.exec(fields);
+    const dateOnly = DECISION_DATE_ONLY.exec(fields);
+    let version = '—';
+    let date = '—';
+    let change = line;
+    if (meta && (shaDate || dateOnly)) {
+      change = line.slice(0, meta.index).trim();
+      if (shaDate) { version = shaDate[1]; date = shaDate[2]; }
+      else { version = atomId ?? '—'; date = dateOnly[1]; }
+    }
+    const split = /^\*\*([^*]+)\*\*\s*(?:—\s*)?([\s\S]*)$/.exec(change);
+    out.push({
+      title: split ? split[1].trim() : change,
+      why: split ? split[2].trim() : '',
+      date,
+      version,
+      atomId,
+    });
   }
-  return { changed: true, rebuildSidebar: true, showUpdateBar: !!currentPageChanged };
+  return out;
+}
+
+// 「本页用到的词」列表：- **term** —— plain（assemble.termsSection 的格式；term 在反引号里）。
+const TERM_LINE_RE = new RegExp('^[-*]\\s+' + BT + '([^' + BT + ']+)' + BT + '\\s*(?:——|—|-{1,2})\\s*([\\s\\S]*)$');
+
+export function parseTerms(md) {
+  const out = [];
+  for (const raw of String(md ?? '').split('\n')) {
+    const line = raw.trim();
+    if (!/^[-*]\s+/.test(line)) continue;
+    const m = TERM_LINE_RE.exec(line);
+    if (!m) continue;
+    out.push({ term: m[1].trim(), plain: m[2].trim() || '（术语表未写人话）' });
+  }
+  return out;
+}
+
+// 坑清单一行：正文 + 末尾的「符号 @ 文件」锚点（分开渲染成代码样式）。
+const PITFALL_ANCHOR = /^(.*?)([A-Za-z_$][\w$]*(?:[./][\w$]+)*(?:\(\))?) @ ([A-Za-z0-9_][\w./-]*\.[A-Za-z0-9]{2,})$/;
+
+export function splitPitfall(text) {
+  const line = String(text ?? '').replace(/^[-*]\s+/, '').trim();
+  const m = PITFALL_ANCHOR.exec(line);
+  if (!m) return { text: line, anchor: null };
+  return { text: m[1].trim(), anchor: m[2] + ' @ ' + m[3] };
+}
+
+export function parsePitfalls(md) {
+  return String(md ?? '').split('\n')
+    .filter(line => /^[-*]\s+/.test(line.trim()))
+    .map(line => splitPitfall(line));
+}
+
+// ---------------------------------------------------------------------------
+// 类比小插画（规格 §3.6 / §12.4：内置小图库，按 metaphor 关键词匹配；匹配不到就不放图）
+// ---------------------------------------------------------------------------
+const SPOT_SVG = {
+  receipt: '<path d="M34 14h52v80l-9-6-9 6-9-6-9 6-8-6-8 6z"/><path d="M44 32h32M44 45h32M44 58h18"/><path d="M44 76h8"/><path d="M60 76l6 6 12-14" stroke-width="2.6"/>',
+  ledger: '<rect x="24" y="18" width="72" height="84" rx="5"/><path d="M40 18v84M48 36h34M48 50h34M48 64h22"/><path d="M32 30v10M32 52v10M32 74v10"/>',
+  map: '<path d="M22 32l26-12 26 12 26-12v68l-26 12-26-12-26 12z"/><path d="M48 20v68M74 32v68"/><circle cx="82" cy="52" r="6"/><path d="M82 58v14" stroke-dasharray="3 5"/>',
+  pipe: '<path d="M14 42h30v36h26V42h36"/><path d="M14 34v16M106 34v16"/><path d="M50 62l6-6 6 6 6-6 6 6"/>',
+  funnel: '<path d="M20 22h80L72 62v42l-24 8V62z"/><path d="M32 36h56M40 48h40"/>',
+  gear: '<circle cx="60" cy="60" r="26"/><circle cx="60" cy="60" r="10"/><path d="M60 22v12M60 86v12M22 60h12M86 60h12M33 33l9 9M78 78l9 9M87 33l-9 9M42 78l-9 9"/>',
+  conveyor: '<path d="M16 76h88"/><circle cx="30" cy="88" r="8"/><circle cx="90" cy="88" r="8"/><rect x="36" y="44" width="20" height="20" rx="2"/><rect x="62" y="36" width="20" height="28" rx="2"/>',
+  mail: '<rect x="22" y="34" width="76" height="54" rx="4"/><path d="M22 40l38 28 38-28"/><path d="M46 98h28" stroke-dasharray="3 5"/>',
+  door: '<path d="M34 104V22h52v82"/><path d="M44 104V32h32v72"/><circle cx="70" cy="70" r="3"/><path d="M14 104h92"/>',
+  bridge: '<path d="M14 78h92"/><path d="M24 78V46M96 78V46"/><path d="M24 46c20 26 52 26 72 0"/><path d="M40 64v14M60 72v6M80 64v14"/>',
+  warehouse: '<path d="M18 46L60 22l42 24v58H18z"/><rect x="44" y="66" width="32" height="38"/><path d="M44 78h32"/>',
+  clock: '<circle cx="60" cy="60" r="38"/><path d="M60 34v28l20 12"/><path d="M60 14v8M60 98v8M14 60h8M98 60h8"/>',
+};
+const ILLUSTRATION_KEYWORDS = [
+  ['receipt', ['收银条', '小票', '收据', 'receipt', 'invoice']],
+  ['ledger', ['账本', '记账', '台账', 'ledger', 'journal', '笔记本', '本子']],
+  ['map', ['地图', '导航', 'map', 'atlas']],
+  ['pipe', ['管道', '管线', '水管', 'pipeline', 'pipe', '导管']],
+  ['funnel', ['漏斗', '筛选', 'funnel', 'filter']],
+  ['gear', ['齿轮', '机器', '发动机', 'gear', 'cog', '引擎', 'engine']],
+  ['conveyor', ['传送带', '流水线', 'conveyor', '流水']],
+  ['mail', ['邮局', '邮差', '投递', '快递', 'mail', 'post', '邮筒']],
+  ['door', ['门', '闸门', '入口', 'door', 'gate', '关口']],
+  ['bridge', ['桥', '连接器', 'bridge']],
+  ['warehouse', ['仓库', '仓储', 'warehouse', 'storage', '货架']],
+  ['clock', ['钟', '时钟', '时间线', 'clock', 'timeline', '秒表']],
+];
+
+export function pickIllustration(metaphor) {
+  const hay = String(metaphor ?? '').toLowerCase();
+  if (!hay) return null;
+  for (const pair of ILLUSTRATION_KEYWORDS) {
+    const name = pair[0];
+    for (const word of pair[1]) {
+      if (hay.includes(String(word).toLowerCase())) {
+        return {
+          name,
+          svg: '<svg class="spot" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" '
+            + 'stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="' + escapeHtml(name) + ' 插画">'
+            + SPOT_SVG[name] + '</svg>',
+        };
+      }
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// 地图 / 层 / 上下游（map.json）
+// ---------------------------------------------------------------------------
+export function findModule(map, id) {
+  const key = String(id ?? '');
+  if (!key) return null;
+  return (map?.modules ?? []).find(m => m && (m.id === key || (Array.isArray(m.sources) && m.sources.includes(key)))) ?? null;
+}
+
+export function layerKind(layer) {
+  if (layer === 0) return 'l0';
+  if (layer === 1) return 'l1';
+  return 'l2';
+}
+
+export function groupLayers(map) {
+  const groups = new Map();
+  for (const module of map?.modules ?? []) {
+    if (!module || !module.id) continue;
+    const layer = Number.isFinite(module.layer) ? module.layer : 0;
+    if (!groups.has(layer)) groups.set(layer, { layer, name: module.layerName || '第 ' + (layer + 1) + ' 层', modules: [] });
+    groups.get(layer).modules.push(module);
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.layer - b.layer)
+    .map(group => ({ ...group, modules: group.modules.slice().sort((a, b) => String(a.id).localeCompare(String(b.id))) }));
+}
+
+export function modulePageKey(manifest, moduleId) {
+  for (const axis of manifest?.axes ?? []) {
+    for (const page of axis.pages ?? []) {
+      if (page && (page.id === moduleId || page.module === moduleId)) return axis.id + '/' + page.id;
+    }
+  }
+  return null;
+}
+
+export function buildWhere(map, moduleId) {
+  const module = findModule(map, moduleId);
+  const ids = new Set((map?.modules ?? []).map(m => m && m.id).filter(Boolean));
+  const upstream = (module?.upstream ?? []).map(String);
+  const downstream = (module?.downstream ?? []).map(String);
+  const step = (map?.tour ?? []).find(t => t && (t.module === moduleId || t.module === module?.id)) ?? null;
+  return {
+    module,
+    id: module?.id ?? String(moduleId ?? ''),
+    layer: module?.layer ?? null,
+    layerName: module?.layerName ?? '未知层',
+    fanIn: module?.fanIn ?? 0,
+    fanOut: module?.fanOut ?? 0,
+    depth: module?.depth ?? 0,
+    sources: module?.sources ?? (module?.id ? [module.id] : []),
+    upstream,
+    downstream,
+    upstreamModules: upstream.filter(id => ids.has(id)),
+    downstreamModules: downstream.filter(id => ids.has(id)),
+    externalUpstream: upstream.filter(id => !ids.has(id)),
+    step: step ? step.step : null,
+    tourWhy: step?.why ?? '',
+  };
+}
+
+export function unresolvedFor(map, where) {
+  const sources = new Set(where?.sources ?? []);
+  return (map?.unresolved ?? []).filter(u => u && sources.has(u.file));
+}
+
+// 上下游小图（右栏）：谁用它 → 本模块 → 它用谁。无邻居时画一个说明框，不画假边。
+export function renderNeighborSvg(where) {
+  const up = (where?.upstreamModules ?? []).slice(0, 3);
+  const down = (where?.downstreamModules ?? []).slice(0, 3);
+  const id = where?.id ?? '';
+  const rowY = (n, i) => 46 + i * 40 + (n <= 1 ? 8 : 0);
+  const box = (x, y, w, h, text, accent) => {
+    const fill = accent ? 'var(--card)' : 'var(--card-2)';
+    const stroke = accent ? 'var(--accent)' : 'var(--line-2)';
+    return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="4" style="fill:' + fill + ';stroke:' + stroke + '"/>'
+      + '<text x="' + (x + w / 2) + '" y="' + (y + h / 2 + 4) + '" text-anchor="middle" style="font:600 9.5px var(--font-mono);fill:' + (accent ? 'var(--ink)' : 'var(--ink-2)') + '">'
+      + escapeHtml(text) + '</text>';
+  };
+  let inner = '';
+  inner += '<text x="6" y="14" style="font:600 10px var(--font-mono);fill:var(--dim);letter-spacing:.08em">谁用它</text>';
+  inner += '<text x="314" y="14" text-anchor="end" style="font:600 10px var(--font-mono);fill:var(--dim);letter-spacing:.08em">它用谁</text>';
+  const upX = 6, upW = 92, midX = 116, midW = 88, downX = 222, downW = 92;
+  if (up.length) {
+    up.forEach((m, i) => {
+      const y = rowY(up.length, i);
+      inner += box(upX, y, upW, 30, shortenId(m, 14), false);
+      inner += '<path d="M' + (upX + upW) + ' ' + (y + 15) + ' L' + (midX - 2) + ' ' + (y + 15) + '" style="stroke:var(--line-2);fill:none" marker-end="url(#lore-ar)"/>';
+    });
+  } else {
+    inner += box(upX, 62, upW, 30, '无入边', false);
+  }
+  inner += box(midX, 54, midW, 42, shortenId(id, 15), true);
+  if (down.length) {
+    down.forEach((m, i) => {
+      const y = rowY(down.length, i);
+      inner += '<path d="M' + (midX + midW) + ' 75 C' + (midX + midW + 10) + ' 75 ' + (downX - 10) + ' ' + (y + 15) + ' ' + downX + ' ' + (y + 15) + '" style="stroke:var(--line-2);fill:none" marker-end="url(#lore-ar)"/>';
+      inner += box(downX, y, downW, 30, shortenId(m, 14), false);
+    });
+  } else {
+    inner += box(downX, 62, downW, 30, '无出边', false);
+  }
+  return '<svg class="nb" viewBox="0 0 320 170" role="img" aria-label="谁用它、它用谁">'
+    + '<defs><marker id="lore-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
+    + '<path d="M0 0 L10 5 L0 10 z" style="fill:var(--line-2)"/></marker></defs>'
+    + inner + '</svg>';
+}
+
+function shortenId(id, max) {
+  const s = String(id ?? '');
+  if (s.length <= max) return s;
+  const parts = s.split('/');
+  const tail = parts[parts.length - 1];
+  return tail.length <= max ? tail : tail.slice(0, max - 1) + '…';
+}
+
+// 改这里会影响谁：依赖本模块的模块页要重算「位置」，首页地图要重画连线；不改 AI 段落。
+export function buildImpact(where) {
+  const list = [];
+  for (const id of where?.upstreamModules ?? []) {
+    list.push({ kind: 'page', text: codeHtml(id) + ' 的页面要重算「位置」' });
+  }
+  list.push({ kind: 'map', text: '首页地图重画一条连线' });
+  list.push({ kind: 'ai', warn: true, text: '不触发任何 AI 重写（只有本页要）' });
+  return list;
+}
+
+// 过关检查（右栏）：五道闸 + 未解析引用的可见读数。gates.json 里没有记录就显式说「还没跑过」。
+export function buildChecks({ page = null, gates = null, map = null, where = null, sections = [] } = {}) {
+  const record = (gates?.pages ?? {})[page?.id] ?? (gates?.pages ?? {})[page?.path] ?? null;
+  const warnings = Array.isArray(record?.warnings) ? record.warnings : [];
+  const gateWarning = gate => warnings.find(w => w && w.gate === gate) ?? null;
+  const bodyOf = number => sections.find(s => s.number === number)?.body ?? '';
+  const summary = bodyOf('01');
+  const thirty = bodyOf('03');
+  const analogy = bodyOf('02');
+  const termCount = parseTerms(bodyOf('08')).length;
+  const out = [];
+  const termWarn = gateWarning('terminology');
+  out.push(termWarn
+    ? { ok: false, warn: true, text: '术语闸有提醒：' + (termWarn.message ?? '有未解释的词') }
+    : { ok: true, text: termCount ? '没有未解释的术语' : '本页没有登记在册的术语' });
+  const analogyWarn = gateWarning('analogy');
+  out.push(analogyWarn
+    ? { ok: false, warn: true, text: '类比闸有提醒：' + (analogyWarn.message ?? '类比不完整') }
+    : { ok: analogy.includes('不成立'), text: analogy.includes('不成立') ? '类比写明了哪里不成立' : '类比段缺少「哪里不成立」' });
+  const lengthWarn = gateWarning('length');
+  out.push(lengthWarn
+    ? { ok: false, warn: true, text: '长度闸有提醒：' + (lengthWarn.message ?? '超长') }
+    : { ok: true, text: '长度在范围内（' + countChars(summary) + ' / ' + countChars(thirty) + ' 字）' });
+  const structureWarn = gateWarning('structure');
+  out.push(structureWarn
+    ? { ok: false, warn: true, text: '结构闸有提醒：' + (structureWarn.message ?? '与地图不一致') }
+    : { ok: true, text: '「位置」与地图一致' });
+  const coldWarn = gateWarning('cold-reader');
+  const blocked = record?.blocked === true || record?.cold_reader === 'blocked';
+  out.push(blocked
+    ? { ok: false, warn: true, text: '冷读者连续失败：已标 blocked，停下来等人' }
+    : coldWarn
+      ? { ok: false, warn: true, text: '冷读者小测有提醒：' + (coldWarn.message ?? '没看懂') }
+      : { ok: true, text: '冷读者能复述' });
+  const unresolved = unresolvedFor(map, where);
+  if (unresolved.length) out.push({ ok: false, warn: true, text: '有 ' + unresolved.length + ' 处引用没认出来（不影响阅读）' });
+  if (!record) out.push({ ok: null, text: '闸门记录还没生成（跑 lore lint 后出现）' });
+  return out;
+}
+
+export function buildTiles({ page = null, frontmatter = {}, where = null, map = null, sections = [] } = {}) {
+  const unresolved = unresolvedFor(map, where);
+  const thirty = sections.find(s => s.number === '03')?.body ?? '';
+  return [
+    { value: dash(frontmatter.atoms ?? page?.synthesized_from?.atoms ?? 0), label: '条决策', hint: '按时间倒序' },
+    { value: dash((where?.fanIn ?? 0) + ' / ' + (where?.fanOut ?? 0)), label: '扇入 / 扇出', hint: where?.layerName ?? '未知层' },
+    { value: String(unresolved.length), label: '处没认出来', hint: '已列出，不假装没有' },
+    { value: String(countChars(thirty)), label: '字大白话', hint: '上限 300 字' },
+  ];
+}
+
+export function buildWriter(page = null) {
+  const writer = page?.writer ?? null;
+  const backend = writer?.backend ?? null;
+  const requested = writer?.requested ?? writer?.actual ?? null;
+  const actual = writer?.actual ?? null;
+  const replaced = writer?.replaced === true || (requested && actual && requested !== actual);
+  return {
+    backend: backend ?? '未记录',
+    model: requested ?? actual ?? '未记录',
+    effort: writer?.effort ?? null,
+    actual,
+    replaced: Boolean(replaced),
+    at: page?.last_updated ?? page?.at ?? null,
+    program: '引擎生成（分层 / 路线 / 位置 / 决策史 / 术语）',
+  };
+}
+
+// 整页模型：页面标题 / 8 节 / 右栏（目录 / 位置 / 影响 / 检查 / 谁写的 / 改这一页）。
+export function buildPageModel({ page = {}, markdown = '', map = null, glossary = null, gates = null, manifest = null } = {}) {
+  const parsed = parseSections(markdown);
+  const fm = parsed.frontmatter;
+  const id = String(page?.module ?? page?.id ?? fm.module ?? '').trim();
+  const title = fm.title || page?.title || id || '未命名页';
+  const summary = fm.summary || page?.summary || '';
+  const where = buildWhere(map, id);
+  const moduleTermList = glossary?.terms ?? [];
+  const sections = PAGE_SECTION_ORDER.map(number => {
+    const found = parsed.sections.find(s => s.number === number);
+    const body = found?.body ?? '';
+    return {
+      number,
+      title: PAGE_SECTION_TITLES[number],
+      id: 'sec-' + number,
+      source: SECTION_SOURCE[number],
+      body,
+      html: renderSectionBody(number, body, { where, page, glossary, terms: moduleTermList }),
+      empty: body === '',
+    };
+  });
+  const decisions = parseDecisionEntries(sections.find(s => s.number === '07')?.body ?? '');
+  const writer = buildWriter({
+    id,
+    writer: page?.writer ?? null,
+    last_updated: fm.last_updated ?? page?.last_updated ?? '',
+  });
+  return {
+    id,
+    key: String(page?.key ?? ''),
+    path: page?.path ?? '',
+    title,
+    lede: summary,
+    frontmatter: fm,
+    codeSha: fm.code_sha || page?.code_sha || '',
+    lastUpdated: fm.last_updated || page?.last_updated || '',
+    layer: fm.layer ?? page?.layer ?? where.layer,
+    layerName: fm.layer_name || page?.layer_name || where.layerName,
+    tourStep: fm.tour_step ?? page?.tour_step ?? where.step,
+    sections,
+    decisions,
+    terms: parseTerms(sections.find(s => s.number === '08')?.body ?? ''),
+    toc: sections.map(s => ({ id: s.id, number: s.number, title: s.title })),
+    where,
+    whereSvg: renderNeighborSvg(where),
+    impact: buildImpact(where),
+    checks: buildChecks({ page: { ...page, id }, gates, map, where, sections }),
+    tiles: buildTiles({ page: { ...page, id }, frontmatter: fm, where, map, sections }),
+    writer,
+    crumbs: buildCrumbs(id, page),
+    hasAnyContent: sections.some(s => !s.empty),
+  };
+}
+
+export function buildCrumbs(id, page = null) {
+  const parts = String(id ?? '').split('/').filter(Boolean);
+  const out = [];
+  if (page?.layerName) out.push(page.layerName);
+  if (parts.length > 1) {
+    for (const part of parts.slice(0, -1)) out.push(part);
+    out.push(parts[parts.length - 1]);
+  } else {
+    out.push(id || '—');
+  }
+  return out;
+}
+
+function renderSectionBody(number, body, ctx = {}) {
+  if (!body) return '';
+  if (number === '01') return '<p>' + renderInline(body.replace(/\n+/g, ' ')) + '</p>';
+  if (number === '02') return renderAnalogy(body);
+  if (number === '06') {
+    const items = parsePitfalls(body);
+    if (!items.length) return '';
+    return '<ol class="pit">' + items.map((item, i) =>
+      '<li><span class="n">' + (i + 1) + '</span><div>' + renderInline(item.text)
+      + (item.anchor ? '<br>' + codeHtml(item.anchor) : '') + '</div></li>').join('') + '</ol>';
+  }
+  if (number === '07') {
+    const entries = parseDecisionEntries(body);
+    if (!entries.length) return '';
+    const items = entries.map((entry, i) =>
+      '<button class="tl-i' + (i === 0 ? ' on' : '') + '" data-date="' + escapeHtml(entry.date) + '" data-sha="' + escapeHtml(entry.version) + '" data-why="' + escapeHtml(entry.why || entry.title) + '">'
+      + '<div class="date">' + escapeHtml(shortDate(entry.date)) + '</div>'
+      + '<div class="t">' + escapeHtml(entry.title) + '</div></button>').join('');
+    const first = entries[0];
+    return '<div class="tl" data-decisions="' + entries.length + '">' + items + '</div>'
+      + '<div class="tl-detail" data-tl-detail><div class="hd">' + escapeHtml(first.date) + ' · ' + escapeHtml(first.version) + '</div>'
+      + escapeHtml(first.why || first.title) + '</div>';
+  }
+  if (number === '08') {
+    const terms = parseTerms(body);
+    if (!terms.length) return '';
+    return '<div class="terms">' + terms.map(t =>
+      '<div class="termcard"><b>' + escapeHtml(t.term) + '</b><p>' + escapeHtml(t.plain) + '</p></div>').join('') + '</div>';
+  }
+  return renderMarkdown(body);
+}
+
+function shortDate(date) {
+  const s = String(date ?? '');
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(s);
+  return m ? m[1] + '-' + m[2] : (s || '—');
+}
+
+function renderAnalogy(body) {
+  const lines = body.split('\n').map(l => l.trim()).filter(Boolean);
+  let metaphor = lines.shift() ?? '';
+  metaphor = metaphor.replace(/^\*\*|\*\*$/g, '').trim();
+  let breaks = lines.join(' ').trim();
+  breaks = breaks.replace(/^这个比方在哪里不成立[:：]\s*/, '');
+  const illustration = pickIllustration(metaphor);
+  const spot = illustration ? illustration.svg : '';
+  return '<div class="analogy' + (spot ? '' : ' no-art') + '"><div>'
+    + '<p class="metaphor">' + renderInline(metaphor) + '</p>'
+    + '<div class="breaks"><b>这个比方在哪里不成立：</b>' + renderInline(breaks) + '</div>'
+    + '</div>' + spot + '</div>';
+}
+
+// ---------------------------------------------------------------------------
+// 首页（规格 §11：一句话定位 + 统计数字 + 路线 + 分层地图 + 变了什么 + 术语入口）
+// ---------------------------------------------------------------------------
+export function buildHomeModel({ map = null, manifest = null, glossary = null } = {}) {
+  const modules = (map?.modules ?? []).filter(m => m && m.id);
+  const ids = new Set(modules.map(m => m.id));
+  const tour = (map?.tour ?? []).filter(Boolean);
+  const edges = (map?.edges ?? []).filter(e => e && ids.has(e.from) && ids.has(e.to)).map(e => [e.from, e.to]);
+  const pages = [];
+  for (const axis of manifest?.axes ?? []) {
+    if (axis.id === 'INDEX') continue;
+    for (const page of axis.pages ?? []) pages.push({ ...page, axis: axis.id, key: axis.id + '/' + page.id });
+  }
+  const pageById = new Map();
+  for (const page of pages) {
+    pageById.set(page.id, page);
+    if (page.module) pageById.set(page.module, page);
+  }
+  const meta = {};
+  for (const module of modules) {
+    const page = pageById.get(module.id) ?? null;
+    const down = (module.downstream ?? []).filter(id => ids.has(id));
+    const up = (module.upstream ?? []).filter(id => ids.has(id));
+    const step = tour.find(t => t && t.module === module.id);
+    meta[module.id] = {
+      layer: Number.isFinite(module.layer) ? module.layer : 0,
+      layerName: module.layerName || '未知层',
+      step: step ? step.step : null,
+      uses: down,
+      usedBy: up,
+      summary: page?.summary || '',
+      pageKey: page?.key || null,
+      fanIn: module.fanIn ?? 0,
+      fanOut: module.fanOut ?? 0,
+    };
+  }
+  const layers = groupLayers(map);
+  const componentPages = pages.filter(p => p.axis === 'component');
+  const recent = componentPages
+    .filter(p => p.last_updated)
+    .sort((a, b) => String(b.last_updated).localeCompare(String(a.last_updated)) || String(a.key).localeCompare(String(b.key)))
+    .slice(0, 5)
+    .map(p => ({ when: p.last_updated, title: p.title || p.id, key: p.key }));
+  const terms = (glossary?.terms ?? [])
+    .filter(t => t && t.term)
+    .slice()
+    .sort((a, b) => (b.appearsIn?.length ?? 0) - (a.appearsIn?.length ?? 0) || String(a.term).localeCompare(String(b.term)))
+    .slice(0, 4);
+  // 首页「决策史」锚点的数据源：每页 frontmatter 的 atoms 数（决策条目本身在页面 07 节）。
+  // 没有独立 journal 聚合端点——不发明端点，用已有读数把读者送到决策最多的页面。
+  const topDecisions = componentPages
+    .map(p => ({ key: p.key, title: p.title || p.id, atoms: p.synthesized_from?.atoms ?? 0 }))
+    .filter(p => p.atoms > 0)
+    .sort((a, b) => b.atoms - a.atoms || String(a.key).localeCompare(String(b.key)))
+    .slice(0, 5);
+  return {
+    generatedAt: map?.generated?.at ?? null,
+    stats: [
+      { value: String(componentPages.length), label: '页面', hint: '每页 8 节' },
+      { value: String(modules.length), label: '模块', hint: layers.length + ' 层' },
+      { value: String(tour.length), label: '步路线', hint: '从入口读到出口' },
+      { value: String((glossary?.terms ?? []).length), label: '术语', hint: '每个都有人话' },
+    ],
+    modules,
+    layers,
+    tour,
+    edges,
+    meta,
+    recent,
+    terms,
+    topDecisions,
+    unresolved: (map?.unresolved ?? []).length,
+    pageCount: componentPages.length,
+    empty: modules.length === 0,
+  };
+}
+
+export function moduleMatches(meta, module, term) {
+  const needle = String(term ?? '').trim().toLowerCase();
+  if (!needle) return false;
+  const info = meta?.[module?.id] ?? {};
+  const hay = [module?.id, info.layerName, info.summary, ...(info.uses ?? []), ...(info.usedBy ?? [])]
+    .filter(Boolean).join(' ').toLowerCase();
+  return hay.includes(needle);
+}
+
+export function buildRouteOrder({ map = null, manifest = null } = {}) {
+  const order = [{ key: 'home', label: '首页', title: '从零开始' }];
+  for (const step of map?.tour ?? []) {
+    if (!step || !step.module) continue;
+    const key = modulePageKey(manifest, step.module);
+    order.push({ key: key ?? '', label: step.module, title: step.module, step: step.step, why: step.why ?? '' });
+  }
+  return order;
+}
+
+export function routePosition(order, currentKey) {
+  const idx = order.findIndex(item => item.key === currentKey);
+  return { index: idx, prev: idx > 0 ? order[idx - 1] : null, next: idx >= 0 && idx < order.length - 1 ? order[idx + 1] : null };
+}
+
+// 上一步 / 下一步只落在**有页面**的步骤上：路线里的模块可能还没写页，跳过它而不是跳到空 hash。
+export function routeNeighbors(order, currentKey) {
+  const idx = order.findIndex(item => item.key === currentKey);
+  if (idx < 0) return { prev: null, next: null };
+  let prev = null;
+  for (let i = idx - 1; i >= 0; i--) { if (order[i].key) { prev = order[i]; break; } }
+  let next = null;
+  for (let i = idx + 1; i < order.length; i++) { if (order[i].key) { next = order[i]; break; } }
+  return { prev, next };
+}
+
+export function renderRouteBand({ map = null, manifest = null } = {}, currentKey = 'home') {
+  const order = buildRouteOrder({ map, manifest });
+  const pos = routePosition(order, currentKey);
+  const nav = routeNeighbors(order, currentKey);
+  const stops = order.map((item, i) => {
+    const cls = i === pos.index ? 'stop now' : (pos.index >= 0 && i < pos.index ? 'stop done' : 'stop');
+    const disabled = item.key ? '' : ' disabled';
+    const go = item.key ? ' data-go="' + escapeHtml(item.key) + '"' : '';
+    return (i ? '<i class="leg' + (pos.index >= 0 && i <= pos.index ? ' done' : '') + '"></i>' : '')
+      + '<button class="' + cls + '"' + go + disabled + ' title="' + escapeHtml(item.label) + (item.key ? '' : '（还没有页面）') + '">'
+      + '<i class="d"></i>' + escapeHtml(item.label) + '</button>';
+  }).join('');
+  return '<span class="lbl">阅读路线</span><div class="stops">' + stops + '</div>'
+    + '<div class="rnav"><button class="rbtn" data-route="-1"' + (nav.prev ? '' : ' disabled') + '>← 上一步</button>'
+    + '<button class="rbtn" data-route="1"' + (nav.next ? '' : ' disabled') + '>下一步 →</button></div>';
+}
+
+// 左栏（≥2000 才显示）：竖向路线 + 三层模块。当前页高亮。
+export function renderLeftRail(model, manifest = null, currentKey = 'home') {
+  const order = buildRouteOrder({ map: model, manifest });
+  const pos = routePosition(order, currentKey);
+  const route = order.map((item, i) => {
+    const cls = i === pos.index ? 'now' : (pos.index >= 0 && i < pos.index ? 'done' : '');
+    return '<li class="' + cls + '"><span class="d"></span><div><b>' + escapeHtml(item.label) + '</b><em>'
+      + escapeHtml(item.why || (i === 0 ? '先建立全局印象。' : '路线一步。')) + '</em></div></li>';
+  }).join('');
+  const layers = model.layers.map(group =>
+    '<div class="mb ' + layerKind(group.layer) + '">' + escapeHtml(group.name)
+    + '<div class="chips">' + group.modules.map(m => {
+      const key = modulePageKey(manifest, m.id);
+      const here = key && key === currentKey ? ' class="here"' : '';
+      return key
+        ? '<a' + here + ' href="#' + escapeHtml(key) + '" title="' + escapeHtml(m.id) + '">' + escapeHtml(shortenId(m.id, 22)) + '</a>'
+        : '<a' + here + ' title="' + escapeHtml(m.id) + '（还没有页面）">' + escapeHtml(shortenId(m.id, 22)) + '</a>';
+    }).join('') + '</div></div>').join('');
+  return '<section class="card"><h3>阅读路线 · 每步一句话</h3><ol class="vroute">' + route + '</ol></section>'
+    + '<section class="card"><h3>三层 · 全部模块</h3><div class="navmods">' + layers + '</div></section>'
+    + '<section class="card"><h3>这份文档怎么来的</h3>'
+    + '<p class="note" style="margin:0 0 8px"><span class="src prog">程序算的</span> 分层、路线、连线、每页的「位置」和「入口表」、决策史</p>'
+    + '<p class="note" style="margin:0"><span class="src ai">AI 写</span> 每页的一句话、类比、300 字大白话、坑清单</p></section>';
+}
+
+// 分层地图：点阵画布 + 虚线层容器 + 节点卡片（边由 index.html 按真实 DOM 位置画）。
+export function renderHomeMap(model) {
+  if (!model || model.empty) {
+    return '<div class="empty-state"><b>还没有地图。</b><span>先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，首页会自动出现分层地图。</span></div>';
+  }
+  const bands = model.layers.map(group => {
+    const nodes = group.modules.map(m => {
+      const info = model.meta[m.id] ?? {};
+      const summary = info.summary || (m.extracted === false ? '只认到文件级依赖' : '（还没有页面，先看层与上下游）');
+      return '<button class="node' + (info.pageKey ? '' : ' nopage') + '" data-id="' + escapeHtml(m.id) + '">'
+        + '<span class="n-top"><i>' + escapeHtml((group.layer === 0 ? '入口' : group.layer === 1 ? '编排' : '基础')) + '</i><i>模块</i></span>'
+        + '<b>' + escapeHtml(m.id) + '</b><span class="n-sum">' + escapeHtml(summary) + '</span></button>';
+    }).join('');
+    const steps = model.tour.filter(t => (model.meta[t.module]?.layer ?? -1) === group.layer).map(t => t.step);
+    const stepText = steps.length ? ' · 路线第 ' + steps.join(', ') + ' 步' : '';
+    return '<div class="band" data-layer="' + group.layer + '"><div class="band-h"><b>' + escapeHtml(group.name)
+      + '</b><span>' + group.modules.length + ' 个模块' + stepText + '</span>'
+      + '<span class="bm">' + group.modules.length + ' 个模块</span></div>'
+      + '<div class="nodes">' + nodes + '</div></div>';
+  }).join('');
+  const edgesJson = JSON.stringify(model.edges).replace(/'/g, '&#39;');
+  const metaJson = JSON.stringify(model.meta).replace(/'/g, '&#39;');
+  return '<div class="mapwrap" data-edges=\'' + edgesJson + '\' data-meta=\'' + metaJson + '\'>'
+    + '<svg></svg><div class="strata">' + bands + '</div>'
+    + '<div class="mapinfo" data-mapinfo><span class="note">点任意一个方框：只看它用谁、谁用它。</span></div>'
+    + '<div class="legend"><span><i></i>跨层：上层用下层</span><span><i class="dash"></i>同层：互相调用</span>'
+    + '<span>没连线的两块不代表没关系，只代表程序没能从代码里直接看出来——这种情况会在「没认出来」里列出。</span></div>'
+    + '</div>';
+}
+
+export function renderHomeTiles(model) {
+  return model.stats.map(t => '<div class="tile"><b>' + escapeHtml(t.value) + '</b><span>'
+    + escapeHtml(t.label) + '</span><small>' + escapeHtml(t.hint) + '</small></div>').join('');
+}
+
+export function renderTourList(model, manifest = null) {
+  if (!model?.tour?.length) {
+    return '<div class="empty-state"><b>路线还没算出来。</b><span>跑一次 <code>lore map</code> 后，从入口顺着依赖排出来的阅读顺序会出现在这里。</span></div>';
+  }
+  return '<ol class="tourlist">' + model.tour.map(step => {
+    const key = modulePageKey(manifest, step.module);
+    const layerName = model.meta[step.module]?.layerName ?? '';
+    return '<li><span class="step-no">' + escapeHtml(step.step) + '</span><div><b>'
+      + (key ? '<a href="#' + escapeHtml(key) + '">' + escapeHtml(step.module) + '</a>' : codeHtml(step.module))
+      + '</b><span class="note">' + escapeHtml(layerName) + (step.why ? ' · ' + escapeHtml(step.why) : '') + '</span></div></li>';
+  }).join('') + '</ol>';
+}
+
+export function renderHomeRail(model) {
+  const terms = model.terms.length
+    ? '<div class="terms">' + model.terms.map(t => '<div class="termcard"><b>' + escapeHtml(t.term) + '</b><p>'
+      + escapeHtml(t.plain || '（术语表还没写人话）') + '</p></div>').join('') + '</div>'
+    : '<p class="note" style="margin:0">术语表还没生成。跑 <code>lore glossary</code> 后，这里会出现最常用的几个词。</p>';
+  const changed = model.recent.length
+    ? '<ul class="feed">' + model.recent.map(item => '<li><time>' + escapeHtml(fmtDate(item.when)) + '</time>'
+      + '<span><a href="#' + escapeHtml(item.key) + '">' + escapeHtml(item.title) + '</a></span></li>').join('') + '</ul>'
+    : '<p class="note" style="margin:0">还没有带更新时间的页面。</p>';
+  return '<section class="card wide"><h3>先看这几个词</h3>' + terms
+    + '<p class="note" style="margin-top:12px"><a href="#glossary">术语表里全部 ' + (model.stats[3]?.value ?? '0') + ' 个 →</a></p></section>'
+    + '<section class="card"><h3>变了什么</h3>'
+    + '<ul class="feed"><li><time>' + escapeHtml(model.generatedAt ? '地图' : '—') + '</time><span>'
+    + (model.generatedAt ? '地图重算于 <code>' + escapeHtml(fmtDateTime(model.generatedAt)) + '</code>' : '地图还没生成过')
+    + '</span></li></ul>' + changed + '</section>'
+    + '<section class="card"><h3>现在什么状态</h3><dl class="kv">'
+    + '<dt>模块</dt><dd>' + model.modules.length + ' 个 · ' + model.layers.length + ' 层</dd>'
+    + '<dt>页面</dt><dd>' + model.pageCount + ' 页</dd>'
+    + '<dt>路线</dt><dd>' + model.tour.length + ' 步</dd>'
+    + '<dt>没认出来</dt><dd>' + model.unresolved + ' 处</dd>'
+    + '</dl></section>';
+}
+
+export function renderHomeHero(model) {
+  return '<section class="hero-band"><div class="hb"><div>'
+    + '<p class="eyebrow">LORE 仓库 · 活文档</p>'
+    + '<h1>从零开始读懂这个仓库</h1>'
+    + '<p class="lede">' + (model.empty
+      ? '地图还没算出来：先跑 <code>lore map</code>，再把源码扫一遍，这里就会出现分层、路线和每页的位置。'
+      : '这个仓库有 <b>' + model.modules.length + '</b> 个模块、分 <b>' + model.layers.length + '</b> 层；按下面 <b>'
+        + model.tour.length + '</b> 步读，每步只讲一件事。') + '</p>'
+    + '<div class="intents">'
+    + '<div class="intent"><span class="k">第一次来 · 5 分钟</span><b>顺着路线读</b><em>从入口开始，每步只讲一件事。</em></div>'
+    + '<div class="intent"><span class="k">隔了一段时间回来</span><b>先看变了什么</b><em>右栏列出最近更新的页面。</em></div>'
+    + '<div class="intent"><span class="k">带着问题来查</span><b>直接搜</b><em>按 <kbd>/</kbd>，或先看术语表。</em></div>'
+    + '</div></div>' + HOME_ART + '</div></section>';
+}
+
+// 首页头图（规格 §12.4：发光的路线图，程序生成 SVG）。
+const HOME_ART = '<svg class="hb-art" viewBox="0 0 620 300" role="img" aria-label="从一团代码到三张图：扫描、画地图、讲人话">'
+  + '<text x="26" y="30" style="font:600 11px var(--font-mono);fill:var(--dim);letter-spacing:.1em">你的代码</text>'
+  + '<text x="600" y="30" text-anchor="end" style="font:600 11px var(--font-mono);fill:var(--dim);letter-spacing:.1em">读得懂的活文档</text>'
+  + '<g style="stroke:var(--line-2);fill:none;stroke-width:1"><path d="M40 90 C90 60 120 140 70 170 S110 230 60 250"/>'
+  + '<path d="M70 60 C130 100 60 160 120 200 S80 260 110 280"/><path d="M30 150 C80 120 100 200 50 220"/></g>'
+  + '<g style="fill:var(--card-2);stroke:var(--line-2)"><rect x="26" y="62" width="34" height="42" rx="3"/>'
+  + '<rect x="72" y="46" width="34" height="42" rx="3"/><rect x="112" y="78" width="34" height="42" rx="3"/>'
+  + '<rect x="42" y="122" width="34" height="42" rx="3"/><rect x="92" y="136" width="34" height="42" rx="3"/>'
+  + '<rect x="28" y="190" width="34" height="42" rx="3"/><rect x="78" y="206" width="34" height="42" rx="3"/></g>'
+  + '<path class="glow" d="M150 150 L198 150 M232 150 L288 150 M322 150 L378 150 M412 150 C452 150 462 78 500 78 M412 150 L500 150 M412 150 C452 150 462 222 500 222" style="fill:none;stroke:var(--accent);stroke-width:2"/>'
+  + '<g class="glow" style="fill:var(--accent)"><circle cx="215" cy="150" r="16"/><circle cx="305" cy="150" r="16"/><circle cx="395" cy="150" r="16"/></g>'
+  + '<g style="fill:var(--accent-on);font:700 13px var(--font-mono);text-anchor:middle"><text x="215" y="155">1</text><text x="305" y="155">2</text><text x="395" y="155">3</text></g>'
+  + '<g style="fill:var(--ink-2);font:600 11px var(--font-mono);text-anchor:middle"><text x="215" y="122">扫描</text><text x="305" y="122">画地图</text><text x="395" y="122">讲人话</text></g>'
+  + '<g class="glow" style="stroke:var(--accent);stroke-width:1.4;fill:var(--accent)">'
+  + '<path d="M508 78 L538 66 L538 90 Z M538 66 L570 78 L538 90" style="fill:none"/><circle cx="508" cy="78" r="5"/><circle cx="538" cy="66" r="5"/><circle cx="538" cy="90" r="5"/><circle cx="570" cy="78" r="5"/>'
+  + '<path d="M508 150 L538 150 L570 150" style="fill:none"/><circle cx="508" cy="150" r="5"/><circle cx="538" cy="150" r="5"/><circle cx="570" cy="150" r="5"/>'
+  + '<path d="M508 222 L538 210 L570 222 L538 234 Z" style="fill:none"/><circle cx="508" cy="222" r="5"/><circle cx="538" cy="210" r="5"/><circle cx="570" cy="222" r="5"/><circle cx="538" cy="234" r="5"/></g>'
+  + '<g style="fill:var(--ink-2);font:600 11px var(--font-mono);text-anchor:middle"><text x="538" y="108">分层</text><text x="538" y="176">路线</text><text x="538" y="258">术语表</text></g></svg>';
+
+// ---------------------------------------------------------------------------
+// 页面右栏 / 头部片段
+// ---------------------------------------------------------------------------
+export function renderPageHeader(model) {
+  const crumbs = model.crumbs.map((part, i) => (i ? '<span>›</span>' : '')
+    + (i === model.crumbs.length - 1 ? '<b>' + escapeHtml(part) + '</b>' : escapeHtml(part))).join('');
+  const chips = '<span class="chip ' + layerKind(model.layer) + '">' + escapeHtml(model.layerName) + '</span>'
+    + (model.tourStep ? '<span class="chip step">路线第 ' + escapeHtml(model.tourStep) + ' 步</span>' : '');
+  const tiles = model.tiles.map(t => '<div class="tile"><b>' + escapeHtml(t.value) + '</b><span>'
+    + escapeHtml(t.label) + '</span><small>' + escapeHtml(t.hint) + '</small></div>').join('');
+  return '<div class="crumbs">' + crumbs + chips + '</div>'
+    + '<h1>' + escapeHtml(model.title) + '</h1>'
+    + '<p class="lede">' + escapeHtml(model.lede || '（这一页还没写一句话定位。）') + '</p>'
+    + '<div class="meta"><span>最后更新 ' + escapeHtml(fmtDate(model.lastUpdated)) + '</span>'
+    + '<span>对应代码版本 ' + escapeHtml(dash(model.codeSha)) + '</span>'
+    + '<div class="modes"><button data-mode="ov">概览</button><button data-mode="deep" class="on">深入</button></div></div>'
+    + '<div class="tiles">' + tiles + '</div>';
+}
+
+export function renderPageBody(model) {
+  return model.sections.map(section => {
+    const empty = section.empty ? '<p class="note">' + EMPTY_SECTION_TEXT + '</p>' : section.html;
+    const deepOnly = ['05', '06', '07'].includes(section.number) ? ' dp' : '';
+    return '<section class="sec' + deepOnly + '" id="' + section.id + '">'
+      + '<div class="sec-h"><span class="sec-n">' + section.number + '</span><h2>' + escapeHtml(section.title) + '</h2>'
+      + '<span class="src ' + section.source + '">' + (section.source === 'ai' ? 'AI 写' : '程序算的') + '</span></div>'
+      + empty + '</section>';
+  }).join('');
+}
+
+export function renderPageRail(model, { wikiHref = '' } = {}) {
+  const toc = model.toc.map((item, i) => '<li><button class="toc-link' + (i === 0 ? ' on' : '') + '" data-toc="' + item.id + '">'
+    + escapeHtml(item.title) + '</button></li>').join('');
+  const impact = model.impact.map(item => '<li><span class="ic' + (item.warn ? ' w' : '') + '">' + (item.warn ? '!' : '→')
+    + '</span><span>' + item.text + '</span></li>').join('');
+  const checks = model.checks.map(item => '<li><span class="ic' + (item.ok === true ? '' : item.ok === null ? ' u' : ' w') + '">'
+    + (item.ok === true ? '✓' : item.ok === null ? '·' : '!') + '</span><span>' + escapeHtml(item.text) + '</span></li>').join('');
+  const writer = model.writer;
+  const writerHtml = '<dl class="kv"><dt>AI 段落</dt><dd>' + escapeHtml(writer.backend)
+    + (writer.model && writer.model !== '未记录' ? ' · ' + escapeHtml(writer.model) : '')
+    + '</dd><dt>程序段落</dt><dd>' + escapeHtml(writer.program) + '</dd><dt>写于</dt><dd>'
+    + escapeHtml(fmtDateTime(writer.at)) + '</dd></dl>'
+    + (writer.replaced
+      ? '<p class="warn-text">请求的模型 ' + escapeHtml(writer.model) + ' 与实际运行的 ' + escapeHtml(writer.actual ?? '未知')
+        + ' 不是同一个——这里按实际情况显示，不假装一样。</p>'
+      : '');
+  return '<section class="card"><h3>本页目录</h3><ul class="toc">' + toc + '</ul></section>'
+    + '<section class="card"><h3>这一页在哪</h3>' + model.whereSvg
+    + '<p class="note" style="margin:10px 0 0">在 <a href="#home">首页地图</a> 里点这个模块，会看到同样的上下游。</p></section>'
+    + '<section class="card"><h3>改这里会影响谁</h3><ul class="checks">' + impact + '</ul></section>'
+    + '<section class="card"><h3>这一页过关了吗</h3><ul class="checks">' + checks + '</ul></section>'
+    + '<section class="card"><h3>谁写的</h3>' + writerHtml + '</section>'
+    + '<section class="card wide"><h3>改这一页</h3>'
+    + '<input class="ask" data-rewrite-input placeholder="写一句要求，例：把类比换成快递驿站">'
+    + '<div class="row" style="margin-top:9px"><button class="btn primary" data-rewrite-page="'
+    + escapeHtml(model.path) + '">排队重写</button>'
+    + (model.path ? '<a class="btn" href="' + escapeHtml(wikiHref + model.path) + '" target="_blank" rel="noopener">自己改</a>' : '')
+    + '</div><p class="note" data-rewrite-msg style="margin:8px 0 0"></p></section>';
+}
+
+// ---------------------------------------------------------------------------
+// 术语表（规格 §11）：词 / 人话 / 出现在 / 来源 + 按来源筛选。
+// ---------------------------------------------------------------------------
+export const GLOSSARY_SOURCES = Object.freeze([
+  { id: 'code', label: '代码里的名字' },
+  { id: 'config', label: '配置项' },
+  { id: 'metaphor', label: '我们自己的比喻' },
+  { id: 'other', label: '其它' },
+]);
+
+export function glossarySourceLabel(source) {
+  if (source === 'code') return '代码';
+  if (source === 'config') return '配置';
+  if (source === 'metaphor') return '比喻';
+  return '其它';
+}
+
+export function buildGlossaryModel(glossary = null, manifest = null) {
+  const terms = Array.isArray(glossary?.terms) ? glossary.terms.filter(t => t && t.term) : [];
+  const pageKeyByModule = new Map();
+  for (const axis of manifest?.axes ?? []) {
+    for (const page of axis.pages ?? []) {
+      pageKeyByModule.set(page.id, axis.id + '/' + page.id);
+      if (page.module) pageKeyByModule.set(page.module, axis.id + '/' + page.id);
+    }
+  }
+  const rows = terms.slice().sort((a, b) => String(a.term).localeCompare(String(b.term))).map(t => {
+    const source = ['code', 'config', 'metaphor'].includes(t.source) ? t.source : 'other';
+    return {
+      term: t.term,
+      plain: t.plain || '（术语表还没写人话）',
+      source,
+      sourceLabel: glossarySourceLabel(source),
+      appearsIn: (Array.isArray(t.appearsIn) ? t.appearsIn : []).map(id => ({ id, key: pageKeyByModule.get(id) ?? null })),
+    };
+  });
+  const counts = { all: rows.length, code: 0, config: 0, metaphor: 0, other: 0 };
+  for (const row of rows) counts[row.source] += 1;
+  const filters = [{ id: 'all', label: '全部', count: counts.all }]
+    .concat(GLOSSARY_SOURCES.map(s => ({ id: s.id, label: s.label, count: counts[s.id] })));
+  return { terms, rows, counts, filters, empty: rows.length === 0 };
+}
+
+export function renderGlossaryView(model) {
+  const tiles = [
+    { value: String(model.counts.all), label: '个词', hint: '全部有人话' },
+    { value: String(model.counts.code), label: '代码里的名字', hint: '函数 · 文件 · 变量' },
+    { value: String(model.counts.config), label: '配置项', hint: 'config.yml 里的键' },
+    { value: String(model.counts.metaphor + model.counts.other), label: '我们自己的比喻', hint: '冷读者 · 路线 …' },
+  ].map(t => '<div class="tile"><b>' + escapeHtml(t.value) + '</b><span>' + escapeHtml(t.label)
+    + '</span><small>' + escapeHtml(t.hint) + '</small></div>').join('');
+  if (model.empty) {
+    return '<p class="eyebrow">LORE 仓库 · 术语表</p><h1>术语表</h1>'
+      + '<div class="empty-state"><b>术语表还没生成。</b><span>跑 <code>lore glossary</code> 之后，这里会列出每个专业词的一句人话、它出现在哪些页面、以及来源。</span></div>';
+  }
+  const filters = model.filters.map(f => '<button data-filter="' + f.id + '"' + (f.id === 'all' ? ' class="on"' : '')
+    + '>' + escapeHtml(f.label) + ' ' + f.count + '</button>').join('');
+  const rows = model.rows.map(row => '<tr data-src="' + row.source + '"><td><code>' + escapeHtml(row.term) + '</code></td>'
+    + '<td>' + escapeHtml(row.plain) + '</td><td><div class="where">'
+    + (row.appearsIn.length
+      ? row.appearsIn.map(a => a.key ? '<a href="#' + escapeHtml(a.key) + '">' + escapeHtml(a.id) + '</a>' : codeHtml(a.id)).join(' · ')
+      : '—')
+    + '</div></td><td><span class="src ' + (row.source === 'metaphor' ? 'ai' : 'prog') + '">' + escapeHtml(row.sourceLabel) + '</span></td></tr>').join('');
+  return '<p class="eyebrow">LORE 仓库 · 术语表</p><h1>术语表</h1>'
+    + '<p class="lede">' + model.counts.all + ' 个词。每个词一句人话：它是什么、为什么存在、在哪些页面出现。'
+    + '页面里出现这张表里没有、又没当场解释的词，算不合格。</p>'
+    + '<div class="tiles">' + tiles + '</div>'
+    + '<div class="filters" data-glossary-filters>' + filters + '</div>'
+    + '<div class="tw"><table><thead><tr><th style="width:170px">词</th><th>人话</th>'
+    + '<th style="width:230px">出现在</th><th style="width:90px">来源</th></tr></thead><tbody>'
+    + rows + '</tbody></table></div>';
+}
+
+// ---------------------------------------------------------------------------
+// 设置页（规格 §11）：写手 / 模型 / 思考强度 / 额外规则 / 测试连接 / 档位 / 预算 / 花钱表。
+// 数据源 GET /api/config；保存走 PUT /api/config（只写 .lore/.state/sync.json）。
+// ---------------------------------------------------------------------------
+export const WRITER_NAMES = Object.freeze(['mcode', 'dsh', 'claude', 'codex', 'opencode']);
+export const ENABLED_WRITERS = Object.freeze(['mcode', 'dsh']);
+export const SYNC_MODES = Object.freeze([
+  { id: 'manual', label: '手动', desc: 'commit 不触发任何后台动作' },
+  { id: 'notify', label: '提醒', desc: 'commit 后自动机械刷新，prose 重写排队提醒' },
+  { id: 'auto', label: '全自动', desc: 'commit 静默期后自动重写 stale 页（后台只读 LLM）' },
+]);
+export const AI_COST_ROWS = Object.freeze([
+  ['某个模块的代码改了', '只重写那一页的四个段落', '花'],
+  ['地图变了（层、上下游、路线）', '只重算那一页的「位置」段', '不花'],
+  ['术语表里某个词改了', '只更新那一页的「本页用到的词」', '不花'],
+  ['检查没过 / 你点名要改', '带着原因重写那一页', '花'],
+]);
+
+export function normalizeConfig(config = null) {
+  const raw = config && typeof config === 'object' ? config : {};
+  const writer = ENABLED_WRITERS.includes(raw.writer) ? raw.writer : ENABLED_WRITERS[0];
+  const text = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return {
+    writer,
+    model: text(raw.model),
+    effort: text(raw.effort),
+    rules: text(raw.rules),
+    mode: ['manual', 'notify', 'auto'].includes(raw.mode) ? raw.mode : 'notify',
+    budget: {
+      configured: raw.budget?.configured === true,
+      budget: Number.isFinite(raw.budget?.budget) ? raw.budget.budget : null,
+      dimension: typeof raw.budget?.dimension === 'string' ? raw.budget.dimension : 'calls',
+    },
+    writers: WRITER_NAMES.map(name => ({ name, enabled: ENABLED_WRITERS.includes(name), selected: name === writer })),
+  };
+}
+
+// 表单值 → PUT body。校验失败返回 errors（绝不静默丢字段）。
+export function validateConfigPatch(patch = {}) {
+  const errors = [];
+  const value = {};
+  const allowed = new Set(['writer', 'model', 'effort', 'rules', 'mode']);
+  for (const key of Object.keys(patch ?? {})) if (!allowed.has(key)) errors.push('不支持字段 "' + key + '"');
+  if ('writer' in patch) {
+    if (!ENABLED_WRITERS.includes(patch.writer)) errors.push('写手 "' + String(patch.writer) + '" 未启用（只支持 mcode / dsh）');
+    else value.writer = patch.writer;
+  }
+  for (const key of ['model', 'effort', 'rules']) {
+    if (!(key in patch)) continue;
+    const raw = patch[key];
+    if (raw === null || raw === '') { value[key] = null; continue; }
+    if (typeof raw !== 'string') { errors.push(key + ' 必须是字符串'); continue; }
+    const trimmed = raw.trim();
+    const max = key === 'rules' ? 4000 : key === 'model' ? 200 : 40;
+    if (countChars(trimmed) > max) errors.push(key + ' 太长（上限 ' + max + ' 字）');
+    else value[key] = trimmed === '' ? null : trimmed;
+  }
+  if ('mode' in patch) {
+    if (!['manual', 'notify', 'auto'].includes(patch.mode)) errors.push('档位只能是 manual / notify / auto');
+    else value.mode = patch.mode;
+  }
+  return { ok: errors.length === 0, errors, value };
+}
+
+export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null } = {}) {
+  const cfg = normalizeConfig(config);
+  const writerButtons = cfg.writers.map(w => '<button data-writer="' + w.name + '"'
+    + (w.selected ? ' class="on"' : '') + (w.enabled ? '' : ' class="off" disabled')
+    + '>' + escapeHtml(w.name) + (w.enabled ? '' : '（未启用）') + '</button>').join('');
+  const modes = SYNC_MODES.map(m => '<button data-mode="' + m.id + '"' + (m.id === cfg.mode ? ' class="on"' : '') + '>'
+    + escapeHtml(m.label) + '</button>').join('');
+  const costRows = AI_COST_ROWS.map(row => '<tr><td class="k">' + escapeHtml(row[0]) + '</td><td>'
+    + escapeHtml(row[1]) + '</td><td><span class="src ' + (row[2] === '花' ? 'ai' : 'prog') + '">'
+    + escapeHtml(row[2]) + '</span></td></tr>').join('');
+  const budgetText = cfg.budget.configured
+    ? '已配置：每版本上限 ' + cfg.budget.budget + '（' + cfg.budget.dimension + '）；超限时 auto 档停止。'
+    : '未配置预算：不阻断。预算存在 .lore/.state/budget.json（lore 只读它，不在这里改）。';
+  const probeText = probeResult
+    ? (probeResult.ok
+      ? '测试通过：' + ((probeResult.available ?? []).join(' / ') || '无可用写手') + ' · ' + (probeResult.elapsedMs ?? '?') + ' ms'
+      : '测试失败：' + (probeResult.error || '写手不可用'))
+    : '还没测试过。测试只探活，不写任何配置。';
+  return '<p class="eyebrow">设置 · 谁来写页面</p><h1>谁来写页面</h1>'
+    + '<p class="lede">每页只有四小段由 AI 写：一句话、类比、300 字大白话、坑清单。其余全是程序算的。这里选让哪个程序来写。</p>'
+    + '<div class="form" data-config-form>'
+    + '<div class="field"><label>写手</label><div class="seg">' + writerButtons + '</div>'
+    + '<div class="hint">后三个先留着不启用——它们按同一套接口写，哪天要开只是点一下。</div></div>'
+    + '<div class="field"><label>模型</label><input class="input" data-config="model" value="' + escapeHtml(cfg.model ?? '') + '" placeholder="例如 minimax-cn/MiniMax-M4">'
+    + '<div class="hint">mcode 支持；选 dsh 时这一项会灰掉，不会假装生效。</div></div>'
+    + '<div class="field"><label>思考强度</label><input class="input" data-config="effort" value="' + escapeHtml(cfg.effort ?? '') + '" placeholder="high">'
+    + '<div class="hint">留空 = 用模型默认。填了不合法会在开跑前直接报错，不会悄悄降级。</div></div>'
+    + '<div class="field"><label>额外规则（可选）</label><textarea class="input" rows="3" data-config="rules" placeholder="例：所有页面里的例子都用中文变量名…">'
+    + escapeHtml(cfg.rules ?? '') + '</textarea><div class="hint">会附在每次写页的要求后面。</div></div>'
+    + '<div class="row"><button class="btn primary" data-config-save>保存</button>'
+    + '<button class="btn" data-backend-probe>测试连接</button>'
+    + '<span class="note" data-probe-msg>' + escapeHtml(probeText) + '</span></div>'
+    + '<div class="hint">这些设置只存在这台电脑上（<code>' + escapeHtml(stateFile) + '</code>），不会跟着仓库提交去影响别人。'
+    + '仓库里只共享结构：哪些目录算一个模块、层怎么分、检查阈值。</div>'
+    + '</div>'
+    + '<section class="sec" id="when"><div class="sec-h"><span class="sec-n">01</span><h2>什么时候花 AI 的钱</h2>'
+    + '<span class="src prog">程序判定</span></div><div class="tw"><table>'
+    + '<thead><tr><th style="width:30%">情况</th><th>会做什么</th><th style="width:120px">花不花 AI</th></tr></thead>'
+    + '<tbody>' + costRows + '</tbody></table></div></section>'
+    + '<section class="sec" id="tier"><div class="sec-h"><span class="sec-n">02</span><h2>档位与预算</h2>'
+    + '<span class="src prog">程序判定</span></div>'
+    + '<div class="field"><label>同步档位</label><div class="seg" data-mode-group>' + modes + '</div>'
+    + '<div class="hint">' + SYNC_MODES.map(m => m.id + ' = ' + m.desc).join('；') + '</div></div>'
+    + '<p class="note">' + escapeHtml(budgetText) + '</p></section>';
+}
+
+// 设置页右栏 / 说明卡（设计稿 config.html 的三张卡）。
+export function renderConfigRail() {
+  return '<section class="card"><h3>连不上会怎样</h3><p class="note" style="margin:0">'
+    + '会明确报错并停下，绝不悄悄换一个写手、也绝不假装成功。选中的写手不可用时，体检里会有一条红色提示。</p></section>'
+    + '<section class="card"><h3>账号密码在哪</h3><p class="note" style="margin:0">'
+    + 'lore 不碰、不存你的账号和密钥。mcode 用 <code>mcode login</code> 自己管；dsh 用它自己的登录。</p></section>'
+    + '<section class="card"><h3>为什么只能选一个</h3><p class="note" style="margin:0">'
+    + '同时让两个写手写同一页会打架，而且没人知道哪一版是对的。要换就换，不搞自动接力。</p></section>';
+}
+
+// ---------------------------------------------------------------------------
+// 顶部搜索（复用 manifest 检索，不新建全文索引）+ 跨仓索引（portal 形态）
+// ---------------------------------------------------------------------------
+export function searchManifestPages(manifest, term, limit = 8) {
+  const needle = String(term ?? '').trim().toLowerCase();
+  if (!needle) return [];
+  const hits = [];
+  for (const axis of manifest?.axes ?? []) {
+    if (axis.id === 'INDEX') continue;
+    for (const page of axis.pages ?? []) {
+      const hay = [page.title, page.summary, page.id, page.module, page.path].filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(needle)) continue;
+      hits.push({ key: axis.id + '/' + page.id, title: page.title || page.id, summary: page.summary || '', path: page.path || '' });
+    }
+  }
+  return hits.slice(0, limit);
+}
+
+export function searchGlossaryTerms(glossary, term, limit = 6) {
+  const needle = String(term ?? '').trim().toLowerCase();
+  if (!needle) return [];
+  return (glossary?.terms ?? [])
+    .filter(t => t && t.term && (String(t.term).toLowerCase().includes(needle) || String(t.plain ?? '').toLowerCase().includes(needle)))
+    .slice(0, limit)
+    .map(t => ({ term: t.term, plain: t.plain || '（术语表还没写人话）' }));
+}
+
+export function renderSearchResults({ pages = [], terms = [], cross = [], term = '' } = {}) {
+  if (!String(term).trim()) return '';
+  const rows = [];
+  for (const hit of pages) {
+    rows.push('<button class="hit" data-go="' + escapeHtml(hit.key) + '"><b>' + escapeHtml(hit.title) + '</b>'
+      + '<span>' + escapeHtml(hit.key) + (hit.summary ? ' · ' + escapeHtml(hit.summary) : '') + '</span></button>');
+  }
+  for (const hit of terms) {
+    rows.push('<button class="hit" data-term-jump="' + escapeHtml(hit.term) + '"><b>' + escapeHtml(hit.term) + '</b><span>术语 · ' + escapeHtml(hit.plain) + '</span></button>');
+  }
+  for (const hit of cross) {
+    rows.push('<button class="hit" data-href="' + escapeHtml(hit.href) + '"><b>' + escapeHtml(hit.title) + '</b><span>其他仓库 · ' + escapeHtml(hit.repo) + '</span></button>');
+  }
+  if (!rows.length) return '<p class="note" style="padding:10px 14px;margin:0">没有命中。换个词，或先看术语表。</p>';
+  return rows.join('');
 }
 
 // 跨 repo 搜索索引（portal 形态）：各 repo manifest 拍平成 {repo, key, title, search}。
-// 搜索域 = title + summary + id（英文 slug 可搜，同 docs 行的教训）。坏 manifest 容错跳过。
+// 保留该纯函数（旧壳的跨仓搜索行为不退化；新壳的搜索下拉复用同一索引）。
 export function buildCrossRepoIndex(entries) {
   const out = [];
   for (const { repo, manifest } of entries ?? []) {
-    for (const ax of manifest?.axes ?? []) {
-      for (const p of ax.pages ?? []) {
+    for (const axis of manifest?.axes ?? []) {
+      for (const page of axis.pages ?? []) {
         out.push({
           repo,
-          key: `${ax.id}/${p.id}`,
-          title: p.title ?? p.id,
-          search: `${p.title ?? ''} ${p.summary ?? ''} ${p.id}`.trim().toLowerCase(),
+          key: axis.id + '/' + page.id,
+          title: page.title ?? page.id,
+          search: [page.title, page.summary, page.id].filter(Boolean).join(' ').toLowerCase(),
         });
       }
     }
@@ -284,511 +1302,27 @@ export function buildCrossRepoIndex(entries) {
   return out;
 }
 
-// docs 轴侧栏模型（spec 2026-06-10-lore-docs-axis-regroup）：按 manifest 给定顺序分段
-// （排序单一来源在 manifest），配对行合并、被配对 plan 剔除、显示名剥模板尾巴。
-export function buildDocsRows(pages) {
-  const byId = new Map(pages.map(p => [p.id, p]));
-  const paired = new Set(pages.filter(p => p.paired_plan && byId.has(p.paired_plan)).map(p => p.paired_plan));
-  const stripTail = t => (t ?? '')
-    .replace(/\s*(?:——|—|--)\s*设计\s*$/, '')
-    .replace(/\s+Implementation\s+Plan\s*$/i, '')
-    .trim();
-  const groups = [];
-  let cur = null;
-  for (const p of pages) {
-    if (paired.has(p.id)) continue;                       // 被配对的 plan 不占行（页本体仍可直链/搜索）
-    const g = p.group || '项目状态';
-    if (!cur || cur.group !== g) {
-      cur = { group: g, collapsed: g !== '项目状态', rows: [] };
-      groups.push(cur);
-    }
-    const planPage = p.paired_plan ? (byId.get(p.paired_plan) ?? null) : null;
-    cur.rows.push({ page: p, planPage, displayTitle: stripTail(p.title) });
-  }
-  return groups;
+// ---------------------------------------------------------------------------
+// 状态胶囊（保留旧 UI 的「不拿 0 冒充 unknown」纪律）
+// ---------------------------------------------------------------------------
+export function syncPillText(status) {
+  if (!status || typeof status !== 'object') return '同步状态未知';
+  const mode = status.mode === 'manual' ? '手动' : status.mode === 'auto' ? '全自动' : '自动同步';
+  if (status.runner_running) return mode + ' · 正在重写…';
+  if (status.budget?.exceeded === true) return mode + ' · 预算超限';
+  return mode;
 }
 
-// theme 轴侧栏模型：鸟瞰页顶层 + 子页按父分组/顺序嵌套（manifest 排序单一来源；组名作子块头）。
-export function buildThemeRows(pages) {
-  const parents = pages.filter(p => !p.parent);
-  const children = pages.filter(p => p.parent);
-  const byParent = new Map();
-  for (const c of children) {
-    if (!byParent.has(c.parent)) byParent.set(c.parent, []);
-    byParent.get(c.parent).push(c);
-  }
-  return parents.map(p => ({
-    page: p,
-    groups: (byParent.get(p.id) ?? []).reduce((acc, k) => {
-      const g = k.group || '';
-      const last = acc[acc.length - 1];
-      if (!last || last.group !== g) acc.push({ group: g, rows: [] });
-      acc[acc.length - 1].rows.push(k);
-      return acc;
-    }, []),
-  }));
+export function syncPillClass(status) {
+  if (!status || typeof status !== 'object') return 'unknown';
+  if (status.runner_running) return 'busy';
+  if (status.budget?.exceeded === true) return 'warn';
+  if (status.mode === 'manual') return 'off';
+  return 'ok';
 }
 
-// ---------- 壳打开传感器（设计 §7 S7 / §4.4；不变量⑥ per-human 边界） ----------
-// 壳在浏览器里跑、写不进 .lore → 必须走 server 的 localhost-only API（POST /api/human/visit）。
-// 整条链路只碰本机同源 URL（wiki/.manifest.json + api/human/visit）：不引宿主依赖、不发外部网络。
-// 任何一步失败都静默返回（record 自身不抛），绝不阻塞阅读——调用方 fire-and-forget。
-// 去重**只有一处定义**：服务端 lib/human.js 的 DEDUPE_WINDOW_MS（appendHuman 的 windowMs 覆盖）。
-// 壳侧不再自带窗口常量/参数——两处窗口必然漂移（评审 🔵#10）；壳只管「每次打开都发」，权威判定在服务端。
-export const VISIT_ENDPOINT = 'api/human/visit';   // 相对 BASE：per-repo "/" · portal "/<repo>/"
-export const VISIT_MANIFEST = 'wiki/.manifest.json';
-const VISIT_CONSOLE_KEY = 'console';               // 控制台不是 wiki 页，不记
-
-// 页键（axis/id）→ wiki 相对路径。必须以 manifest 为真源：HOME/HOME → HOME.md 这类不满足 `${key}.md`。
-export function buildVisitPathIndex(manifest) {
-  const idx = Object.create(null);
-  for (const ax of manifest?.axes ?? []) {
-    for (const p of ax?.pages ?? []) {
-      if (ax?.id && p?.id && p?.path) idx[`${ax.id}/${p.id}`] = p.path;
-    }
-  }
-  return idx;
-}
-
-// 落地页口径与壳 index.html 的 firstPageKey 一致：首个轴的首个页（无 hash 时打开的就是它）。
-export function firstVisitKey(manifest) {
-  for (const ax of manifest?.axes ?? []) {
-    if (ax?.pages?.[0]?.id) return `${ax.id}/${ax.pages[0].id}`;
-  }
-  return '';
-}
-
-// location.hash / 裸页键 → 页键。'#component/lib' → 'component/lib'；'' → 落地页；'console' → ''（不记）。
-export function visitKey(hash, manifest) {
-  const key = String(hash ?? '').replace(/^#/, '').replace(/^\/+/, '').trim();
-  if (key === VISIT_CONSOLE_KEY) return '';
-  return key || firstVisitKey(manifest);
-}
-
-// 传感器：record(hash) → {sent, reason, page?}（返回值只为测试/诊断，阅读路径不必 await）。
-// 每次都发：同页短窗重复由服务端 appendHuman 的窗口判定（唯一真源），壳不再做第二次去重。
-export function createVisitSensor({
-  base = '/',
-  manifestUrl = VISIT_MANIFEST,
-  endpoint = VISIT_ENDPOINT,
-  fetchFn = (...args) => globalThis.fetch(...args),
-} = {}) {
-  let cachedManifest = null;
-
-  // manifest 成功才缓存：取不到（未 init / 静态服务 / 服务端重启中）返回 null 且不缓存，
-  // 下次打开再试——一次瞬时失败不该把传感器整个会话静音。
-  const loadManifest = async ({ fresh = false } = {}) => {
-    if (!fresh && cachedManifest) return cachedManifest;
-    try {
-      const res = await fetchFn(base + manifestUrl, { cache: 'no-store' });
-      if (!res?.ok) return null;
-      const m = await res.json();
-      cachedManifest = m;
-      return m;
-    } catch { return null; }   // 无 manifest → 降级：不记、不抛
-  };
-
-  async function record(hash) {
-    try {
-      const manifest = await loadManifest();
-      if (!manifest) return { sent: false, reason: 'no-manifest' };
-      const key = visitKey(hash, manifest);
-      if (!key) return { sent: false, reason: 'not-a-page' };
-      let page = buildVisitPathIndex(manifest)[key];
-      if (!page) {
-        // 缓存里没有该页键（壳常驻期间新生成 / 改名的页）→ 失效重取一次再试，别静默丢一次阅读
-        const fresh = await loadManifest({ fresh: true });
-        if (!fresh) return { sent: false, reason: 'no-manifest' };
-        page = buildVisitPathIndex(fresh)[key];
-      }
-      if (!page) return { sent: false, reason: 'unknown-page' };
-      try {
-        const res = await fetchFn(base + endpoint, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ page }),
-        });
-        if (!res?.ok) return { sent: false, reason: 'api-unavailable', page };
-        return { sent: true, page };
-      } catch {
-        return { sent: false, reason: 'api-unavailable', page };   // 无 .lore / 静态服务 → 静默降级
-      }
-    } catch {
-      return { sent: false, reason: 'error' };                     // 传感器绝不把异常抛给阅读路径
-    }
-  }
-
-  return { record };
-}
-
-// 浏览器自装配：壳（site/index.html）import 本模块即生效——打开落地页 + 每次 hash 切换各记一次。
-// Node（测试 / CLI）没有 location 与 addEventListener → 直接不装配，纯函数语义不变。
-export function installVisitSensor({ win = globalThis, ...opts } = {}) {
-  if (!win || typeof win.addEventListener !== 'function' || !win.location) return null;
-  // 自装配必须自己推导前缀：portal 形态壳在 /<repo>/site/index.html，写死 '/' 会把请求打到
-  // /wiki/… 而不是 /<repo>/wiki/… → 恒 no-manifest、零 visit、零告警（审计 D5 已实测复现）。
-  // 显式传 base 仍优先——调用方/测试的既有语义不变。
-  const base = opts.base ?? baseFromPathname(win.location.pathname ?? '');
-  const sensor = createVisitSensor({ ...opts, base });
-  const onOpen = () => { sensor.record(win.location.hash); };   // fire-and-forget：不 await、不阻塞渲染
-  win.addEventListener('hashchange', onOpen);
-  onOpen();
-  return sensor;
-}
-
-installVisitSensor();
-
-// ---------- 预算闸读数（设计 §7 ⓪ 期 S6 / §5.5 状态行） ----------
-// 只报「超限」这一种状态：状态行是遥测位不是仪表盘——未配置（configured:false）/ 未超限都返回 ''，
-// 不往状态行塞噪音。超限时 auto 档不启动，这条读数就是「为什么没跑」的唯一可见出口。
-export function budgetNotice(status) {
-  const b = status?.budget;
-  if (!b || b.configured !== true || b.exceeded !== true) return '';
-  const num = v => (Number.isFinite(v) ? v : '?');
-  return `预算超限（${num(b.used)}/${num(b.budget)} ${b.dimension ?? 'calls'}）`;
-}
-
-// ---------- 底部状态行读数（设计 §5.3 结构 / §5.5 验收；壳阶段 B） ----------
-// 纯函数（无 DOM，Node 可直测）：site/index.html 把结果逐字段填进已落地的 #statusline。
-//
-// 数据源只有两个，**不新增数据源**：
-//   · fuel  —— GET /api/sync/status 的顶层 fuel 字段（派生唯一在 lib/doctor.js 的 fuelReadout，计划 D3）；
-//   · manifest / status —— 既有 buildConsoleModel（页数、待重写队列）。
-//
-// 纪律（D13 / lib/doctor.js:40-41）：取不到的数字一律渲染 'unknown'，**绝不用 0 冒充**——
-// 0 是「测出来是零」，unknown 是「测不出来」，两者混同就是把最危险的失败模式藏起来。
-// 三态必须分列，且 none ≠ unknown：
-//   ok       → `CAPTURE OK`（绿：捕获路径活着）
-//   none     → `CAPTURE 未捕获`（琥珀：能测、但从未捕获过 —— 正是「hook 断流 3 个月」那种最危险形态）
-//   unknown  → `CAPTURE unknown`（弱色：测不出，含 API 不可用 / 未 init）
-//
-// 降级（§5.5）：status 为 null（SYNC_STATUS 不可用：python serve / portal / 未 init）时，
-// 燃料三项显示 unknown，但页数与队列仍取 manifest 的静态读数——不报错、不空白。
-// 预算超限走既有 budgetNotice()（不与超限/未配置混淆），单独成字段：状态行把它当独立读数渲染。
-export const STATUS_UNKNOWN = 'unknown';
-
-const isFiniteNum = v => typeof v === 'number' && Number.isFinite(v);
-const numText = v => (isFiniteNum(v) ? String(v) : STATUS_UNKNOWN);   // 真实的 0 原样输出，非有限数才 unknown
-
-// 页数 = manifest 全部轴的页数和；manifest 形状不对 → null（未知），不拿 0 冒充「0 页」。
-function manifestPageCount(manifest) {
-  if (!manifest || !Array.isArray(manifest.axes)) return null;
-  return manifest.axes.reduce((n, ax) => n + (Array.isArray(ax?.pages) ? ax.pages.length : 0), 0);
-}
-
-const pad2 = n => String(n).padStart(2, '0');
-
-// now 可注入：HH:MM 是读数（截取时刻），测试必须能给定时钟，读挂钟的纯函数不可测。
-// queued **刻意没有默认值**（D13）：调用点「取不到」与「没给」是同一件事——undefined。
-// 若给默认 0，调用方一旦拿不到已排队条数（API 挂了、字段改名、还没轮询到），提示语就会
-// 理直气壮地报「0 条排队请求」：0 是「测出来是零」，这里是「测不出来」，混同就是把最危险的
-// 失败模式藏起来。真正的 0 必须由调用方**显式**传 0。
-export function buildStatusLine({ status = null, manifest = null, queued, now = new Date() } = {}) {
-  const fuel = status?.fuel ?? null;
-  const state = fuel?.capture_state === 'ok' || fuel?.capture_state === 'none' ? fuel.capture_state : STATUS_UNKNOWN;
-  const hasManifest = !!manifest && Array.isArray(manifest.axes);
-  const queueCount = hasManifest ? buildConsoleModel(manifest, status).staleTotal : null;
-  const pageCount = manifestPageCount(manifest);
-
-  const capture_text = state === 'ok' ? 'CAPTURE OK' : state === 'none' ? 'CAPTURE 未捕获' : 'CAPTURE unknown';
-  const rate_text = `决策捕获率 ${isFiniteNum(fuel?.capture_pct) ? `${fuel.capture_pct}%` : STATUS_UNKNOWN}`;
-  const gap_text = `断流 ${isFiniteNum(fuel?.days_since_capture) ? `${fuel.days_since_capture} 天` : STATUS_UNKNOWN}`;
-  const pages_text = `${pageCount === null ? STATUS_UNKNOWN : pageCount} 页`;
-  const queue_text = `队列 ${queueCount === null ? STATUS_UNKNOWN : queueCount}`;
-  const stamp_text = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-  // D13：排队条数取不到时**不许冒充 0**——「0 条排队请求」是一句假读数（0 是「测出来是零」，
-  // 取不到是「测不出」，混同就是把最危险的失败模式藏起来）。故读不到时整句改报 unknown；
-  // 真正的 0（读得到、就是 0 条）仍原样报 0。
-  // 现实缓解（不是修复理由）：目前唯一调用方 site/index.html 总传 `QUEUED_PAGES.size`（有限数），
-  // 今天不会真显示错；但语义漏洞要在这儿堵死——下一个调用方不该继承一个会撒谎的默认值。
-  const queued_text = isFiniteNum(queued) ? `${queued} 条排队请求` : `排队请求 ${STATUS_UNKNOWN}`;
-
-  return {
-    capture_state: state,
-    capture_text,
-    // 复用已落地的状态行 CSS：ok → .live（绿点）、none → .cap-none（琥珀）、unknown → .cap-unknown（弱色）
-    capture_class: state === 'ok' ? 'live' : state === 'none' ? 'cap-none' : 'cap-unknown',
-    rate_text,
-    gap_text,
-    pages_text,
-    queue_text,
-    stamp_text,
-    // 队列是**可操作**读数（§5.5 硬项）：null = 连 manifest 都读不到 → 不可点（静态 markup 的禁用态）
-    queue_count: queueCount,
-    queue_hint: queueCount === null
-      ? '同步面板：页面索引未就绪'
-      : `打开同步面板：${queueCount} 页待重写 · ${queued_text}`,
-    budget_text: budgetNotice(status),   // 超限才有字；未配置/未超限为 ''（遥测位不塞噪音）
-    // §5.3 的规范一行（不含预算读数——预算在 #statusline 里是独立读数，超限才出现）
-    text: [capture_text, rate_text, gap_text, pages_text, queue_text, stamp_text].join(' · '),
-  };
-}
-
-// ---------- §5.4 视觉①：源码锚点 = 引出线注记（壳阶段 C；两形态见 D15） ----------
-// 纯函数（无 DOM，Node 可直测）：从**正文 HTML**里认出锚点 → 在正文对应位置插上标角标 `[n]`，
-// 并给出右栏注记模型 `notes:[{n, anchor, line}]`。
-// 点角标的交互（高亮对应注记、再点取消）在 site/index.html——本函数只答「标什么、标几号」，不碰 DOM。
-//
-// D7（本期锚点漂移口径，计划 §2）：锚点**按生成时刻的 file:line 原样渲染**——正则只做识别与编号，
-// 不重解析源码、不校验符号是否还在、**绝不静默改写行号**；notes 里的 anchor 就是正文里那串字面量。
-// （行号变动 → 标 stale 还是重解析，是 ② 期的语义定案，本期明确不做。）
-//
-// D15（2026-09-10 审计后新增）：**两种形态都收**，但**必须区别渲染**。
-//   · `fn @ file:line`（例 `runAuto @ lib/runner.js:77`）→ `line` 是行号，按 D7 原样显示；
-//   · `fn @ file`（例 `finalizeSync @ lib/sync.js`）→ `line` 是 null，**绝不硬凑行号**，
-//     右栏由 renderNoteHtml 显式标注「源未给行号」。
-//   为什么两形态都收：文档教读者写的是 `func @ file`——`AGENTS.md`/`CLAUDE.md` 的 resident 区块
-//   给的锚点示例正是这个形态，而旧正则只认 `fn @ file:line`：文档教读者写 A、工具只认 B，是工具在骗人。
-//   注意理由**不是覆盖率**：两形态都收之后仍有 **87% 页面无注记**（收尾轮实测 99 页里 13 页有注记；
-//   `file` 形态 223 处/9 页、`file:line` 113 处/7 页——D15 行内写的「23 页 / 23%」在渲染管线上复现不了，
-//   差异口径与实测明细见计划 §9.5）。那是 wiki 内容形态决定的，**不是缺陷**——不得为了凑覆盖率去认
-//   不完整的文件名。
-//   为什么必须区别渲染：引出线的本义是「指向**确切**源码位置」，文件级锚点更像「出处」；
-//   把 file 形态渲染成带行号，就是把「不知道」渲染成「确定」，违反不变量⑧。
-//
-// 收紧正则（D15 同时要求）：文件名必须带**完整扩展名（≥2 字符）**，两形态**共用同一个 ANCHOR_FILE
-// 片段**（不可能只堵一边）。实测反例：markdown 硬换行把 `finalizeSync @ lib/sync.js` 截成
-// `finalizeSync @ lib/sync.j`——旧正则（扩展名 ≥1）会把这个截断碎片渲染成一条看起来确定的注记，
-// 比不渲染更坏。
-//
-// 编号：按**正文首次出现顺序**从 1 发号；同一锚点（字符串逐字相等）**复用同一编号**——
-// 既不一号多义，也不一义多号。**两形态共用同一个编号空间**（同一个 Map / 同一个 notes 数组），
-// 故混合出现时号序连续、不重复。重复出现处同样插角标（同一号有多处角标正是引出线的语义：
-// 一个注记可以被正文多处引用）。确定性：只看输入字符串，不读挂钟；Map 只按 key 取号，
-// 发号顺序由 notes 数组钉死，与 Map 迭代顺序无关。
-//
-// 不插角标的位置：
-//   · HTML 标签内部（属性里的 `@` 不是 anchors）；
-//   · `<pre>` 代码块（字面代码样本，插进去是污染）；
-//   · mermaid 图源（`div.mermaid` 的 textContent 会被 route() 读回去当图源渲染，插角标直接画坏图）。
-const ANCHOR_FILE = String.raw`[A-Za-z0-9_][\w./-]*\.[A-Za-z0-9]{2,}`;
-const ANCHOR_RE = new RegExp(
-  String.raw`(?<![\w$./-])(\/?[A-Za-z_$][\w$]*(?:[./][\w$]+)*(?:\(\))?) @ (${ANCHOR_FILE})(?::(\d+))?`, 'g');
-
-const anchorBadge = n =>
-  `<sup class="anchor-ref" data-anchor-n="${n}" role="button" tabindex="0" aria-label="引出线注记 ${n}">[${n}]</sup>`;
-
-// html → { html, notes:[{n, anchor, line}] }。零锚点时 notes 为空数组且 **html 原样返回**（不插任何角标、
-// 不产生空注记栏——空态判定交给调用方看 notes.length）。
-export function renderAnchors(html) {
-  if (typeof html !== 'string' || html === '') return { html, notes: [] };
-  const notes = [];
-  const numbered = new Map();
-  // 按标签切成「文本 / 标签」交替段（偶数下标文本、奇数下标标签）——只在文本段里替换，
-  // 标签属性里的 `@`（如 title="a @ b.js:1"）永远碰不到。
-  const parts = html.split(/(<[^>]*>)/);
-  let preDepth = 0, mermaidDepth = 0;
-  for (let i = 0; i < parts.length; i++) {
-    if (i % 2 === 1) {                                  // 标签：只维护「字面区」深度
-      const tag = parts[i];
-      if (/^<pre\b/i.test(tag)) preDepth++;
-      else if (/^<\/pre\s*>$/i.test(tag)) preDepth = Math.max(0, preDepth - 1);
-      else if (/^<div\b/i.test(tag) && /\bmermaid\b/.test(tag)) mermaidDepth++;
-      else if (/^<\/div\s*>$/i.test(tag)) mermaidDepth = Math.max(0, mermaidDepth - 1);
-      continue;
-    }
-    if (!parts[i] || preDepth > 0 || mermaidDepth > 0) continue;
-    // 捕获组：(1) 符号 (2) 文件 (3) 行号（**可缺省**——缺省即 D15 的 file 形态，line 记 null）
-    parts[i] = parts[i].replace(ANCHOR_RE, (match, _fn, _file, line) => {
-      if (!numbered.has(match)) {
-        numbered.set(match, notes.length + 1);          // 首次出现才发号（号序 = 正文顺序）
-        notes.push({ n: notes.length + 1, anchor: match, line: line === undefined ? null : Number(line) });
-      }
-      return match + anchorBadge(numbered.get(match));
-    });
-  }
-  if (notes.length === 0) return { html, notes: [] };   // 零锚点：返回原串，连重建都不做
-  return { html: parts.join(''), notes };
-}
-
-// 文件级锚点（源未给行号）的显式标注语（D15）——导出成常量供测试与调用方共用同一串字面量。
-export const ANCHOR_NO_LINE = '源未给行号';
-
-const escHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-// 单条注记的**纯**渲染器（无 DOM，Node 可直测）——D15 的「区别渲染」是硬要求，必须能断言其行为，
-// 而不是只去 grep site/index.html 里有没有那四个字（计划 §9.3 的教训：验字样只给虚假的通过感）。
-//   · line 是有限数 → 行号已在 anchor 字面量里原样显示（D7），此外不加任何东西；
-//   · line 为 null（file 形态）→ **不显示行号**，改为显式标注「源未给行号」：文件级锚点的确定性
-//     低于行级锚点，渲染成一样就是伪造确定性（不变量⑧）。
-export function renderNoteHtml(note) {
-  const { n, anchor, line = null } = note;
-  const hasLine = typeof line === 'number' && Number.isFinite(line);
-  return `<div class="note" id="note-${n}" data-note-n="${n}">`
-    + `<span class="note-n">[${n}]</span>`
-    + `<code class="note-anchor">${escHtml(anchor)}</code>`
-    + (hasLine ? '' : `<span class="note-src">${ANCHOR_NO_LINE}</span>`)
-    + `</div>`;
-}
-
-// ---------- §5.4 视觉②：决策史 = 修改记录表（壳阶段 C） ----------
-// 列表格式的**唯一真源**是 lib/sync.js 的 renderDecisionHistory：`- **title** — why (sha, date)`；
-// 无 sha 的原子是 `(date)`（并在壳阶段 C 起附加 atom id 载体）。本段只做「识别 + 排版」：
-// 绝不改写语义、绝不重算版本、绝不丢行。
-//
-// 版本列规则（计划 D6，设计评审 🔴 的修复项，严格执行）：
-//   · 有 sha → 用短 sha（生成侧已截 7 位，这里原样取用）；
-//   · 无 sha 的原子 → **用 atom id 兜底**。理由已实测：525 原子 / 513 提交，commit 型原子每个 sha
-//     恰好 1 条（天然唯一），唯一的多原子提交是 13 条**没有 sha** 的原子——只靠日期它们会互相撞车。
-//     兜底顺序：atom id（生成侧附的载体）→ 日期（仅当页面是改造前的旧物化内容、载体还不存在时；
-//     这是能力边界不是设计选择，重物化一次即消失）。
-//   · 解析失败（没有 `(…)` 元信息 / 元信息形态不认识）→ **降级：整行进「变更与原因」、日期列 `—`，
-//     绝不丢行**（版本列同样 `—`：既然身份没解析出来，就不猜）。
-export const DECISION_EMPTY = '暂无 journal 原子（跑 /lore:mine 补全）。';
-
-// 决策史小节标题的**唯一口径**（遗留 🔵#10 的三处统一）——下列三处判定必须给出同一个答案：
-//   · lib/sync.js 的 DH_HEADING_RE（生成侧定位，判整行 md）；
-//   · site/index.html 的 decisionSection()（壳侧 F3 可用性，判 h2 的**文本**）；
-//   · 本文件 renderDecisionTable（壳侧转表，判整行 md）。
-// 统一后的口径 = 变体集（英文 `Decision history` + 决策史 / 决策历史 / 决策与时间线）
-//   + **大小写不敏感** + 标题名后必须是**空白或行尾**。
-// 为什么要大小写不敏感：此前只有 index.html 带 `/i`——小写 `## decision history` 会让 F3 亮起，
-//   而 renderDecisionTable 认不出来、不转表：同一个标题在两处得到相反答案，而 shell.mjs 那句
-//   「与 site/index.html 的 F3 判定同口径」正是假注释（本次连注释一起修正）。
-// 为什么要边界：纯前缀匹配会把 `## 决策历史附录` / `## Decision history中文` 也认成决策史小节
-//   （前者还会被整段换成表格），而生成侧 lib/sync.js 一直按「不是」处理（test/sync.test.js 把
-//   这两个 lookalike 钉住了）——一边严一边松就不叫统一口径。
-// 为什么 lib/sync.js 不 import 这里的常量：分层方向是 壳 → lib（site/ 是物化产物），lib 反向依赖
-//   site/ 会缠住初始化；两处一致性改由 test/shell.test.js 的**交叉断言**守住——同一样本集分别喂
-//   foldJournal（生成侧）与本文件的判定，逐条比对结论，谁改歪了都会红。
-const DECISION_HEADING_NAMES = 'Decision history|决策史|决策历史|决策与时间线';
-// 标题**文本**口径（供 h2 的 textContent 判定；也是其余两个正则的唯一样本集来源）
-export const DECISION_HEADING_TEXT_RE = new RegExp(`^(?:${DECISION_HEADING_NAMES})(?:[ \\t\\r]|$)`, 'i');
-// 整行 md 口径：由上面那份变体集拼出，**不另写一套**（两个正则各写各的正是本 bug 的成因）。
-// `[ \t\r]` 里带上 `\r`：CRLF 页面按 '\n' 切行后行尾会留一个 `\r`。
-const DECISION_HEADING_RE = new RegExp(`^##[ \\t]+(?:${DECISION_HEADING_NAMES})(?:[ \\t\\r]|$)`, 'i');
-
-// 标题文本是否是决策史小节标题（site/index.html 的 F3 判定与 renderDecisionTable 共用同一判据）。
-export function isDecisionHeading(text) {
-  return DECISION_HEADING_TEXT_RE.test(String(text ?? '').trim());
-}
-
-const DECISION_SHA_DATE = /^([0-9a-f]{4,40}),\s*(\d{4}-\d{2}-\d{2})$/i;
-const DECISION_DATE_ONLY = /^(\d{4}-\d{2}-\d{2})$/;
-// 生成侧只对**无 sha** 原子附加的 atom id 载体（lib/sync.js renderDecisionHistory）
-const DECISION_ID_SPAN = / ?<span class="atom-id" title="([^"]*)"[^>]*>[\s\S]*?<\/span>\s*$/;
-
-function unescapeAttrValue(s) {
-  return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-}
-
-// 单行 → 三列。行首 `- ` 是列表语法不是内容，剥掉；atom id 载体是元数据载体，剥掉后单独返回。
-function parseDecisionRow(line) {
-  let text = line.replace(/^[-*]\s+/, '').trim();
-  let atom_id = null;
-  const idm = DECISION_ID_SPAN.exec(text);
-  if (idm) { atom_id = unescapeAttrValue(idm[1]); text = text.slice(0, idm.index).trim(); }
-  const meta = /\(([^()]*)\)\s*$/.exec(text);                 // 末尾元信息 `(sha, date)` / `(date)`
-  const fields = meta ? meta[1].trim() : '';
-  const shaDate = DECISION_SHA_DATE.exec(fields);
-  const dateOnly = DECISION_DATE_ONLY.exec(fields);
-  if (meta && (shaDate || dateOnly)) {
-    const change = text.slice(0, meta.index).trim();           // `**title** — why`（保留 md 标记，交 inline() 渲染）
-    if (shaDate) return { version: shaDate[1], date: shaDate[2], change, atom_id };
-    return { version: atom_id ?? dateOnly[1], date: dateOnly[1], change, atom_id };
-  }
-  return { version: '—', date: '—', change: text, atom_id };   // 降级（整行进 change 列，绝不丢行）
-}
-
-// 决策史列表 md → [{version, date, change, atom_id}]。空态提示串 → 空数组（不是一条"行"）。
-export function parseDecisionLog(md) {
-  const rows = [];
-  for (const raw of String(md ?? '').split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;                                       // 空行
-    if (line.startsWith('<!--')) continue;                     // LORE_JOURNAL 哨兵注释
-    if (/^#{1,6}\s/.test(line)) continue;                      // 标题行不是条目
-    if (line === DECISION_EMPTY) continue;                     // 空态提示不是条目（→ 空数组）
-    rows.push(parseDecisionRow(line));
-  }
-  return rows;
-}
-
-// 单元格文本里只中和 `|`（表格分隔符）——不转义 `&`/`<`：change 列要留给 renderMarkdown 的 inline()
-// 处理 `**粗体**` / `` `代码` `` / 链接与生成侧附加的 HTML（模块顶部的 raw-passthrough 口径不变）。
-// 已知角落（遗留 🔵#15，**刻意不改行为**，只记在案）：`&#124;` 落进**代码 span** 会被二次转义——
-// inline() 的 esc() 再把 `&` 变成 `&amp;`，于是 `` `|| true` `` 这类样本显示成字面的 `&#124;&#124; true`。
-// 触发条件是「why/title 里同时有反引号与竖线」，本仓 journal 实测 542 行里已有 1 条（why 含
-// `` `|| true` `` 的那个 commit 原子）——不是纯理论角落，但仍属显示瑕疵：要根治得让 decisionCell
-// 感知反引号区间（在代码 span 内不中和 `|`），代价是它得复制一份 markdown 行内语法知识，
-// 收益小于「表格被裸 `|` 撕成多格」的风险，故本轮只留痕。
-const decisionCell = s => String(s ?? '').replace(/\|/g, '&#124;');
-const decisionAttr = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-// D6 的交叉引用落点：atom id 必须**能在渲染结果里取到**——挂进版本格的 title 属性，
-// 用户据此对照 `lore confirm <atom-id>`。没有载体（有 sha 的原子 / 旧内容）就不加属性，不编造。
-const decisionVersionCell = r => (r.atom_id
-  ? `<span class="dh-ver" title="${decisionAttr(r.atom_id)}">${decisionCell(r.version)}</span>`
-  : decisionCell(r.version));
-
-function decisionTableMd(rows) {
-  return [
-    '| 版本 | 日期 | 变更与原因 |',
-    '|---|---|---|',
-    ...rows.map(r => `| ${decisionVersionCell(r)} | ${decisionCell(r.date)} | ${decisionCell(r.change)} |`),
-  ];
-}
-
-// 整页 md → 决策史小节里的列表换成三列表格 md（其余字节原样）。喂给既有 renderMarkdown 的表格渲染。
-// 不渲染的情形（**都返回原串**，避免每页挂一堆空壳）：
-//   · 没有决策史小节（无决策史的页 → 不得出现空表）；
-//   · 小节里没有列表（空态提示 / 手写自管内容 → 不得渲染出空表头）。
-// **版式语义（这里写死，test/shell.test.js 逐行钉住）**：表格落在**第一条列表行**的位置；
-// 段内非列表行（散文 / 分节语）一行不丢，但会被移到整张表格**之后**——相对彼此的顺序不变，
-// 相对条目的位置变了。例：`- A` / `散文` / `- B` → `[表格(A,B)]` / `散文`，
-// 也就是说那句本意是 B 的引言会挂在整张表后面，**不是「原位保留」**（旧注释就是这么说错的）。
-// 为什么不做真·原位分段插表把它夹回两张表之间：那张表会有多个表头，而壳侧的
-// tagDecisionTable 只认小节里的第一张表（版本/日期的 mono 排版挂在它身上），拆表得连调用点一起改，
-// 超出这个渲染器的职责。
-export function renderDecisionTable(md) {
-  if (typeof md !== 'string' || md === '') return md;
-  const lines = md.split('\n');
-  // 全篇围栏位图：三处扫描（找小节 / 收集条目 / 拼回输出）必须**同一口径**。
-  // 中间那段收集列表行的循环原先漏了围栏追踪——手写决策史小节里夹代码块时，
-  // 块内 `- ` 开头的样本会被当条目抽进表格，反而把代码块本身抽掉一行。
-  const inFence = new Array(lines.length).fill(false);
-  {
-    let f = false;
-    for (let i = 0; i < lines.length; i++) {
-      if (/^```/.test(lines[i])) { f = !f; continue; }   // 围栏行自身既不是条目也不是标题
-      inFence[i] = f;
-    }
-  }
-  let head = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (inFence[i]) continue;                            // 围栏代码块里的 `## …` 不是标题
-    if (DECISION_HEADING_RE.test(lines[i])) { head = i; break; }
-  }
-  if (head === -1) return md;
-  let end = lines.length;
-  for (let i = head + 1; i < lines.length; i++) {
-    if (inFence[i]) continue;
-    if (/^##\s/.test(lines[i])) { end = i; break; }
-  }
-  let first = -1, last = -1;
-  for (let i = head + 1; i < end; i++) {
-    if (inFence[i]) continue;
-    if (/^[-*]\s/.test(lines[i])) { if (first === -1) first = i; last = i; }
-  }
-  if (first === -1) return md;
-  // 只把列表行喂给 parseDecisionLog（段内非列表行跳过）：手工维护的决策史小节里，
-  // 两列表项之间常夹着一段散文（说明 / 分节语），原先 `slice(first, last+1)` 把整段散文也喂了进去
-  // → 散文被当成「解析失败的降级行」塞进表格（version/date 均为 —），不丢数据但版式误导。
-  // 「不丢行」原则不变：真正的列表行一条都不丢（含被散文隔开的下半段），只是散文不进表格。
-  const seg = [];
-  for (let i = first; i <= last; i++) {
-    if (!inFence[i] && /^[-*]\s/.test(lines[i])) seg.push(lines[i]);
-  }
-  const rows = parseDecisionLog(seg.join('\n'));
-  if (rows.length === 0) return md;
-  const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (i === first) out.push(...decisionTableMd(rows));                 // 表格落在第一条列表行处
-    if (i >= first && i <= last && !inFence[i] && /^[-*]\s/.test(lines[i])) continue;   // 已并入表格
-    out.push(lines[i]);                                                  // 其余字节（含散文、含围栏内样本）原样保留
-  }
-  return out.join('\n');
+// 路径前缀：壳被 serve 在 <base>site/(index.html)：per-repo 下 <base> 为 "/"，portal 下为 "/<repo>/"。
+export function baseFromPathname(pathname) {
+  const i = String(pathname ?? '').lastIndexOf('/site');
+  return i >= 0 ? String(pathname).slice(0, i + 1) : '/';
 }

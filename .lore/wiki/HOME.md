@@ -1,0 +1,100 @@
+---
+title: Home
+summary: 从地图读起：这个仓库由哪几块组成、谁用谁、从哪读起
+last_updated: 2026-12-04
+code_sha: f4c34b4
+atoms: 559
+commits: 540
+---
+
+# lore
+
+{{LORE_HOME_LEDE}}
+
+<!-- LORE_HOME_STATUS:START -->
+## 状态
+
+- 代码版本 `f4c34b4` · 最后更新 `2026-12-04` · 模块 `43` · 依赖边 `97`
+<!-- LORE_HOME_STATUS:END -->
+
+## 路线
+
+按依赖顺序读；前 3 步足够建立全局印象。
+
+1. [[lib/cli.js]] — 入口层 · 扇入 0 · 从这里顺着依赖读
+2. [[lib/journal.js]] — 编排层 · 扇入 8 · 第 2 层
+3. [[lib/cost.js]] — 编排层 · 扇入 5 · 第 2 层
+4. [[lib/syncstate.js]] — 编排层 · 扇入 5 · 第 2 层
+5. [[lib/confirm.js]] — 编排层 · 扇入 3 · 第 2 层
+6. [[lib/doctor.js]] — 编排层 · 扇入 2 · 第 2 层
+7. [[lib/human.js]] — 编排层 · 扇入 2 · 第 2 层
+8. [[lib/map.js]] — 编排层 · 扇入 2 · 第 2 层
+9. [[lib/evidence.js]] — 编排层 · 扇入 1 · 第 2 层
+10. [[lib/note.js]] — 编排层 · 扇入 1 · 第 2 层
+11. [[lib/config.js]] — 编排层 · 扇入 7 · 第 2 层
+12. [[lib/fold.js]] — 编排层 · 扇入 7 · 第 3 层
+13. [[lib/source.js]] — 编排层 · 扇入 4 · 第 3 层
+14. [[lib/migrate.js]] — 编排层 · 扇入 3 · 第 3 层
+15. [[lib/noise.js]] — 编排层 · 扇入 2 · 第 3 层
+
+## 三层模块
+
+### 入口层（8）
+
+- [[lib/cli.js]] · 入口分 `6`
+- [[lib/coldreader.js]] · 入口分 `2`
+- [[lib/docs.js]] · 入口分 `2`
+- [[lib/fingerprint.js]] · 入口分 `2`
+- [[lib/hook.js]] · 入口分 `2`
+- [[lib/lorehook.js]] · 入口分 `2`
+- [[lib/mcp.js]] · 入口分 `2`
+- [[lib/portal.js]] · 入口分 `2`
+
+### 编排层（32）
+
+- [[server.js]] · 入口分 `5`
+- [[lib/atom.js]] · 入口分 `2`
+- [[lib/evidence.js]] · 入口分 `2`
+- [[lib/graph.js]] · 入口分 `2`
+- [[lib/lint.js]] · 入口分 `2`
+- [[lib/runner.js]] · 入口分 `2`
+- [[lib/sync.js]] · 入口分 `2`
+- [[lib/ask.js]] · 入口分 `1`
+- [[lib/assemble.js]] · 入口分 `1`
+- [[lib/backend.js]] · 入口分 `1`
+- [[lib/config.js]] · 入口分 `1`
+- [[lib/confirm.js]] · 入口分 `1`
+- [[lib/cost.js]] · 入口分 `1`
+- [[lib/doctor.js]] · 入口分 `1`
+- [[lib/fold.js]] · 入口分 `1`
+- [[lib/glossary.js]] · 入口分 `1`
+- [[lib/human.js]] · 入口分 `1`
+- [[lib/init.js]] · 入口分 `1`
+- [[lib/journal.js]] · 入口分 `1`
+- [[lib/manifest.js]] · 入口分 `1`
+- [[lib/map.js]] · 入口分 `1`
+- [[lib/migrate.js]] · 入口分 `1`
+- [[lib/mine.js]] · 入口分 `1`
+- [[lib/noise.js]] · 入口分 `1`
+- [[lib/note.js]] · 入口分 `1`
+- [[lib/registry.js]] · 入口分 `1`
+- [[lib/repos.js]] · 入口分 `1`
+- [[lib/section.js]] · 入口分 `1`
+- [[lib/serve.js]] · 入口分 `1`
+- [[lib/source.js]] · 入口分 `1`
+- [[lib/syncstate.js]] · 入口分 `1`
+- [[lib/write.js]] · 入口分 `1`
+
+### 基础层（3）
+
+- [[lib/home.js]] · 入口分 `1`
+- [[lib/resident.js]] · 入口分 `1`
+- [[lib/terms.js]] · 入口分 `1`
+
+## 统计数字
+
+- 模块 `43`
+- 依赖边 `97`
+- 入口 `43`
+- 未解析 `0`
+- 层 `3`

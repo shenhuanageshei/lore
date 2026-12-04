@@ -1,0 +1,304 @@
+{
+  "generated": "2026-12-04T17:18:04.795Z",
+  "current_code_sha": "f4c34b4",
+  "axes": [
+    {
+      "id": "HOME",
+      "label": "HOME",
+      "pages": [
+        {
+          "id": "HOME",
+          "axis": "",
+          "title": "Home",
+          "summary": "从地图读起：这个仓库由哪几块组成、谁用谁、从哪读起",
+          "last_updated": "2026-12-04",
+          "path": "HOME.md",
+          "stale": 0,
+          "code_sha": "f4c34b4",
+          "synthesized_from": {
+            "atoms": 559,
+            "commits": 540
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "状态",
+              "number": null,
+              "title": "状态",
+              "line": 6,
+              "kind": "md"
+            },
+            {
+              "heading": "路线",
+              "number": null,
+              "title": "路线",
+              "line": 11,
+              "kind": "md"
+            },
+            {
+              "heading": "三层模块",
+              "number": null,
+              "title": "三层模块",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "入口层（8）",
+              "number": null,
+              "title": "入口层（8）",
+              "line": 33,
+              "kind": "md"
+            },
+            {
+              "heading": "编排层（32）",
+              "number": null,
+              "title": "编排层（32）",
+              "line": 44,
+              "kind": "md"
+            },
+            {
+              "heading": "基础层（3）",
+              "number": null,
+              "title": "基础层（3）",
+              "line": 79,
+              "kind": "md"
+            },
+            {
+              "heading": "统计数字",
+              "number": null,
+              "title": "统计数字",
+              "line": 85,
+              "kind": "md"
+            }
+          ],
+          "layer": null,
+          "tour_step": null,
+          "gates": null,
+          "writer": null
+        }
+      ]
+    },
+    {
+      "id": "INDEX",
+      "label": "INDEX",
+      "pages": [
+        {
+          "id": "INDEX",
+          "axis": "",
+          "title": "Index",
+          "summary": "table of contents",
+          "last_updated": "2026-12-04",
+          "path": "INDEX.md",
+          "stale": 0,
+          "code_sha": "f4c34b4",
+          "synthesized_from": {
+            "atoms": 559,
+            "commits": 540
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "Component",
+              "number": null,
+              "title": "Component",
+              "line": 2,
+              "kind": "md"
+            }
+          ],
+          "layer": null,
+          "tour_step": null,
+          "gates": null,
+          "writer": null
+        }
+      ]
+    },
+    {
+      "id": "component",
+      "label": "Component",
+      "pages": [
+        {
+          "id": "lib/ask.js",
+          "axis": "component",
+          "title": "lib/ask.js",
+          "summary": "按关键词在 manifest 里找页，命中节直接给内容切片",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__ask.js.md",
+          "stale": 0,
+          "code_sha": "f4c34b4",
+          "synthesized_from": {
+            "atoms": 4,
+            "commits": 4
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 48,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/ask.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": null,
+          "writer": {
+            "backend": "mcode",
+            "requested": {
+              "providerId": "minimax",
+              "modelId": "MiniMax-M3.1-Flash",
+              "variant": "thinking",
+              "providerSource": "provider",
+              "providerKind": "minimax-managed"
+            },
+            "actual": {
+              "providerId": "minimax",
+              "modelId": "MiniMax-M3.1-Flash",
+              "variant": "thinking",
+              "providerSource": "provider",
+              "providerKind": "minimax-managed",
+              "structuredOutputMode": "native_strict"
+            },
+            "replaced": true
+          }
+        },
+        {
+          "id": "lib/atom.js",
+          "axis": "component",
+          "title": "lib/atom.js",
+          "summary": "⓪ 期原子的 schema 守门人：校验、规范化、解析，不接任何写盘路径",
+          "last_updated": "2026-12-04",
+          "path": "component/lib__atom.js.md",
+          "stale": 0,
+          "code_sha": "f4c34b4",
+          "synthesized_from": {
+            "atoms": 3,
+            "commits": 3
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 31,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 37,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 47,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/atom.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": null,
+          "writer": {
+            "backend": "mcode",
+            "requested": {
+              "providerId": "minimax",
+              "modelId": "MiniMax-M3.1-Flash",
+              "variant": "thinking",
+              "providerSource": "provider",
+              "providerKind": "minimax-managed"
+            },
+            "actual": {
+              "providerId": "minimax",
+              "modelId": "MiniMax-M3.1-Flash",
+              "variant": "thinking",
+              "providerSource": "provider",
+              "providerKind": "minimax-managed",
+              "structuredOutputMode": "native_strict"
+            },
+            "replaced": true
+          }
+        }
+      ]
+    }
+  ]
+}

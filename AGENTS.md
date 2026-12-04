@@ -1,7 +1,7 @@
 <!-- LORE_RESIDENT:START -->
 ## lore wiki（本仓库的活文档）
 
-本 repo 由 lore 维护地图册式 wiki（0 个模块页 · 最后更新 尚未 sync）。
+本 repo 由 lore 维护地图册式 wiki（2 个模块页 · 最后更新 2026-12-04）。
 **理解架构/查模块/查决策时，先用 wiki 建框架、再按锚点下钻源码——别一上来全文 grep。**
 - **建框架**：`lore_tour`（阅读路线）+ `lore_map`（分层地图 / 谁用谁）→ 先建立全局印象。
 - **统一词汇**：`lore_glossary`（术语表：每个词一句人话）。

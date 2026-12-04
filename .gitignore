@@ -14,6 +14,9 @@ rtk/
 .preview-serve.cjs
 .lore/site/
 .lore/human/
+
+# 任务账本（会话内看板状态，机器本地）
+.thincoder/
 .claude/settings.local.json
 
 # machine-local host config (per-machine absolute paths, not repo assets)

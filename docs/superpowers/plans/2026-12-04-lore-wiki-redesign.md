@@ -292,6 +292,82 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 
 不做：向量检索、LLM 抽边、常驻 watcher、跨仓一张图、改写宿主工具输出、复制 suite 的流程逻辑。
 
+### 7.1 t-30 符号级查询设计（2026-12-05 owner 拍板：包含调用关系）
+
+**目标**：输入一个符号名，一次回答「它定义在哪个文件、谁在用它、谁在调用它」。这是「先做查得到」的第一刀。
+
+**现状缺口**：P1 抽取器已产出每文件的 `symbols` / `exports`，`map.json` 里就有；但 `imports` 只记到**文件级**（`lib/a.js → lib/b.js`），没有记「导入了哪个符号、本地叫什么名」，因此无法反查「谁用了 `startAdvisor`」。
+
+**数据模型（写进 `map.json`，`version` 升 1 位）**：
+
+```jsonc
+// files[] 里每个文件新增两项
+"imports": [
+  { "from": "lib/advisor.js", "specifier": "startAdvisor", "localName": "sa", "kind": "named" },
+  { "from": "lib/advisor.js", "specifier": "default",       "localName": "Advisor", "kind": "default" },
+  { "from": "lib/util.js",     "specifier": "*",            "localName": "util",   "kind": "namespace" }
+],
+"calls": [ { "name": "startAdvisor", "localName": "sa", "kind": "call|method|construct" } ]
+```
+
+**反向索引（纯函数，`lib/symbols.js`）**：
+
+```js
+buildSymbolIndex(map) -> {
+  "startAdvisor": {
+    definitions: [{ file: "lib/advisor.js" }],
+    imports:     [{ file: "lib/mcp.js", localName: "sa", via: "named" }],
+    calls:       [{ file: "lib/mcp.js", localName: "sa", kind: "call" }],
+    degraded:    false   // 该符号的调用点是否可信（非 JS/TS 文件为 true）
+  }
+}
+```
+
+**锚点约定（硬约束）**：引用一律记 `符号 @ 文件`，**不记行号**——2026-10-19 定案（实测全库带行号的锚点 100% 漂移，行号不参与判定）。
+
+**CLI（`lib/cli.js` 两个新动词）**：
+
+```bash
+lore symbol <name>                    # 定义处（多个定义全列，不猜）
+lore refs <name> [--type import|call|all] [--offset N] [--limit M] [--json]
+```
+
+行为约定：
+- **精确匹配**：按导出名或本地名精确匹配；近似名（`startAdvisors`）**不命中**，不退回模糊搜索（模糊交给已有的 `lore_ask`）。
+- **不猜**：同名符号有多处定义时全列出并标注「有歧义」，不挑一个当答案。
+- **截断必报数**：结果被 `--limit` 截断时输出「共 N 条，已返回 M 条，用 --offset 翻页」，绝不静默截断。
+- **空结果说清楚**：符号不存在 → 明确说「没有这个符号」，并给出最接近的 3 个候选（仅在名字相似度高于阈值时给，标注「只是相似，不是命中」）。
+- **降级可见**：非 JS/TS 文件的调用点不可靠 → 该符号 `degraded: true`，输出里带一行「该符号在 N 个非 JS/TS 文件中只统计了导入关系，调用点未知」。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/map.js` | 抽取器补 import 绑定与调用点；`version` 升级；缓存键包含新字段 |
+| `lib/symbols.js`（新） | `buildSymbolIndex` / `findDefinitions` / `findRefs` / `nearestNames`（纯函数，零 IO） |
+| `lib/cli.js` | 新增 `symbol` / `refs` 两个动词进 USAGE 与分发 |
+| `.lore/map.json` | 重新生成并入库（含新字段） |
+| `test/symbols.test.js`（新） | 反向索引与 CLI 行为用例 |
+| `test/map.test.js` | import 绑定与调用点抽取用例 |
+
+**验收标准（对应账本 t-30）**：
+
+1. 夹具仓 `symbol("startAdvisor")` 返回定义文件（`lib/advisor.js`）+ **全部** import 它的文件（含别名导入 `import { startAdvisor as sa }` 的调用方）。
+2. 近似名 `startAdvisors` **不命中**（返回「没有这个符号」+ 可选近似候选，且明确标注只是相似）。
+3. `refs --type import` 只返回导入关系；`--type call` 只返回调用关系；`--type all` 两者都给并分栏。
+4. `--offset/--limit` 真能翻页；截断时输出总数与翻页提示。
+5. 本仓库真跑：`lore symbol buildSymbolIndex` 能定位到 `lib/symbols.js`；`lore refs parseSegments` 能列出 `lib/write.js` 里的调用点。
+6. 多语言夹具（`.py`/`.go`）不报错，调用点标注 `degraded`。
+
+**不做**：模糊/语义搜索（交给 `lore_ask`）、跨仓查询、LLM 抽边、常驻监听。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 调用点误判（同名局部变量、字符串里的调用） | 只统计「解析得到绑定」的调用；`degraded` 标注；不做跨文件类型推断 |
+| 别名与命名空间导入漏判 | 夹具覆盖 default / named / alias / namespace / dynamic import 五类 |
+| map.json 变大 | 只存符号名与文件，不存行号与代码片段；实测本仓增量 < 15% |
 ## 8. 风险与回滚
 
 1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。

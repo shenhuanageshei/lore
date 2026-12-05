@@ -62,24 +62,28 @@ test('impactOf: 同一模块取最小 hop；visited 去重不重复展开（菱�
   assert.equal(r.truncated, false);
 });
 
-test('impactOf: 三模块成环 → 有限时间内返回并列出环（环只报一次，已规范化）', () => {
+test('impactOf: 三模块成环 → 有限步返回并列出环（环只报一次，已规范化；total 不随 depth 增长）', () => {
   // A→B→C→A（A 依赖 B、B 依赖 C、C 依赖 A）：upstream(A)=C、upstream(C)=B、upstream(B)=A。
   const ring = makeMap([
     mod('A', { upstream: ['C'], downstream: ['B'] }),
     mod('B', { upstream: ['A'], downstream: ['C'] }),
     mod('C', { upstream: ['B'], downstream: ['A'] }),
   ]);
-  const started = Date.now();
-  const r = impactOf(ring, 'A');                        // 默认 depth 2：三模块都在可见子图内
-  assert.ok(Date.now() - started < 2000, '撞环必须立刻停止展开（visited 去重保证有限步）');
+  const r = impactOf(ring, 'A', { depth: 2 });          // 默认 depth 2：三模块都在可见子图内
   assert.equal(r.cycles.length, 1, JSON.stringify(r.cycles));
   const cycle = r.cycles[0];
   assert.equal(cycle[0], cycle[cycle.length - 1], '环以首尾同 id 表示');
   assert.deepEqual([...new Set(cycle)].sort(), ['A', 'B', 'C']);
   assert.deepEqual(r.hits, [{ module: 'C', hop: 1 }, { module: 'B', hop: 2 }]);
-  // 更大的 depth 也不会无限展开
-  const deeper = impactOf(ring, 'A', { depth: 50 });
-  assert.equal(deeper.cycles.length, 1, '同一条环不因 depth 变大而重复报');
+  // 有限性用**可复现的结构断言**证明（不用墙钟阈值：环内 BFS 是 visited 去重的确定性有限步，
+  // 2000ms 这种阈值永远不会触发，等于这条断言失效）：
+  // 撞回 visited（A 自己）即停该支 → cycles 恒 1 条、total 不随 depth 增长。
+  for (const depth of [2, 3, 50]) {
+    const at = impactOf(ring, 'A', { depth });
+    assert.equal(at.cycles.length, 1, 'depth=' + depth + '：同一条环只报一次');
+    assert.equal(at.total, 2, 'depth=' + depth + '：环不随 depth 增长（撞回 visited 即停）');
+    assert.equal(at.hits.some(h => h.module === 'A'), false, 'depth=' + depth + '：起点不会被当成受影响模块');
+  }
 });
 
 test('impactOf: 环经兄弟分支会合时也不漏报（BFS 就地判定会漏，DFS 上报层补上）', () => {
@@ -172,7 +176,7 @@ test('contextOf: 页面不存在 → exists:false；未注入 pageExists → exi
   assert.equal(miss.page.exists, null);
 });
 
-test('overviewOf: 枢纽按入边数排序；模块级 2 环被检出；只返回 hubs 与 cycles', () => {
+test('overviewOf: 枢纽按入边数排序；模块级 2 环被检出；附带 moduleTotal', () => {
   const map = makeMap([
     mod('hub', { upstream: ['a', 'b', 'c'], layerName: '基础层' }),
     mod('a', { downstream: ['hub'], upstream: ['x'] }),
@@ -182,11 +186,28 @@ test('overviewOf: 枢纽按入边数排序；模块级 2 环被检出；只返�
     mod('y'),
   ]);
   const r = overviewOf(map);
-  assert.deepEqual(Object.keys(r).sort(), ['cycles', 'hubs'], '不放 orphanCandidates（语义未定义，不属本任务）');
+  assert.deepEqual(Object.keys(r).sort(), ['cycles', 'hubs', 'moduleTotal'],
+    '不放 orphanCandidates（语义未定义，不属本任务）；moduleTotal 是模块数单一真源');
   assert.equal(r.hubs[0].module, 'hub');
   assert.equal(r.hubs[0].fanIn, 3);
   assert.equal(r.hubs[0].layerName, '基础层');
   assert.deepEqual(r.cycles, [['a', 'x']], '模块级互相依赖（a 依赖 x 且 x 依赖 a）');
   assert.equal(overviewOf(map, { hubs: 1 }).hubs.length, 1);
   assert.throws(() => overviewOf(map, { hubs: 0 }), /hubs must be a positive integer/);
+});
+
+test('overviewOf: moduleTotal = 通过 modulesOf 过滤后的模块数（单一真源，CLI 不再复制一份判定）', () => {
+  const map = makeMap([
+    mod('a'), mod('b'),
+    { id: '' },               // 空 id：不是模块（不过滤会多算）
+    { name: 'no-id' },        // 缺 id：不是模块
+    null,                     // 脏数据：不是模块
+    'not-a-module',           // 非对象：不是模块
+  ]);
+  const r = overviewOf(map);
+  const filtered = map.modules.filter(m => m && typeof m.id === 'string' && m.id).length;
+  assert.equal(r.moduleTotal, filtered, 'overviewOf 的 moduleTotal 与 map.modules 过滤后的数目一致');
+  assert.equal(r.moduleTotal, 2);
+  assert.equal(r.hubs.length, 2, 'hubs 也只用过滤后的模块（同一份口径）');
+  assert.equal(overviewOf(makeMap([])).moduleTotal, 0, '空地图 → 0，不抛');
 });

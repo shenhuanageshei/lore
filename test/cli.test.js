@@ -742,18 +742,23 @@ test('impact / context / overview：多跳影响 / 缺页明说 / 相似候选 /
     assert.deepEqual(noPageJson.page, { path: 'component/lib__atom.js.md', exists: false });
 
     // overview：枢纽第一名 = 扇入最大的模块；模块级互相依赖（2 环）被列出
+    // 模块总数口径 = overviewOf 的 moduleTotal（单一真源：有非空 id 的模块才计数），
+    // 这里按同一口径从磁盘地图反算，防止 CLI 又长出一份自己的过滤判定。
+    const mapDoc = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
+    const moduleTotal = mapDoc.modules.filter(m => m && typeof m.id === 'string' && m.id).length;
     const overview = run('overview', '--root', root);
     assert.equal(overview.status, 0, overview.stderr);
-    assert.match(overview.stdout, /lore overview — 全仓骨架（\d+ 个模块）/);
+    assert.match(overview.stdout, new RegExp('lore overview — 全仓骨架（' + moduleTotal + ' 个模块）'));
     assert.match(overview.stdout, /1\. lib\/util\.js · 扇入 3/);
     assert.match(overview.stdout, /lib\/pair-a\.js ↔ lib\/pair-b\.js/);
     const overviewJson = JSON.parse(run('overview', '--json', '--root', root).stdout);
-    assert.deepEqual(Object.keys(overviewJson).sort(), ['cycles', 'hubs']);
+    assert.deepEqual(Object.keys(overviewJson).sort(), ['cycles', 'hubs'],
+      '对外 JSON 形状不变（moduleTotal 只供人读行使用，不新增对外字段）');
     assert.equal(overviewJson.hubs[0].module, 'lib/util.js');
     assert.equal(overviewJson.hubs[0].fanIn, 3);
     assert.deepEqual(overviewJson.cycles, [['lib/pair-a.js', 'lib/pair-b.js']]);
     const top1 = run('overview', '--hubs', '1', '--root', root);
-    assert.match(top1.stdout, /只列了前 1 个（用 --hubs 调大）/);
+    assert.match(top1.stdout, new RegExp('共 ' + moduleTotal + ' 个模块，只列了前 1 个（用 --hubs 调大）'));
     assert.equal(JSON.parse(run('overview', '--hubs', '1', '--json', '--root', root).stdout).hubs.length, 1);
 
     // 不支持的旗标 → 明确报用法错误（不静默忽略）

@@ -100,14 +100,18 @@
 
 ```json
 {
-  "version": 1,
-  "generated": { "at": "2026-12-04T00:20:00+08:00", "sha": "8b2c39a", "extractor": "builtin-1",
-                 "cache": { "hit": 11, "miss": 0, "corrupt": false } },
+  "version": 2,
+  "generated": { "at": "2026-12-05T23:00:00+08:00", "sha": "ae72db5", "extractor": "builtin-2",
+                 "cache": { "hit": 44, "miss": 0, "corrupt": false } },
   "modules": [
     { "id": "lib/hook.js", "sources": ["lib/hook.js"], "extracted": true, "language": "js",
       "layer": 0, "layerName": "入口层",
       "depth": 0, "fanIn": 1, "fanOut": 2, "upstream": ["lib/cli.js"], "downstream": ["lib/journal.js", "lib/atom.js"],
       "external": ["git"],
+      "symbols": [ { "name": "captureHead", "kind": "function" } ],
+      "exports": ["captureHead"],
+      "imports": [ { "from": "lib/journal.js", "specifier": "appendAtom", "localName": "appendAtom", "kind": "named" } ],
+      "calls": [ { "name": "appendAtom", "localName": "appendAtom", "kind": "call" } ],
       "entryScore": 5, "reasons": ["文件名命中入口词", "根级", "扇出前 10%"] }
   ],
   "edges": [ { "from": "lib/hook.js", "to": "lib/journal.js", "kind": "import", "evidence": ["captureHead @ lib/hook.js"] } ],
@@ -118,6 +122,7 @@
 ```
 
 - `evidence` 只到"文件 + 符号"，**不写行号**（2026-10-19 定案：全库带行号的锚点实测 100% 漂移）。
+- `symbols` / `exports` / `imports` / `calls` 为 **map version 2** 新增（2026-12-05，t-30 交付）：`symbols` 是顶层 function/class/const 声明，`exports` 是导出名，`imports` 记录导入绑定（default/named/alias/namespace/dynamic），`calls` 记录调用点（call/method/construct，别名按本地名）。**只有 JS/TS 抽调用点**，其它语言只抽导入并在查询时标 `degraded`。
 - `unresolved` 有多少列多少，不静默丢弃。
 - `downstream` = 本模块 import 的模块（读下去的方向，顺依赖读的下一步）；`upstream` = **依赖 / 触发本模块的模块**（入边）；**外部包单独放 `external`**，不计入扇入扇出，也**不算「谁用它」**（2026-12-05 冷读者实测纠正：把 `fs`/`path` 列成「谁用它」是方向错误）。
 - `generated.cache` 记录本次抽取的命中 / 未命中 / 缓存是否损坏；损坏时降级全量重算并把 `corrupt: true` 写出来，不崩、不假装命中。抽取器**版本升级**不算损坏（只是全量重算，`corrupt: false`），只有 JSON / 结构坏了才算。

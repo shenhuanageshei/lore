@@ -1,4 +1,4 @@
-// test/coldreader.test.js —— P3 冷读者小测：三种确定性判红 + 连续 2 次失败标 blocked + warn 不阻断。
+// test/coldreader.test.js —— P3 冷读者小测：硬红条件（术语越界 / confusing ≥3 / 类比矛盾）+ confusing 1–2 条只记改进清单 + enforce 档连续 2 次 failed 标 blocked。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -34,20 +34,54 @@ function fake(result) {
   };
 }
 
-test('judgeColdRead: 三种判红条件各一例（术语表外的词 / confusing 非空 / analogyRisk 与 breaksAt 矛盾）', () => {
+test('judgeColdRead: 硬红三例（术语表外的词 1 条即红 / confusing ≥3 条 / analogyRisk 与 breaksAt 矛盾）', () => {
   const outside = judgeColdRead({ recap: '原子是账本里的一条记录。', confusing: [], analogyRisk: 'none' }, { page: PAGE, glossary: GLOSSARY });
   assert.equal(outside.ok, false);
+  assert.equal(outside.failed, true);
   assert.ok(outside.reasons.some(r => /术语表之外/.test(r)), outside.reasons.join('；'));
 
-  const confusing = judgeColdRead({ recap: '它只负责记录。', confusing: ['不知道 hook 是什么'], analogyRisk: 'none' }, { page: PAGE, glossary: GLOSSARY });
+  const confusing = judgeColdRead({
+    recap: '它只负责记录。', confusing: ['不知道 hook 是什么', '不知道账本是什么', '不知道为什么要等'], analogyRisk: 'none',
+  }, { page: PAGE, glossary: GLOSSARY });
   assert.equal(confusing.ok, false);
-  assert.ok(confusing.reasons.some(r => /confusing/.test(r)));
+  assert.equal(confusing.failed, true);
+  assert.ok(confusing.reasons.some(r => /confusing 3 条/.test(r)));
 
   const contradiction = judgeColdRead({
     recap: '它只负责记录。', confusing: [], analogyRisk: '会让人以为它能自动备份',
   }, { page: PAGE, glossary: GLOSSARY });
   assert.equal(contradiction.ok, false);
+  assert.equal(contradiction.failed, true);
   assert.ok(contradiction.reasons.some(r => /矛盾/.test(r)), contradiction.reasons.join('；'));
+});
+
+test('judgeColdRead: confusing 1–2 条只记 warn（改进清单），0 条才 pass；≥3 条才 failed', () => {
+  const clean = judgeColdRead({ recap: '它只负责记录。', confusing: [], analogyRisk: 'none' }, { page: PAGE, glossary: GLOSSARY });
+  assert.equal(clean.ok, true);
+  assert.equal(clean.failed, false);
+  assert.deepEqual(clean.improvements, []);
+
+  for (const n of [1, 2]) {
+    const soft = judgeColdRead({
+      recap: '它只负责记录。',
+      confusing: Array.from({ length: n }, (_, i) => '没讲清第 ' + (i + 1) + ' 点'),
+      analogyRisk: 'none',
+    }, { page: PAGE, glossary: GLOSSARY });
+    assert.equal(soft.failed, false, n + ' 条不算失败');
+    assert.equal(soft.ok, false, n + ' 条记 warn（不是 pass）');
+    assert.equal(soft.improvements.length, 1);
+    assert.match(soft.improvements[0], /仅记改进清单/);
+    assert.equal(soft.reasons.some(r => /confusing \d+ 条（≥/.test(r)), false, '不产生硬红理由');
+  }
+
+  const hard = judgeColdRead({
+    recap: '它只负责记录。',
+    confusing: ['a 没讲清', 'b 没讲清', 'c 没讲清'],
+    analogyRisk: 'none',
+  }, { page: PAGE, glossary: GLOSSARY });
+  assert.equal(hard.failed, true);
+  assert.equal(hard.ok, false);
+  assert.deepEqual(hard.improvements, []);
 });
 
 test('judgeColdRead: 干净复述 / analogyRisk=none → 通过；本页术语表内的词不报', () => {
@@ -62,7 +96,7 @@ test('judgeColdRead: 干净复述 / analogyRisk=none → 通过；本页术语�
   assert.equal(covered.ok, true, covered.reasons.join('；'));
 });
 
-test('runColdReader: 默认 warn 档连续失败只记 warn 对象（recap + confusing），绝不写 blocked / 不进 lint 欠账', async () => {
+test('runColdReader: 默认 enforce=false 判红只记 failed（不 blocked、不进 lint 欠账），失败计数照实累加', async () => {
   const dir = tmp();
   try {
     mkdirSync(join(dir, '.state'), { recursive: true });
@@ -71,31 +105,33 @@ test('runColdReader: 默认 warn 档连续失败只记 warn 对象（recap + con
       const r = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend, loreDir: dir, now: new Date('2026-12-05T00:00:00Z') });
       assert.equal(r.recap, '原子是账本里的一条记录。');
       assert.equal(r.passed, false);
-      assert.equal(r.status, 'warn');
+      assert.equal(r.failed, true);          // 术语越界 1 条即红（与 confusing 条数无关）
+      assert.equal(r.status, 'failed');
       assert.equal(r.failures, i);
       assert.equal(r.blocked, false);
       const rec = readGates(dir).pages['lib/a.js'];
       assert.deepEqual(rec.cold_reader, {
-        status: 'warn', recap: '原子是账本里的一条记录。', confusing: ['看不懂 hook 为什么要等'],
+        status: 'failed', recap: '原子是账本里的一条记录。', confusing: ['看不懂 hook 为什么要等'],
       });
       assert.equal(rec.failures, i);
       assert.equal(rec.blocked, false);
-      // warn 不写 lint 的 unhandled warning：warn 不进 passed 判定。
+      // failed / warn 都不写 lint 的 unhandled warning：不进 passed 判定。
       assert.deepEqual(rec.warnings ?? {}, {});
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('runColdReader: enforce=true 沿用旧行为——首次 warn、连续 2 次失败 blocked；成功后清零', async () => {
+test('runColdReader: enforce=true —— 首次 failed、连续 2 次 failed → blocked；成功后清零', async () => {
   const dir = tmp();
   try {
     mkdirSync(join(dir, '.state'), { recursive: true });
     const bad = fake({ recap: '原子是账本里的一条记录。', confusing: [], analogyRisk: 'none' });
     const first = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir, enforce: true });
     assert.equal(first.failures, 1);
-    assert.equal(first.status, 'warn');
+    assert.equal(first.failed, true);
+    assert.equal(first.status, 'failed');
     assert.equal(first.blocked, false);
-    assert.equal(readGates(dir).pages['lib/a.js'].cold_reader.status, 'warn');
+    assert.equal(readGates(dir).pages['lib/a.js'].cold_reader.status, 'failed');
 
     const second = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: bad, loreDir: dir, enforce: true });
     assert.equal(second.failures, 2);
@@ -117,6 +153,64 @@ test('runColdReader: enforce=true 沿用旧行为——首次 warn、连续 2 �
     assert.equal(gates.pages['lib/a.js'].failures, 0);
     assert.equal(gates.pages['lib/a.js'].blocked, false);
     assert.deepEqual(gates.pages['lib/a.js'].warnings ?? {}, {});
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runColdReader: confusing 0/1/2 条 → warn（soft 改进清单），两档都不累计失败、不 blocked；3 条 → failed', async () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, '.state'), { recursive: true });
+    for (const enforce of [false, true]) {
+      for (const n of [1, 2]) {
+        const backend = fake({
+          recap: '它只负责记录。',
+          confusing: Array.from({ length: n }, (_, i) => '没讲清第 ' + (i + 1) + ' 点'),
+          analogyRisk: 'none',
+        });
+        for (let i = 0; i < 2; i++) {
+          const r = await runColdReader({
+            page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend, loreDir: dir,
+            enforce, now: new Date('2026-12-05T00:00:00Z'),
+          });
+          assert.equal(r.passed, false);
+          assert.equal(r.failed, false, 'confusing ' + n + ' 条不算失败');
+          assert.equal(r.status, 'warn');
+          assert.equal(r.failures, 0, 'soft warn 不累计失败');
+          assert.equal(r.blocked, false, 'soft warn 两档都不 blocked');
+          assert.equal(r.improvements.length, 1);
+        }
+        const rec = readGates(dir).pages['lib/a.js'];
+        assert.equal(rec.cold_reader.status, 'warn');
+        assert.equal(rec.cold_reader.soft, true);
+        assert.deepEqual(rec.cold_reader.confusing.length, n);
+        assert.equal(rec.failures, 0);
+        assert.equal(rec.blocked, false);
+      }
+    }
+
+    // 3 条 → failed；enforce=true 连续 2 次 → blocked（走 failed 计数，不是 confusing 计数）
+    const hard = fake({ recap: '它只负责记录。', confusing: ['a 没讲清', 'b 没讲清', 'c 没讲清'], analogyRisk: 'none' });
+    const first = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: hard, loreDir: dir, enforce: true });
+    assert.equal(first.failed, true);
+    assert.equal(first.status, 'failed');
+    assert.equal(first.failures, 1);
+    const second = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend: hard, loreDir: dir, enforce: true });
+    assert.equal(second.status, 'blocked');
+    assert.equal(second.failures, 2);
+    assert.equal(readGates(dir).pages['lib/a.js'].cold_reader.status, 'blocked');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runColdReader: soft warn 与旧的 warn 记录可区分（旧 gates 的 warn 没有 soft 标记）', async () => {
+  const dir = tmp();
+  try {
+    mkdirSync(join(dir, '.state'), { recursive: true });
+    const backend = fake({ recap: '它只负责记录。', confusing: ['没讲清一点'], analogyRisk: 'none' });
+    const r = await runColdReader({ page: PAGE, map: { modules: [] }, glossary: GLOSSARY, backend, loreDir: dir, enforce: false });
+    assert.equal(r.status, 'warn');
+    const rec = readGates(dir).pages['lib/a.js'];
+    assert.equal(rec.cold_reader.soft, true);
+    assert.equal(rec.cold_reader.status, 'warn');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

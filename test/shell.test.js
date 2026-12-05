@@ -141,14 +141,17 @@ function pageModel(over = {}) {
 // ---------------------------------------------------------------------------
 // 主题（规格 §12.1）
 // ---------------------------------------------------------------------------
-test('prefs: 默认深色 + 电光蓝；?theme=light&accent=gold 生效；localStorage 次之', () => {
+test('prefs: 默认深色 + 电光蓝；?theme=light&accent=gold 生效；?accent=teal 直接指定；localStorage 次之', () => {
   assert.deepEqual(DEFAULT_PREFS, { theme: 'dark', accent: 'blue' });
   assert.deepEqual(resolvePrefs(), { theme: 'dark', accent: 'blue' });
   assert.deepEqual(resolvePrefs({ query: '?theme=light&accent=gold' }), { theme: 'light', accent: 'gold' });
+  assert.deepEqual(resolvePrefs({ query: '?accent=teal' }), { theme: 'dark', accent: 'teal' });
+  assert.deepEqual(resolvePrefs({ query: '?theme=light&accent=teal' }), { theme: 'light', accent: 'teal' });
   assert.deepEqual(resolvePrefs({ query: { theme: 'light', accent: 'teal' } }), { theme: 'light', accent: 'teal' });
   assert.deepEqual(resolvePrefs({ stored: { theme: 'light', accent: 'gold' } }), { theme: 'light', accent: 'gold' });
   // URL 参数 > localStorage
   assert.deepEqual(resolvePrefs({ query: '?theme=dark', stored: { theme: 'light', accent: 'gold' } }), { theme: 'dark', accent: 'gold' });
+  assert.deepEqual(resolvePrefs({ query: '?accent=teal', stored: { theme: 'light', accent: 'gold' } }), { theme: 'light', accent: 'teal' });
 });
 
 test('prefs: 非法值被忽略，不静默套成别的值；序列化后可原样读回', () => {
@@ -174,8 +177,43 @@ test('theme css: 深/浅主题变量与三种强调色都在（与设计稿 atla
   assert.match(SHELL_HTML, /--accent:#E0A94A/);
   assert.match(SHELL_HTML, /\[data-accent="teal"\]/);
   assert.match(SHELL_HTML, /--accent:#2DD4BF/);
+  // 三套 accent × 深 / 浅两主题的 token 映射都在（青绿 2026-12-05 补）
+  assert.match(SHELL_HTML, /html\[data-theme="light"\]\[data-accent="gold"\]\{[^}]*--accent:#A16207/);
+  assert.match(SHELL_HTML, /html\[data-theme="dark"\]\[data-accent="teal"\]\{[^}]*--accent:#2DD4BF/);
+  assert.match(SHELL_HTML, /html\[data-theme="light"\]\[data-accent="teal"\]\{[^}]*--accent:#0F766E/);
   // 默认深色 + 电光蓝写在 html 上（无 JS 时也是对的，不闪白）
   assert.match(SHELL_HTML, /<html lang="zh-CN" data-theme="dark" data-accent="blue">/);
+});
+
+// 相对亮度 / 对比度（WCAG 2.1）：青绿在深、浅两主题下都必须 ≥ 4.5:1（正文级），
+// 强调色只用于链接 / 高亮 / 进度条，不替换正文色（正文仍用 --ink）。
+function relLuminance(hex) {
+  const ch = [1, 3, 5].map(i => parseInt(String(hex).slice(i, i + 2), 16) / 255)
+    .map(v => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+function contrastRatio(a, b) {
+  const la = relLuminance(a);
+  const lb = relLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+test('accent teal: 深色 #2DD4BF / 浅色 #0F766E 在各自 paper / card 上对比度 ≥ 4.5:1', () => {
+  // 与 site/index.html 的 teal 规则同值（dark: #2DD4BF / light: #0F766E）
+  assert.equal(SHELL_HTML.includes('--accent:#2DD4BF'), true);
+  assert.equal(SHELL_HTML.includes('--accent:#0F766E'), true);
+  for (const [accent, bg] of [
+    ['#2DD4BF', '#0B0E13'],   // dark paper
+    ['#2DD4BF', '#141A23'],   // dark card
+    ['#0F766E', '#F4F6F9'],   // light paper
+    ['#0F766E', '#FCFDFE'],   // light card
+  ]) {
+    const ratio = contrastRatio(accent, bg);
+    assert.ok(ratio >= 4.5, accent + ' on ' + bg + ' = ' + ratio.toFixed(2) + ':1（要求 ≥ 4.5）');
+  }
+  // 已有两套保持原值，不被青绿改动
+  assert.match(SHELL_HTML, /html\[data-theme="dark"\]\{[^}]*--accent:#4C8DFF/);
+  assert.match(SHELL_HTML, /html\[data-theme="light"\]\{[^}]*--accent:#2563EB/);
 });
 
 // ---------------------------------------------------------------------------
@@ -742,7 +780,9 @@ test('index.html: 五 tab（从零开始/地图/术语表/决策史/设置）+ �
   assert.match(SHELL_HTML, /id="search-results"/);
   assert.match(SHELL_HTML, /id="sync-pill"/);
   assert.match(SHELL_HTML, /data-set-theme="dark"/);
+  assert.match(SHELL_HTML, /data-set-accent="blue"/);
   assert.match(SHELL_HTML, /data-set-accent="gold"/);
+  assert.match(SHELL_HTML, /data-set-accent="teal"/);   // 设置面板第三个可选项（青绿）
   assert.match(SHELL_HTML, /id="term-pop"/);
 });
 

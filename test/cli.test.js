@@ -600,14 +600,39 @@ test('symbol / refs：定义 + 全部导入方（别名）+ 精确匹配 + 类�
     assert.match(helper.stdout, /本地名 util\.helper（namespace）/);
     assert.match(helper.stdout, /util\.helper（method）/);
 
+    // 别名精确命中：sa 是 startAdvisor 的别名（不走近似候选）
+    const alias = run('symbol', 'sa', '--root', root);
+    assert.equal(alias.status, 0, alias.stderr);
+    assert.match(alias.stdout, /sa 是 startAdvisor 的别名（定义 lib\/advisor\.js）/);
+    assert.match(alias.stdout, /· lib\/mcp\.js · 本地名 sa（named）/);
+    assert.doesNotMatch(alias.stdout, /只是相似，不是命中/);
+
+    // symbol --json：机器可读（不再被静默忽略）
+    const symbolJson = JSON.parse(run('symbol', 'sa', '--json', '--root', root).stdout);
+    assert.equal(symbolJson.found, true);
+    assert.deepEqual(symbolJson.alias, { from: 'sa', to: 'startAdvisor' });
+    assert.deepEqual(symbolJson.definitions, [{ file: 'lib/advisor.js' }]);
+    assert.equal(symbolJson.importTotal, 2);
+    assert.equal(symbolJson.callTotal, 2);
+
+    // symbol 不支持的旗标 → 用法错误（不静默忽略）
+    for (const flag of [['--type', 'call'], ['--offset', '1'], ['--limit', '1']]) {
+      const bad = run('symbol', 'startAdvisor', ...flag, '--root', root);
+      assert.equal(bad.status, 1, flag.join(' '));
+      assert.match(bad.stderr, new RegExp('symbol does not accept ' + flag[0]));
+    }
+
     // 翻页 + 截断必报总数
     const paged = run('refs', 'startAdvisor', '--limit', '2', '--root', root);
     assert.equal(paged.status, 0, paged.stderr);
-    assert.match(paged.stdout, /共 4 条，已返回 2 条，用 --offset 翻页/);
+    assert.match(paged.stdout, /共 4 条，已返回 2 条（offset 0），用 --offset 翻页/);
     const page2 = run('refs', 'startAdvisor', '--offset', '2', '--limit', '2', '--root', root);
     assert.equal(page2.status, 0, page2.stderr);
-    assert.match(page2.stdout, /共 4 条/);
+    assert.match(page2.stdout, /共 4 条，已返回 2 条（offset 2）/);
     assert.doesNotMatch(page2.stdout, /用 --offset 翻页/);
+    const beyond = run('refs', 'startAdvisor', '--offset', '9', '--root', root);
+    assert.equal(beyond.status, 0, beyond.stderr);
+    assert.match(beyond.stdout, /offset 已越界（总数 4）/);
 
     const json = JSON.parse(run('refs', 'startAdvisor', '--type', 'call', '--json', '--root', root).stdout);
     assert.equal(json.name, 'startAdvisor');
@@ -669,6 +694,55 @@ test('symbol：同名多处定义全列并标注有歧义；非 JS/TS 导入方�
     assert.equal(degraded.status, 0, degraded.stderr);
     assert.match(degraded.stdout,
       /该符号在 1 个非 JS\/TS 文件中只统计了导入关系，调用点未知：tools\/tool\.py/);
+
+    // 定义方与导入方都降级 → 两行都要打（旧实现在第一行后 return，吞掉第二行）
+    writeFileSync(join(loreOf(root), 'map.json'), JSON.stringify({
+      version: 2,
+      modules: [
+        {
+          id: 'tools/def.py', language: 'python', exports: [], symbols: [{ name: 'shared', kind: 'function' }],
+          imports: [], calls: [],
+        },
+        {
+          id: 'tools/use.py', language: 'python', exports: [], symbols: [], calls: [],
+          imports: [{ from: 'tools/def.py', specifier: 'shared', localName: 'shared', kind: 'named' }],
+        },
+      ],
+      edges: [], entryPoints: [], tour: [], unresolved: [],
+    }) + '\n');
+    const both = run('symbol', 'shared', '--root', root);
+    assert.equal(both.status, 0, both.stderr);
+    assert.match(both.stdout, /该符号在 1 个非 JS\/TS 文件中只统计了导入关系，调用点未知：tools\/use\.py/);
+    assert.match(both.stdout, /该符号定义在非 JS\/TS 文件中，调用点未知：tools\/def\.py/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('symbol / refs: 旧 v1 map 与缺 symbols/imports/calls 的 map 都明确报错 exit 1（不伪装「没有这个符号」）', () => {
+  const root = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    writeFileSync(join(loreOf(root), 'map.json'), JSON.stringify({
+      version: 1,
+      modules: [{ id: 'lib/a.js', sources: ['lib/a.js'], layer: 0 }],
+      edges: [], entryPoints: [], tour: [], unresolved: [],
+    }) + '\n');
+    for (const verb of ['symbol', 'refs']) {
+      const r = run(verb, 'whatever', '--root', root);
+      assert.equal(r.status, 1, verb);
+      assert.match(r.stderr, /map\.json 是旧版本（v1），请先跑 lore map 重新生成/);
+      assert.doesNotMatch(r.stdout, /没有这个符号/);
+    }
+
+    // version 声称 2，但模块缺 t-30 字段 → 同样拒绝（不静默返回空结果）
+    writeFileSync(join(loreOf(root), 'map.json'), JSON.stringify({
+      version: 2,
+      modules: [{ id: 'lib/a.js', sources: ['lib/a.js'], symbols: [] }],
+      edges: [], entryPoints: [], tour: [], unresolved: [],
+    }) + '\n');
+    const stale = run('refs', 'whatever', '--root', root);
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /缺少 symbols \/ imports \/ calls 字段/);
+    assert.match(stale.stderr, /请先跑 lore map 重新生成/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -982,7 +1056,7 @@ test('USAGE 里列出 glossary / lint / coldread / symbol / refs 子命令与 re
   assert.match(r.stderr, /lint \[loreDir\]/);
   assert.match(r.stderr, /coldread \[loreDir\] \[--page <id>\|--home\]/);
   assert.match(r.stderr, /--max <n>/);
-  assert.match(r.stderr, /symbol <name>/);
+  assert.match(r.stderr, /symbol <name> \[--json\]/);
   assert.match(r.stderr, /refs <name> \[--type import\|call\|all\]/);
   assert.match(r.stderr, /--type <t>/);
   assert.match(r.stderr, /--offset <n>/);
@@ -1127,7 +1201,7 @@ test('coldread --page：合格复述 → pass 写 gates；退出码 0（输出�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('coldread 默认 warn 档：失败 → gates 记 warn 对象（recap + confusing），输出档位，退出码 0', async () => {
+test('coldread 默认 warn 档：判红 → gates 记 failed 对象（recap + confusing），输出档位，退出码 0', async () => {
   const { root, lore } = coldRepo();
   try {
     const backend = fakeColdReader({ recap: '账本是原子的集合。', confusing: [], analogyRisk: 'none' });
@@ -1136,10 +1210,10 @@ test('coldread 默认 warn 档：失败 → gates 记 warn 对象（recap + conf
     const text = sink.join('\n');
     assert.equal(code, 0, text);                                  // warn 级信号不做阻断级动作
     assert.match(text, /档位：本次以 warn 记录（coldReader\.enforce=false）/);
-    assert.match(text, /❌ warn：复述冒出本页术语表之外的词：账本/);
-    assert.match(text, /处置：warn —— 本次以 warn 记录（coldReader\.enforce=false）/);
+    assert.match(text, /❌ failed：复述冒出本页术语表之外的词：账本/);
+    assert.match(text, /处置：failed —— 判红（coldReader\.enforce=false）/);
     const rec = readColdGates(lore).pages['lib/a.js'];
-    assert.deepEqual(rec.cold_reader, { status: 'warn', recap: '账本是原子的集合。', confusing: [] });
+    assert.deepEqual(rec.cold_reader, { status: 'failed', recap: '账本是原子的集合。', confusing: [] });
     assert.equal(rec.failures, 1);
     assert.equal(rec.blocked, false);
     assert.match(rec.reason, /账本/);
@@ -1147,7 +1221,7 @@ test('coldread 默认 warn 档：失败 → gates 记 warn 对象（recap + conf
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('coldread：confusing 非空 → warn 对象（读者原话写进 gates 供 sync 喂回），退出码 0', async () => {
+test('coldread：confusing 1 条（<3）→ soft warn 改进清单（读者原话写进 gates 供 sync 喂回），退出码 0', async () => {
   const { root, lore } = coldRepo();
   try {
     const backend = fakeColdReader({ recap: '它只负责记录。', confusing: ['不知道账房是什么'], analogyRisk: 'none' });
@@ -1155,9 +1229,10 @@ test('coldread：confusing 非空 → warn 对象（读者原话写进 gates 供
     const code = await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend, out: s => sink.push(s), err: s => sink.push(s) });
     const text = sink.join('\n');
     assert.equal(code, 0, text);
-    assert.match(text, /❌ warn：confusing 非空：不知道账房是什么/);
+    assert.match(text, /❌ warn：confusing 1 条（<3，仅记改进清单）：不知道账房是什么/);
     const rec = readColdGates(lore).pages['lib/a.js'];
     assert.equal(rec.cold_reader.status, 'warn');
+    assert.equal(rec.cold_reader.soft, true);
     assert.deepEqual(rec.cold_reader.confusing, ['不知道账房是什么']);
     assert.deepEqual(rec.confusing, ['不知道账房是什么']);
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -1171,7 +1246,7 @@ test('coldread coldReader.enforce=true：连续 2 次失败 → blocked（停下
     const first = [];
     assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend: bad, out: s => first.push(s), err: s => first.push(s) }), 1);
     assert.match(first.join('\n'), /档位：coldReader\.enforce=true/);
-    assert.match(first.join('\n'), /❌ warn/);
+    assert.match(first.join('\n'), /❌ failed/);
     const second = [];
     assert.equal(await main(['coldread', '.lore', '--page', 'lib/a.js'], { cwd: root, backend: bad, out: s => second.push(s), err: s => second.push(s) }), 1);
     assert.match(second.join('\n'), /❌ blocked：/);
@@ -1208,13 +1283,13 @@ test('coldread --home：首页切片 = HOME.md + 路线前 3 步摘要；词表�
     const gates = readColdGates(lore);
     assert.equal(gates.pages.HOME.cold_reader, 'pass');
 
-    // 首页词表 = HOME + 前 3 步各页：YAML（lib/d.js，不在前 3 步）算「术语表之外」→ warn（默认档不阻断）
+    // 首页词表 = HOME + 前 3 步各页：YAML（lib/d.js，不在前 3 步）算「术语表之外」→ failed（默认档仍不阻断）
     const red = fakeColdReader({ recap: 'YAML 配置写在这里。', confusing: [], analogyRisk: 'none' });
     const sink2 = [];
     const code2 = await main(['coldread', '.lore', '--home'], { cwd: root, backend: red, out: s => sink2.push(s), err: s => sink2.push(s) });
     assert.equal(code2, 0, sink2.join('\n'));
-    assert.match(sink2.join('\n'), /❌ warn：复述冒出本页术语表之外的词：YAML/);
-    assert.equal(readColdGates(lore).pages.HOME.cold_reader.status, 'warn');
+    assert.match(sink2.join('\n'), /❌ failed：复述冒出本页术语表之外的词：YAML/);
+    assert.equal(readColdGates(lore).pages.HOME.cold_reader.status, 'failed');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

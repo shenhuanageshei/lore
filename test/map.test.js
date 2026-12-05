@@ -589,6 +589,75 @@ test('extractFile: 顶层 function/class/const 与 export 形态（具名 / 默�
   } finally { cleanup(root); }
 });
 
+test('extractFile: 默认导出归属只认「绑定到本文件顶层具名符号」；匿名 / 表达式 / 再导出默认值 → null', () => {
+  const root = tmp();
+  try {
+    const named = put(root, 'lib/named.js', [
+      'export default function runIt() {}',
+    ].join('\n') + '\n');
+    assert.equal(extractFile(named).defaultExport, 'runIt');
+
+    const ident = put(root, 'lib/ident.js', [
+      'const hidden = 1;',
+      'function helper() {}',
+      'export default helper;',
+    ].join('\n') + '\n');
+    assert.equal(extractFile(ident).defaultExport, 'helper');
+
+    const anon = put(root, 'lib/anon.js', [
+      'export const onlyNamed = 1;',
+      'export default 42;',
+    ].join('\n') + '\n');
+    assert.equal(extractFile(anon).defaultExport, null, 'export default 42 不得被猜成 onlyNamed');
+
+    const importedIdent = put(root, 'lib/imported-ident.js', [
+      "import { helper } from './helpers.js';",
+      'export default helper;',
+    ].join('\n') + '\n');
+    assert.equal(extractFile(importedIdent).defaultExport, null, '再导出导入的标识符不是本文件顶层符号');
+
+    const reexport = put(root, 'lib/reexport.js', "export { default } from './named.js';\n");
+    assert.equal(extractFile(reexport).defaultExport, null);
+  } finally { cleanup(root); }
+});
+
+test('buildMap: modules[] 投影 defaultExport（deep 多源仅在一致时归属，否则 null）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/named.js', 'export default class Named {}\n');
+    put(root, 'a/pipeline.js', 'export default function jsRun() {}\n');
+    put(root, 'b/pipeline.py', 'def py_run():\n    return 1\n');
+    const map = buildMap({
+      repoRoot: root,
+      loreDir: join(root, '.lore'),
+      config: {
+        codeRoots: ['lib', 'a', 'b'],
+        deep: { a: { order: ['pipeline'] }, b: { order: ['pipeline'] } },
+        map: {},
+        now: '2026-12-04T00:00:00Z',
+      },
+    });
+    assert.equal(mod(map, 'lib/named.js').defaultExport, 'Named');
+    // a/pipeline.js 与 b/pipeline.py 是同一个 deep 多源模块：只有 js 源有默认导出 →
+    // 候选去重后唯一（jsRun），按「宁可不归属，不许错归属」只在唯一时才写。
+    assert.equal(mod(map, 'a/pipeline.js').sources.length, 2);
+    assert.equal(mod(map, 'a/pipeline.js').defaultExport, 'jsRun');
+    // 多源里若有两个不同默认导出目标 → null（不选边）
+    put(root, 'c/pipeline.js', 'export default function cRun() {}\n');
+    const conflicted = buildMap({
+      repoRoot: root,
+      loreDir: join(root, '.lore-conflict'),
+      config: {
+        codeRoots: ['a', 'b', 'c'],
+        deep: { a: { order: ['pipeline'] }, b: { order: ['pipeline'] }, c: { order: ['pipeline'] } },
+        map: {},
+        now: '2026-12-04T00:00:00Z',
+      },
+    });
+    assert.equal(mod(conflicted, 'a/pipeline.js').defaultExport, null);
+  } finally { cleanup(root); }
+});
+
 test('buildMap: modules[] 带非空 symbols / exports（deep 多源取并集）', () => {
   const root = tmp();
   try {
@@ -721,6 +790,7 @@ test('buildMap: 缓存记录缺 t-30 新字段 → 按 miss 重算（不假装�
     const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
     delete raw.files['lib/journal.js'].bindings;          // 模拟旧缓存：版本号对但缺新字段
     delete raw.files['lib/journal.js'].calls;
+    delete raw.files['lib/journal.js'].defaultExport;     // 默认导出归属能力同样不得靠旧记录冒充
     writeFileSync(cachePath, JSON.stringify(raw) + '\n');
 
     const again = buildMap({ repoRoot: root, loreDir, config: mainConfig() });

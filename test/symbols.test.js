@@ -6,7 +6,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildMap } from '../lib/map.js';
-import { buildSymbolIndex, findDefinitions, findRefs, nearestNames } from '../lib/symbols.js';
+import {
+  assertSymbolMap, buildSymbolIndex, findDefinitions, findRefs, nearestNames, resolveAlias,
+} from '../lib/symbols.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'lore-symbols-')); }
 function put(root, rel, text) {
@@ -100,6 +102,51 @@ test('findRefs: --type 过滤（import / call / all）；findDefinitions 精确�
   } finally { cleanup(root); }
 });
 
+test('别名精确命中：sa 解析到 startAdvisor（定义 + 导入 + 调用），别名不进符号键、也不当近似候选', () => {
+  const root = jsFixture();
+  try {
+    const map = buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: baseConfig() });
+    const index = buildSymbolIndex(map);
+
+    // 别名表：localName → 规范名；非枚举，不污染符号键（nearestNames / Object.keys 只看规范名）
+    assert.deepEqual(resolveAlias(index, 'sa'), { target: 'startAdvisor', conflicts: [] });
+    assert.deepEqual(resolveAlias(index, 's2'), { target: 'startAdvisor', conflicts: [] });
+    assert.deepEqual(resolveAlias(index, 'util.helper'), { target: 'helper', conflicts: [] });
+    assert.equal(resolveAlias(index, 'startAdvisor'), null);
+    assert.equal(Object.keys(index).includes('sa'), false);
+
+    // findRefs / findDefinitions 都把别名当命中（不退回近似候选）
+    const refs = findRefs(index, 'sa');
+    assert.equal(refs.found, true);
+    assert.deepEqual(refs.alias, { from: 'sa', to: 'startAdvisor' });
+    assert.equal(refs.resolvedName, 'startAdvisor');
+    assert.deepEqual(refs.definitions, [{ file: 'lib/advisor.js' }]);
+    // 同一符号的多个别名，调用点全部列出，不挑一个。
+    assert.deepEqual(refs.calls, [
+      { file: 'lib/mcp.js', localName: 'sa', kind: 'call' },
+      { file: 'lib/other.js', localName: 's2', kind: 'call' },
+    ]);
+    assert.deepEqual(findDefinitions(index, 'sa'), [{ file: 'lib/advisor.js' }]);
+
+    // 同一本地名指向两个不同规范名 → 别名有歧义，不自动选边
+    const conflictMap = {
+      modules: [
+        { id: 'lib/a.js', language: 'js', symbols: [{ name: 'a', kind: 'function' }], exports: ['a'], imports: [], calls: [] },
+        { id: 'lib/b.js', language: 'js', symbols: [{ name: 'b', kind: 'function' }], exports: ['b'], imports: [], calls: [] },
+        { id: 'lib/x.js', language: 'js', symbols: [], exports: [], calls: [],
+          imports: [{ from: 'lib/a.js', specifier: 'a', localName: 'x', kind: 'named' }] },
+        { id: 'lib/y.js', language: 'js', symbols: [], exports: [], calls: [],
+          imports: [{ from: 'lib/b.js', specifier: 'b', localName: 'x', kind: 'named' }] },
+      ],
+    };
+    const conflictIndex = buildSymbolIndex(conflictMap);
+    assert.deepEqual(resolveAlias(conflictIndex, 'x'), { target: null, conflicts: ['a', 'b'] });
+    const conflict = findRefs(conflictIndex, 'x');
+    assert.equal(conflict.found, false);
+    assert.deepEqual(conflict.aliasConflicts, ['a', 'b']);
+  } finally { cleanup(root); }
+});
+
 test('近似名不命中：startAdvisors 没有定义 / 引用，只给「只是相似，不是命中」的候选', () => {
   const root = jsFixture();
   try {
@@ -158,4 +205,54 @@ test('降级可见：非 JS/TS 文件只统计导入关系（Python / Go）', ()
     assert.equal(go.degraded, true);
     assert.deepEqual(go.definitionDegradedFiles, ['cmd/main.go']);
   } finally { cleanup(root); }
+});
+
+test('默认导出不猜：只有 map.defaultExport 明确绑定到顶层符号时才归属；旧 map / 匿名默认导出归 null', () => {
+  const map = {
+    modules: [
+      {
+        // 抽取期明确：export default class Named {}
+        id: 'lib/named.js', language: 'js', exports: ['default', 'Named'], defaultExport: 'Named',
+        symbols: [{ name: 'Named', kind: 'class' }], imports: [], calls: [],
+      },
+      {
+        // 只有一个具名导出，但默认导出是匿名表达式 → 抽取期记 null。不许把 onlyNamed 猜成默认导出。
+        id: 'lib/anon.js', language: 'js', exports: ['default', 'onlyNamed'], defaultExport: null,
+        symbols: [{ name: 'onlyNamed', kind: 'const' }], imports: [], calls: [],
+      },
+      {
+        // 旧 map：没有 defaultExport 字段 → 同样不归属（宁可不归属，不许错归属）
+        id: 'lib/legacy.js', language: 'js', exports: ['default', 'legacyNamed'],
+        symbols: [{ name: 'legacyNamed', kind: 'const' }], imports: [], calls: [],
+      },
+      {
+        id: 'lib/use.js', language: 'js', exports: [], symbols: [], calls: [],
+        imports: [
+          { from: 'lib/named.js', specifier: 'default', localName: 'N', kind: 'default' },
+          { from: 'lib/anon.js', specifier: 'default', localName: 'A', kind: 'default' },
+          { from: 'lib/legacy.js', specifier: 'default', localName: 'L', kind: 'default' },
+        ],
+      },
+    ],
+  };
+  const index = buildSymbolIndex(map);
+  assert.deepEqual(index.Named.imports, [{ file: 'lib/use.js', localName: 'N', via: 'default' }]);
+  // 具名符号本身仍存在（它确实是本文件顶层符号），但**不得**被当成默认导出的目标。
+  assert.deepEqual(index.onlyNamed.imports, [], '匿名默认导出不得错归给旁边唯一的具名导出');
+  assert.deepEqual(index.legacyNamed.imports, [], '旧 map 缺 defaultExport 时不得猜');
+  assert.equal(index.N, undefined);
+  assert.equal(index.A, undefined);
+  assert.equal(index.L, undefined);
+});
+
+test('assertSymbolMap: v1 / 缺 symbols·imports·calls 的 map 明确报「旧版本 / 先跑 lore map」', () => {
+  assert.throws(() => assertSymbolMap({ version: 1, modules: [] }), /旧版本（v1）/);
+  assert.throws(() => assertSymbolMap({ version: 1, modules: [] }), /请先跑 lore map 重新生成/);
+  assert.throws(() => assertSymbolMap({ modules: [] }), /旧版本（v\?）/);
+  assert.throws(
+    () => assertSymbolMap({ version: 2, modules: [{ id: 'lib/a.js', symbols: [], imports: [] }] }),
+    /缺少 symbols \/ imports \/ calls 字段.*请先跑 lore map 重新生成/,
+  );
+  assert.doesNotThrow(() => assertSymbolMap({ version: 2, modules: [] }));
+  assert.doesNotThrow(() => assertSymbolMap({ version: 3, modules: [{ id: 'lib/a.js', symbols: [], imports: [], calls: [] }] }));
 });

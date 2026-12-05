@@ -34,7 +34,7 @@
 ### 2.1 目标（可验收）
 
 1. 新人 5 分钟：只读首页 + 路线前 3 步的人（或冷读者）能说出"由哪几块组成 / 怎么协作 / 从哪读起"，复述里不含未解释术语。
-2. 每页可读：全部页通过术语闸、类比闸、长度闸、结构闸；冷读者小测 v1 只报 warn，**通过 = 无未处理 warning（每条 warning 必须记录处置：修复 / 豁免并写理由）且无 `blocked` 页**（见 §9）。
+2. 每页可读：全部页通过术语闸、类比闸、长度闸、结构闸；冷读者小测 v1 只报 warn（**判红门槛 = `confusing` ≥ 3 条**，1–2 条只算改进清单），**通过 = 无未处理 warning（每条 warning 必须记录处置：修复 / 豁免并写理由）且无 `blocked` 页**（见 §9）。
 3. 成本：单页 AI 输出只有四段（≤ 300 字 + 类比 + 清单）；六类触发里只有四类会调用 AI，地图变了、术语变了都不调用（见 §10）。
 4. 保鲜：连改无关文件 N 次 → 零 AI 调用；改某模块源文件 → 只重写该页。
 5. 零越界：一次全量 sync 后 `.lore/` 之外零改动。**受管资产**（`AGENTS.md` / `.mcp.json`）默认**不在 sync 中改写**——需要 lore 自动维护它们时显式配 `resident.refresh: true`（2026-12-05 owner 裁决：默认算越界，开关打开才允许）。
@@ -227,11 +227,11 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 | 决策史闸 | 确定性 | 哨兵 token 未折叠 / trailer-only 落页 | 沿用现有处置 |
 | 越界闸 | 运行时 | 写页前后 `.lore` 之外指纹变了 | 本页失败 + 报告 + 不写页 |
 | 模型替换 | 确定性 | `writer.requested ≠ writer.actual` | 警告（绝不静默） |
-| 冷读者小测 | AI 复述 + 确定性判 | 复述里冒出本页术语表之外的词 / `confusing` 非空 / `analogyRisk` 与 `breaksAt` 矛盾 | 进重写队列并把 `confusing` 喂回 |
+| 冷读者小测 | AI 复述 + 确定性判 | 复述里冒出本页术语表之外的词 / **`confusing` ≥ 3 条** / `analogyRisk` 与 `breaksAt` 矛盾 | 判红时进重写队列并把 `confusing` 喂回；1–2 条只记成改进清单（2026-12-05 owner 裁决） |
 
 - **冷读者小测不引入"裁判 AI"**：只让一个不带源码的读者读"框架切片 + 本页四段"，输出 `{"recap": "≤100 字复述", "confusing": [...], "analogyRisk": "…或 none"}`；判红由确定性规则做，理由可解释、可复现。
 - **首版只报 warn 不阻断**（收集误报率后再升 error），避免又造一个"闸门逼着 auto 档无限重写"的循环。
-- 同一页连续 2 次冷读者失败 → 标 `blocked`，停下来等人。
+- 同一页连续 2 次冷读者失败 → 标 `blocked`，停下来等人——**只在 `coldReader.enforce=true`（error 档）时生效**。默认 warn 档下既不标 `blocked`、也不进 `sync` 工单（2026-12-05 实测：误报 5/5，若照旧处理会锁死全部页面）。
 - **warn 语义下的「通过」**：无未处理 warning + 无 `blocked` 页。每条 warning 的处置（修复 / 豁免 + 理由）记在 `.lore/.state/gates.json`（不进 git）；没有处置记录的一律算「未处理」，P4 不得通过。
 
 ## 10. stale 新口径
@@ -241,7 +241,7 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 | `new` | 页不存在 | 叫 |
 | `source-changed` | 该模块源文件在页的 `code_sha` 之后动过（沿用已修好的祖先判定，非祖先一律算 0） | 叫 |
 | `user-requested` | 壳里排队 / 带 instruction | 叫 |
-| `cold-reader-failed` | 冷读者小测没过 | 叫 |
+| `cold-reader-failed` | 冷读者小测没过（`confusing` ≥ 3 条） | **只在 error 档（`coldReader.enforce=true`）才叫**；默认 warn 档不进工单 |
 | `map-changed` | 层 / 路线第几步 / 上下游集合变了 | **不叫**，只重算「位置」段 |
 | `glossary-changed` | 本页用到的某个词的 `plain` 改了 | **不叫**，只重摘「本页用到的词」 |
 
@@ -263,7 +263,7 @@ post-commit 只跑 `map` + `finalize`，**永不跑 AI**；沿用现有的主检
 
 ### 12.1 主题
 
-- 默认：**深色 + 电光蓝**；可切 **浅色**；强调色三选：电光蓝 / 琥珀金 / 青绿。
+- 默认：**深色 + 电光蓝**；可切 **浅色**；强调色三选：电光蓝 / 琥珀金 / 青绿（**青绿 2026-12-05 owner 裁决补上**，P4 已交付前两套，青绿随下一批补并加手动验收项）。
 - 结构：`html[data-theme][data-accent]` + CSS 变量；选择存浏览器 localStorage；支持 `?theme=light&accent=gold` 直接指定。
 - 规矩：一个强调色 + 灰阶；不用纯白纯黑；卡片用底色；等宽字体放元信息。
 

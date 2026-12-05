@@ -2,7 +2,7 @@
 title: Home
 summary: 从地图读起：这个仓库由哪几块组成、谁用谁、从哪读起
 last_updated: 2026-12-05
-code_sha: 8afcd10
+code_sha: 22c60c9
 atoms: 559
 commits: 540
 ---
@@ -14,7 +14,7 @@ commits: 540
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `8afcd10` · 最后更新 `2026-12-05` · 模块 `44` · 依赖边 `112`
+- 代码版本 `22c60c9` · 最后更新 `2026-12-05` · 模块 `45` · 依赖边 `115`
 <!-- LORE_HOME_STATUS:END -->
 
 ## 路线
@@ -34,8 +34,8 @@ commits: 540
 11. [[lib/doctor.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
 12. [[lib/human.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
 13. [[lib/map.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-14. [[lib/evidence.js]] — 编排层 · 扇入 1 · 依赖深度第 2 层
-15. [[lib/note.js]] — 编排层 · 扇入 1 · 依赖深度第 2 层
+14. [[lib/symbols.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+15. [[lib/evidence.js]] — 编排层 · 扇入 1 · 依赖深度第 2 层
 
 ## 三层模块
 
@@ -49,13 +49,14 @@ commits: 540
 - [[lib/mcp.js]] · 入口分 `2`
 - [[lib/portal.js]] · 入口分 `2`
 
-### 编排层（35）
+### 编排层（36）
 
 - [[server.js]] · 入口分 `5`
 - [[lib/atom.js]] · 入口分 `2`
 - [[lib/doctor.js]] · 入口分 `2`
 - [[lib/evidence.js]] · 入口分 `2`
 - [[lib/graph.js]] · 入口分 `2`
+- [[lib/impact.js]] · 入口分 `2`
 - [[lib/lint.js]] · 入口分 `2`
 - [[lib/sync.js]] · 入口分 `2`
 - [[lib/ask.js]] · 入口分 `1`
@@ -94,8 +95,8 @@ commits: 540
 
 ## 统计数字
 
-- 模块 `44`
-- 依赖边 `112`
-- 入口 `44`
+- 模块 `45`
+- 依赖边 `115`
+- 入口 `45`
 - 未解析 `0`
 - 层 `3`

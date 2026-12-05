@@ -5,7 +5,7 @@ last_updated: 2026-12-05
 code_sha: 8afcd10
 atoms: 0
 commits: 0
-map_fp: 92673c2d7a7055d4263d87f1a85f94c4c4f07cfbe345ae7c0dabc5c7d07b604e
+map_fp: 906bbf33ca88b2e1cbefec8b3f08c4db73d79b64c53d0b368ebdaa41a19633e7
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/write.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 3
 
 # lib/write.js
 
-> 编排层 · 路线第 3 步 · 扇入 7 / 扇出 2
+> 编排层 · 路线第 3 步 · 扇入 7 / 扇出 3
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ lib/write.js 是编排层的写页中枢：它从 map.json 找出模块、挑出
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：7 / 2
+- 深度：1 · 扇入 / 扇出：7 / 3
 - 路线：第 3 步（编排层 · 扇入 7 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/config.js` · `lib/cost.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/config.js` · `lib/cost.js` · `lib/symbols.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/assemble.js` · `lib/cli.js` · `lib/coldreader.js` · `lib/glossary.js` · `lib/lint.js` · `lib/sync.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `crypto` · `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 

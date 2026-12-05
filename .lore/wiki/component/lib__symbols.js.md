@@ -5,17 +5,17 @@ last_updated: 2026-12-05
 code_sha: 8afcd10
 atoms: 0
 commits: 0
-map_fp: 01d9e9ea547221d3c76bce4141e22d4039149b8bc1ca79c764110bb665f5b27c
+map_fp: 51281b8cea3c2c245845b217ca268d40eb75a2a3663aaf9852e2ce2bb7eaadce
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/symbols.js
 layer: 1
 layer_name: 编排层
-tour_step: 0
+tour_step: 14
 ---
 
 # lib/symbols.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 0
+> 编排层 · 路线第 14 步 · 扇入 2 / 扇出 0
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ lib/symbols.js 把 lib/map.js 产出的地图反向索引成一张以符号名�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 0
-- 路线：不在路线里
+- 深度：1 · 扇入 / 扇出：2 / 0
+- 路线：第 14 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/write.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 

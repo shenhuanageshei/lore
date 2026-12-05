@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-05T15:44:13.026Z",
-  "current_code_sha": "8afcd10",
+  "generated": "2026-12-05T17:08:30.028Z",
+  "current_code_sha": "22c60c9",
   "axes": [
     {
       "id": "HOME",
@@ -14,7 +14,7 @@
           "last_updated": "2026-12-05",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "8afcd10",
+          "code_sha": "22c60c9",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -51,9 +51,9 @@
               "kind": "md"
             },
             {
-              "heading": "编排层（35）",
+              "heading": "编排层（36）",
               "number": null,
-              "title": "编排层（35）",
+              "title": "编排层（36）",
               "line": 43,
               "kind": "md"
             },
@@ -61,14 +61,14 @@
               "heading": "基础层（2）",
               "number": null,
               "title": "基础层（2）",
-              "line": 81,
+              "line": 82,
               "kind": "md"
             },
             {
               "heading": "统计数字",
               "number": null,
               "title": "统计数字",
-              "line": 86,
+              "line": 87,
               "kind": "md"
             }
           ],
@@ -99,7 +99,7 @@
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-05T15:41:09.197Z"
+                "at": "2026-12-05T15:44:16.466Z"
               }
             }
           },
@@ -119,7 +119,7 @@
           "last_updated": "2026-12-05",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "8afcd10",
+          "code_sha": "22c60c9",
           "synthesized_from": {
             "atoms": 559,
             "commits": 540
@@ -486,11 +486,11 @@
           "id": "lib/cli.js",
           "axis": "component",
           "title": "lib/cli.js",
-          "summary": "把子命令分给 15 个 lib 模块的薄入口层：只做解析、转发和判定口径",
+          "summary": "唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发",
           "last_updated": "2026-12-05",
           "path": "component/lib__cli.js.md",
           "stale": 0,
-          "code_sha": "8afcd10",
+          "code_sha": "22c60c9",
           "synthesized_from": {
             "atoms": 11,
             "commits": 11
@@ -544,7 +544,7 @@
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 51,
+              "line": 56,
               "kind": "md"
             }
           ],
@@ -1730,6 +1730,83 @@
           }
         },
         {
+          "id": "lib/impact.js",
+          "axis": "component",
+          "title": "lib/impact.js",
+          "summary": "按依赖图算出改一处会波及谁，并给出上下文包",
+          "last_updated": "2026-12-05",
+          "path": "component/lib__impact.js.md",
+          "stale": 0,
+          "code_sha": "22c60c9",
+          "synthesized_from": {
+            "atoms": 0,
+            "commits": 0
+          },
+          "group": "",
+          "paired_plan": "",
+          "sections": [
+            {
+              "heading": "01 一句话",
+              "number": "01",
+              "title": "一句话",
+              "line": 5,
+              "kind": "md"
+            },
+            {
+              "heading": "02 可以把它想成",
+              "number": "02",
+              "title": "可以把它想成",
+              "line": 9,
+              "kind": "md"
+            },
+            {
+              "heading": "03 30 秒看懂",
+              "number": "03",
+              "title": "30 秒看懂",
+              "line": 15,
+              "kind": "md"
+            },
+            {
+              "heading": "04 它在全局里的位置",
+              "number": "04",
+              "title": "它在全局里的位置",
+              "line": 19,
+              "kind": "md"
+            },
+            {
+              "heading": "05 入口与约定",
+              "number": "05",
+              "title": "入口与约定",
+              "line": 30,
+              "kind": "md"
+            },
+            {
+              "heading": "06 坑与边界",
+              "number": "06",
+              "title": "坑与边界",
+              "line": 36,
+              "kind": "md"
+            },
+            {
+              "heading": "07 决策史",
+              "number": "07",
+              "title": "决策史",
+              "line": 44,
+              "kind": "md"
+            }
+          ],
+          "module": "lib/impact.js",
+          "layer": 1,
+          "tour_step": 0,
+          "gates": null,
+          "writer": {
+            "backend": "mcode",
+            "requested": "MiniMax-M3.1-Flash（thinking）",
+            "actual": "MiniMax-M3.1-Flash（thinking）",
+            "replaced": false
+          }
+        },
+        {
           "id": "lib/init.js",
           "axis": "component",
           "title": "lib/init.js",
@@ -1909,11 +1986,11 @@
               "terminology:lib/journal.js:term:MM": {
                 "gate": "terminology",
                 "key": "term:MM",
-                "message": "未解释术语 \"MM\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 164），或在本页第一次出现处就地解释（术语后接括号 / 冒号 / 「是」「即」，如「术语（一句人话）」「CLAUDE.md 是 …」）。",
+                "message": "未解释术语 \"MM\"（概览段；既不在术语表，也没有就地解释） —— 消掉它：把这些词补进 glossary（运行 lore glossary --max 166），或在本页第一次出现处就地解释（术语后接括号 / 冒号 / 「是」「即」，如「术语（一句人话）」「CLAUDE.md 是 …」）。",
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-05T15:41:09.197Z"
+                "at": "2026-12-05T15:44:16.466Z"
               },
               "cold-reader:lib/journal.js:cold-reader": {
                 "gate": "cold-reader",
@@ -1922,7 +1999,7 @@
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-05T15:41:09.197Z"
+                "at": "2026-12-05T15:44:16.466Z"
               }
             }
           },
@@ -2182,11 +2259,11 @@
           "id": "lib/map.js",
           "axis": "component",
           "title": "lib/map.js",
-          "summary": "把源码里的 import 变成仓库的模块地图和阅读路线。",
+          "summary": "把源码抽成依赖地图：定层、选入口、排一条最多 15 步的阅读路线",
           "last_updated": "2026-12-05",
           "path": "component/lib__map.js.md",
           "stale": 0,
-          "code_sha": "8afcd10",
+          "code_sha": "22c60c9",
           "synthesized_from": {
             "atoms": 0,
             "commits": 0
@@ -2283,7 +2360,7 @@
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-05T15:41:09.197Z"
+                "at": "2026-12-05T15:44:16.466Z"
               }
             }
           },
@@ -3433,20 +3510,8 @@
           ],
           "module": "lib/symbols.js",
           "layer": 1,
-          "tour_step": 0,
-          "gates": {
-            "warnings": {
-              "structure:lib/symbols.js:page-missing": {
-                "gate": "structure",
-                "key": "page-missing",
-                "message": "地图里的模块没有页面（component/lib__symbols.js.md）——运行 finalize 组装",
-                "status": "unhandled",
-                "handled": false,
-                "reason": null,
-                "at": "2026-12-05T15:41:09.197Z"
-              }
-            }
-          },
+          "tour_step": 14,
+          "gates": {},
           "writer": {
             "backend": "mcode",
             "requested": "MiniMax-M3.1-Flash（thinking）",
@@ -3554,7 +3619,7 @@
                 "status": "unhandled",
                 "handled": false,
                 "reason": null,
-                "at": "2026-12-05T15:41:09.197Z"
+                "at": "2026-12-05T15:44:16.466Z"
               }
             }
           },

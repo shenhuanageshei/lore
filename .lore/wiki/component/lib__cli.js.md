@@ -1,11 +1,11 @@
 ---
 title: lib/cli.js
-summary: 把子命令分给 15 个 lib 模块的薄入口层：只做解析、转发和判定口径
+summary: 唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发
 last_updated: 2026-12-05
-code_sha: 8afcd10
+code_sha: 22c60c9
 atoms: 11
 commits: 11
-map_fp: 81ca135b2116094a0a178d18c8e17adfa084118ceb8473fb59adf83aab7f98f4
+map_fp: 24cb7ecb140048227fe9d3ad3ef4349c0ad4ec8cc3fd9cd8ea8ca15a9b9f875d
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/cli.js
 layer: 0
@@ -15,31 +15,31 @@ tour_step: 1
 
 # lib/cli.js
 
-> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 15
+> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 16
 
 ## 01 一句话
 
-把子命令分给 15 个 lib 模块的薄入口层：只做解析、转发和判定口径
+唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发
 
 ## 02 可以把它想成
 
-**像总机接线员：只负责把一句人话（子命令加旗标）接到对应的部门（依赖清单里的 15 个 lib 模块，条数以清单为准，不是 14），自己不做业务。**
+**像写字楼前台的行政总机：访客报房间号，它负责转接给对应部门（一个 verb 对应一个 lib 模块），自己不办业务；它也管档口规矩（--root/--yes 这类旗标的检查、没 init 就拒收）。**
 
-这个比方在哪里不成立：它自称不判断对错，却定死了判定口径——exit 1 有四种来源、exit 0 也不总是成功。真相是：总机只对「这通请求接得对不对、该不该转」负责，不对请求内容本身的对错负责；口径它定，业务结论归别人。
+这个比方在哪里不成立：「总机不判断对错」只对一半：它不判业务结论（那是 doctor/lint/confirm 各模块的事），但它定判定口径——exit 1 分四种来源（用法错、拒绝执行、闸门未过、写入被拒）、exit 0 也可能是降级，脚本方该信 stdout 还是 stderr 也由它定。所以同一层既不是业务方，又握着业务方的判定口径，这句类比在此失效。
 
 ## 03 30 秒看懂
 
-node lib/cli.js <verb>：parseArgs 按 --flag value 拆参数；BOOLEAN_FLAGS 里 json/draft/clear/yes/list/home 只占位不取值，--json 是全局开关，doctor/evidence/lint 共用。main 用硬编码 switch 把动词转发给 15 个 lib 模块，不是配置表。glossary/coldread 是仅有的两个异步动词，走 resolveBackendChain('auto') 找 AI 写手；coldread 先读 map 再读 glossary。退出码 0 只代表没崩，1 有四种来源。
+lib/cli.js 是命令行入口，只做分发：解析参数、把动词转给对应模块的函数。动词与模块的对应手写在两处——USAGE 帮助文案和 main 的 switch 分支，不是配置表，新增动词两处同改。--json 由全局 BOOLEAN_FLAGS 登记，由各动词决定用不用。退出码不是成功标志：exit 1 分四类，exit 0 也可能只是降级；脚本方先看退出码，非零读 stderr，为 0 读 stdout。glossary 与 coldread 是仅有的两个异步动词，都先经 resolveBackendChain('auto') 拿后端，且先 glossary 后 coldread。
 
 ## 04 它在全局里的位置
 
 - 层：入口层（依赖深度第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 15
+- 深度：0 · 扇入 / 扇出：0 / 16
 - 路线：第 1 步（入口层 · 扇入 0 · 从这里顺着依赖读）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/symbols.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/impact.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/symbols.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | 无 | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -62,6 +62,11 @@ node lib/cli.js <verb>：parseArgs 按 --flag value 拆参数；BOOLEAN_FLAGS �
 - glossary 与 coldread 是仅有的两个异步 verb，main 对它们返回 Promise<number>；后端一律走 resolveBackendChain('auto')，拿不到 writer 后端就明确报错，绝不写半张术语表或半批 gates。resolveBackendChain @ lib/cli.js
 - verb 与模块的对应写在两处：文件头的 USAGE 帮助文案、main 里的 switch 分支，都是手写、没有注册表驱动；只改一处会让帮助文本和真实行为对不上（新增 verb 必两处同改）。USAGE @ lib/cli.js
 - 依赖顺序固定：glossary 是「先 collectCandidates 再找后端、再 fillPlain、最后 writeGlossary」，coldread 是「先 readMap（lib/write.js）拿路线、再 readGlossary（lib/glossary.js）拿术语、再解析目标页」；调换顺序会拿不到路线或术语而整次失败。coldread @ lib/cli.js
+- exit 0 也不等于成功（doctor 缺 .lore、非 git 都降级 unknown 并返回 0），所以退出码只是错误分类、不是成功标志：脚本方先看退出码，非零读 stderr 的原因，为 0 也必须再读 stdout 的消息；stdout 是结果通道、stderr 是原因通道，冲突时以 stderr 的原因文案为准。main @ lib/cli.js
+- 依赖清单以 import 为准：cli.js 实际 import 了 16 个 lib 模块（backend、coldreader、confirm、cost、doctor、evidence、glossary、human、impact、journal、lint、map、note、symbols、syncstate、write）——切片里「14 个模块」和「15 条」两个说法都对不上，数模块时按 import 数。import @ lib/cli.js
+- 各 verb 有自己的旗标白名单：impact 只收 depth/limit/json、context 只收 json、overview 只收 hubs/json，给了别的旗标必须报用法错误（静默忽略会让用户以为过滤或翻页生效了，正是「安静地不工作」）。rejectUnsupportedFlags @ lib/cli.js
+- glossary 必须先于 coldread 跑：coldread 要读 glossary.json 里的术语做判红，先跑 coldread 会拿到空术语表；两者都先经 resolveBackendChain('auto') 拿后端（真正跑 AI 的外部命令），拿不到就明确报错，不写半张表或半批 gates。cmdColdread @ lib/cli.js
+- 总机也定判定口径：badUsage 把任何用法错统一变成「打印 USAGE + exit 1」，所以「它只是转发」不成立——分发层同时决定退出码怎么分类、错误往 stdout 还是 stderr 走，脚本方依赖的正是这层约定。badUsage @ lib/cli.js
 
 ## 07 决策史
 

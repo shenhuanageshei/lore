@@ -5,17 +5,17 @@ last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 3
 commits: 3
-map_fp: 1b8984703fa0debf0983d6f214637bdb523b23714f4aee6a498b9d8389d8c225
+map_fp: aaf15814b99794d843c02af0d6fb24b180f97c3fe69cfbc78ed6104ff20eb835
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/evidence.js
 layer: 1
 layer_name: 编排层
-tour_step: 14
+tour_step: 15
 ---
 
 # lib/evidence.js
 
-> 编排层 · 路线第 14 步 · 扇入 1 / 扇出 3
+> 编排层 · 路线第 15 步 · 扇入 1 / 扇出 3
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/evidence.js 把 journal 里 kind 为 decision/rejected/correction 的原子�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：1 / 3
-- 路线：第 14 步（编排层 · 扇入 1 · 依赖深度第 2 层）
+- 路线：第 15 步（编排层 · 扇入 1 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

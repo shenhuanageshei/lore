@@ -5,17 +5,17 @@ last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 7
 commits: 7
-map_fp: 62ad0231e50b690c60a9581b85d51d9bb729db714f3260f705843940d401de3c
+map_fp: 86834390667f41e5d0d7d06abbbfa1591910e797f0284a4377b2418ee377ba72
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/note.js
 layer: 1
 layer_name: 编排层
-tour_step: 15
+tour_step: 0
 ---
 
 # lib/note.js
 
-> 编排层 · 路线第 15 步 · 扇入 1 / 扇出 2
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 2
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ note.js 是决策进 journal 的单一入口：noteAtom 拼出标准原子（标
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：1 / 2
-- 路线：第 15 步（编排层 · 扇入 1 · 依赖深度第 2 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
 title: Index
 summary: table of contents
 last_updated: 2026-12-05
-code_sha: 8afcd10
+code_sha: 22c60c9
 atoms: 559
 commits: 540
 ---
@@ -28,6 +28,7 @@ commits: 540
 - [[lib/home.js]]
 - [[lib/hook.js]]
 - [[lib/human.js]]
+- [[lib/impact.js]]
 - [[lib/init.js]]
 - [[lib/journal.js]]
 - [[lib/lint.js]]

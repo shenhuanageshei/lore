@@ -379,6 +379,87 @@ lore refs <name> [--type import|call|all] [--offset N] [--limit M] [--json]
 | 调用点误判（同名局部变量、字符串里的调用） | 只统计「解析得到绑定」的调用；`degraded` 标注；不做跨文件类型推断 |
 | 别名与命名空间导入漏判 | 夹具覆盖 default / named / alias / namespace / dynamic import 五类 |
 | map.json 变大 | 只存符号名与文件，不存行号与代码片段；实测本仓增量 < 15% |
+### 7.2 t-28 影响面 / 上下文包 / 全仓骨架设计（2026-12-06 owner 已确认口径）
+
+**目标**：改一个模块之前，能一眼看到「会影响谁、影响多远、这个模块的上下文是什么、全仓的枢纽和循环在哪」。
+
+**现状核实（2026-12-06 实测，避免又按假设设计）**：
+- `map.json` 只有 modules / edges / entryPoints / tour / unresolved，**没有文档区**；
+- `lib/docs.js` 的 `docsExtractor` / `readmeExtractor` / `roadmapExtractor` 只被注册（lib/docs.js:207-210），**没有被任何调用方使用**；
+- 模块**没有行数**字段；
+- 44 个模块**各有 wiki 页面**（`.lore/wiki/component/<slug>.md`）。
+
+**owner 确认的口径**：
+1. 「归属文档」= **该模块自己的 wiki 页面**，不是 `docs/` 下的 md；`docs/` ↔ 代码的边留给 t-31。找不到页面时明确说「该模块还没有页面」。
+2. `map.json` 升 **version 3**，新增 `modules[].loc`（该模块所有 source 的行数之和）。行数在 map 阶段算好，查询期零 IO。
+3. 影响面只沿**反向边**（谁依赖我）做多跳 BFS；正向依赖已由 t-30 的 `symbol` / `refs` 覆盖。
+4. 大结果必须截断并报总数（沿用 t-30 规矩）。
+
+**数据与接口**：
+
+```js
+// lib/impact.js —— 纯函数，零 IO
+impactOf(map, moduleId, { depth = 2, limit = 50 })
+// -> { module, depth, hits: [{ module, hop }], total, returned, truncated, cycles: [...] }
+//    只走 upstream（依赖我的模块）；同一模块取最小 hop；出现环不无限展开，记入 cycles 并停止该支
+
+contextOf(map, moduleId, { pageExists })
+// -> { id, layer, layerName, depth, fanIn, fanOut, loc,
+//      upstream: [...], downstream: [...], external: [...],
+//      page: { path, exists },              // pageExists 由调用方注入（保持纯函数）
+//      impact2: { count, sample } }         // 2 跳影响计数 + 前 5 个样例
+
+overviewOf(map, { hubs = 10 })
+// -> { hubs: [{ module, fanIn, layerName }], cycles: [[a, b]], orphanCandidates: [...] }
+//    cycles = 目录级 2 环（A→B 且 B→A 的模块对），用于看「互相依赖」的坏味道
+```
+
+**CLI（`lib/cli.js` 三个新动词）**：
+
+```bash
+lore impact <module> [--depth N] [--limit M] [--json]
+lore context <module> [--json]
+lore overview [--hubs N] [--json]
+```
+
+行为约定：
+- **模块不存在**：明确说「没有这个模块」，并给最接近的 3 个候选（按编辑距离，标注「只是相似，不是命中」）。
+- **截断必报数**：「共 N 个受影响模块，已返回 M 个（depth ≤ D），用 --limit 调大」。
+- **环要明说**：BFS 撞到环时输出「检测到互相依赖：a ↔ b，该支已停止展开」。
+- **context 的页面缺失**：输出「该模块还没有页面（跑 lore sync write 生成）」而不是空着。
+- **不支持的旗标**：明确报用法错误，不静默忽略（t-30 评审第 5 条的同类问题）。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/map.js` | `MAP_VERSION` 2→3；`modules[].loc` 计算（读 source 行数）；缓存版本同步升级 |
+| `lib/impact.js`（新） | `impactOf` / `contextOf` / `overviewOf`，纯函数零 IO |
+| `lib/cli.js` | 三个动词 + USAGE |
+| `.lore/map.json` | 重新生成（v3，含 loc） |
+| `test/impact.test.js`（新） | 三函数用例（多跳、环、截断、缺页面） |
+| `test/cli.test.js` | 三动词端到端用例 |
+| `test/map.test.js` | loc 字段与版本升级用例 |
+
+**验收标准（对应账本 t-28）**：
+
+1. 夹具仓 `impactOf(map, 'A')` 的 hits 含 **2 跳的 C**（证明多跳生效），并标注 hop=2。
+2. `contextOf(map, 'lib/hook.js')` 返回层、上下游、`loc`、页面路径与存在性；**页面不存在时 `page.exists === false`** 且 CLI 输出明确提示。
+3. `overviewOf` 的枢纽排序与 `map.edges` 的入边计数自洽；目录级 2 环能被检出（夹具构造 A↔B）。
+4. `--depth` / `--limit` / `--hubs` 生效；截断时输出总数与调大提示。
+5. 环不会导致无限展开（夹具构造 3 个模块成环，调用在有限时间内返回）。
+6. 真仓验证：`lore impact lib/atom.js --depth 2` 列出 `lib/journal.js`（1 跳）与 `lib/hook.js`（2 跳）；`lore overview` 的枢纽第一名应为 `lib/section.js`。
+
+**不做**：正向依赖展开（t-30 已覆盖）、`docs/` ↔ 代码边（t-31）、跨仓、LLM 抽边。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 大仓 BFS 爆炸 | depth 默认 2、limit 默认 50、超限报数；visited 集合去重 |
+| 环导致死循环 | visited + cycles 记录，撞环即停该支 |
+| loc 让 map 变大 | 只存整数，实测本仓增量可忽略 |
+| wiki 页面路径与 slug 规则漂移 | 复用 `lib/assemble.js` 的 `pageRelFor`（单一真源），不在 impact 里另写一套 |
 ## 8. 风险与回滚
 
 1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。

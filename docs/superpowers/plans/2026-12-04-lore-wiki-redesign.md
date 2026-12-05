@@ -104,8 +104,9 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 4. **mcode 调用形态（2026-12-05 dogfood 修正）**：`--output-schema` 传**临时文件路径**（mcode README 明说支持文件路径；内联 JSON 在 `shell:true` 下会被引号撕开）；Windows 的 `.cmd/.bat` 垫片走 `shell:true` 并对含空格的 bin / 路径补引号；`--timeout` 必须传**带单位的 duration**（`240s` / `2m`，裸数字会被当成缺省值 → 5 秒即超时）；spawn 的 `EINVAL` 归为「不可用」以触发 mcode → dsh failover。doctor 的 mcode 探活需同口径（`.cmd` → shell），否则会出现「写页能用、doctor 说不可用」。
 5. **既有页补物化**：finalize 递归扫 `wiki/` 下仍含 `{{LORE_JOURNAL}}` 的页面并物化；**不重盖** `code_sha`/`atoms` 戳（保最小修复面）；哨兵落在决策史标题之外时记 `journal-token-unfolded` 交给决策史闸，不强造标题。
 6. **HOME** 目前只接 component 轴；docs 轴与翻译统计随 P4 壳重写处理。
-7. **05 节暂缺「对外函数表」**：需要 map.json 带 `exports`/`symbols`，P1 投影未含；P4 前决定是否扩展。
+7. **05 节「对外函数表」已具备数据条件（2026-12-05 更新）**：t-30 交付后 `map.json` 带 `symbols`/`exports`，页面可机械生成函数表；**登记为后续增强**（不阻塞 P5），届时只需在 `assemble` 的 05 节渲染该模块的 exports。
 8. **长度闸按 Unicode 码点**计（比 JSON Schema 的 UTF-16 计数更严）。
+9. **`--regen` 不单设旗标（2026-12-05 记录）**：规格 §14.5 的「冲突后重生成单页」由 `sync plan --all` + `sync write --only <page>` 覆盖，不另造 `--regen`。
 
 ### 3.6 插画决定（2026-12-04 owner 拍板）
 
@@ -136,7 +137,7 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 - **检查命令**：`node --test test/glossary.test.js test/lint.test.js test/coldreader.test.js test/doctor.test.js`
 - **变异对照**：故意塞一条未解释术语 → 闸门必红；删掉 `breaksAt` → 必红；把 `map.json` 的 `layer` 改一格 → 结构闸必红。
 
-### 6.4 P3 实施决定（2026-12-04）
+### 4.5 P3 实施决定（2026-12-04）
 
 1. **doctor 写手不可用 = 报告级**（`writer.ok=false` + 醒目行 + `--json` 字段），不改退出码——doctor 的契约是「报告而非断言」；真正的兜底在 `sync write`（无可用写手时 fail-closed）。
 2. **通过线用 `lint.passed`**（warn 语义：无未处理 warning 且无 blocked）；`lint.clean` 保留旧 drift 语义供兼容，P4 消费端必须读 `passed`。
@@ -173,7 +174,7 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 - **MCP 冒烟**：`node lib/mcp.js` 起 stdio，依次调 `lore_tour` / `lore_map` / `lore_glossary` / `lore_page` / `lore_ask`，断言都返回非空。
 - **验收目标**：规格 §2.1 七条全部通过。
 
-### 6.6 真实跑页（dogfood）发现与修复（2026-12-05）
+### 5.5 真实跑页（dogfood）发现与修复（2026-12-05）
 
 v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了、真实链路才现形」的一类：
 
@@ -188,7 +189,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 
 同类教训（值得记住）：**「文件存在」不等于「路径对」**——mcode 的 `.cmd`、manifest 的 404、`.lore/site` 的副本，三处都是本地能跑、干净环境必挂。验收里「fresh clone」那条不是形式主义。
 
-### 6.8 冷读者小测的首次实测（2026-12-05 03:30）
+### 5.6 冷读者小测的首次实测（2026-12-05 03:30）
 
 接线后对 HOME + 4 个模块页各跑一次（每次含 1 次自动重试）。**复述全部准确**，示例：
 
@@ -199,14 +200,11 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 
 **误报率实测：5/5 页判红**，原因全部是 `confusing` 非空（每页能挑出 3–7 条「没讲清」）。规格 §9 的判定是「confusing 非空 = 红」，对正常页等于 100% 失败——正是规格预期要观察的现象（首版只 warn，不阻断发布）。
 
-**待 owner 裁决的口径**（改闸门阈值属设计变更）：
-1. 维持「非空即红」，只把它当改进清单（当前行为）；
-2. 加阈值：`confusing` ≥ 3 条才判红，1–2 条只记 warn；
-3. 只看「复述里出现本页术语表外的词」这一条硬指标，`confusing` 降为信息。
+**已裁决（owner 2026-12-05）**：取第 2 种——**`confusing` ≥ 3 条判红，1–2 条只记 warn**；术语越界与 `analogyRisk` 矛盾仍一票判红。规格 §2.1/§9/§10 已同步；默认 `coldReader.enforce=false`（warn 档不进工单、不标 blocked），error 档才进重写队列。实现见提交 8afcd10，真跑实测「confusing 6 条（≥3）→ failed」。
 
 **对第 1 条的判断**：冷读者的复述能准确说出「由哪几块组成 / 怎么协作 / 从哪读起」——这条验收的实质证据已经成立；判红的那些条目是页面质量的改进清单，不是「读不懂」。
 
-### 6.7 七条验收证据（截至 2026-12-05 03:07）
+### 5.7 七条验收证据（截至 2026-12-05 03:07）
 
 | # | 验收 | 证据 | 状态 |
 |---|---|---|---|
@@ -220,7 +218,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 
 **只剩第 1 条**需要人读一遍；其余六条均有机器可复现证据。
 
-### 6.5 P4a 实施决定（2026-12-05）
+### 5.8 P4a 实施决定（2026-12-05）
 
 1. **首页「决策史」锚点**用 manifest 的 atoms 计数（真实读数）链接到各页 07 节，**不新增 journal 聚合端点**；若要全仓决策流，另开决策。
 2. **旧壳部件确认下线**：同步控制台页、F1–F5 快捷键、mermaid 灯箱、锚点注记、语言切换、旧底部状态行——设计稿无对应组件。同步状态胶囊保留。
@@ -232,12 +230,14 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | 阶段 | 状态 | 交付摘要 | 验收证据 |
 |---|---|---|---|
 | P1 | 已交付 · 已验收 | 地图 / 术语候选 / 首页渲染器（零 AI；finalize 接线在 P2）；`map.json` 入库 | 提交 `eb3619d` + 修复轮；修复后单测 85/85、全量 924 项 / 921 过（2 条红为既存 doctor 金丝雀）；地图 42 模块 / 90 边 / 15 步 / 0 unresolved |
-| P2 | 已交付 · 已验收 | 四段契约 / 八节组装 / mcode 后端 / sync 重写 / HOME 接线 + 决策史物化修复 | 提交 `d7dc072`；P2 验收 138/138；修复轮 54/54；全量 900 项 / 886 过（13 红 = 2 既有金丝雀 + 11 条旧轴用例，归属见 §6.3） |
+| P2 | 已交付 · 已验收 | 四段契约 / 八节组装 / mcode 后端 / sync 重写 / HOME 接线 + 决策史物化修复 | 提交 `d7dc072`；P2 验收 138/138；修复轮 54/54；全量 900 项 / 886 过（13 红 = 2 既有金丝雀 + 11 条旧轴用例，归属见 §6.2） |
 | P3 | 已交付 · 已验收 | 五道确定性闸 + gates.json / glossary（含 configKeys 生产者）/ coldreader（warn-first）/ doctor 写手探活 | 提交 `1ba59a4`；P3 验收 131 项 / 129 过（2 条红为既有 doctor 金丝雀）；全量 933 项 / 921 过 |
 | P4a | 已交付 · 已验收 | 壳重写 / server 五端点 / MCP 五工具与检索 | 提交 `bee14d2`；验收 115/115 全绿；全量 856 项 / 845 过（10 红 = 2 既有金丝雀 + 8 自动档） |
 | P4b | 已交付 · 已验收 | 自动档迁移 / 旧模块清理 / 迁移与 v1.0.0 | 提交 `4dc5f0f`；runner+cost 50/50（8 条旧用例按新语义改写）；全量 771 项 / 769 过（仅 2 条 doctor 金丝雀）；版本 1.0.0，tag `v1.0.0` |
+| P4c（增量） | 已交付 · 已验收 | 冷读者判红门槛 = `confusing` ≥3（owner 裁决）· 第三套强调色青绿 · 骨架/页面自解释 | 提交 `8afcd10`；真跑实测「confusing 6 条（≥3）→ failed」且 warn 档不阻断；青绿 `#2DD4BF`（深）/`#0F766E`（浅），设置项 + `?accent=teal` 生效 |
+| P5a t-30 | 已交付 · 已验收 | 符号/导出抽取 + import 绑定与调用点 + 反向索引 + `lore symbol`/`refs` | 提交 `ae72db5` + 评审修复 `8afcd10`；79/79 单测；真仓 `symbol buildSymbolIndex` / `refs parseSegments` 符合预期；map v2 / 44 模块 / 无行号字段 |
 
-### 6.2 P1 代码评审修复轮（2026-12-04）
+### 6.1 P1 代码评审修复轮（2026-12-04）
 
 评审产出 11 条（2 🔴 / 7 🟡 / 2 🔵，`VERDICT: FAIL`）。修复轮范围 = 代码 7 条：
 
@@ -257,7 +257,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 
 暂缓：`terms.configKeys` 的生产者留到 P3 术语表接线；`renderHomeFromMap` 的 finalize 接线留到 P2。
 
-### 6.3 P2 后的已知红清单（2026-12-04）
+### 6.2 P2 后的已知红清单（2026-12-04）
 
 P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持红**以便发现新回归：
 
@@ -269,7 +269,7 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 | `test/runner.test.js` + `test/cost.test.js` 自动档 | 8 | P4 | `planSync` 改为 map 驱动，旧 runner 不消费新工单；自动档需适配或明确下线 |
 | doctor 自指金丝雀 | 2 | 既有 | 本仓库 post-commit hook 缺失 + 断流，非本次回归 |
 
-### 6.1 评审缺口记录
+### 6.3 评审缺口记录
 
 - **P1 代码评审**：`advisor(type='code')` 连跑两轮均为空输出（`advisor-dsh-29e40b0829b44087` 9 字节、`advisor-dsh-36bf593602094e7c` 6 字节，无 findings、无 VERDICT）。按纪律不自动重试；改为有界人工自审：非内置依赖（仅 `node:*`）、写盘目标（仅 `.lore/map.json` 与 `.lore/cache/extract.json`）、非确定性来源（只有 `generated.at` 用 `new Date()`）、子进程用途（仅本地 `git rev-parse`，失败返回 null）、缓存键与损坏降级、路径拼接无越界——未发现缺陷。
 - **待办**：P2 前若仍要 advisor 评审，需要换评审模型（本会话默认 `zai-coding-cn:glm-5.3` 两轮都只回 2–3 个字）。
@@ -278,12 +278,12 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 
 来源：`dsh-thincoder-suite` 交接文档 `handoff/2026-12-04-lore-repo-graph-gap.md`（上游 ThinCoder repo_graph）。**工具名定 `lore_graph`**（owner 2026-12-05 裁决）。
 
-**owner 指定顺序：先「查得到」**（符号 / 影响面 / 测试边），「不用查」类（被动提醒、动笔前上下文包）后置。
+**owner 指定顺序：先「查得到」**（符号 / 影响面 / 测试边），「不用查」类（被动提醒）后置。**2026-12-06 owner 确认**：`context`（动笔前上下文包）提前并入 t-28，与 `impact` / `overview` 同批交付（见 §7.2）。
 
 | 顺位 | 能力 | 说明 | 账本 |
 |---|---|---|---|
-| 1 | 符号反查 `symbol` / `refs` | 谁在用某个导出符号；抽取器已出 `symbols`/`exports`，只差投影与反向索引 | t-30 |
-| 2 | 多跳影响面 `impact` + 全仓骨架 `overview` | 1–4 跳 BFS；Hub 文件与目录级循环依赖 | t-28 |
+| 1 | 符号反查 `symbol` / `refs` | 谁在用某个导出符号；**已交付（2026-12-05，S1–S4 + 评审修复）**，map v2 带 symbols/exports/imports/calls | t-30 ✅ |
+| 2 | 多跳影响面 `impact` + 上下文包 `context` + 全仓骨架 `overview` | 1–4 跳 BFS；枢纽模块与**模块级互相依赖**；context 含层/上下游/行数/页面（2026-12-06 owner 确认并入） | t-28 |
 | 3 | 测试↔代码边 | 改这段代码会挂哪些测试（直接/间接分开） | t-33 |
 | 4 | 文档↔代码边 | 复用 docs 轴，不重复扫盘 | t-31 |
 | 5 | DSH 适配层 `lore_graph` | 只读工具，宿主面缺失恰一行 warn | t-29 |
@@ -294,6 +294,8 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 
 ### 7.1 t-30 符号级查询设计（2026-12-05 owner 拍板：包含调用关系）
 
+> **已交付（2026-12-05）**：S1–S4 全部落地（提交 `ae72db5`），代码评审 4🟡+5🔵 的修复见 `8afcd10`；宿主复跑验收 79/79，账本 t-30 已标完成。
+
 **目标**：输入一个符号名，一次回答「它定义在哪个文件、谁在用它、谁在调用它」。这是「先做查得到」的第一刀。
 
 **现状缺口（2026-12-05 实测更正，原稿此处写错）**：`map.json` **没有** `symbols` / `exports` 字段——实测 `modules[]` 只有 `id / sources / extracted / language / layer / layerName / depth / fanIn / fanOut / upstream / downstream / external / entryScore / reasons`，`edges[]` 只有文件级边（`{"from":"lib/ask.js","to":"lib/section.js","kind":"import"}`），缓存 `.lore/cache/extract.json` 也只有版本头。
@@ -303,7 +305,7 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 **数据模型（写进 `map.json`，`version` 升 1 位）**：
 
 ```jsonc
-// files[] 里每个文件新增两项
+// modules[] 里每个模块新增两组（多源模块按并集 + 按名排序去重）
 "imports": [
   { "from": "lib/advisor.js", "specifier": "startAdvisor", "localName": "sa", "kind": "named" },
   { "from": "lib/advisor.js", "specifier": "default",       "localName": "Advisor", "kind": "default" },
@@ -410,8 +412,8 @@ contextOf(map, moduleId, { pageExists })
 //      impact2: { count, sample } }         // 2 跳影响计数 + 前 5 个样例
 
 overviewOf(map, { hubs = 10 })
-// -> { hubs: [{ module, fanIn, layerName }], cycles: [[a, b]], orphanCandidates: [...] }
-//    cycles = 目录级 2 环（A→B 且 B→A 的模块对），用于看「互相依赖」的坏味道
+// -> { hubs: [{ module, fanIn, layerName }], cycles: [[a, b]] }
+//    cycles = 模块级互相依赖（A→B 且 B→A 的模块对），用于看「互相依赖」的坏味道；不发散到目录粒度
 ```
 
 **CLI（`lib/cli.js` 三个新动词）**：
@@ -440,15 +442,17 @@ lore overview [--hubs N] [--json]
 | `test/impact.test.js`（新） | 三函数用例（多跳、环、截断、缺页面） |
 | `test/cli.test.js` | 三动词端到端用例 |
 | `test/map.test.js` | loc 字段与版本升级用例 |
+| `docs/…design.md` §6.1 | 交付后同步地图 schema 到 version 3（补 `loc` 字段说明），保持「单一真源」不分裂 |
 
 **验收标准（对应账本 t-28）**：
 
 1. 夹具仓 `impactOf(map, 'A')` 的 hits 含 **2 跳的 C**（证明多跳生效），并标注 hop=2。
 2. `contextOf(map, 'lib/hook.js')` 返回层、上下游、`loc`、页面路径与存在性；**页面不存在时 `page.exists === false`** 且 CLI 输出明确提示。
-3. `overviewOf` 的枢纽排序与 `map.edges` 的入边计数自洽；目录级 2 环能被检出（夹具构造 A↔B）。
+3. `overviewOf` 的枢纽排序与 `map.edges` 的入边计数自洽；**模块级互相依赖**能被检出（夹具构造 A↔B）。
 4. `--depth` / `--limit` / `--hubs` 生效；截断时输出总数与调大提示。
 5. 环不会导致无限展开（夹具构造 3 个模块成环，调用在有限时间内返回）。
 6. 真仓验证：`lore impact lib/atom.js --depth 2` 列出 `lib/journal.js`（1 跳）与 `lib/hook.js`（2 跳）；`lore overview` 的枢纽第一名应为 `lib/section.js`。
+7. **全量回归**：`node --test` 除既存 2 条 doctor 自指金丝雀外全绿（本阶段改动 `lib/map.js`，依赖方多，必须跑全量）。
 
 **不做**：正向依赖展开（t-30 已覆盖）、`docs/` ↔ 代码边（t-31）、跨仓、LLM 抽边。
 
@@ -459,7 +463,7 @@ lore overview [--hubs N] [--json]
 | 大仓 BFS 爆炸 | depth 默认 2、limit 默认 50、超限报数；visited 集合去重 |
 | 环导致死循环 | visited + cycles 记录，撞环即停该支 |
 | loc 让 map 变大 | 只存整数，实测本仓增量可忽略 |
-| wiki 页面路径与 slug 规则漂移 | 复用 `lib/assemble.js` 的 `pageRelFor`（单一真源），不在 impact 里另写一套 |
+| wiki 页面路径与 slug 规则漂移 | 复用 `lib/assemble.js` 的 `pageRelFor`（**已核实该导出存在**，被 coldreader/lint/sync 使用），不在 impact 里另写一套 |
 ## 8. 风险与回滚
 
 1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。

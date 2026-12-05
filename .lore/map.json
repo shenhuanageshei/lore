@@ -1,12 +1,12 @@
 {
   "version": 3,
   "generated": {
-    "at": "2026-12-05T16:44:30.438Z",
-    "sha": "c7fdd66",
+    "at": "2026-12-05T17:03:05.122Z",
+    "sha": "5c1b0a8",
     "extractor": "builtin-3",
     "cache": {
-      "hit": 0,
-      "miss": 44,
+      "hit": 43,
+      "miss": 2,
       "corrupt": false
     }
   },
@@ -287,10 +287,11 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 4,
+      "fanIn": 5,
       "fanOut": 2,
       "upstream": [
         "lib/coldreader.js",
+        "lib/impact.js",
         "lib/lint.js",
         "lib/manifest.js",
         "lib/sync.js"
@@ -715,7 +716,7 @@
       "sources": [
         "lib/cli.js"
       ],
-      "loc": 969,
+      "loc": 1155,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -724,8 +725,20 @@
           "kind": "const"
         },
         {
+          "name": "CONTEXT_FLAGS",
+          "kind": "const"
+        },
+        {
           "name": "FlagValueError",
           "kind": "class"
+        },
+        {
+          "name": "IMPACT_FLAGS",
+          "kind": "const"
+        },
+        {
+          "name": "OVERVIEW_FLAGS",
+          "kind": "const"
         },
         {
           "name": "USAGE",
@@ -752,6 +765,10 @@
           "kind": "function"
         },
         {
+          "name": "cmdContext",
+          "kind": "function"
+        },
+        {
           "name": "cmdGlossary",
           "kind": "function"
         },
@@ -764,11 +781,19 @@
           "kind": "function"
         },
         {
+          "name": "cmdImpact",
+          "kind": "function"
+        },
+        {
           "name": "cmdLint",
           "kind": "function"
         },
         {
           "name": "cmdNote",
+          "kind": "function"
+        },
+        {
+          "name": "cmdOverview",
           "kind": "function"
         },
         {
@@ -808,6 +833,10 @@
           "kind": "function"
         },
         {
+          "name": "positiveIntArg",
+          "kind": "function"
+        },
+        {
           "name": "printAliasLine",
           "kind": "function"
         },
@@ -820,7 +849,15 @@
           "kind": "function"
         },
         {
+          "name": "printNearestModules",
+          "kind": "function"
+        },
+        {
           "name": "readMapOrReport",
+          "kind": "function"
+        },
+        {
+          "name": "rejectUnsupportedFlags",
           "kind": "function"
         },
         {
@@ -1033,6 +1070,48 @@
           "kind": "named"
         },
         {
+          "from": "lib/impact.js",
+          "specifier": "DEFAULT_HUB_LIMIT",
+          "localName": "DEFAULT_HUB_LIMIT",
+          "kind": "named"
+        },
+        {
+          "from": "lib/impact.js",
+          "specifier": "DEFAULT_IMPACT_DEPTH",
+          "localName": "DEFAULT_IMPACT_DEPTH",
+          "kind": "named"
+        },
+        {
+          "from": "lib/impact.js",
+          "specifier": "DEFAULT_IMPACT_LIMIT",
+          "localName": "DEFAULT_IMPACT_LIMIT",
+          "kind": "named"
+        },
+        {
+          "from": "lib/impact.js",
+          "specifier": "contextOf",
+          "localName": "contextOf",
+          "kind": "named"
+        },
+        {
+          "from": "lib/impact.js",
+          "specifier": "impactOf",
+          "localName": "impactOf",
+          "kind": "named"
+        },
+        {
+          "from": "lib/impact.js",
+          "specifier": "nearestModules",
+          "localName": "nearestModules",
+          "kind": "named"
+        },
+        {
+          "from": "lib/impact.js",
+          "specifier": "overviewOf",
+          "localName": "overviewOf",
+          "kind": "named"
+        },
+        {
           "from": "lib/journal.js",
           "specifier": "AtomRejected",
           "localName": "AtomRejected",
@@ -1168,6 +1247,11 @@
           "kind": "call"
         },
         {
+          "name": "cmdContext",
+          "localName": "cmdContext",
+          "kind": "call"
+        },
+        {
           "name": "cmdGlossary",
           "localName": "cmdGlossary",
           "kind": "call"
@@ -1183,6 +1267,11 @@
           "kind": "call"
         },
         {
+          "name": "cmdImpact",
+          "localName": "cmdImpact",
+          "kind": "call"
+        },
+        {
           "name": "cmdLint",
           "localName": "cmdLint",
           "kind": "call"
@@ -1190,6 +1279,11 @@
         {
           "name": "cmdNote",
           "localName": "cmdNote",
+          "kind": "call"
+        },
+        {
+          "name": "cmdOverview",
+          "localName": "cmdOverview",
           "kind": "call"
         },
         {
@@ -1225,6 +1319,11 @@
         {
           "name": "confirmationSummary",
           "localName": "confirmationSummary",
+          "kind": "call"
+        },
+        {
+          "name": "contextOf",
+          "localName": "contextOf",
           "kind": "call"
         },
         {
@@ -1273,6 +1372,11 @@
           "kind": "call"
         },
         {
+          "name": "impactOf",
+          "localName": "impactOf",
+          "kind": "call"
+        },
+        {
           "name": "label",
           "localName": "label",
           "kind": "call"
@@ -1298,13 +1402,28 @@
           "kind": "call"
         },
         {
+          "name": "nearestModules",
+          "localName": "nearestModules",
+          "kind": "call"
+        },
+        {
           "name": "nearestNames",
           "localName": "nearestNames",
           "kind": "call"
         },
         {
+          "name": "overviewOf",
+          "localName": "overviewOf",
+          "kind": "call"
+        },
+        {
           "name": "parseArgs",
           "localName": "parseArgs",
+          "kind": "call"
+        },
+        {
+          "name": "positiveIntArg",
+          "localName": "positiveIntArg",
           "kind": "call"
         },
         {
@@ -1320,6 +1439,11 @@
         {
           "name": "printNearest",
           "localName": "printNearest",
+          "kind": "call"
+        },
+        {
+          "name": "printNearestModules",
+          "localName": "printNearestModules",
           "kind": "call"
         },
         {
@@ -1373,6 +1497,11 @@
           "kind": "call"
         },
         {
+          "name": "rejectUnsupportedFlags",
+          "localName": "rejectUnsupportedFlags",
+          "kind": "call"
+        },
+        {
           "name": "reportGlossaryIssues",
           "localName": "reportGlossaryIssues",
           "kind": "call"
@@ -1412,7 +1541,7 @@
       "layerName": "入口层",
       "depth": 0,
       "fanIn": 0,
-      "fanOut": 15,
+      "fanOut": 16,
       "upstream": [],
       "downstream": [
         "lib/backend.js",
@@ -1423,6 +1552,7 @@
         "lib/evidence.js",
         "lib/glossary.js",
         "lib/human.js",
+        "lib/impact.js",
         "lib/journal.js",
         "lib/lint.js",
         "lib/map.js",
@@ -4241,6 +4371,164 @@
       "entryScore": 1,
       "reasons": [
         "一层深"
+      ]
+    },
+    {
+      "id": "lib/impact.js",
+      "sources": [
+        "lib/impact.js"
+      ],
+      "loc": 296,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "DEFAULT_HUB_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "DEFAULT_IMPACT_DEPTH",
+          "kind": "const"
+        },
+        {
+          "name": "DEFAULT_IMPACT_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "adjacency",
+          "kind": "function"
+        },
+        {
+          "name": "asArray",
+          "kind": "function"
+        },
+        {
+          "name": "canonicalCycle",
+          "kind": "function"
+        },
+        {
+          "name": "cmpStr",
+          "kind": "function"
+        },
+        {
+          "name": "contextOf",
+          "kind": "function"
+        },
+        {
+          "name": "findCycles",
+          "kind": "function"
+        },
+        {
+          "name": "impactOf",
+          "kind": "function"
+        },
+        {
+          "name": "intOption",
+          "kind": "function"
+        },
+        {
+          "name": "levenshtein",
+          "kind": "function"
+        },
+        {
+          "name": "modulesOf",
+          "kind": "function"
+        },
+        {
+          "name": "nearestModules",
+          "kind": "function"
+        },
+        {
+          "name": "overviewOf",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "DEFAULT_HUB_LIMIT",
+        "DEFAULT_IMPACT_DEPTH",
+        "DEFAULT_IMPACT_LIMIT",
+        "contextOf",
+        "impactOf",
+        "nearestModules",
+        "overviewOf"
+      ],
+      "defaultExport": null,
+      "imports": [
+        {
+          "from": "lib/assemble.js",
+          "specifier": "pageRelFor",
+          "localName": "pageRelFor",
+          "kind": "named"
+        }
+      ],
+      "calls": [
+        {
+          "name": "adjacency",
+          "localName": "adjacency",
+          "kind": "call"
+        },
+        {
+          "name": "asArray",
+          "localName": "asArray",
+          "kind": "call"
+        },
+        {
+          "name": "canonicalCycle",
+          "localName": "canonicalCycle",
+          "kind": "call"
+        },
+        {
+          "name": "cmpStr",
+          "localName": "cmpStr",
+          "kind": "call"
+        },
+        {
+          "name": "findCycles",
+          "localName": "findCycles",
+          "kind": "call"
+        },
+        {
+          "name": "impactOf",
+          "localName": "impactOf",
+          "kind": "call"
+        },
+        {
+          "name": "intOption",
+          "localName": "intOption",
+          "kind": "call"
+        },
+        {
+          "name": "levenshtein",
+          "localName": "levenshtein",
+          "kind": "call"
+        },
+        {
+          "name": "modulesOf",
+          "localName": "modulesOf",
+          "kind": "call"
+        },
+        {
+          "name": "pageRelFor",
+          "localName": "pageRelFor",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 1,
+      "fanIn": 1,
+      "fanOut": 1,
+      "upstream": [
+        "lib/cli.js"
+      ],
+      "downstream": [
+        "lib/assemble.js"
+      ],
+      "external": [],
+      "entryScore": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -11083,6 +11371,14 @@
     },
     {
       "from": "lib/cli.js",
+      "to": "lib/impact.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/cli.js"
+      ]
+    },
+    {
+      "from": "lib/cli.js",
       "to": "lib/journal.js",
       "kind": "import",
       "evidence": [
@@ -11343,6 +11639,14 @@
       "kind": "import",
       "evidence": [
         "import @ lib/hook.js"
+      ]
+    },
+    {
+      "from": "lib/impact.js",
+      "to": "lib/assemble.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/impact.js"
       ]
     },
     {
@@ -11976,6 +12280,14 @@
     },
     {
       "module": "lib/hook.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
+      "module": "lib/impact.js",
       "score": 2,
       "reasons": [
         "一层深",

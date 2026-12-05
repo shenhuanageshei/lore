@@ -296,7 +296,9 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 
 **目标**：输入一个符号名，一次回答「它定义在哪个文件、谁在用它、谁在调用它」。这是「先做查得到」的第一刀。
 
-**现状缺口**：P1 抽取器已产出每文件的 `symbols` / `exports`，`map.json` 里就有；但 `imports` 只记到**文件级**（`lib/a.js → lib/b.js`），没有记「导入了哪个符号、本地叫什么名」，因此无法反查「谁用了 `startAdvisor`」。
+**现状缺口（2026-12-05 实测更正，原稿此处写错）**：`map.json` **没有** `symbols` / `exports` 字段——实测 `modules[]` 只有 `id / sources / extracted / language / layer / layerName / depth / fanIn / fanOut / upstream / downstream / external / entryScore / reasons`，`edges[]` 只有文件级边（`{"from":"lib/ask.js","to":"lib/section.js","kind":"import"}`），缓存 `.lore/cache/extract.json` 也只有版本头。
+
+因此 t-30 的**第一步不是补 import 绑定，而是先补符号与导出抽取**（顶层 function / class / const / export 形态），再补 import 绑定，最后补调用点。原稿把这三件事说成「只差最后一件」，是把未实现的能力当成了已有能力。
 
 **数据模型（写进 `map.json`，`version` 升 1 位）**：
 
@@ -323,6 +325,15 @@ buildSymbolIndex(map) -> {
 }
 ```
 
+
+**实施阶段（一次派发，四个阶段按序执行）**：
+
+| 阶段 | 做什么 | 完成判据 |
+|---|---|---|
+| S1 符号与导出抽取 | `lib/map.js` 抽取器新增：顶层 function / class / const 声明与 export 形态（具名导出、默认导出、re-export），写入 `modules[].symbols` / `modules[].exports`；缓存版本号升级 | 夹具仓能抽出 `startAdvisor` 的定义与导出；本仓 `modules[]` 出现非空 symbols/exports |
+| S2 import 绑定与调用点 | 同文件再抽：`imports[]`（default / named / alias / namespace / dynamic）与 `calls[]`（call / method / construct），别名与命名空间展开 | 别名导入 `import { startAdvisor as sa }` 能解析到真实符号名；`.py`/`.go` 标注 `degraded` |
+| S3 反向索引与 CLI | 新文件 `lib/symbols.js`（纯函数）+ `lore symbol` / `lore refs` 两个动词（含 `--type` / `--offset` / `--limit` / 截断报数） | 账本 t-30 的三条判据全过 |
+| S4 夹具与真仓验收 | 测试夹具 + 本仓库真跑 | `lore symbol buildSymbolIndex` 定位到 `lib/symbols.js`；`lore refs parseSegments` 列出 `lib/write.js` 的调用点 |
 **锚点约定（硬约束）**：引用一律记 `符号 @ 文件`，**不记行号**——2026-10-19 定案（实测全库带行号的锚点 100% 漂移，行号不参与判定）。
 
 **CLI（`lib/cli.js` 两个新动词）**：

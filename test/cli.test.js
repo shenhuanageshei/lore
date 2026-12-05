@@ -521,7 +521,7 @@ test('map verb：转发 lib/map.js，生成 .lore/map.json；缺 .lore/config.ym
     assert.match(r.stdout, /✓ map 2 modules/);
     assert.match(r.stdout, /→ .*map\.json/);
     const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
-    assert.equal(map.version, 1);
+    assert.equal(map.version, 2);
     assert.deepEqual(map.modules.map(m => m.id), ['lib/a.js', 'lib/b.js']);
     assert.equal(map.edges.length, 1);
     assert.equal(existsSync(join(loreOf(root), 'cache', 'extract.json')), true);
@@ -540,6 +540,136 @@ test('map verb：转发 lib/map.js，生成 .lore/map.json；缺 .lore/config.ym
     rmSync(root, { recursive: true, force: true });
     rmSync(bare, { recursive: true, force: true });
   }
+});
+
+// ---------- t-30：symbol / refs（定义 + 全部导入方 · 精确匹配 · 类型过滤 · 翻页截断报数） ----------
+test('symbol / refs：定义 + 全部导入方（别名）+ 精确匹配 + 类型过滤 + 翻页截断报数', () => {
+  const root = tmp();
+  const bare = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    writeFileSync(join(loreOf(root), 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
+    mkdirSync(join(root, 'lib'), { recursive: true });
+    writeFileSync(join(root, 'lib', 'advisor.js'),
+      'export function startAdvisor() { return 1; }\nexport function helper() { return 2; }\n');
+    writeFileSync(join(root, 'lib', 'mcp.js'), [
+      "import { startAdvisor as sa } from './advisor.js';",
+      "import * as util from './advisor.js';",
+      'export function boot() { sa(); util.helper(); }',
+    ].join('\n') + '\n');
+    writeFileSync(join(root, 'lib', 'other.js'),
+      "import { startAdvisor as s2 } from './advisor.js';\nexport function later() { return s2(); }\n");
+
+    const mapped = run('map', '--root', root);
+    assert.equal(mapped.status, 0, mapped.stderr);
+    const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
+    assert.equal(map.version, 2);
+
+    // 定义 + 全部导入方（含别名）都列出
+    const sym = run('symbol', 'startAdvisor', '--root', root);
+    assert.equal(sym.status, 0, sym.stderr);
+    assert.match(sym.stdout, /定义 1 处/);
+    assert.match(sym.stdout, /· lib\/advisor\.js/);
+    assert.match(sym.stdout, /· lib\/mcp\.js · 本地名 sa（named）/);
+    assert.match(sym.stdout, /· lib\/other\.js · 本地名 s2（named）/);
+    assert.match(sym.stdout, /call 2 处/);
+
+    // 近似名不命中，只给「只是相似，不是命中」的候选
+    const miss = run('symbol', 'startAdvisors', '--root', root);
+    assert.equal(miss.status, 1);
+    assert.match(miss.stdout, /没有这个符号：startAdvisors/);
+    assert.match(miss.stdout, /只是相似，不是命中：startAdvisor/);
+
+    // --type 过滤：import 只给导入关系，call 只给调用关系
+    const importsOnly = run('refs', 'startAdvisor', '--type', 'import', '--root', root);
+    assert.equal(importsOnly.status, 0, importsOnly.stderr);
+    assert.match(importsOnly.stdout, /import \(2\)/);
+    assert.doesNotMatch(importsOnly.stdout, /call \(/);
+
+    const callsOnly = run('refs', 'startAdvisor', '--type', 'call', '--root', root);
+    assert.equal(callsOnly.status, 0, callsOnly.stderr);
+    assert.match(callsOnly.stdout, /call \(2\)/);
+    assert.doesNotMatch(callsOnly.stdout, /import \(/);
+
+    const all = run('refs', 'startAdvisor', '--root', root);
+    assert.match(all.stdout, /import \(2\)/);
+    assert.match(all.stdout, /call \(2\)/);
+
+    // 命名空间导入展开：helper 的导入关系 + method 调用
+    const helper = run('refs', 'helper', '--root', root);
+    assert.match(helper.stdout, /本地名 util\.helper（namespace）/);
+    assert.match(helper.stdout, /util\.helper（method）/);
+
+    // 翻页 + 截断必报总数
+    const paged = run('refs', 'startAdvisor', '--limit', '2', '--root', root);
+    assert.equal(paged.status, 0, paged.stderr);
+    assert.match(paged.stdout, /共 4 条，已返回 2 条，用 --offset 翻页/);
+    const page2 = run('refs', 'startAdvisor', '--offset', '2', '--limit', '2', '--root', root);
+    assert.equal(page2.status, 0, page2.stderr);
+    assert.match(page2.stdout, /共 4 条/);
+    assert.doesNotMatch(page2.stdout, /用 --offset 翻页/);
+
+    const json = JSON.parse(run('refs', 'startAdvisor', '--type', 'call', '--json', '--root', root).stdout);
+    assert.equal(json.name, 'startAdvisor');
+    assert.equal(json.found, true);
+    assert.equal(json.importTotal, 2);
+    assert.equal(json.callTotal, 2);
+    assert.equal(json.total, 2);
+    assert.equal(json.returned, 2);
+
+    const badType = run('refs', 'startAdvisor', '--type', 'nope', '--root', root);
+    assert.equal(badType.status, 1);
+    assert.match(badType.stderr, /--type requires import\|call\|all/);
+
+    const noMap = run('symbol', 'startAdvisor', '--root', bare);
+    assert.equal(noMap.status, 1);
+    assert.match(noMap.stderr, /map\.json missing/);
+    assert.equal(existsSync(loreOf(bare)), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  }
+});
+
+test('symbol：同名多处定义全列并标注有歧义；非 JS/TS 导入方给 degraded 行', () => {
+  const root = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    writeFileSync(join(loreOf(root), 'map.json'), JSON.stringify({
+      version: 2,
+      modules: [
+        {
+          id: 'lib/a.js', language: 'js', exports: ['dup'],
+          symbols: [{ name: 'dup', kind: 'function' }], imports: [], calls: [],
+        },
+        {
+          id: 'lib/b.js', language: 'js', exports: ['dup'],
+          symbols: [{ name: 'dup', kind: 'function' }], imports: [], calls: [],
+        },
+        {
+          id: 'lib/advisor.js', language: 'js', exports: ['startAdvisor'],
+          symbols: [{ name: 'startAdvisor', kind: 'function' }], imports: [], calls: [],
+        },
+        {
+          id: 'tools/tool.py', language: 'python', exports: [], symbols: [],
+          imports: [{ from: 'lib/advisor.js', specifier: 'startAdvisor', localName: 'sa', kind: 'named' }],
+          calls: [],
+        },
+      ],
+      edges: [], entryPoints: [], tour: [], unresolved: [],
+    }) + '\n');
+
+    const ambiguous = run('symbol', 'dup', '--root', root);
+    assert.equal(ambiguous.status, 0, ambiguous.stderr);
+    assert.match(ambiguous.stdout, /定义 2 处（有歧义：同名符号多处定义，全部列出，不猜）/);
+    assert.match(ambiguous.stdout, /· lib\/a\.js/);
+    assert.match(ambiguous.stdout, /· lib\/b\.js/);
+
+    const degraded = run('symbol', 'startAdvisor', '--root', root);
+    assert.equal(degraded.status, 0, degraded.stderr);
+    assert.match(degraded.stdout,
+      /该符号在 1 个非 JS\/TS 文件中只统计了导入关系，调用点未知：tools\/tool\.py/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 // ---------- Stage 2（P4 遗留接线）：lore glossary / lore lint ----------
@@ -845,13 +975,18 @@ test('lint 参数错误：未 init 目录 → 明确报错 exit 1（不造 .lore
   } finally { rmSync(bare, { recursive: true, force: true }); }
 });
 
-test('USAGE 里列出 glossary / lint / coldread 三个新子命令', () => {
+test('USAGE 里列出 glossary / lint / coldread / symbol / refs 子命令与 refs 翻页旗标', () => {
   const r = run();
   assert.equal(r.status, 1);
   assert.match(r.stderr, /glossary \[loreDir\]/);
   assert.match(r.stderr, /lint \[loreDir\]/);
   assert.match(r.stderr, /coldread \[loreDir\] \[--page <id>\|--home\]/);
   assert.match(r.stderr, /--max <n>/);
+  assert.match(r.stderr, /symbol <name>/);
+  assert.match(r.stderr, /refs <name> \[--type import\|call\|all\]/);
+  assert.match(r.stderr, /--type <t>/);
+  assert.match(r.stderr, /--offset <n>/);
+  assert.match(r.stderr, /--limit <m>/);
 });
 // ---------- P3 冷读者接线：coldread verb（首页 / 单页 / 路线扫，写 gates.cold_reader） ----------
 const COLD_TOUR = [

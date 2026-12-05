@@ -339,8 +339,8 @@ test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / �
   try {
     const loreDir = join(root, '.lore');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    assert.equal(map.version, 1);
-    assert.equal(map.generated.extractor, 'builtin-1');
+    assert.equal(map.version, 2);
+    assert.equal(map.generated.extractor, 'builtin-2');
     assert.equal(map.generated.at, '2026-12-04T00:00:00.000Z');
     assert.deepEqual(map.modules.map(m => m.id), [
       'lib/cli.js', 'lib/hook.js', 'lib/journal.js', 'lib/run.js', 'tools/helper.py', 'tools/pipeline.py',
@@ -513,7 +513,7 @@ test('buildMap: 缓存结构不对（缺 files）→ corrupt:true（与正常升
   try {
     const loreDir = join(root, '.lore');
     buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 1, extractor: 'builtin-1' }) + '\n');
+    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 2, extractor: 'builtin-2' }) + '\n');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
     assert.equal(map.generated.cache.corrupt, true);
     assert.equal(map.generated.cache.hit, 0);
@@ -533,7 +533,7 @@ test('writeMap: 写 .lore/map.json（合法 JSON、结尾换行）', () => {
     const text = readFileSync(out, 'utf8');
     assert.ok(text.endsWith('\n'));
     const parsed = JSON.parse(text);
-    assert.equal(parsed.version, 1);
+    assert.equal(parsed.version, 2);
     assert.equal(parsed.modules.length, map.modules.length);
     assert.equal(parsed.tour.length, map.tour.length);
   } finally { cleanup(src); cleanup(outRoot); }
@@ -558,5 +558,175 @@ test('buildMap: 未配置 / 不存在的 code_roots 明确报错（不静默输�
   try {
     assert.throws(() => buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: { codeRoots: [], deep: {}, map: {} } }), /codeRoots/);
     assert.throws(() => buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: { codeRoots: ['nope'], deep: {}, map: {} } }), /code root not found: nope/);
+  } finally { cleanup(root); }
+});
+
+// ---------- S1（t-30）：符号与导出抽取 ----------
+
+test('extractFile: 顶层 function/class/const 与 export 形态（具名 / 默认 / re-export）', () => {
+  const root = tmp();
+  try {
+    const p = put(root, 'lib/advisor.js', [
+      'export function startAdvisor() { return 1; }',
+      'export class Advisor {}',
+      'export const CONFIG = {};',
+      'function internal() {}',
+      'export { internal as exposed };',
+      'export default function defaultRunner() {}',
+      'export * as util from "./util.js";',
+      "export { helper } from './helper.js';",
+    ].join('\n') + '\n');
+    const r = extractFile(p);
+    assert.deepEqual(r.symbols.map(s => [s.name, s.kind]).sort(), [
+      ['Advisor', 'class'], ['CONFIG', 'const'], ['defaultRunner', 'function'],
+      ['internal', 'function'], ['startAdvisor', 'function'],
+    ].sort());
+    for (const name of ['startAdvisor', 'Advisor', 'CONFIG', 'exposed', 'defaultRunner', 'default', 'util', 'helper']) {
+      assert.ok(r.exports.includes(name), 'missing export ' + name + ': ' + JSON.stringify(r.exports));
+    }
+    const reexport = r.bindings.find(b => b.from === './helper.js' && b.specifier === 'helper');
+    assert.deepEqual(reexport, { from: './helper.js', specifier: 'helper', localName: 'helper', kind: 'named' });
+  } finally { cleanup(root); }
+});
+
+test('buildMap: modules[] 带非空 symbols / exports（deep 多源取并集）', () => {
+  const root = tmp();
+  try {
+    put(root, 'a/pipeline.js', 'export function jsRun() { return 1; }\n');
+    put(root, 'b/pipeline.py', 'def py_run():\n    return 1\n');
+    const cfg = {
+      codeRoots: ['a', 'b'],
+      deep: { a: { order: ['pipeline'] }, b: { order: ['pipeline'] } },
+      map: {},
+      now: '2026-12-04T00:00:00Z',
+    };
+    const map = buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: cfg });
+    const merged = mod(map, 'a/pipeline.js');
+    assert.deepEqual(merged.sources, ['a/pipeline.js', 'b/pipeline.py']);
+    assert.ok(merged.symbols.some(s => s.name === 'jsRun' && s.kind === 'function'), JSON.stringify(merged.symbols));
+    assert.ok(merged.symbols.some(s => s.name === 'py_run' && s.kind === 'function'), JSON.stringify(merged.symbols));
+    assert.deepEqual(merged.exports, ['jsRun']);
+    for (const module of map.modules) {
+      assert.ok(Array.isArray(module.symbols), module.id + ' symbols 必须是数组');
+      assert.ok(Array.isArray(module.exports), module.id + ' exports 必须是数组');
+      assert.ok(Array.isArray(module.imports), module.id + ' imports 必须是数组');
+      assert.ok(Array.isArray(module.calls), module.id + ' calls 必须是数组');
+    }
+  } finally { cleanup(root); }
+});
+
+// ---------- S2（t-30）：import 绑定与调用点 ----------
+
+test('extractFile: import 绑定 default / named / alias / namespace / dynamic / side-effect / re-export', () => {
+  const root = tmp();
+  try {
+    const p = put(root, 'lib/mcp.js', [
+      "import Advisor from './advisor.js';",
+      "import { startAdvisor as sa, Advisor as Renamed } from './advisor.js';",
+      "import * as util from './util.js';",
+      "import './side.js';",
+      "import('./lazy.js');",
+      "const lazyMod = await import('./lazy2.js');",
+      "export { helper } from './util.js';",
+      'export function boot() {',
+      '  sa();',
+      '  util.helper();',
+      '  new Advisor();',
+      "  console.log('不应计入调用点');",
+      '  return lazyMod;',
+      '}',
+    ].join('\n') + '\n');
+    const r = extractFile(p);
+    const key = b => [b.from, b.specifier, b.localName ?? '', b.kind].join('|');
+    assert.deepEqual(r.bindings.map(key).sort(), [
+      './advisor.js|default|Advisor|default',
+      './advisor.js|Advisor|Renamed|named',
+      './advisor.js|startAdvisor|sa|named',
+      './util.js|*|util|namespace',
+      './util.js|helper|helper|named',
+      './side.js|*||side-effect',
+      './lazy.js|*||dynamic',
+      './lazy2.js|*|lazyMod|dynamic',
+    ].sort());
+    // 只保留解析得到本文件绑定的调用（console.log 这类未绑定调用不进 calls）
+    assert.deepEqual(r.calls.map(c => [c.name, c.localName, c.kind]).sort(), [
+      ['Advisor', 'Advisor', 'construct'],
+      ['helper', 'util.helper', 'method'],
+      ['sa', 'sa', 'call'],
+    ].sort());
+    for (const b of r.bindings) assert.equal('line' in b, false, '行号不进绑定');
+    for (const c of r.calls) assert.equal('line' in c, false, '行号不进调用点');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: import 绑定解析到仓库文件；别名保留真实符号名；命名空间展开成 method 调用', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/advisor.js', 'export function startAdvisor() { return 1; }\n');
+    put(root, 'lib/defaulted.js', 'export default class Advisor {}\n');
+    put(root, 'lib/util.js', 'export function helper() { return 1; }\n');
+    put(root, 'lib/mcp.js', [
+      "import { startAdvisor as sa } from './advisor.js';",
+      'export function boot() { return sa(); }',
+    ].join('\n') + '\n');
+    put(root, 'lib/use-default.js', [
+      "import Advisor from './defaulted.js';",
+      'export function make() { return new Advisor(); }',
+    ].join('\n') + '\n');
+    put(root, 'lib/ns.js', [
+      "import * as util from './util.js';",
+      'export function run() { return util.helper(); }',
+    ].join('\n') + '\n');
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-04T00:00:00Z' },
+    });
+
+    const mcp = mod(map, 'lib/mcp.js');
+    assert.deepEqual(mcp.imports, [{ from: 'lib/advisor.js', specifier: 'startAdvisor', localName: 'sa', kind: 'named' }]);
+    assert.deepEqual(mcp.calls, [{ name: 'sa', localName: 'sa', kind: 'call' }]);
+
+    const useDefault = mod(map, 'lib/use-default.js');
+    assert.deepEqual(useDefault.imports, [{ from: 'lib/defaulted.js', specifier: 'default', localName: 'Advisor', kind: 'default' }]);
+    assert.deepEqual(useDefault.calls, [{ name: 'Advisor', localName: 'Advisor', kind: 'construct' }]);
+
+    const ns = mod(map, 'lib/ns.js');
+    assert.deepEqual(ns.imports, [{ from: 'lib/util.js', specifier: '*', localName: 'util', kind: 'namespace' }]);
+    assert.deepEqual(ns.calls, [{ name: 'helper', localName: 'util.helper', kind: 'method' }]);
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 非 JS/TS 文件抽导入绑定但不抽调用点（degraded 的依据）', () => {
+  const root = tmp();
+  try {
+    put(root, 'tools/advisor.py', 'def helper():\n    return 1\n');
+    put(root, 'tools/tool.py', 'from .advisor import helper as h\n\ndef run():\n    return h()\n');
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['tools'], map: {}, now: '2026-12-04T00:00:00Z' },
+    });
+    const tool = mod(map, 'tools/tool.py');
+    assert.equal(tool.language, 'python');
+    assert.deepEqual(tool.imports, [{ from: 'tools/advisor.py', specifier: 'helper', localName: 'h', kind: 'named' }]);
+    assert.deepEqual(tool.calls, [], '非 JS/TS 语言的调用点不可靠 → 不抽');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 缓存记录缺 t-30 新字段 → 按 miss 重算（不假装命中）', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    const cachePath = join(loreDir, 'cache', 'extract.json');
+    const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
+    delete raw.files['lib/journal.js'].bindings;          // 模拟旧缓存：版本号对但缺新字段
+    delete raw.files['lib/journal.js'].calls;
+    writeFileSync(cachePath, JSON.stringify(raw) + '\n');
+
+    const again = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(again.generated.cache, { hit: 5, miss: 1, corrupt: false });
+    assert.ok(mod(again, 'lib/journal.js').exports.includes('append'), '重算后的符号 / 导出必须回来');
+    const clean = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(clean.generated.cache, { hit: 6, miss: 0, corrupt: false });
   } finally { cleanup(root); }
 });

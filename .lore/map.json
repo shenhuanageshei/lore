@@ -1,12 +1,12 @@
 {
-  "version": 2,
+  "version": 3,
   "generated": {
-    "at": "2026-12-05T15:07:08.312Z",
-    "sha": "04ae380",
-    "extractor": "builtin-2",
+    "at": "2026-12-05T16:44:30.438Z",
+    "sha": "c7fdd66",
+    "extractor": "builtin-3",
     "cache": {
-      "hit": 44,
-      "miss": 0,
+      "hit": 0,
+      "miss": 44,
       "corrupt": false
     }
   },
@@ -16,6 +16,7 @@
       "sources": [
         "lib/ask.js"
       ],
+      "loc": 92,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -36,6 +37,7 @@
         "formatHits",
         "searchPages"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/section.js",
@@ -94,6 +96,7 @@
       "sources": [
         "lib/assemble.js"
       ],
+      "loc": 196,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -183,6 +186,7 @@
         "pageSlug",
         "sectionsOf"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/section.js",
@@ -306,6 +310,7 @@
       "sources": [
         "lib/atom.js"
       ],
+      "loc": 174,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -426,6 +431,7 @@
         "requiresTitle",
         "validateAtom"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -495,6 +501,7 @@
       "sources": [
         "lib/backend.js"
       ],
+      "loc": 464,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -610,6 +617,7 @@
         "textOf",
         "tokensOf"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -707,6 +715,7 @@
       "sources": [
         "lib/cli.js"
       ],
+      "loc": 969,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -799,6 +808,10 @@
           "kind": "function"
         },
         {
+          "name": "printAliasLine",
+          "kind": "function"
+        },
+        {
           "name": "printDegradedLine",
           "kind": "function"
         },
@@ -819,6 +832,7 @@
         "USAGE",
         "main"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/backend.js",
@@ -1294,6 +1308,11 @@
           "kind": "call"
         },
         {
+          "name": "printAliasLine",
+          "localName": "printAliasLine",
+          "kind": "call"
+        },
+        {
           "name": "printDegradedLine",
           "localName": "printDegradedLine",
           "kind": "call"
@@ -1431,6 +1450,7 @@
       "sources": [
         "lib/coldreader.js"
       ],
+      "loc": 548,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -1452,6 +1472,10 @@
         },
         {
           "name": "COLD_READER_SCHEMA",
+          "kind": "const"
+        },
+        {
+          "name": "CONFUSING_FAIL_THRESHOLD",
           "kind": "const"
         },
         {
@@ -1564,6 +1588,7 @@
         "COLD_READER_GATE",
         "COLD_READER_HOME_ID",
         "COLD_READER_SCHEMA",
+        "CONFUSING_FAIL_THRESHOLD",
         "buildHomePrompt",
         "judgeColdRead",
         "parseColdReadPageText",
@@ -1573,6 +1598,7 @@
         "resolveColdReadPageFile",
         "runColdReader"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/assemble.js",
@@ -1812,6 +1838,7 @@
       "sources": [
         "lib/config.js"
       ],
+      "loc": 350,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -1868,6 +1895,7 @@
         "parseConfigResident",
         "parseConfigResidentRefresh"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [],
       "layer": 1,
@@ -1898,6 +1926,7 @@
       "sources": [
         "lib/confirm.js"
       ],
+      "loc": 235,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -2053,6 +2082,7 @@
         "newConfirmationId",
         "readConfirmations"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/fold.js",
@@ -2207,6 +2237,7 @@
       "sources": [
         "lib/cost.js"
       ],
+      "loc": 166,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -2301,6 +2332,7 @@
         "sumTokens",
         "versionStamp"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -2383,6 +2415,7 @@
       "sources": [
         "lib/docs.js"
       ],
+      "loc": 231,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -2486,6 +2519,7 @@
         "roadmapExtractor",
         "slugifyDocPath"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/init.js",
@@ -2602,6 +2636,7 @@
       "sources": [
         "lib/doctor.js"
       ],
+      "loc": 587,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -2746,6 +2781,7 @@
         "resolveGateThresholds",
         "windowCapture"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/backend.js",
@@ -2957,6 +2993,7 @@
       "sources": [
         "lib/evidence.js"
       ],
+      "loc": 178,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3030,6 +3067,7 @@
         "formatEvidence",
         "isEvidenceAtom"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/confirm.js",
@@ -3162,6 +3200,7 @@
       "sources": [
         "lib/fingerprint.js"
       ],
+      "loc": 36,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3192,6 +3231,7 @@
         "readFingerprints",
         "writeFingerprints"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/manifest.js",
@@ -3237,6 +3277,7 @@
       "sources": [
         "lib/fold.js"
       ],
+      "loc": 86,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3270,6 +3311,7 @@
         "stripTrailers",
         "whyField"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -3314,6 +3356,7 @@
       "sources": [
         "lib/glossary.js"
       ],
+      "loc": 579,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3469,6 +3512,7 @@
         "sourceHashFor",
         "writeGlossary"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/manifest.js",
@@ -3631,6 +3675,7 @@
       "sources": [
         "lib/graph.js"
       ],
+      "loc": 143,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3674,6 +3719,7 @@
         "neighbors",
         "resolvePagePath"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -3713,6 +3759,7 @@
       "sources": [
         "lib/home.js"
       ],
+      "loc": 152,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3772,6 +3819,7 @@
         "finalizeHomeText",
         "renderHomeFromMap"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -3816,6 +3864,7 @@
       "sources": [
         "lib/hook.js"
       ],
+      "loc": 109,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3842,6 +3891,7 @@
         "isPrimaryCheckout",
         "maybeRefresh"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/config.js",
@@ -3984,6 +4034,7 @@
       "sources": [
         "lib/human.js"
       ],
+      "loc": 204,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -4119,6 +4170,7 @@
         "readRecord",
         "visitRecord"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -4196,6 +4248,7 @@
       "sources": [
         "lib/init.js"
       ],
+      "loc": 288,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -4313,6 +4366,7 @@
         "renderConfigYaml",
         "scaffold"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/config.js",
@@ -4527,6 +4581,7 @@
       "sources": [
         "lib/journal.js"
       ],
+      "loc": 125,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -4600,6 +4655,7 @@
         "readAllAtoms",
         "readAllRecords"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/atom.js",
@@ -4698,6 +4754,7 @@
       "sources": [
         "lib/lint.js"
       ],
+      "loc": 1029,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -4985,6 +5042,7 @@
         "summarizeTermExclusions",
         "writeGates"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/assemble.js",
@@ -5422,6 +5480,7 @@
       "sources": [
         "lib/lorehook.js"
       ],
+      "loc": 143,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -5499,6 +5558,7 @@
         "looksLikeCodeQuestion",
         "uninstallHook"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/ask.js",
@@ -5600,6 +5660,7 @@
       "sources": [
         "lib/manifest.js"
       ],
+      "loc": 239,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -5661,6 +5722,7 @@
         "parseFrontmatter",
         "runManifestCli"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/assemble.js",
@@ -5754,6 +5816,7 @@
       "sources": [
         "lib/map.js"
       ],
+      "loc": 1348,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -5839,6 +5902,10 @@
         },
         {
           "name": "cmpStr",
+          "kind": "function"
+        },
+        {
+          "name": "countLines",
           "kind": "function"
         },
         {
@@ -6033,6 +6100,7 @@
         "topology",
         "writeMap"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/config.js",
@@ -6099,6 +6167,11 @@
         {
           "name": "cmpStr",
           "localName": "cmpStr",
+          "kind": "call"
+        },
+        {
+          "name": "countLines",
+          "localName": "countLines",
           "kind": "call"
         },
         {
@@ -6336,6 +6409,7 @@
       "sources": [
         "lib/mcp.js"
       ],
+      "loc": 305,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -6429,6 +6503,7 @@
         }
       ],
       "exports": [],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/ask.js",
@@ -6591,6 +6666,7 @@
       "sources": [
         "lib/migrate.js"
       ],
+      "loc": 348,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -6702,6 +6778,7 @@
         "readMigrations",
         "renderHookStub"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/config.js",
@@ -6902,6 +6979,7 @@
       "sources": [
         "lib/mine.js"
       ],
+      "loc": 227,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -6966,6 +7044,7 @@
         "pathComponent",
         "pitfallKey"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/config.js",
@@ -7055,6 +7134,7 @@
       "sources": [
         "lib/noise.js"
       ],
+      "loc": 179,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7163,6 +7243,7 @@
         "hasTrailerLines",
         "noiseSummary"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/fold.js",
@@ -7266,6 +7347,7 @@
       "sources": [
         "lib/note.js"
       ],
+      "loc": 134,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7308,6 +7390,7 @@
         "newNoteId",
         "noteAtom"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/fold.js",
@@ -7392,6 +7475,7 @@
       "sources": [
         "lib/portal.js"
       ],
+      "loc": 145,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7448,6 +7532,7 @@
         "stop",
         "toMap"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/repos.js",
@@ -7578,6 +7663,7 @@
       "sources": [
         "lib/registry.js"
       ],
+      "loc": 33,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7612,6 +7698,7 @@
         "registryPath",
         "unregisterServer"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -7654,6 +7741,7 @@
       "sources": [
         "lib/repos.js"
       ],
+      "loc": 44,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7683,6 +7771,7 @@
         "listRepos",
         "registerRepo"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -7726,6 +7815,7 @@
       "sources": [
         "lib/resident.js"
       ],
+      "loc": 90,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7779,6 +7869,7 @@
         "residentSection",
         "residentStats"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -7810,6 +7901,7 @@
       "sources": [
         "lib/runner.js"
       ],
+      "loc": 175,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7850,6 +7942,7 @@
         "shouldRunAuto",
         "tickAuto"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/backend.js",
@@ -8061,6 +8154,7 @@
       "sources": [
         "lib/section.js"
       ],
+      "loc": 176,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -8145,6 +8239,7 @@
         "parseHeading",
         "sliceSection"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -8196,6 +8291,7 @@
       "sources": [
         "lib/serve.js"
       ],
+      "loc": 288,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -8299,6 +8395,7 @@
         "stopAllRunning",
         "writePid"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/migrate.js",
@@ -8471,6 +8568,7 @@
       "sources": [
         "lib/source.js"
       ],
+      "loc": 137,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -8514,6 +8612,7 @@
         "resolveConfiguredDeep",
         "resolveDeepSource"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -8568,9 +8667,18 @@
       "sources": [
         "lib/symbols.js"
       ],
+      "loc": 332,
       "extracted": true,
       "language": "js",
       "symbols": [
+        {
+          "name": "ALIAS",
+          "kind": "const"
+        },
+        {
+          "name": "ALIAS_CONFLICTS",
+          "kind": "const"
+        },
         {
           "name": "JS_LANGUAGES",
           "kind": "const"
@@ -8580,11 +8688,23 @@
           "kind": "const"
         },
         {
+          "name": "SYMBOL_MAP_MIN_VERSION",
+          "kind": "const"
+        },
+        {
           "name": "addUnique",
           "kind": "function"
         },
         {
+          "name": "aliasMapsOf",
+          "kind": "function"
+        },
+        {
           "name": "asArray",
+          "kind": "function"
+        },
+        {
+          "name": "assertSymbolMap",
           "kind": "function"
         },
         {
@@ -8620,25 +8740,42 @@
           "kind": "function"
         },
         {
+          "name": "lookupSymbol",
+          "kind": "function"
+        },
+        {
           "name": "moduleLanguage",
           "kind": "function"
         },
         {
           "name": "nearestNames",
           "kind": "function"
+        },
+        {
+          "name": "resolveAlias",
+          "kind": "function"
         }
       ],
       "exports": [
+        "SYMBOL_MAP_MIN_VERSION",
+        "assertSymbolMap",
         "buildSymbolIndex",
         "findDefinitions",
         "findRefs",
-        "nearestNames"
+        "nearestNames",
+        "resolveAlias"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
           "name": "addUnique",
           "localName": "addUnique",
+          "kind": "call"
+        },
+        {
+          "name": "aliasMapsOf",
+          "localName": "aliasMapsOf",
           "kind": "call"
         },
         {
@@ -8672,18 +8809,29 @@
           "kind": "call"
         },
         {
+          "name": "lookupSymbol",
+          "localName": "lookupSymbol",
+          "kind": "call"
+        },
+        {
           "name": "moduleLanguage",
           "localName": "moduleLanguage",
+          "kind": "call"
+        },
+        {
+          "name": "resolveAlias",
+          "localName": "resolveAlias",
           "kind": "call"
         }
       ],
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 1,
+      "fanIn": 2,
       "fanOut": 0,
       "upstream": [
-        "lib/cli.js"
+        "lib/cli.js",
+        "lib/write.js"
       ],
       "downstream": [],
       "external": [],
@@ -8697,6 +8845,7 @@
       "sources": [
         "lib/sync.js"
       ],
+      "loc": 867,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -8872,6 +9021,7 @@
         "terminologyTermsForPage",
         "writeSync"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/assemble.js",
@@ -9435,6 +9585,7 @@
       "sources": [
         "lib/syncstate.js"
       ],
+      "loc": 220,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -9572,6 +9723,7 @@
         "writeSyncConfig",
         "writeSyncMode"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/cost.js",
@@ -9622,6 +9774,7 @@
       "sources": [
         "lib/terms.js"
       ],
+      "loc": 180,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -9697,6 +9850,7 @@
       "exports": [
         "collectTermCandidates"
       ],
+      "defaultExport": null,
       "imports": [],
       "calls": [
         {
@@ -9775,6 +9929,7 @@
       "sources": [
         "lib/write.js"
       ],
+      "loc": 912,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -10048,6 +10203,7 @@
         "writeArtifactPath",
         "writePage"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/config.js",
@@ -10065,6 +10221,12 @@
           "from": "lib/cost.js",
           "specifier": "versionStamp",
           "localName": "versionStamp",
+          "kind": "named"
+        },
+        {
+          "from": "lib/symbols.js",
+          "specifier": "assertSymbolMap",
+          "localName": "assertSymbolMap",
           "kind": "named"
         }
       ],
@@ -10097,6 +10259,11 @@
         {
           "name": "assertNoBoundaryChange",
           "localName": "assertNoBoundaryChange",
+          "kind": "call"
+        },
+        {
+          "name": "assertSymbolMap",
+          "localName": "assertSymbolMap",
           "kind": "call"
         },
         {
@@ -10314,7 +10481,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 7,
-      "fanOut": 2,
+      "fanOut": 3,
       "upstream": [
         "lib/assemble.js",
         "lib/cli.js",
@@ -10326,7 +10493,8 @@
       ],
       "downstream": [
         "lib/config.js",
-        "lib/cost.js"
+        "lib/cost.js",
+        "lib/symbols.js"
       ],
       "external": [
         "child_process",
@@ -10344,6 +10512,7 @@
       "sources": [
         "server.js"
       ],
+      "loc": 690,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -10487,6 +10656,7 @@
         "serveCrossManifest",
         "serveStatic"
       ],
+      "defaultExport": null,
       "imports": [
         {
           "from": "lib/backend.js",
@@ -11640,6 +11810,14 @@
       ]
     },
     {
+      "from": "lib/write.js",
+      "to": "lib/symbols.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/write.js"
+      ]
+    },
+    {
       "from": "server.js",
       "to": "lib/backend.js",
       "kind": "import",
@@ -12116,12 +12294,12 @@
     },
     {
       "step": 14,
-      "module": "lib/evidence.js",
-      "why": "编排层 · 扇入 1 · 依赖深度第 2 层"
+      "module": "lib/symbols.js",
+      "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
       "step": 15,
-      "module": "lib/note.js",
+      "module": "lib/evidence.js",
       "why": "编排层 · 扇入 1 · 依赖深度第 2 层"
     }
   ],

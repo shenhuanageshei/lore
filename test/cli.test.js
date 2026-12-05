@@ -521,8 +521,9 @@ test('map verb：转发 lib/map.js，生成 .lore/map.json；缺 .lore/config.ym
     assert.match(r.stdout, /✓ map 2 modules/);
     assert.match(r.stdout, /→ .*map\.json/);
     const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
-    assert.equal(map.version, 2);
+    assert.equal(map.version, 3);
     assert.deepEqual(map.modules.map(m => m.id), ['lib/a.js', 'lib/b.js']);
+    assert.ok(map.modules.every(m => Number.isInteger(m.loc) && m.loc > 0), 'v3 地图每个模块都带正整数 loc');
     assert.equal(map.edges.length, 1);
     assert.equal(existsSync(join(loreOf(root), 'cache', 'extract.json')), true);
 
@@ -563,7 +564,7 @@ test('symbol / refs：定义 + 全部导入方（别名）+ 精确匹配 + 类�
     const mapped = run('map', '--root', root);
     assert.equal(mapped.status, 0, mapped.stderr);
     const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
-    assert.equal(map.version, 2);
+    assert.equal(map.version, 3);
 
     // 定义 + 全部导入方（含别名）都列出
     const sym = run('symbol', 'startAdvisor', '--root', root);
@@ -647,6 +648,134 @@ test('symbol / refs：定义 + 全部导入方（别名）+ 精确匹配 + 类�
     assert.match(badType.stderr, /--type requires import\|call\|all/);
 
     const noMap = run('symbol', 'startAdvisor', '--root', bare);
+    assert.equal(noMap.status, 1);
+    assert.match(noMap.stderr, /map\.json missing/);
+    assert.equal(existsSync(loreOf(bare)), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  }
+});
+
+// ---------- t-28：impact / context / overview（影响面 / 上下文包 / 全仓骨架） ----------
+test('impact / context / overview：多跳影响 / 缺页明说 / 相似候选 / 不支持旗标 / 截断报数', () => {
+  const root = tmp();
+  const bare = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    writeFileSync(join(loreOf(root), 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
+    mkdirSync(join(root, 'lib'), { recursive: true });
+    // 链：atom ← journal ← hook ← runner（反向边 = 谁依赖我）
+    writeFileSync(join(root, 'lib', 'atom.js'), "import { util } from './util.js';\nexport function makeAtom() { return util(); }\n");
+    writeFileSync(join(root, 'lib', 'journal.js'), "import { makeAtom } from './atom.js';\nexport const append = () => makeAtom();\n");
+    writeFileSync(join(root, 'lib', 'hook.js'), "import { util } from './util.js';\nimport { append } from './journal.js';\nexport const capture = () => append() + util();\n");
+    writeFileSync(join(root, 'lib', 'runner.js'), "import { util } from './util.js';\nimport { capture } from './hook.js';\nexport const run = () => capture() + util();\n");
+    // 枢纽：util 被 atom / journal / runner 依赖（扇入 3）
+    writeFileSync(join(root, 'lib', 'util.js'), 'export function util() { return 1; }\n');
+    // 3 模块环：loop-a → loop-b → loop-c → loop-a（import 方向）
+    writeFileSync(join(root, 'lib', 'loop-a.js'), "import { b } from './loop-b.js';\nexport const a = () => b();\n");
+    writeFileSync(join(root, 'lib', 'loop-b.js'), "import { c } from './loop-c.js';\nexport const b = () => c();\n");
+    writeFileSync(join(root, 'lib', 'loop-c.js'), "import { a } from './loop-a.js';\nexport const c = () => a();\n");
+    // 模块级互相依赖（2 环）：pair-a ↔ pair-b
+    writeFileSync(join(root, 'lib', 'pair-a.js'), "import { b } from './pair-b.js';\nexport const a = () => b();\n");
+    writeFileSync(join(root, 'lib', 'pair-b.js'), "import { a } from './pair-a.js';\nexport const b = () => a();\n");
+    // journal 有页面，atom 没有（页面路径 = component/<slug>.md，slug 规则来自 assemble.pageRelFor）
+    mkdirSync(join(loreOf(root), 'wiki', 'component'), { recursive: true });
+    writeFileSync(join(loreOf(root), 'wiki', 'component', 'lib__journal.js.md'), '---\ntitle: journal\n---\n');
+
+    const mapped = run('map', '--root', root);
+    assert.equal(mapped.status, 0, mapped.stderr);
+
+    // impact：A→B→C 时 2 跳含 C（真仓同形：atom → journal(1) → hook(2)）
+    const impact = run('impact', 'lib/atom.js', '--depth', '2', '--root', root);
+    assert.equal(impact.status, 0, impact.stderr);
+    assert.match(impact.stdout, /lib\/journal\.js（1 跳）/);
+    assert.match(impact.stdout, /lib\/hook\.js（2 跳）/);
+    assert.doesNotMatch(impact.stdout, /lib\/runner\.js（/, 'depth=2 不展开第 3 跳');
+    assert.match(impact.stdout, /共 2 个受影响模块（depth ≤ 2）/);
+
+    const impactJson = JSON.parse(run('impact', 'lib/atom.js', '--depth', '2', '--json', '--root', root).stdout);
+    assert.equal(impactJson.found, true);
+    assert.deepEqual(impactJson.hits, [{ module: 'lib/journal.js', hop: 1 }, { module: 'lib/hook.js', hop: 2 }]);
+    assert.equal(impactJson.total, 2);
+    assert.equal(impactJson.returned, 2);
+    assert.equal(impactJson.truncated, false);
+
+    // 截断必报数（total > returned）
+    const cut = run('impact', 'lib/atom.js', '--depth', '2', '--limit', '1', '--root', root);
+    assert.match(cut.stdout, /共 2 个受影响模块，已返回 1 个（depth ≤ 2），用 --limit 调大/);
+    const cutJson = JSON.parse(run('impact', 'lib/atom.js', '--depth', '2', '--limit', '1', '--json', '--root', root).stdout);
+    assert.equal(cutJson.truncated, true);
+    assert.ok(cutJson.total > cutJson.returned);
+
+    // 环：有限时间返回并明说（BFS 撞环即停该支，不无限展开）
+    const ring = run('impact', 'lib/loop-a.js', '--depth', '5', '--root', root);
+    assert.equal(ring.status, 0, ring.stderr);
+    assert.match(ring.stdout, /检测到循环依赖：lib\/loop-a\.js → .* → lib\/loop-a\.js，该支已停止展开/);
+
+    // 模块不存在 → 明确说「没有这个模块」+ 「只是相似，不是命中」候选
+    const miss = run('impact', 'lib/atom', '--root', root);
+    assert.equal(miss.status, 1);
+    assert.match(miss.stdout, /没有这个模块：lib\/atom/);
+    assert.match(miss.stdout, /只是相似，不是命中：lib\/atom\.js/);
+    const missJson = JSON.parse(run('impact', 'lib/atom', '--json', '--root', root).stdout);
+    assert.equal(missJson.found, false);
+
+    // context：层 / 上下游 / 行数 / 页面存在性 / 2 跳影响
+    const ctx = run('context', 'lib/journal.js', '--root', root);
+    assert.equal(ctx.status, 0, ctx.stderr);
+    assert.match(ctx.stdout, /页面：component\/lib__journal\.js\.md ✓ 存在/);
+    assert.match(ctx.stdout, /行数 \d+ · 扇入 1 · 扇出 1/);
+    assert.match(ctx.stdout, /上游（谁依赖它，1）：lib\/hook\.js/);
+    assert.match(ctx.stdout, /下游（它依赖谁，1）：lib\/atom\.js/);
+    const ctxJson = JSON.parse(run('context', 'lib/journal.js', '--json', '--root', root).stdout);
+    assert.equal(ctxJson.found, true);
+    assert.equal(ctxJson.page.exists, true);
+    assert.ok(Number.isInteger(ctxJson.loc) && ctxJson.loc > 0);
+    assert.equal(ctxJson.impact2.count, 2);
+
+    // 页面缺失：明说「该模块还没有页面（跑 lore sync write 生成）」，不空着
+    const noPage = run('context', 'lib/atom.js', '--root', root);
+    assert.equal(noPage.status, 0, noPage.stderr);
+    assert.match(noPage.stdout, /该模块还没有页面（跑 lore sync write 生成）/);
+    const noPageJson = JSON.parse(run('context', 'lib/atom.js', '--json', '--root', root).stdout);
+    assert.deepEqual(noPageJson.page, { path: 'component/lib__atom.js.md', exists: false });
+
+    // overview：枢纽第一名 = 扇入最大的模块；模块级互相依赖（2 环）被列出
+    const overview = run('overview', '--root', root);
+    assert.equal(overview.status, 0, overview.stderr);
+    assert.match(overview.stdout, /lore overview — 全仓骨架（\d+ 个模块）/);
+    assert.match(overview.stdout, /1\. lib\/util\.js · 扇入 3/);
+    assert.match(overview.stdout, /lib\/pair-a\.js ↔ lib\/pair-b\.js/);
+    const overviewJson = JSON.parse(run('overview', '--json', '--root', root).stdout);
+    assert.deepEqual(Object.keys(overviewJson).sort(), ['cycles', 'hubs']);
+    assert.equal(overviewJson.hubs[0].module, 'lib/util.js');
+    assert.equal(overviewJson.hubs[0].fanIn, 3);
+    assert.deepEqual(overviewJson.cycles, [['lib/pair-a.js', 'lib/pair-b.js']]);
+    const top1 = run('overview', '--hubs', '1', '--root', root);
+    assert.match(top1.stdout, /只列了前 1 个（用 --hubs 调大）/);
+    assert.equal(JSON.parse(run('overview', '--hubs', '1', '--json', '--root', root).stdout).hubs.length, 1);
+
+    // 不支持的旗标 → 明确报用法错误（不静默忽略）
+    const badImpact = run('impact', 'lib/atom.js', '--type', 'call', '--root', root);
+    assert.equal(badImpact.status, 1);
+    assert.match(badImpact.stderr, /impact does not accept --type/);
+    const badContext = run('context', 'lib/atom.js', '--depth', '2', '--root', root);
+    assert.equal(badContext.status, 1);
+    assert.match(badContext.stderr, /context does not accept --depth/);
+    const badOverview = run('overview', '--limit', '2', '--root', root);
+    assert.equal(badOverview.status, 1);
+    assert.match(badOverview.stderr, /overview does not accept --limit/);
+    // 非法数值 → 用法错误（不静默回落默认值）
+    const badDepth = run('impact', 'lib/atom.js', '--depth', '0', '--root', root);
+    assert.equal(badDepth.status, 1);
+    assert.match(badDepth.stderr, /--depth requires a positive integer/);
+    const badHubs = run('overview', '--hubs', 'nope', '--root', root);
+    assert.equal(badHubs.status, 1);
+    assert.match(badHubs.stderr, /--hubs requires a positive integer/);
+
+    // 没有地图 → 明确报错（不输出一张空骨架）
+    const noMap = run('impact', 'lib/atom.js', '--root', bare);
     assert.equal(noMap.status, 1);
     assert.match(noMap.stderr, /map\.json missing/);
     assert.equal(existsSync(loreOf(bare)), false);
@@ -1049,7 +1178,7 @@ test('lint 参数错误：未 init 目录 → 明确报错 exit 1（不造 .lore
   } finally { rmSync(bare, { recursive: true, force: true }); }
 });
 
-test('USAGE 里列出 glossary / lint / coldread / symbol / refs 子命令与 refs 翻页旗标', () => {
+test('USAGE 里列出 glossary / lint / coldread / symbol / refs / impact / context / overview 子命令与旗标', () => {
   const r = run();
   assert.equal(r.status, 1);
   assert.match(r.stderr, /glossary \[loreDir\]/);
@@ -1061,6 +1190,11 @@ test('USAGE 里列出 glossary / lint / coldread / symbol / refs 子命令与 re
   assert.match(r.stderr, /--type <t>/);
   assert.match(r.stderr, /--offset <n>/);
   assert.match(r.stderr, /--limit <m>/);
+  assert.match(r.stderr, /impact <module> \[--depth N\] \[--limit M\] \[--json\]/);
+  assert.match(r.stderr, /context <module> \[--json\]/);
+  assert.match(r.stderr, /overview \[--hubs N\] \[--json\]/);
+  assert.match(r.stderr, /--depth <n>/);
+  assert.match(r.stderr, /--hubs <n>/);
 });
 // ---------- P3 冷读者接线：coldread verb（首页 / 单页 / 路线扫，写 gates.cold_reader） ----------
 const COLD_TOUR = [

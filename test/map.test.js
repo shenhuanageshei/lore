@@ -126,6 +126,21 @@ test('extractFile: 未知语言降级为文件级依赖（extracted:false，不�
     assert.equal(r.language, null);
     assert.deepEqual(r.imports, []);
     assert.deepEqual(r.symbols, []);
+    assert.equal(r.loc, 2, '抽不出符号的语言同样要算行数（不能因为降级就静默变 0）');
+  } finally { cleanup(root); }
+});
+
+test('extractFile: loc = 行数（末尾换行不额外算一行；空文件 0 行）', () => {
+  const root = tmp();
+  try {
+    const three = extractFile(put(root, 'lib/three.js', 'a\nb\nc\n'));
+    assert.equal(three.loc, 3);
+    const noTrailing = extractFile(put(root, 'lib/no-trailing.js', 'a\nb\nc'));
+    assert.equal(noTrailing.loc, 3, '末尾没有换行的最后一行同样是第 3 行');
+    const empty = extractFile(put(root, 'lib/empty.js', ''));
+    assert.equal(empty.loc, 0);
+    const blankLine = extractFile(put(root, 'lib/blank.js', 'a\n\nb\n'));
+    assert.equal(blankLine.loc, 3, '空行也是行');
   } finally { cleanup(root); }
 });
 
@@ -339,8 +354,8 @@ test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / �
   try {
     const loreDir = join(root, '.lore');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    assert.equal(map.version, 2);
-    assert.equal(map.generated.extractor, 'builtin-2');
+    assert.equal(map.version, 3);
+    assert.equal(map.generated.extractor, 'builtin-3');
     assert.equal(map.generated.at, '2026-12-04T00:00:00.000Z');
     assert.deepEqual(map.modules.map(m => m.id), [
       'lib/cli.js', 'lib/hook.js', 'lib/journal.js', 'lib/run.js', 'tools/helper.py', 'tools/pipeline.py',
@@ -448,6 +463,83 @@ test('buildMap: modules 带 extracted / language（deep 多源 = 每个源都解
   } finally { cleanup(root); }
 });
 
+test('buildMap: 每个模块 loc 为正整数；多源模块 loc = 各源行数之和（t-28）', () => {
+  const root = tmp();
+  try {
+    put(root, 'a/pipeline.js', "import helper from './helper.js';\nexport function run() { return helper; }\n");   // 2 行
+    put(root, 'a/helper.js', 'export const helper = 1;\n');                                                        // 1 行
+    put(root, 'a/legacy.rb', "require 'json'\nclass Legacy; end\n");                                               // 2 行
+    put(root, 'b/pipeline.py', 'import os\n\ndef run():\n    return os.getcwd()\n');                                // 4 行
+    put(root, 'b/legacy.js', 'export const legacy = 1;\n');                                                        // 1 行
+    const cfg = {
+      codeRoots: ['a', 'b'],
+      deep: {
+        a: { order: ['pipeline', 'legacy'], groups: [] },
+        b: { order: ['pipeline', 'legacy'], groups: [] },
+      },
+      map: {},
+      now: '2026-12-04T00:00:00Z',
+    };
+    const map = buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: cfg });
+    for (const m of map.modules) {
+      assert.equal(Number.isInteger(m.loc), true, m.id + ' 的 loc 必须是整数');
+      assert.ok(m.loc > 0, m.id + ' 的 loc 必须是正整数');
+    }
+    assert.equal(mod(map, 'a/helper.js').loc, 1);
+
+    const pipeline = mod(map, 'a/pipeline.js');          // deep 双源：js(2) + python(4)
+    assert.deepEqual(pipeline.sources, ['a/pipeline.js', 'b/pipeline.py']);
+    assert.equal(pipeline.loc, 6, '多源模块 loc = 各源行数之和');
+
+    const legacy = mod(map, 'a/legacy.rb');              // deep 双源：rb(2) + js(1)，.rb 抽不出也照样算行数
+    assert.deepEqual(legacy.sources, ['a/legacy.rb', 'b/legacy.js']);
+    assert.equal(legacy.extracted, false);
+    assert.equal(legacy.loc, 3);
+
+    assert.equal(map.modules.reduce((n, m) => n + m.loc, 0), 10, 'loc 总和 = 各源行数总和');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: deep 多源模块的 symbols / exports 取并集、按名排序去重（t-28 合并规则）', () => {
+  const root = tmp();
+  try {
+    put(root, 'a/item.js', 'export function alpha() { return 1; }\nexport const shared = 1;\n');
+    put(root, 'b/item.js', 'export function beta() { return 2; }\nexport const shared = 2;\n');
+    const cfg = {
+      codeRoots: ['a', 'b'],
+      deep: { a: { order: ['item'], groups: [] }, b: { order: ['item'], groups: [] } },
+      map: {},
+      now: '2026-12-04T00:00:00Z',
+    };
+    const map = buildMap({ repoRoot: root, loreDir: join(root, '.lore'), config: cfg });
+    const item = mod(map, 'a/item.js');
+    assert.deepEqual(item.sources, ['a/item.js', 'b/item.js']);
+    assert.deepEqual(item.symbols.map(s => s.name), ['alpha', 'beta', 'shared'], '同名符号（shared）跨源去重，其余取并集');
+    assert.deepEqual(item.exports, ['alpha', 'beta', 'shared'], 'exports 取并集并按名排序去重');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 缓存记录缺 loc → 按 miss 重算（不把「不知道行数」当成 0）', () => {
+  const root = fixture();
+  try {
+    const loreDir = join(root, '.lore');
+    const first = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(first.generated.cache, { hit: 0, miss: 6, corrupt: false });
+    const cachePath = join(loreDir, 'cache', 'extract.json');
+    const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
+    assert.equal(Number.isInteger(raw.files['lib/journal.js'].loc), true, '新记录必须带 loc');
+    delete raw.files['lib/journal.js'].loc;              // 模拟缺 loc 的旧记录
+    writeFileSync(cachePath, JSON.stringify(raw) + '\n');
+
+    const second = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(second.generated.cache, { hit: 5, miss: 1, corrupt: false }, '缺 loc 的那一个文件按 miss 重算');
+    assert.equal(Number.isInteger(mod(second, 'lib/journal.js').loc), true);
+    // 重算后的缓存已带 loc → 下一次纯命中
+    const third = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
+    assert.deepEqual(third.generated.cache, { hit: 6, miss: 0, corrupt: false });
+  } finally { cleanup(root); }
+});
+
 test('buildMap: 缓存二次运行只解析变过的文件（键 = 相对路径 + size + mtime）', () => {
   const root = fixture();
   try {
@@ -513,7 +605,7 @@ test('buildMap: 缓存结构不对（缺 files）→ corrupt:true（与正常升
   try {
     const loreDir = join(root, '.lore');
     buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 2, extractor: 'builtin-2' }) + '\n');
+    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 3, extractor: 'builtin-3' }) + '\n');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
     assert.equal(map.generated.cache.corrupt, true);
     assert.equal(map.generated.cache.hit, 0);
@@ -533,7 +625,7 @@ test('writeMap: 写 .lore/map.json（合法 JSON、结尾换行）', () => {
     const text = readFileSync(out, 'utf8');
     assert.ok(text.endsWith('\n'));
     const parsed = JSON.parse(text);
-    assert.equal(parsed.version, 2);
+    assert.equal(parsed.version, 3);
     assert.equal(parsed.modules.length, map.modules.length);
     assert.equal(parsed.tour.length, map.tour.length);
   } finally { cleanup(src); cleanup(outRoot); }

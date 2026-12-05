@@ -1,19 +1,21 @@
 ---
 title: lib/doctor.js
 summary: 只读体检 lore：把「没记下来」变成可读数字
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 10
 commits: 10
+map_fp: cf28d8910c2c2caf436749525e13c3801e9c1549ad5483e9c7dbfe133a7b4428
+glossary_fp: 7bfceeb531c8533235c10e730ce88893a70bd3549f4168e30c99378d6cf850cd
 module: lib/doctor.js
 layer: 1
 layer_name: 编排层
-tour_step: 10
+tour_step: 11
 ---
 
 # lib/doctor.js
 
-> 编排层 · 路线第 10 步 · 扇入 2 / 扇出 6
+> 编排层 · 路线第 11 步 · 扇入 2 / 扇出 6
 
 ## 01 一句话
 
@@ -33,7 +35,7 @@ lib/doctor.js 是 lore 的只读体检工具，位于编排层第 2 层。它把
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 6
-- 路线：第 10 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：第 11 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

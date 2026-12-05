@@ -1,8 +1,8 @@
 ---
 title: Home
 summary: 从地图读起：这个仓库由哪几块组成、谁用谁、从哪读起
-last_updated: 2026-12-04
-code_sha: 05ea1c2
+last_updated: 2026-12-05
+code_sha: 8afcd10
 atoms: 559
 commits: 540
 ---
@@ -14,7 +14,7 @@ commits: 540
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `05ea1c2` · 最后更新 `2026-12-04` · 模块 `43` · 依赖边 `108`
+- 代码版本 `8afcd10` · 最后更新 `2026-12-05` · 模块 `44` · 依赖边 `112`
 <!-- LORE_HOME_STATUS:END -->
 
 ## 路线
@@ -30,10 +30,10 @@ commits: 540
 7. [[lib/confirm.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
 8. [[lib/glossary.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
 9. [[lib/lint.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
-10. [[lib/doctor.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-11. [[lib/human.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-12. [[lib/map.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-13. [[lib/coldreader.js]] — 编排层 · 扇入 1 · 依赖深度第 2 层
+10. [[lib/coldreader.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+11. [[lib/doctor.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+12. [[lib/human.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+13. [[lib/map.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
 14. [[lib/evidence.js]] — 编排层 · 扇入 1 · 依赖深度第 2 层
 15. [[lib/note.js]] — 编排层 · 扇入 1 · 依赖深度第 2 层
 
@@ -49,11 +49,10 @@ commits: 540
 - [[lib/mcp.js]] · 入口分 `2`
 - [[lib/portal.js]] · 入口分 `2`
 
-### 编排层（34）
+### 编排层（35）
 
 - [[server.js]] · 入口分 `5`
 - [[lib/atom.js]] · 入口分 `2`
-- [[lib/coldreader.js]] · 入口分 `2`
 - [[lib/doctor.js]] · 入口分 `2`
 - [[lib/evidence.js]] · 入口分 `2`
 - [[lib/graph.js]] · 入口分 `2`
@@ -62,6 +61,7 @@ commits: 540
 - [[lib/ask.js]] · 入口分 `1`
 - [[lib/assemble.js]] · 入口分 `1`
 - [[lib/backend.js]] · 入口分 `1`
+- [[lib/coldreader.js]] · 入口分 `1`
 - [[lib/config.js]] · 入口分 `1`
 - [[lib/confirm.js]] · 入口分 `1`
 - [[lib/cost.js]] · 入口分 `1`
@@ -82,19 +82,20 @@ commits: 540
 - [[lib/section.js]] · 入口分 `1`
 - [[lib/serve.js]] · 入口分 `1`
 - [[lib/source.js]] · 入口分 `1`
+- [[lib/symbols.js]] · 入口分 `1`
 - [[lib/syncstate.js]] · 入口分 `1`
 - [[lib/terms.js]] · 入口分 `1`
 - [[lib/write.js]] · 入口分 `1`
 
 ### 基础层（2）
 
-- [[lib/home.js]] · 入口分 `1`
+- [[lib/home.js]] · 入口分 `2`
 - [[lib/resident.js]] · 入口分 `1`
 
 ## 统计数字
 
-- 模块 `43`
-- 依赖边 `108`
-- 入口 `43`
+- 模块 `44`
+- 依赖边 `112`
+- 入口 `44`
 - 未解析 `0`
 - 层 `3`

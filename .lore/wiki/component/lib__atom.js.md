@@ -1,10 +1,12 @@
 ---
 title: lib/atom.js
 summary: atom（原子）是决策史的最小记录单位，这里只做校验和规范化。
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: cea08fe
 atoms: 3
 commits: 3
+map_fp: 36b06b27a5d9603cff618671875a3a32ec115623288f407e80789fbf59f0f04c
+glossary_fp: 1a93979717b97a2c16ef90e8f6a415f6edcf9b0e52f1a07b91b66d110fcc4e4a
 module: lib/atom.js
 layer: 1
 layer_name: 编排层

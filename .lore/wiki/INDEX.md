@@ -1,8 +1,8 @@
 ---
 title: Index
 summary: table of contents
-last_updated: 2026-12-04
-code_sha: 05ea1c2
+last_updated: 2026-12-05
+code_sha: 8afcd10
 atoms: 559
 commits: 540
 ---
@@ -47,6 +47,7 @@ commits: 540
 - [[lib/section.js]]
 - [[lib/serve.js]]
 - [[lib/source.js]]
+- [[lib/symbols.js]]
 - [[lib/sync.js]]
 - [[lib/syncstate.js]]
 - [[lib/terms.js]]

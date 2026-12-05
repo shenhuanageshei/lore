@@ -1,10 +1,12 @@
 ---
 title: lib/graph.js
 summary: 把 map.json 和 manifest 拼成一张模块与页面的关系图
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: 05ea1c2
 atoms: 3
 commits: 3
+map_fp: 2667fd87e12a77239987479aaa5b7b45fa13548a6d5ca6c26855c51d1387b90c
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/graph.js
 layer: 1
 layer_name: 编排层

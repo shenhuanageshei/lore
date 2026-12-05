@@ -1,10 +1,12 @@
 ---
 title: lib/migrate.js
 summary: 引擎升级后自动把仓库资产收敛到期望态
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 15
 commits: 15
+map_fp: 0a05f3cdf08ecfba207294c30d6a05e3d2a2643f38c806b584a442ff4f30f165
+glossary_fp: 0014b8600368ee1aa36ba2ea6d190de94fc5ab236cf530e02f1c8e752796dbfa
 module: lib/migrate.js
 layer: 1
 layer_name: 编排层

@@ -1,10 +1,12 @@
 ---
 title: lib/evidence.js
 summary: 证据账本：每条人向结论的来源、锚点与置信都可查
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 3
 commits: 3
+map_fp: 1b8984703fa0debf0983d6f214637bdb523b23714f4aee6a498b9d8389d8c225
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/evidence.js
 layer: 1
 layer_name: 编排层

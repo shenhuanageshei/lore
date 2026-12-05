@@ -1,10 +1,12 @@
 ---
 title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 33
 commits: 32
+map_fp: 31eeced8b6bf76ea3a0f4c81aa75bbc620ddc1b14ef5b6a364d5a546cb048ce8
+glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
 layer: 1
 layer_name: 编排层

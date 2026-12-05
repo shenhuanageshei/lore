@@ -1,10 +1,12 @@
 ---
 title: lib/sync.js
-summary: 同步三步：plan 排队、write 调 AI、finalize 盖戳
-last_updated: 2026-12-04
-code_sha: 05ea1c2
+summary: 同步三步：算工单、AI写页、盖章组装
+last_updated: 2026-12-05
+code_sha: 8afcd10
 atoms: 52
 commits: 52
+map_fp: dd85280300f93015780c5b3818ce73a2217c1217d4f5548db2e0929cd091087c
+glossary_fp: ae13f4b0996ffa645d2ae2144fdd80d6eada2b5df05da57bc91e6688dc45823e
 module: lib/sync.js
 layer: 1
 layer_name: 编排层
@@ -13,31 +15,31 @@ tour_step: 0
 
 # lib/sync.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 12
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 14
 
 ## 01 一句话
 
-同步三步：plan 排队、write 调 AI、finalize 盖戳
+同步三步：算工单、AI写页、盖章组装
 
 ## 02 可以把它想成
 
-**像一本定期重版的书：plan 是编辑部排期（哪几章重写、哪几章只改索引），write 是请写手交稿，finalize 是印刷工盖章、更新目录与版权页。它不在读者的阅读路线上，却是 runner 唯一的编排中枢。**
+**像出版社编辑部：plan 是排期表（哪本书该重印、为什么），write 是约作者写四段正文，finalize 是排版工（贴目录、盖上代码版本章）。只有 write 打电话给 AI（大模型）写手，排期和排版全靠机器算。它不在给人读的阅读路线里，而是给 runner（驱动同步的进程）跑的三道工序。**
 
-这个比方在哪里不成立：书稿的错编辑部不能代笔：写手交不上稿、写手被换下、或者旧章节的决策史占位符落在章节标题之外，机器只能停手报人，不能自己编内容。
+这个比方在哪里不成立：编辑部没接上写手，或写手把机械章（代码版本号、地图指纹）自己写上了——排版工就会拒绝这页。
 
 ## 03 30 秒看懂
 
-plan 判六类原因：new、source-changed、user-requested、cold-reader-failed、all 要 AI；map-changed、glossary-changed 属机械。blocked 页先拦下，--all 也救不回；--all 是把别的页标 all，排队页算 user-requested。write 每页调一次后端，带术语和指令；只有后端不可用才换链上下一个后端（不是跳过这页）。finalize 零 AI：组装页面、盖 code_sha、补旧页决策史占位符、重建 HOME/manifest；占位符不在决策史标题下报人工处理。
+六类原因里 map-changed、glossary-changed 是机械重算；new、source-changed、user-requested、cold-reader-failed、all 五类才归 AI 写手。all 只把剩下的页标成 all，排队页仍按 user-requested 走；连续两次判红的页 blocked，与 all 互斥。write 每页调一次后端，带待解释术语与排队指令；后端不可用才换下一个后端重试同一页，页面自身校验失败不换后端不跳页。finalize 零 AI：盖机械戳、重建 HOME/INDEX；旧页遗留的决策史占位符在标题下补，落在别处没处可补，只能报人工。
 
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：2 · 扇入 / 扇出：1 / 12
+- 深度：2 · 扇入 / 扇出：1 / 14
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/assemble.js` · `lib/backend.js` · `lib/cost.js` · `lib/fold.js` · `lib/home.js` · `lib/journal.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/source.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/assemble.js` · `lib/backend.js` · `lib/coldreader.js` · `lib/config.js` · `lib/cost.js` · `lib/fold.js` · `lib/home.js` · `lib/journal.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/source.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/runner.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -50,8 +52,8 @@ plan 判六类原因：new、source-changed、user-requested、cold-reader-faile
 ## 06 坑与边界
 
 - map-changed 和 glossary-changed 属机械类，绝不能叫 AI 写手出稿 @ lib/sync.js
-- code_sha 这类机械戳只能由 finalize 盖，LLM 不许自己写 @ lib/sync.js
-- 冷读者连续失败两次的页会被 blocked，即使 --all 也不再自动重写 @ lib/sync.js
+- code_sha 这类机械戳只能由 finalize 盖，AI 写手不许自己写 @ lib/sync.js
+- 冷读者（验收的人读一遍）连续两次判红的页会被 blocked，即使 --all 也不再自动重写 @ lib/sync.js
 - gates.json 损坏不能静默当空表，处置记录丢了就得报给 plan @ lib/sync.js
 - appendCost 记账失败单独兜底，不能让整轮写页陪葬 @ lib/sync.js
 - 写到一半撞上 BoundaryChangeError 立刻中止，剩下页一律不写 @ lib/sync.js
@@ -59,6 +61,7 @@ plan 判六类原因：new、source-changed、user-requested、cold-reader-faile
 - 六类 reason 里只有 map-changed 和 glossary-changed 走机械，其余五类都要 AI 写手 @ lib/sync.js
 - 旧页决策史占位符必须在决策史标题下才物化，落在别处只报人工不静默 @ lib/sync.js
 - --all 只是把剩下的页标成 all，排队页仍按 user-requested 处理 @ lib/sync.js
+- 机械指纹 map_fp/glossary_fp 得由 finalize 盖，否则同页永远判成机械 stale @ lib/sync.js
 
 ## 07 决策史
 

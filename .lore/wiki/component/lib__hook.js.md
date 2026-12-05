@@ -1,10 +1,12 @@
 ---
 title: lib/hook.js
 summary: git 提交后把这次提交记进 journal，并后台刷新 wiki
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 10
 commits: 10
+map_fp: 99b64080d733beecc4f90d0090b5d07da2d9b90f3c624424947ee7a5dda9e057
+glossary_fp: a40d0db3c65fb68ac03911bf302849f6a3ab1504400b6e7b2fba77c50754ea6a
 module: lib/hook.js
 layer: 0
 layer_name: 入口层

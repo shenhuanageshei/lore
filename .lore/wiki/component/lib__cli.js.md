@@ -1,10 +1,12 @@
 ---
 title: lib/cli.js
-summary: CLI 唯一入口：只做参数映射，把活儿转给 14 个模块
-last_updated: 2026-12-04
-code_sha: 05ea1c2
+summary: 把子命令分给 15 个 lib 模块的薄入口层：只做解析、转发和判定口径
+last_updated: 2026-12-05
+code_sha: 8afcd10
 atoms: 11
 commits: 11
+map_fp: 81ca135b2116094a0a178d18c8e17adfa084118ceb8473fb59adf83aab7f98f4
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/cli.js
 layer: 0
 layer_name: 入口层
@@ -13,31 +15,31 @@ tour_step: 1
 
 # lib/cli.js
 
-> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 14
+> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 15
 
 ## 01 一句话
 
-CLI 唯一入口：只做参数映射，把活儿转给 14 个模块
+把子命令分给 15 个 lib 模块的薄入口层：只做解析、转发和判定口径
 
 ## 02 可以把它想成
 
-**像公司总机：访客报需求，总机不判断对错、不办业务，只按词条把电话转给 14 个部门（human、confirm、journal、doctor、evidence、cost、map、note、syncstate、lint、glossary、coldreader、backend、write），并在最后报一句「这事办成了没」。**
+**像总机接线员：只负责把一句人话（子命令加旗标）接到对应的部门（依赖清单里的 15 个 lib 模块，条数以清单为准，不是 14），自己不做业务。**
 
-这个比方在哪里不成立：总机不办业务，但总机定「什么算办成」的判定口径——这层语义在总机身上：exit 1 兼表用法错/拒绝执行/闸门失败/写入被拒，doctor 缺 .lore 降级却仍 exit 0；这类「退出码当契约用」的地方正是类比失效处，得去 main 的 switch 和各 cmd* 函数看。
+这个比方在哪里不成立：它自称不判断对错，却定死了判定口径——exit 1 有四种来源、exit 0 也不总是成功。真相是：总机只对「这通请求接得对不对、该不该转」负责，不对请求内容本身的对错负责；口径它定，业务结论归别人。
 
 ## 03 30 秒看懂
 
-node lib/cli.js 只做参数映射，不写业务：visit/read/blackbox→human，note→note，confirm→confirm（--list 读 journal），evidence→evidence，budget→syncstate+cost，doctor→doctor，map→map，glossary→glossary+backend，lint→lint，coldread→coldreader+write+backend+glossary；--json 是全局布尔开关，doctor/evidence/lint 共用。
+node lib/cli.js <verb>：parseArgs 按 --flag value 拆参数；BOOLEAN_FLAGS 里 json/draft/clear/yes/list/home 只占位不取值，--json 是全局开关，doctor/evidence/lint 共用。main 用硬编码 switch 把动词转发给 15 个 lib 模块，不是配置表。glossary/coldread 是仅有的两个异步动词，走 resolveBackendChain('auto') 找 AI 写手；coldread 先读 map 再读 glossary。退出码 0 只代表没崩，1 有四种来源。
 
 ## 04 它在全局里的位置
 
 - 层：入口层（依赖深度第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 14
+- 深度：0 · 扇入 / 扇出：0 / 15
 - 路线：第 1 步（入口层 · 扇入 0 · 从这里顺着依赖读）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/symbols.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | 无 | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -49,15 +51,17 @@ node lib/cli.js 只做参数映射，不写业务：visit/read/blackbox→human�
 
 ## 06 坑与边界
 
-- 布尔开关必须单列：BOOLEAN_FLAGS 是全局解析层登记的一次性名单（json/draft/clear/yes/list/home），--json 虽归 doctor 也由它管，evidence、lint 共用同一个开关；漏登记就会出现 doctor --json --root x 把 --root 吞成 --json 的值。BOOLEAN_FLAGS @ lib/cli.js
+- 布尔开关必须单列：BOOLEAN_FLAGS 是全局解析层登记的一次性名单（json/draft/clear/yes/list/home），--json 由它管、doctor/evidence/lint 共用同一开关，各 verb 自己决定要不要输出 JSON；漏登记就会出现 doctor --json --root x 把 --root 吞成 --json 的值。BOOLEAN_FLAGS @ lib/cli.js
 - 旗标的下一个 token 又是旗标时必须报错（如 doctor --capture-rate-min --json）：旧写法 out[key]=argv[++i] 会把它静默吃掉，--json 失效、阈值变成 '--json'，正是本仓最忌的「安静地不工作」。parseArgs @ lib/cli.js
 - --root 给了却没值要显式报错，不能静默回落 cwd，否则读写落到调用者没预期的地方；该检查在任何 verb 分发之前，所有 verb 一致。main @ lib/cli.js
-- --now 只影响 doctor：它注入「现在」的 ISO 时刻，断流天数（--gap-days-max 闸门）按它算，doctor 的捕获率/断流断言依赖它；缺省走真实时钟，所以依赖当天日期的断言会随日历自己变红（2026-10-10 实测 39d>30d）。给了却没值或解析不了必须报错。--now @ lib/cli.js
-- 确认记录默认署名 unattributed：只有 owner 本人显式 --by <who> 才写那个人名；机器代写（agent 自动捕获）不带 --by 时最终 confirmed_by 记成 unattributed、via 恒为 'cli'，所以机器代写冒充不了 owner。DEFAULT_CONFIRMED_BY @ lib/cli.js
+- --now 只影响 doctor：它注入「现在」的 ISO 时刻，断流天数（--gap-days-max 闸门）按它算；给了却没值或解析不了必须报错，绝不静默回落真实时钟（回落会让依赖当天日期的断言随日历自己变红）。--now @ lib/cli.js
+- 确认记录默认署名 unattributed：只有 owner 本人显式 --by <who> 才写那个人名；机器代写不带 --by 时最终 confirmed_by 记成 unattributed、via 恒为 'cli'，所以机器代写冒充不了 owner。DEFAULT_CONFIRMED_BY @ lib/cli.js
 - 清 human 记录缺 --yes 时只报将删条数并 exit 1：这里的 1 表示「拒绝执行」而不是运行出错，脚本方要按 stderr 文案特判，不能把所有 exit 1 当崩溃，也不能以为 0 就是删过了。cmdHumanClear @ lib/cli.js
 - --verdict 与 --by 给了却没值要报错：静默回落会把一次 dispute 变成误确认（verdict 回落 confirm），也会把用户想填的署名悄悄丢掉。cmdConfirm @ lib/cli.js
-- exit 1 有四种来源：用法错、拒绝执行（human clear 缺 --yes）、闸门未过（doctor 捕获率、lint 有未处理 warning）、写入被 schema 拒（AtomRejected/RecordRejected）；反过来 exit 0 也不总是成功（doctor 缺 .lore 降级 unknown 仍返回 0），脚本方必须读 stdout 消息再判断。main @ lib/cli.js
+- exit 1 有四种来源：用法错、拒绝执行（human clear 缺 --yes）、闸门未过（doctor 捕获率、lint 有未处理 warning）、写入被 schema 拒（AtomRejected/RecordRejected）；反过来 exit 0 也不总是成功（doctor 缺 .lore 降级 unknown 仍返回 0）。脚本方先看退出码：非零就读 stderr 的原因，0 也要再读 stdout 的消息才算真成功。main @ lib/cli.js
 - glossary 与 coldread 是仅有的两个异步 verb，main 对它们返回 Promise<number>；后端一律走 resolveBackendChain('auto')，拿不到 writer 后端就明确报错，绝不写半张术语表或半批 gates。resolveBackendChain @ lib/cli.js
+- verb 与模块的对应写在两处：文件头的 USAGE 帮助文案、main 里的 switch 分支，都是手写、没有注册表驱动；只改一处会让帮助文本和真实行为对不上（新增 verb 必两处同改）。USAGE @ lib/cli.js
+- 依赖顺序固定：glossary 是「先 collectCandidates 再找后端、再 fillPlain、最后 writeGlossary」，coldread 是「先 readMap（lib/write.js）拿路线、再 readGlossary（lib/glossary.js）拿术语、再解析目标页」；调换顺序会拿不到路线或术语而整次失败。coldread @ lib/cli.js
 
 ## 07 决策史
 

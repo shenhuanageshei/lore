@@ -1,10 +1,12 @@
 ---
 title: lib/confirm.js
 summary: 确认只追加不改写，有效状态由最新一条确认派生出来
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: 5641521
 atoms: 3
 commits: 3
+map_fp: a1765200a661090ffcebfa72024ee51898b2fbc36612f38590c5cee9216b8de9
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/confirm.js
 layer: 1
 layer_name: 编排层

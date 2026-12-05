@@ -1,10 +1,12 @@
 ---
 title: lib/backend.js
 summary: 把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: 85d0c7e
 atoms: 10
 commits: 10
+map_fp: 02de7f57187287704d984f88bf2c9c3c5ef3a31f8a2f268eeef1bc11d53214f3
+glossary_fp: 29559c8e487028624f280ebb53ba0a70852f48d7d7f184e1219d81a43ecc5622
 module: lib/backend.js
 layer: 1
 layer_name: 编排层

@@ -1,10 +1,12 @@
 ---
 title: lib/source.js
 summary: 深度页条目 → 源码文件解析，并跨目录合并同基名
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 10
 commits: 10
+map_fp: 1ad084e5bb5407fbf0a968c04b2539e89a32ab6d2e6728593ef8bacba49862fe
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/source.js
 layer: 1
 layer_name: 编排层

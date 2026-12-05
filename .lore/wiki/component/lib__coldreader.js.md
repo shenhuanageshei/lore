@@ -1,44 +1,46 @@
 ---
 title: lib/coldreader.js
-summary: 冷读者只复述页面，判红全靠写死的规则
-last_updated: 2026-12-04
-code_sha: 05ea1c2
+summary: 让冷读者复述页面，判红只按确定性规则，不靠人眼。
+last_updated: 2026-12-05
+code_sha: 8afcd10
 atoms: 0
 commits: 0
+map_fp: ad6d7d89c3e7f0875fea914712611c7fd368a401e2fb339bb548a5b470c91ec3
+glossary_fp: d518ccc65c19feafec9b5e8ee9f1fb006cd095e4b3b23fde3e413b95bc33607b
 module: lib/coldreader.js
 layer: 1
 layer_name: 编排层
-tour_step: 13
+tour_step: 10
 ---
 
 # lib/coldreader.js
 
-> 编排层 · 路线第 13 步 · 扇入 1 / 扇出 4
+> 编排层 · 路线第 10 步 · 扇入 2 / 扇出 5
 
 ## 01 一句话
 
-冷读者只复述页面，判红全靠写死的规则
+让冷读者复述页面，判红只按确定性规则，不靠人眼。
 
 ## 02 可以把它想成
 
-**像把刚写完的页面交给一个完全不认识这仓库的新同事通读一遍：只给他框架切片和四段，不给源码，他复述得出什么、卡在哪、这个比方可能让人误解什么，全部由另一张写死的检查表来判红。**
+**像给页面请了个不懂代码的试读者：只念它写的，不准翻源码。**
 
-这个比方在哪里不成立：他没读源码，复述只是抽样；他卡住的地方也不等于页面真写坏了。一旦换成真去读源码的人，「哪里误导」的标准就不再由这张检查表说了算。
+这个比方在哪里不成立：试读者只管文字讲不讲得通，不管实现对不对；术语漏登、事实写错它照样盖章通过。
 
 ## 03 30 秒看懂
 
-冷读者拿到框架切片和页面四段，不读源码。它复述一遍、写下自己哪里卡住、再说这个比方可能怎么误导人；AI 只负责复述，判红由写死的规则做：复述冒出本页术语表之外的词、confusing 非空、或它说的风险跟页面 breaksAt 没有共同 token，任一条命中就判红。默认只记 warn，同一页连挂两次才 blocked，豁免过的页不再累计。
+lib/coldreader.js 是编排层的冷读者小测。它把框架切片和页面四段发给写手后端，让模型只做复述，判红交给确定性规则：复述冒出本页术语表之外的词、读者列出三条以上困惑、或类比风险与页面写的失效点没有共同 token。读页面正文、读首页切片、解析后端输出、写 gates.json 都归它，cli 和 sync 是它的上游。
 
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 4
-- 路线：第 13 步（编排层 · 扇入 1 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：2 / 5
+- 路线：第 10 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/assemble.js` · `lib/lint.js` · `lib/manifest.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` | 依赖本模块的模块（入边） |
+| 它用谁 | `lib/assemble.js` · `lib/config.js` · `lib/lint.js` · `lib/manifest.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 谁用它 | `lib/cli.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
@@ -49,16 +51,13 @@ tour_step: 13
 
 ## 06 坑与边界
 
-- askColdReader：后端没有 coldRead() 或 rewriteSegments() 就直接抛错，冷读根本跑不起来 @ askColdReader @ lib/coldreader.js
-- judgeColdRead：判红靠 token 交集，读者说的风险和失效点换个词表达就被判矛盾，会误伤页面 @ judgeColdRead @ lib/coldreader.js
-- BLOCKED_AFTER_FAILURES：同一页连挂两次才 blocked，首版只写 warn；人工豁免过的页不再累计 @ BLOCKED_AFTER_FAILURES @ lib/coldreader.js
-- parseColdRead：模型输出不是 JSON 对象就抛错，围栏和多余字也得能剥掉 @ parseColdRead @ lib/coldreader.js
-- runColdReader：不传 loreDir 就只判定不落盘，gates.json 里不会留下这次记录 @ runColdReader @ lib/coldreader.js
-- termsForPage：本页术语表没登记的词就不算 outside，术语表漏词会直接漏判 @ termsForPage @ lib/write.js
-- readColdReadPage：页面没有 01/02/03 内容就报错，绝不拿空页去问读者 @ readColdReadPage @ lib/coldreader.js
-- readColdReadHome：HOME.md 或 map.json 的路线缺失直接抛错，不静默降级 @ readColdReadHome @ lib/coldreader.js
-- isRetryableColdFailure：只重试 schema 与解析类失败，网络和超时一律不重试 @ isRetryableColdFailure @ lib/coldreader.js
-- parseColdReadPageText：02 节折行时按空行切段压平，比喻与失效点靠开头措辞区分 @ parseColdReadPageText @ lib/coldreader.js
+- 后端既没有 coldRead() 也没有 rewriteSegments()，冷读直接抛错，一个字读不出来 @ askColdReader @ lib/coldreader.js
+- 类比风险靠 token 交集判矛盾，读者换个词说同一处风险就被误伤 @ judgeColdRead @ lib/coldreader.js
+- enforce 默认 false，判红只记 warn，连挂两次也不会 blocked @ BLOCKED_AFTER_FAILURES @ lib/coldreader.js
+- 不传 loreDir 就只判定不落盘，gates.json 里查不到这次记录 @ runColdReader @ lib/coldreader.js
+- 模型输出不是 JSON 对象就抛错，围栏和多余字得先剥掉 @ parseColdRead @ lib/coldreader.js
+- 术语表漏登记的词不算 outside，术语漏词等于直接漏判 @ termsForPage @ lib/write.js
+- 页面缺 01/02/03 就报错，绝不拿空页去问读者 @ readColdReadPage @ lib/coldreader.js
 
 ## 07 决策史
 

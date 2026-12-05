@@ -1,10 +1,12 @@
 ---
 title: lib/terms.js
 summary: 从 wiki 页面里挖术语候选，纯函数、零 AI。
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 0
 commits: 0
+map_fp: 31b1c4b56be75c8c0f4b24c75efab0abc5023b0b0de856d23d5f5c0e99b67453
+glossary_fp: 2224e30b3559f2131c130583eb13a53efc7f2bab5f4d1d9f3862b22ef37ce372
 module: lib/terms.js
 layer: 1
 layer_name: 编排层

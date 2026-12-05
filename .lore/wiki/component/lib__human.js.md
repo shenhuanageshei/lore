@@ -1,19 +1,21 @@
 ---
 title: lib/human.js
 summary: 把「谁读了、懂没懂、查了什么」记成四份追加式档案
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 2
 commits: 2
+map_fp: ac9fa297211e65e4c1052b84e7cb27be3028bcd58c19013a3267b69792394a64
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/human.js
 layer: 1
 layer_name: 编排层
-tour_step: 11
+tour_step: 12
 ---
 
 # lib/human.js
 
-> 编排层 · 路线第 11 步 · 扇入 2 / 扇出 0
+> 编排层 · 路线第 12 步 · 扇入 2 / 扇出 0
 
 ## 01 一句话
 
@@ -33,7 +35,7 @@ lib/human.js 是「人的理解档案」存储层：四类记录各写一个追�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 0
-- 路线：第 11 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：第 12 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

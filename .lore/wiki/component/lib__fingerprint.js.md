@@ -1,10 +1,12 @@
 ---
 title: lib/fingerprint.js
 summary: 给每页正文算指纹，判断内容有没有真变
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 1
 commits: 1
+map_fp: cf60d9f13220279a1c24c9b03899cab6bfef3b07ea2ede69074a3c2f6ab39818
+glossary_fp: ee4f9c3af7d3a6c53cfd08469107ee74b846bb10f4f767efa8bfb18183dc2d39
 module: lib/fingerprint.js
 layer: 0
 layer_name: 入口层

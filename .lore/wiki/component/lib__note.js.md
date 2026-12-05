@@ -1,10 +1,12 @@
 ---
 title: lib/note.js
 summary: note.js 把决策理由打包成原子，交给 journal 追加落盘
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 7
 commits: 7
+map_fp: 62ad0231e50b690c60a9581b85d51d9bb729db714f3260f705843940d401de3c
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/note.js
 layer: 1
 layer_name: 编排层

@@ -1,10 +1,12 @@
 ---
 title: lib/write.js
-summary: 写页四段契约的生成、校验与越界闸
-last_updated: 2026-12-04
-code_sha: b52fbe1
+summary: 写页模块：让模型按四段契约产出，再严格校验
+last_updated: 2026-12-05
+code_sha: 8afcd10
 atoms: 0
 commits: 0
+map_fp: 92673c2d7a7055d4263d87f1a85f94c4c4f07cfbe345ae7c0dabc5c7d07b604e
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/write.js
 layer: 1
 layer_name: 编排层
@@ -17,17 +19,17 @@ tour_step: 3
 
 ## 01 一句话
 
-写页四段契约的生成、校验与越界闸
+写页模块：让模型按四段契约产出，再严格校验
 
 ## 02 可以把它想成
 
-**像一份出厂检验单：先把四段格式写死，再逐项核对，签字前还要翻一遍仓库看有没有人动过手。**
+**像稿台边的责任编辑：模型送来四段话，稿台只按一张固定的清单验收（summary、analogy、thirtySeconds、pitfalls），多一个字段、少一段、字数超限、坑条目没写「符号 @ 文件」，一律退回重写；返回之前还要对着仓库拍一张指纹照，看它有没有顺手改了别处的代码。**
 
-这个比方在哪里不成立：它管的是模型吐出来的文字和越界改仓库这两件事，真正的页面拼装由 assemble 那一步做；检验单不负责排版。
+这个比方在哪里不成立：这个比方默认编辑只管文本，而真实写页还要管边界与身份：模型是在有执行权限的后端里跑的，跑完要核仓库指纹确认没越界写盘；模型被换成谁也要比对 providerId/modelId/variant，否则稿台会误判。
 
 ## 03 30 秒看懂
 
-write.js 是写页流程的编排层：SEGMENT_SCHEMA 是唯一真源，prompt 里的字段说明、字数硬限和坑条目格式都从它生成，不另抄一份。后端不支持 schema 时退回按 === 分块的纯文本解析；解析和校验 fail-closed，多字段、缺必填、坑没以「符号 @ 文件」结尾都判失败。调后端前后各做仓库指纹比对，.lore 之外有变化就报越界，且越界先于后端错误上报。schema 或字数超限只重试一次，并把超了几个字写进重试提示。产物落在 .lore/.state/write/<page>.json，模型是否被替换只比 provider、model、variant 三元组。
+lib/write.js 是编排层的写页中枢：它从 map.json 找出模块、挑出要附的源码，生成带四段契约的 prompt 交给后端模型；模型返回后先比对仓库指纹看有没有越界改动，再解析、fail-closed 校验，只在 schema 或字数超限时重试一次，最后把四段人话写成 .lore/.state/write/<page>.json 中间产物，页面骨架留给 assemble 组装。
 
 ## 04 它在全局里的位置
 
@@ -49,13 +51,15 @@ write.js 是写页流程的编排层：SEGMENT_SCHEMA 是唯一真源，prompt �
 
 ## 06 坑与边界
 
-- 字上限按 Unicode 码点算，代理对算一个字符，别拿字符串 length 顶替 charLength @ lib/write.js
+- 字数按 Unicode 码点算，代理对算一个字符，别拿字符串 length 顶替 charLength @ lib/write.js
 - 校验 fail-closed：顶层多字段、缺必填、坑条目没以「符号 @ 文件」结尾，一律判失败不放过 @ lib/write.js
 - prompt 的字段说明和硬限数字全从 SEGMENT_SCHEMA 生成，别在别处再手抄一份 @ lib/write.js
 - 越界闸优先于错误上报：后端抛错后也要先比对指纹再抛，别把越界吞成后端失败 @ lib/write.js
 - 只有 schema 或字数超限才重试一次，网络、超时和越界一律不重试 @ lib/write.js
 - 模型是否被替换只比 providerId、modelId、variant，structuredOutputMode 变了不算替换 @ lib/write.js
 - 页面 id 会拼成产物路径，. 或 .. 这类段直接拒掉，防止写到 .lore 之外 @ lib/write.js
+- 重试掉的那次失败调用也要补记一行成本账，否则 calls 预算会漏算一次 @ lib/write.js
+- 写手身份只存人话标签，下游拿到的是字符串，不会再渲染成 [object Object] @ lib/write.js
 
 ## 07 决策史
 

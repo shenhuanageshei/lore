@@ -1,10 +1,12 @@
 ---
 title: lib/docs.js
 summary: 把仓库里的文档、变更日志和踩坑记录搬成静态 wiki 页面
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: cea08fe
 atoms: 14
 commits: 14
+map_fp: ed2646a5c6c803fce0f5bb01d28f7d79b1adf7db7bb83b76d00190a2cae94e82
+glossary_fp: 4789cd90bafa039e93423aeab6e5195cad4c5dd4ea809de2ba2b9743a4d576b8
 module: lib/docs.js
 layer: 0
 layer_name: 入口层

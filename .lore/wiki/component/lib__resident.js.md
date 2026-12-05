@@ -1,10 +1,12 @@
 ---
 title: lib/resident.js
 summary: 给宿主 agent 常驻的仓库指引注入与刷新
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 7
 commits: 7
+map_fp: c00897dc1672f85dcc6263d6194f25d03df9236c050c73131427e2516bba819d
+glossary_fp: 0014b8600368ee1aa36ba2ea6d190de94fc5ab236cf530e02f1c8e752796dbfa
 module: lib/resident.js
 layer: 2
 layer_name: 基础层

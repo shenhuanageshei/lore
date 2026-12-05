@@ -1,10 +1,12 @@
 ---
 title: lib/runner.js
 summary: 自动重写调度中枢：判定何时跑、派谁写、何时组装
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 24
 commits: 24
+map_fp: a1e99d32b3f5dcfd928ad42e1f13cb335a941fc9a250fcd4b32a16092ccc8c5f
+glossary_fp: 32db19ba6dee667e417e8e8cd9492e7f93d04dd0dfbb7e0488faa43daa235d0d
 module: lib/runner.js
 layer: 1
 layer_name: 编排层

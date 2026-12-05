@@ -1,10 +1,12 @@
 ---
 title: lib/glossary.js
 summary: 术语表写手：批量问模型要人话，写盘前逐条校验
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: 05ea1c2
 atoms: 0
 commits: 0
+map_fp: 85c5023aabe5e90520262828561ca98a3428c1f477a0fab75a0c9eb247595ead
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/glossary.js
 layer: 1
 layer_name: 编排层

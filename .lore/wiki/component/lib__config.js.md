@@ -1,10 +1,12 @@
 ---
 title: lib/config.js
 summary: 把 .lore/config.yml 切成各模块能直接用的配置片段
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: 05ea1c2
 atoms: 11
 commits: 11
+map_fp: 96897c79a5a2de89849f59f8196319c71c176480c637f15f20fd6f883e0e1730
+glossary_fp: ef27abebdeb086596fb76c11db39d3e041a60bb4a4fb6dab0733f8dfc27cbe31
 module: lib/config.js
 layer: 1
 layer_name: 编排层
@@ -13,7 +15,7 @@ tour_step: 0
 
 # lib/config.js
 
-> 编排层 · 不在路线里 · 扇入 7 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 9 / 扇出 0
 
 ## 01 一句话
 
@@ -32,13 +34,13 @@ lib/config.js 自己不读文件，只把 .lore/config.yml 的原文切成分片
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：7 / 0
+- 深度：1 · 扇入 / 扇出：9 / 0
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/hook.js` · `lib/init.js` · `lib/lint.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/write.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/coldreader.js` · `lib/hook.js` · `lib/init.js` · `lib/lint.js` · `lib/map.js` · `lib/migrate.js` · `lib/mine.js` · `lib/sync.js` · `lib/write.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 

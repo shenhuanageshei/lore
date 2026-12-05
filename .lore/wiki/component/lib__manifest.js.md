@@ -1,10 +1,12 @@
 ---
 title: lib/manifest.js
 summary: 扫描 wiki 目录，把每页元数据汇成一份 manifest 投影
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 27
 commits: 27
+map_fp: d7c988e24249704d31abcfa9806160d38ace5e04babfefea0915d2f46cb9c4f1
+glossary_fp: 15e090d95b3d18e3ac55c95a7ea24f6fd571c24bcdc18b18216adde3202ab932
 module: lib/manifest.js
 layer: 1
 layer_name: 编排层

@@ -1,10 +1,12 @@
 ---
 title: lib/syncstate.js
 summary: 同步控制的本地状态层：档位、队列、预算、runner 存活
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 13
 commits: 13
+map_fp: 5024b84d57dab7d628848b921912944d10f181979bb2fa9771db7a6c20a313cf
+glossary_fp: 9e628779de294c99a3397ae93c4d1d60d62afd50301a3a0888a840f7ab1df064
 module: lib/syncstate.js
 layer: 1
 layer_name: 编排层

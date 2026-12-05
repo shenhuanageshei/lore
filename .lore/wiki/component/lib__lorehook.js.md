@@ -1,10 +1,12 @@
 ---
 title: lib/lorehook.js
 summary: agent 提示钩子：三档把 wiki 上下文喂进会话
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 code_sha: b52fbe1
 atoms: 1
 commits: 1
+map_fp: 8c6a8804bec80c53f926b18a10798f72ffc70d4ebf6dd5b7b20e8cc7cf6cebf7
+glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/lorehook.js
 layer: 0
 layer_name: 入口层

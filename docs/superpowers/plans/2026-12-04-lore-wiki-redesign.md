@@ -554,7 +554,7 @@ lore overview [--hubs N] [--json]
 分三层，**检测永远零 AI，生成才花钱**：
 
 1. **检测（零 AI，每次都做）**：`sync finalize` / hook 里算一次当前材料哈希（README 正文 + description + version + 层名集合 + 模块数 + 所选决策标题集合），与 `.home.json` 里记的 `materialHash` 比对，不一致就把 `.home.json` 的 `stale` 置 `true`（并在 `staleReason` 里写变了哪几项，如 `readme` / `description` / `decisions`）。耗时毫秒级，hook 仍然是**永不调 AI**。
-2. **提示 + 一键重写（人工路径）**：`.home.json` 的 `stale: true` 时，首页顶部出现横幅「**首页介绍已过期**（README 或项目描述变了）」+ 一个「**现在刷新**」按钮。按钮调 `POST /api/home/refresh`：服务端串行执行一次 `lore home`（同一时间只允许一个，返回 `{ started, jobId }` 或 `{ busy }`），完成后页面自动重载。**这是唯一新增的接口**，且只做本地生成、不接受参数、不能指定任意命令。
+2. **提示 + 一键重写（人工路径）**：`.home.json` 的 `stale: true` 时，首页顶部出现横幅「**首页介绍已过期**（README 或项目描述变了）」+ 一个「**现在刷新**」按钮。按钮调 `POST /api/home/refresh`：服务端串行执行一次 `lore home`（同一时间只允许一个，返回 `{ started, jobId }` 或 `{ busy }`），完成后页面自动重载。本节新增的接口只有这一个（§7.4 另有一个**只读**的 `GET /api/failures`，供页面显示失败读数）；它只做本地生成、不接受参数、不能指定任意命令。
 3. **自动档（可选，用户开启「自动同步」后生效）**：`tickAuto` 的下一轮把「`stale: true` 的首页」纳入既有自动轮（与页面重写同一轮、同一冷却窗口、同一成本账）；关闭自动档时一切照旧（只在提示横幅里等人工点）。
 
 **入口与语义（与上一版一致，仅措辞收口）**：
@@ -636,7 +636,7 @@ lore overview [--hubs N] [--json]
 ```jsonc
 // .lore/.state/failures.json
 {
-  "page:lib/atom.js": { "class": "structural", "attempts": 1, "lastReasonKind": "timeout",
+  "page:lib/atom.js:<sourcesHash>": { "tier": "structural", "failures": 1, "reasonKind": "timeout",
                         "lastReason": "mcode timeout after 1200s", "automatic": false,
                         "advice": "该页材料过大：把 timeout 提到 2400s，或把模块拆成两页" },
   "page:lib/write.js": { "class": "transient", "attempts": 2, "nextEligibleAt": "2026-12-07T...", "automatic": true },
@@ -665,7 +665,9 @@ lore overview [--hubs N] [--json]
 
 **通用规则**
 
-1. **key**：页面 = `page:<moduleId>`；首页 = `home:<materialHash>`（材料变了 key 变，计数天然归零）。
+1. **key（2026-12-07 收口，消解规则 1 与验收 5 的原矛盾）**：页面 = `page:<moduleId>:<该模块 sources 内容哈希>`；首页 = `home:<materialHash>`。
+   - 理由：**源码变了就是前提变了**（用户可能按 advice 把大模块拆小、把超时页重写），旧 `automatic:false` 不该继续拦新前提；反过来，源码没变就一直是同一个失败对象，不该自动重试。
+   - 旧稿规则 1 曾写「页面 = `page:<moduleId>`」（稳定 key），与验收 5「源码变化即换 key」冲突——以本条为准，验收 5 保持不变。
 2. **单轮一次**：一轮里同一项最多 1 次（self-healing 的自愈重试是同一轮内唯一例外，且只允许 1 次）。
 3. **成功即清零**：任何一次成功立刻删除该 key。
 4. **人工优先**：页面/首页的「重试」按钮无视 `nextEligibleAt` 与 `automatic:false`，立即放行一次；失败继续按当前档累计。

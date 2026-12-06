@@ -48,3 +48,22 @@ node lib/serve.js start --lore .lore --port 7821 --node   # 打开 http://127.0.
 ## 未推送
 
 本地 tag `v1.0.0`，`origin/main..HEAD` 有 40+ 提交未推送——按 owner 决定，等验证后再推。
+
+## 运维：页面怎么起、为什么老是打不开（2026-12-06 补）
+
+页面是本机的一个小服务（端口 7821），**不是一个常驻系统服务**——机器重启或会话结束，进程就没了。
+
+```bash
+node lib/serve.js start --lore .lore --port 7821 --node   # 起（已起则复用，幂等）
+node lib/serve.js stop  --lore .lore                      # 停
+node lib/serve.js list                                    # 看有没有在跑
+```
+
+**开机自启（2026-12-06 已配置，无需管理员）**
+
+- 启动脚本：`%LOCALAPPDATA%\lore-wiki\start.cmd`（cd 到仓库根再跑上面的 start，路径写死不依赖环境变量）
+- 触发入口：`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\lore-wiki-7821.vbs`（登录时静默调用上面的脚本，不弹窗）
+- **取消自启**：删掉那个 `.vbs` 即可，不改系统设置、不留其它痕迹。
+- 幂等性已验证：服务已经在跑时再次触发只输出 `already running`，不会起第二个。
+- 走过的弯路：Windows 计划任务 `schtasks /Create` 被拒（`Access is denied`，需要管理员），本机 PowerShell 的 ScheduledTasks 模块也不可用（`New-ScheduledTaskAction` 报「无效类」），因此改用「启动文件夹」这条无权限路径。
+

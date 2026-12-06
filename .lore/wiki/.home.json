@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "materialHash": "e0c342275aacb0e2ed73e94d3c408cf3523f79ba289f710079df41c1b64e1a5e",
+  "components": {
+    "readme": "360ab6ea6b1326e84bc539f7bf02b4f0b5462ef9c69e9869881c0b72c03865b7",
+    "description": "Repo living-docs / decision-history framework — capture → synthesize (HOME + multi-axis wiki, bilingual) → consume (human read / agent retrieval)",
+    "version": "1.0.0",
+    "layers": [
+      "入口层",
+      "基础层",
+      "编排层"
+    ],
+    "moduleCount": 45,
+    "decisions": [
+      "壳锚点两形态都收但区别渲染，理由取诚实而非覆盖率",
+      "跨仓搜索选同源转发路由，不开 CORS 头",
+      "验收探针必须验行为，验字样只给虚假的通过感"
+    ]
+  },
+  "segments": {
+    "oneLiner": "把这些决策与架构知识沉淀成 git 内的活文档",
+    "painPoint": "代码会变，但「为什么这么做」总在流失——埋在 commit body、CHANGELOG、踩坑记录、和 agent 被压缩掉的上下文里。下次再碰这块代码，人和 agent 都得重头 grep、重读、重推理。",
+    "users": [
+      "开发者：维护这个仓库",
+      "agent：读代码、建框架",
+      "读者：决策史、wiki"
+    ],
+    "userFlow": [
+      {
+        "title": "装到目标仓库",
+        "desc": "init 搭 .lore/ 骨架、装 post-commit hook"
+      },
+      {
+        "title": "补上为什么",
+        "desc": "note 记 decision 原子、agent 补 why"
+      },
+      {
+        "title": "合成 wiki",
+        "desc": "sync plan：agent 读源码、写四段"
+      },
+      {
+        "title": "折页成册",
+        "desc": "finalize 折 journal、生成 INDEX、manifest"
+      },
+      {
+        "title": "浏览器壳",
+        "desc": "serve 起本地 server、浏览器壳给人看"
+      },
+      {
+        "title": "agent 检索",
+        "desc": "ask 按关键词检索 wiki 页"
+      }
+    ],
+    "dataFlow": [
+      {
+        "title": "commit 触发",
+        "desc": "post-commit hook 留一条 commit 骨架原子"
+      },
+      {
+        "title": "写 journal",
+        "desc": "journal：append-only 原子、唯一耐久知识层"
+      },
+      {
+        "title": "算代码地图",
+        "desc": "代码算成地图：模块、依赖边、分层、阅读路线"
+      },
+      {
+        "title": "只写四段",
+        "desc": "AI 只写四段：一句话、类比、30 秒、坑"
+      },
+      {
+        "title": "拼成 8 节",
+        "desc": "引擎拼成 8 个编号节"
+      },
+      {
+        "title": "人机共读",
+        "desc": "人读 wiki、agent 顺锚点下钻"
+      }
+    ]
+  },
+  "selectedDecisions": {
+    "items": [
+      {
+        "title": "跨仓搜索选同源转发路由，不开 CORS 头",
+        "why": "per-repo 形态下跳转根与 fetch 根混用，跨端口拉 manifest 被浏览器 CORS 静默拦死，且退化成按键级重试风暴。",
+        "anchor": "serveCrossManifest @ server.js:110",
+        "ts": "2026-09-10T15:17:45.142Z",
+        "score": 3
+      },
+      {
+        "title": "壳锚点两形态都收但区别渲染，理由取诚实而非覆盖率",
+        "why": "实测全库 99 页剥掉代码块后仅 14 页有锚点（14%），放宽格式并不能让签名视觉普及。",
+        "anchor": "renderAnchors @ site/shell.mjs:498",
+        "ts": "2026-09-10T15:17:44.878Z",
+        "score": 0.5
+      }
+    ],
+    "total": 2,
+    "note": "合格决策只有 2 条（需要 why + 锚点）"
+  },
+  "writer": {
+    "backend": "mcode",
+    "requested": "MiniMax-M3.1-Flash（thinking）",
+    "actual": "MiniMax-M3.1-Flash（thinking）",
+    "replaced": false
+  },
+  "fallback": false,
+  "stale": false,
+  "staleReason": [],
+  "generatedAt": "2026-12-06T16:25:59.316Z",
+  "checkedAt": "2026-12-06T16:25:59.316Z"
+}

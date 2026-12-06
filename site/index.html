@@ -165,6 +165,36 @@ body.norail .rail,body.norail .left{display:none}
 .intent em{font-style:normal;display:block;font-size:.86em;color:var(--muted);line-height:1.6}
 @media (max-width:1100px){.hb{grid-template-columns:1fr}.intents{grid-template-columns:1fr}}
 
+/* ── 首页 v2（五屏讲故事）：头图压到首屏右侧 1/3；两块流程用纯 CSS 步骤卡；过期横幅 ── */
+/* 覆盖上面 1fr/600px 的均分：定位与痛点占 2/3，头图只占右侧 1/3（计划 §7.3 评审 #12）。 */
+.hb{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+@media (max-width:1119px){
+  /* 窄屏：头图移到定位段下方（不是藏起来，也不是挤成一条竖线）。 */
+  .hb{grid-template-columns:1fr}
+  .hb .hb-art{order:2;margin-top:6px;max-width:560px}
+  .intents{grid-template-columns:1fr}
+}
+.flows{display:grid;gap:16px;margin:16px 0 4px}
+.flow{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.flow h4{font:700 11.5px var(--font-mono);letter-spacing:.1em;color:var(--accent);text-transform:uppercase;margin-bottom:12px}
+.flow-steps{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:10px;padding:0}
+.flow-steps li{position:relative;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.flow-steps li::after{content:"→";position:absolute;right:-10px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:12px}
+.flow-steps li:last-child::after{content:""}
+.flow-steps .n{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--accent);color:var(--accent-on);font:700 10.5px var(--font-mono);margin-bottom:6px}
+.flow-steps b{display:block;font-size:.94em;margin-bottom:4px}
+.flow-steps span{display:block;font-size:.84em;color:var(--muted);line-height:1.55}
+@media (max-width:900px){
+  .flow-steps{grid-template-columns:1fr}
+  .flow-steps li::after{content:"↓";right:auto;left:18px;top:auto;bottom:-12px;transform:none}
+  .flow-steps li:last-child::after{content:""}
+}
+.stats-head{font:600 .95em var(--font-mono);letter-spacing:.08em;color:var(--muted);margin:26px 0 4px}
+.stale-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  background:color-mix(in srgb,var(--warn) 10%,var(--card));border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));
+  border-radius:var(--r);padding:12px 16px;margin:0 0 16px;font-size:.93em;color:var(--ink);line-height:1.6}
+.stale-banner b{color:var(--warn)}
+
 /* ── 标题 / 章节 / 统计 ── */
 .crumbs{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--dim);flex-wrap:wrap}
 .chip{display:inline-flex;align-items:center;gap:6px;font:600 11.5px var(--font-mono);border-radius:var(--r-sm);padding:3px 9px;border:1px solid}
@@ -387,7 +417,9 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
 <script type="module">
 import {
   PREFS_STORAGE_KEY, resolvePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
-  buildHomeModel, renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail,
+  buildHomeModel, renderHomeHero, renderHomeMap, renderTourList, renderHomeRail,
+  renderHomeStaleBanner, renderHomeIntro, renderHomeFlows, renderHomeArchitecture, renderHomeDecisions,
+  renderHomeMechanism, HOME_REFRESH_ENDPOINT, FAILURES_ENDPOINT,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote,
   renderLeftRail, buildRouteOrder, routeNeighbors, renderRouteBand,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
@@ -414,6 +446,9 @@ let GATES = null;
 let CONFIG = null;
 let SYNC_STATUS = null;
 let HOME_MODEL = null;
+let HOME = null;            // .home.json：segments（屏 1/2）/ selectedDecisions（屏 4）/ writer / stale
+let HOME_ERROR = null;
+let FAILURES = null;        // /api/failures：失败三档的只读读数（页面右栏明示「已失败 N 次 · 档位 · 建议」）
 let BOOT_ERROR = null;
 let MAP_ERROR = null;
 let GLOSSARY_ERROR = null;
@@ -462,8 +497,8 @@ function httpError(message, status) {
   e.status = status;   // 404 与 500 / 坏 JSON 必须区分：前者是空态，后者才报错
   return e;
 }
-async function fetchJson(url) {
-  const res = await fetch(url, { cache: 'no-store' });
+async function fetchJson(url, init) {
+  const res = await fetch(url, Object.assign({ cache: 'no-store' }, init || {}));
   const text = await res.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; }
@@ -520,10 +555,13 @@ function route() {
 // ---------------------------------------------------------------------------
 // 首页
 // ---------------------------------------------------------------------------
+// 首页 v2：五屏顺序（1 这是什么 → 2 业务图 → 3 整体架构 → 4 为什么这么设计 → 5 怎么达成的）。
+// 首屏（hero）只放定位 / 痛点 / 谁在用——**任何「N 个模块 / N 页」统计都不出现在首屏**，
+// 统计数字统一放在第五屏底部（计划 §7.3）。地图与路线并入第三屏（架构可视化 + 从哪读起）。
 function renderHome(scrollTarget) {
   CURRENT_KEY = 'home';
   const seq = ++ROUTE_SEQ;
-  HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
+  HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY, home: HOME });
   const prose = $('#prose');
   const rail = $('#rail');
   const left = $('#left-rail');
@@ -534,23 +572,23 @@ function renderHome(scrollTarget) {
   let html = '';
   if (BOOT_ERROR) html += errorHtml('页面目录加载失败', BOOT_ERROR, '外壳其余部分照常可用；目录恢复后刷新本页即可。');
   if (MAP_ERROR) html += errorHtml('地图取不到', MAP_ERROR, '先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，再刷新。');
-  html += '<div class="tiles">' + renderHomeTiles(HOME_MODEL) + '</div>';
+  if (HOME_ERROR) html += errorHtml('首页介绍取不到', HOME_ERROR, '修好 <code>.lore/wiki/.home.json</code> 后刷新；页面其余部分照常可用。');
+  html += renderHomeStaleBanner(HOME_MODEL);
   if (MANIFEST_MISSING) {
     html += emptyPagesNote();   // 柔和提示：404 是「还没 sync」，不是错误
   } else if (!BOOT_ERROR && HOME_MODEL.pageCount === 0) {
     html += emptyHtml('还没有页面。', '地图算出来后跑 <code>lore sync write</code> + <code>lore sync finalize</code>，每页会出现 8 个编号节。');
   }
-  html += '<section class="sec" id="home-map"><div class="sec-h"><span class="sec-n">01</span><h2>这个仓库由哪几块组成</h2>'
-    + '<span class="src prog">程序算的</span></div>'
-    + '<p class="note">每个方框是一块代码，连线表示「谁用谁」。颜色 = 依赖深度：最上面是入口层（发起命令、对外接口），'
-    + '往下一层是编排层（业务流程），最下面是基础层（可复用的底座）。'
-    + '<b>点一个方框</b>，只看它用谁、谁用它；卡片上的「看这一页」直接跳到对应页面。</p>'
-    + renderHomeMap(HOME_MODEL) + '</section>';
-  html += '<section class="sec" id="home-tour"><div class="sec-h"><span class="sec-n">02</span><h2>从哪读起</h2>'
-    + '<span class="src prog">程序算的</span></div>' + renderTourList(HOME_MODEL, MANIFEST) + '</section>';
-  html += '<section class="sec" id="home-decisions"><div class="sec-h"><span class="sec-n">03</span><h2>决策史</h2>'
-    + '<span class="src prog">程序算的</span></div>'
-    + '<p class="note">每条决策的完整原因（为什么这么改、改在哪个版本）在页面 07 节；这里按决策条数把最厚的几页排出来。</p>'
+  html += '<section class="sec" id="home-intro">' + renderHomeIntro(HOME_MODEL) + '</section>';
+  html += '<section class="sec" id="home-flows">' + renderHomeFlows(HOME_MODEL) + '</section>';
+  html += '<section class="sec" id="home-architecture">' + renderHomeArchitecture(HOME_MODEL);
+  html += '<h3 class="stats-head">分层地图 · 点一个方框看它用谁、谁用它</h3>'
+    + '<p class="note">颜色 = 依赖深度：最上面是入口层（发起命令、对外接口），往下一层是编排层（业务流程），'
+    + '最下面是基础层（可复用的底座）。卡片上的「看这一页」直接跳到对应页面。</p>'
+    + renderHomeMap(HOME_MODEL);
+  html += '<h3 class="stats-head" id="home-tour">从哪读起</h3>' + renderTourList(HOME_MODEL, MANIFEST) + '</section>';
+  html += '<section class="sec" id="home-decisions">' + renderHomeDecisions(HOME_MODEL);
+  html += '<h3 class="stats-head">决策最多的页面</h3>'
     + (HOME_MODEL.topDecisions.length
       ? '<ul class="dotlist">' + HOME_MODEL.topDecisions.map(function (item) {
         return '<li><a href="#' + escapeHtml(item.key) + '">' + escapeHtml(item.title) + '</a>'
@@ -558,11 +596,12 @@ function renderHome(scrollTarget) {
       }).join('') + '</ul>'
       : emptyHtml('还没有决策记录。', '跑 <code>lore mine</code> 回填历史提交，决策史会出现在每页 07 节。'))
     + '</section>';
+  html += '<section class="sec" id="home-mechanism">' + renderHomeMechanism(HOME_MODEL) + '</section>';
   if (HOME_MODEL.unresolved > 0) {
     const rows = (MAP && MAP.unresolved ? MAP.unresolved : []).slice(0, 20).map(function (u) {
       return '<li><code>' + escapeHtml(u.file) + '</code> ← <code>' + escapeHtml(u.specifier) + '</code>（' + escapeHtml(u.reason || '解析不到') + '）</li>';
     }).join('');
-    html += '<section class="sec" id="home-unresolved"><div class="sec-h"><span class="sec-n">04</span><h2>没认出来的引用</h2>'
+    html += '<section class="sec" id="home-unresolved"><div class="sec-h"><span class="sec-n">06</span><h2>没认出来的引用</h2>'
       + '<span class="src prog">程序算的</span></div><p class="note">解析不到的 import 逐条列出，不静默丢弃。</p>'
       + '<ul class="dotlist">' + rows + '</ul></section>';
   }
@@ -571,6 +610,7 @@ function renderHome(scrollTarget) {
   document.body.classList.add('deep');
   document.body.dataset.view = 'home';
   wireMap();
+  wireHomeRefresh();
   annotateTerms(prose);
   applySearchHighlight($('#q') ? $('#q').value : '');
   const main = $('#main');
@@ -578,6 +618,50 @@ function renderHome(scrollTarget) {
   else if (scrollTarget === 'decisions' && $('#home-decisions')) { $('#home-decisions').scrollIntoView({ block: 'start' }); }
   else if (main) window.scrollTo({ top: 0 });
   if (seq !== ROUTE_SEQ) return;
+}
+
+// 「现在刷新」按钮：POST 本地刷新端点（服务端串行跑一次 lore home，只做本地生成、不接受参数）。
+// 串行时服务端返回 { busy }；这里退避重试，完成后自动重载本页（计划 §7.3）。
+// 刷新完成的判据 = .home.json 被重新写过（checkedAt >= 点击时刻）。不能只看 stale：
+// 生成失败会回退成确定性版本（stale=false、fallback=true），那也是一次「写完了」，页面要重载
+// 并把失败横幅 / 建议显示出来（规格 §2.1-3：保留下一次人工重试）。
+async function waitForHomeRefresh(startedAt, tries) {
+  for (let i = 0; i < (tries || 60); i++) {
+    await new Promise(function (r) { setTimeout(r, 1500); });
+    try {
+      const body = await fetchJson(BASE + 'wiki/.home.json');
+      const checked = body && body.checkedAt ? Date.parse(body.checkedAt) : NaN;
+      if (Number.isFinite(checked) && checked >= startedAt) { location.reload(); return; }
+    } catch (e) { /* 刷新期间 .home.json 可能正在被原子替换：继续等 */ }
+  }
+  location.reload();
+}
+
+function wireHomeRefresh() {
+  const btn = $('[data-home-refresh]');
+  if (!btn) return;
+  btn.onclick = async function () {
+    btn.disabled = true;
+    const label = btn.textContent;
+    const startedAt = Date.now();
+    btn.textContent = '正在刷新…';
+    try {
+      const r = await fetchJson(BASE + HOME_REFRESH_ENDPOINT, { method: 'POST' });
+      if (r && r.busy) {
+        btn.textContent = '已在刷新，稍等…';
+        await waitForHomeRefresh(startedAt, 60);
+        return;
+      }
+      await waitForHomeRefresh(startedAt, 60);
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = label;
+      const msg = document.createElement('span');
+      msg.className = 'warn-text';
+      msg.textContent = '刷新失败：' + (e && e.message ? e.message : String(e || '未知错误'));
+      btn.parentNode.appendChild(msg);
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -807,6 +891,7 @@ async function renderPage(key) {
   const model = buildPageModel({
     page: Object.assign({}, page, { key, writer: page.writer || null }),
     markdown: raw, map: MAP, glossary: GLOSSARY, gates: GATES, manifest: MANIFEST,
+    failures: failuresByPage(),
   });
   if (seq !== ROUTE_SEQ) return;
   prose.innerHTML = renderPageHeader(model) + renderPageBody(model);
@@ -1271,6 +1356,16 @@ function wirePolling() {
 // ---------------------------------------------------------------------------
 // 启动
 // ---------------------------------------------------------------------------
+// 失败账按页 id 索引（页面 id 与模块 id 同键；failures.json 的 key 也是它）。
+function failuresByPage() {
+  if (!FAILURES) return null;
+  const out = {};
+  for (const entry of FAILURES) {
+    if (entry && typeof entry.key === 'string') out[entry.key] = entry;
+  }
+  return out;
+}
+
 function rebuildIndex() {
   FLAT = {};
   for (const axis of MANIFEST.axes || []) {
@@ -1285,7 +1380,7 @@ async function boot() {
   wireSearch();
   wireTermPop();
   wirePolling();
-  $('#prose').innerHTML = loadingHtml('正在载入 manifest / map.json / 术语表 / 设置…');
+  $('#prose').innerHTML = loadingHtml('正在载入 manifest / map.json / 首页介绍 / 术语表 / 设置…');
   try {
     const body = await fetchJson(BASE + 'wiki/.manifest.json');
     if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.axes)) {
@@ -1324,6 +1419,20 @@ async function boot() {
       else { CONFIG = null; CONFIG_ERROR = e.message || String(e); }
     }
   }));
+  // .home.json（首页五屏的 AI 段 / 屏 4 的决策 / 署名）：404 = 还没生成（空态），不是错误。
+  try {
+    const body = await fetchJson(BASE + 'wiki/.home.json');
+    HOME = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+    HOME_ERROR = null;
+  } catch (e) {
+    if (e && e.status === 404) { HOME = null; HOME_ERROR = null; }
+    else { HOME = null; HOME_ERROR = e && e.message ? e.message : String(e); }
+  }
+  // 失败账（只读）：页面右栏据此明示「自动重试已停 / 退避中」；端点不可用只是没有这条提示。
+  try {
+    const body = await fetchJson(BASE + FAILURES_ENDPOINT);
+    FAILURES = body && Array.isArray(body.entries) ? body.entries : null;
+  } catch (e) { FAILURES = null; }
   await loadSyncStatus();
   wireRepoSwitch();
   window.addEventListener('hashchange', route);

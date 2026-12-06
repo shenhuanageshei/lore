@@ -12,6 +12,7 @@ import { readMap } from './lib/write.js';
 import { readGlossary } from './lib/glossary.js';
 import { readGates } from './lib/lint.js';
 import { detectAvailableBackends } from './lib/backend.js';
+import { readFailures } from './lib/failures.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
@@ -253,6 +254,10 @@ export function serveCrossManifest(req, res, pathname, reposPath) {
 }
 
 const PORTAL_PORT = 7842;   // 与 lib/portal.js 固定端口一致
+
+// 首页刷新串行闸：模块级（per-repo root）。进程内单例即可——刷新动作本身就是本服务器的子进程。
+const HOME_REFRESH_INFLIGHT = new Set();
+let HOME_JOB_SEQ = 0;
 const slashLower = p => normalize(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
 // 全部本地 API 的共享处理器：per-repo server 直挂根路径；portal 剥 /<name> 前缀后按 repo 转发。
@@ -509,6 +514,45 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
       }
     }
     return sendJson(res, 405, { error: 'method not allowed' });
+  }
+
+  // --- 首页刷新（规格 §8.5 / 计划 §7.3）：**唯一新增的写端点** ---
+  // 只跑本地 `lore home`（不接受参数、不能指定任意命令）；串行——同一时间只允许一个，
+  // 忙时返回 { busy:true }，启动成功返回 { started:true, jobId }。非 POST → 405。
+  if (pathname === '/api/home/refresh') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    const key = resolve(root).toLowerCase();
+    if (HOME_REFRESH_INFLIGHT.has(key)) return sendJson(res, 200, { busy: true });
+    HOME_REFRESH_INFLIGHT.add(key);
+    const jobId = 'home-' + Date.now() + '-' + (++HOME_JOB_SEQ);
+    try {
+      const child = spawnFn(process.execPath, [join(HERE, 'lib', 'cli.js'), 'home', root],
+        { detached: true, stdio: 'ignore', windowsHide: true });
+      const done = () => HOME_REFRESH_INFLIGHT.delete(key);
+      // 串行标记的释放点：进程退出（成功/失败都释放，绝不会永久 busy）。
+      child.once?.('exit', done);
+      child.once?.('error', done);
+      child.unref?.();
+      return sendJson(res, 200, { started: true, jobId });
+    } catch (e) {
+      HOME_REFRESH_INFLIGHT.delete(key);
+      return sendJson(res, 500, { error: 'spawn failed: ' + publicMessage(root, e) });
+    }
+  }
+
+  // --- 失败账（只读；规格 §2.1-3「停在自动重试的项必须在页面上明示」的数据出口）---
+  if (pathname === '/api/failures') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    try {
+      // 只读端点：坏文件不往 stderr 刷（读取口径本身已 fail-soft 成空表）。
+      const state = readFailures(root, { warn: () => {} });
+      const entries = Object.values(state.entries)
+        .filter(e => e && typeof e === 'object')
+        .sort((a, b) => String(a.key ?? '').localeCompare(String(b.key ?? '')));
+      return sendJson(res, 200, { version: state.version, count: entries.length, entries });
+    } catch (e) {
+      return sendJson(res, 500, { error: publicMessage(root, e) });
+    }
   }
 
   if (pathname === '/api/backend/probe') {

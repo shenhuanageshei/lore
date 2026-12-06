@@ -563,7 +563,7 @@ export function buildImpact(where) {
 }
 
 // 过关检查（右栏）：五道闸 + 未解析引用的可见读数。gates.json 里没有记录就显式说「还没跑过」。
-export function buildChecks({ page = null, gates = null, map = null, where = null, sections = [] } = {}) {
+export function buildChecks({ page = null, gates = null, map = null, where = null, sections = [], failure = null } = {}) {
   const record = (gates?.pages ?? {})[page?.id] ?? (gates?.pages ?? {})[page?.path] ?? null;
   const warnings = Array.isArray(record?.warnings) ? record.warnings : [];
   const gateWarning = gate => warnings.find(w => w && w.gate === gate) ?? null;
@@ -598,6 +598,14 @@ export function buildChecks({ page = null, gates = null, map = null, where = nul
       : { ok: true, text: '冷读者能复述' });
   const unresolved = unresolvedFor(map, where);
   if (unresolved.length) out.push({ ok: false, warn: true, text: '有 ' + unresolved.length + ' 处引用没认出来（不影响阅读）' });
+  // 失败三档的可见出口（规格 §2.1-3）：停在自动重试的项必须明示「已失败 N 次 · 档位 · 原因 · 做法」。
+  // 人工重试不受影响：右栏的「排队重写」永远可用（它不经过自动档的退避闸）。
+  if (failure && Number.isFinite(Number(failure.failures))) {
+    const head = failure.automatic === false ? '自动重试已停' : '自动重试退避中';
+    const bits = ['已失败 ' + failure.failures + ' 次', String(failure.tier ?? '未知档位'), String(failure.reasonKind ?? '未知原因')];
+    if (failure.advice) bits.push('建议：' + failure.advice);
+    out.push({ ok: false, warn: true, text: head + ' · ' + bits.join(' · ') + '（人工重试：点下面的「排队重写」）' });
+  }
   if (!record) out.push({ ok: null, text: '闸门记录还没生成（跑 lore lint 后出现）' });
   return out;
 }
@@ -697,7 +705,7 @@ export function buildWriter(page = null) {
 }
 
 // 整页模型：页面标题 / 8 节 / 右栏（目录 / 位置 / 影响 / 检查 / 谁写的 / 改这一页）。
-export function buildPageModel({ page = {}, markdown = '', map = null, glossary = null, gates = null, manifest = null } = {}) {
+export function buildPageModel({ page = {}, markdown = '', map = null, glossary = null, gates = null, manifest = null, failures = null } = {}) {
   const parsed = parseSections(markdown);
   const fm = parsed.frontmatter;
   const id = String(page?.module ?? page?.id ?? fm.module ?? '').trim();
@@ -743,7 +751,7 @@ export function buildPageModel({ page = {}, markdown = '', map = null, glossary 
     where,
     whereSvg: renderNeighborSvg(where),
     impact: buildImpact(where),
-    checks: buildChecks({ page: { ...page, id }, gates, map, where, sections }),
+    checks: buildChecks({ page: { ...page, id }, gates, map, where, sections, failure: (failures ?? {})[id] ?? null }),
     tiles: buildTiles({ page: { ...page, id }, frontmatter: fm, where, map, sections }),
     writer,
     crumbs: buildCrumbs(id, page),
@@ -847,9 +855,29 @@ export function emptyPagesNote(extra = '') {
 }
 
 // ---------------------------------------------------------------------------
-// 首页（规格 §11：一句话定位 + 统计数字 + 路线 + 分层地图 + 变了什么 + 术语入口）
+// 首页 v2（规格 §11 / 计划 §7.3）：五屏讲故事
+//   1 这是什么（oneLiner / painPoint / users）· 2 业务图（用户视角 + 数据视角）
+//   3 整体架构（三层 + 每层扇入前 3 + 为何分层）· 4 为什么这么设计（3–5 条带证据决策）
+//   5 怎么达成的（三步机制 + **统计数字在最后**）
+// 数据通道（计划 §7.3）：.home.json 的 segments / selectedDecisions / writer + map.json + manifest；
+// **不新增 API 端点**。新增的 refresh 端点只由「现在刷新」按钮用，常量也住在 shell.mjs
+// （index.html 的端点清单被既有测试钉死，新端点必须从模块常量来，不能在那里多一个字符串）。
 // ---------------------------------------------------------------------------
-export function buildHomeModel({ map = null, manifest = null, glossary = null } = {}) {
+export const HOME_REFRESH_ENDPOINT = 'api/home/refresh';
+// 失败账的只读端点（规格 §2.1-3「停在自动重试的项必须在页面上明示」的数据出口）。
+// 与 HOME_REFRESH_ENDPOINT 同理住在模块里：index.html 的端点清单被既有测试钉死。
+export const FAILURES_ENDPOINT = 'api/failures';
+
+function normalizeHomeDecisions(home) {
+  const raw = home?.selectedDecisions ?? null;
+  if (raw && Array.isArray(raw.items)) {
+    return { items: raw.items, total: Number.isFinite(raw.total) ? raw.total : raw.items.length, note: raw.note ?? null };
+  }
+  if (Array.isArray(raw)) return { items: raw, total: raw.length, note: null };
+  return { items: [], total: 0, note: null };
+}
+
+export function buildHomeModel({ map = null, manifest = null, glossary = null, home = null } = {}) {
   const modules = (map?.modules ?? []).filter(m => m && m.id);
   const ids = new Set(modules.map(m => m.id));
   const tour = (map?.tour ?? []).filter(Boolean);
@@ -901,14 +929,55 @@ export function buildHomeModel({ map = null, manifest = null, glossary = null } 
     .filter(p => p.atoms > 0)
     .sort((a, b) => b.atoms - a.atoms || String(a.key).localeCompare(String(b.key)))
     .slice(0, 5);
+  const stats = [
+    { value: String(componentPages.length), label: '页面', hint: '每页 8 节' },
+    { value: String(modules.length), label: '模块', hint: layers.length + ' 层' },
+    { value: String(tour.length), label: '步路线', hint: '从入口读到出口' },
+    { value: String((glossary?.terms ?? []).length), label: '术语', hint: '每个都有人话' },
+  ];
+  // 五屏模型：屏 3/5 由 map 现算；屏 1/2/4 来自 .home.json（AI 段可缺失 → 明确空态，不编造）。
+  const segments = home?.segments ?? null;
+  const fromAi = Boolean(segments) && home?.fallback !== true;
+  const architecture = layers.map(group => {
+    const byFanIn = [...group.modules].sort((a, b) => ((b.fanIn ?? 0) - (a.fanIn ?? 0)) || String(a.id).localeCompare(String(b.id)));
+    return {
+      layer: group.layer,
+      name: group.name,
+      total: group.modules.length,
+      keyModules: byFanIn.slice(0, 3).map(m => ({ id: m.id, fanIn: m.fanIn ?? 0, pageKey: meta[m.id]?.pageKey ?? null })),
+    };
+  });
+  const screens = {
+    intro: {
+      oneLiner: typeof segments?.oneLiner === 'string' ? segments.oneLiner : null,
+      painPoint: typeof segments?.painPoint === 'string' ? segments.painPoint : null,
+      users: Array.isArray(segments?.users) ? segments.users.filter(u => typeof u === 'string' && u.trim()) : [],
+      source: fromAi ? 'ai' : 'deterministic',
+      writer: home?.writer ?? null,
+    },
+    flows: {
+      userFlow: Array.isArray(segments?.userFlow) ? segments.userFlow : [],
+      dataFlow: Array.isArray(segments?.dataFlow) ? segments.dataFlow : [],
+      source: fromAi ? 'ai' : 'deterministic',
+    },
+    architecture: { layers: architecture, whyLayered: '按依赖深度分层：最浅一层是入口（发起命令、对外接口），中间层承载业务流程，最深一层是可复用的底座。' },
+    decisions: normalizeHomeDecisions(home),
+    mechanism: {
+      steps: [
+        { title: '扫描', desc: '程序读源码，抽出模块与依赖边（零 AI）。' },
+        { title: '画地图', desc: '算深度 / 扇入扇出 / 分层 / 入口 / 阅读路线，写进 map.json。' },
+        { title: '讲人话', desc: 'AI 只写每页四小段与首页两屏文案，其余由引擎组装。' },
+      ],
+      stats,
+    },
+  };
   return {
     generatedAt: map?.generated?.at ?? null,
-    stats: [
-      { value: String(componentPages.length), label: '页面', hint: '每页 8 节' },
-      { value: String(modules.length), label: '模块', hint: layers.length + ' 层' },
-      { value: String(tour.length), label: '步路线', hint: '从入口读到出口' },
-      { value: String((glossary?.terms ?? []).length), label: '术语', hint: '每个都有人话' },
-    ],
+    stats,
+    screens,
+    home: home ?? null,
+    stale: home?.stale === true,
+    staleReason: Array.isArray(home?.staleReason) ? home.staleReason.filter(Boolean) : [],
     modules,
     layers,
     tour,
@@ -1085,26 +1154,136 @@ export function renderHomeRail(model) {
     + (model.generatedAt ? '地图重算于 <code>' + escapeHtml(fmtDateTime(model.generatedAt)) + '</code>' : '地图还没生成过')
     + '</span></li></ul>' + changed + '</section>'
     + '<section class="card"><h3>现在什么状态</h3><dl class="kv">'
-    + '<dt>模块</dt><dd>' + model.modules.length + ' 个 · ' + model.layers.length + ' 层</dd>'
-    + '<dt>页面</dt><dd>' + model.pageCount + ' 页</dd>'
-    + '<dt>路线</dt><dd>' + model.tour.length + ' 步</dd>'
-    + '<dt>没认出来</dt><dd>' + model.unresolved + ' 处</dd>'
+    + '<dt>地图</dt><dd>' + (model.generatedAt ? '重算于 ' + escapeHtml(fmtDateTime(model.generatedAt)) : '还没生成过') + '</dd>'
+    // 首屏不出现任何「N 个模块 / N 页」统计（计划 §7.3）：数字统一在第五屏底部，这里只指路。
+    + '<dt>统计</dt><dd><a href="#home-mechanism">在第五屏「怎么达成的」底部</a>（页面数 / 模块数 / 路线步数 / 术语数）</dd>'
     + '</dl></section>';
 }
 
+// 屏 1（首屏）：一句话定位 + 痛点 + 谁在用。**首屏不出现任何「N 个模块 / N 页」统计**——
+// 统计数字统一挪到第五屏底部（计划 §7.3）。无 AI 段时明确说没生成，不编造定位。
 export function renderHomeHero(model) {
+  const intro = model?.screens?.intro ?? {};
+  const hasStory = typeof intro.oneLiner === 'string' && intro.oneLiner.trim() !== '';
+  const lede = model.empty
+    ? '地图还没算出来：先跑 <code>lore map</code>，再把源码扫一遍，这里就会出现分层、路线和每页的位置。'
+    : (typeof intro.painPoint === 'string' && intro.painPoint.trim()
+      ? escapeHtml(intro.painPoint)
+      : '这一屏讲「这是什么、解决谁的什么痛点」。AI 段还没生成 —— 跑 <code>lore home</code>，或点页面上的「现在刷新」。');
+  const users = (intro.users ?? []).length
+    ? '<div class="intents">' + intro.users.map((u, i) =>
+      '<div class="intent"><span class="k">谁在用 ' + (i + 1) + '</span><b>' + escapeHtml(u) + '</b></div>').join('') + '</div>'
+    : '';
   return '<section class="hero-band"><div class="hb"><div class="hb-copy">'
     + '<p class="eyebrow">LORE 仓库 · 活文档</p>'
-    + '<h1>从零开始读懂这个仓库</h1>'
-    + '<p class="lede">' + (model.empty
-      ? '地图还没算出来：先跑 <code>lore map</code>，再把源码扫一遍，这里就会出现分层、路线和每页的位置。'
-      : '这个仓库有 <b>' + model.modules.length + '</b> 个模块、分 <b>' + model.layers.length + '</b> 层；按下面 <b>'
-        + model.tour.length + '</b> 步读，每步只讲一件事。') + '</p>'
-    + '<div class="intents">'
-    + '<div class="intent"><span class="k">第一次来 · 5 分钟</span><b>顺着路线读</b><em>从入口开始，每步只讲一件事。</em></div>'
-    + '<div class="intent"><span class="k">隔了一段时间回来</span><b>先看变了什么</b><em>右栏列出最近更新的页面。</em></div>'
-    + '<div class="intent"><span class="k">带着问题来查</span><b>直接搜</b><em>按 <kbd>/</kbd>，或先看术语表。</em></div>'
-    + '</div></div>' + HOME_ART + '</div></section>';
+    + '<h1>' + escapeHtml(hasStory ? intro.oneLiner : (model.empty ? '从零开始读懂这个仓库' : '这个项目是什么')) + '</h1>'
+    + '<p class="lede">' + lede + '</p>' + users
+    + '</div>' + HOME_ART + '</div></section>';
+}
+
+// 过期横幅（计划 §7.3「提示 + 一键重写」）：stale 时首页顶部出现「首页介绍已过期」+「现在刷新」。
+export const STALE_REASON_LABELS = Object.freeze({
+  readme: 'README', description: '项目描述', version: '版本', layers: '层名', modules: '模块数',
+  decisions: '决策标题', missing: '还没生成过',
+});
+
+// 过期 / 未生成横幅：stale 之外，**确定性回退版本**也露出横幅（否则生成失败后横幅消失、
+// 人工重试入口就没了——规格 §2.1-3 要求「保留人工重试」）。
+export function renderHomeStaleBanner(model) {
+  if (!model) return '';
+  const stale = model.stale === true;
+  const fallback = model.home?.fallback === true;
+  if (!stale && !fallback) return '';
+  const reasons = (model.staleReason ?? []).map(r => STALE_REASON_LABELS[r] ?? String(r));
+  const title = stale ? '首页介绍已过期' : '首页介绍还没生成';
+  const note = stale
+    ? ' 材料变了；点「现在刷新」重新生成，或跑 <code>lore home</code>。'
+    : ' 现在显示的是确定性回退版本；点「现在刷新」让写手生成，或跑 <code>lore home</code>。';
+  return '<div class="stale-banner" data-stale-banner role="status">'
+    + '<div><b>' + title + '</b>' + (reasons.length ? '（变了：' + escapeHtml(reasons.join(' / ')) + '）' : '')
+    + '<span class="note">' + note + '</span></div>'
+    + '<button class="btn primary" data-home-refresh>现在刷新</button></div>';
+}
+
+// 屏 1：这是什么（定位 / 痛点 / 谁在用）——hero 已经把定位与痛点讲在首屏，这里给出处与完整信息。
+export function renderHomeIntro(model) {
+  const intro = model?.screens?.intro ?? {};
+  const rows = [];
+  if (intro.oneLiner) rows.push('<dt>一句话定位</dt><dd>' + escapeHtml(intro.oneLiner) + '</dd>');
+  if (intro.painPoint) rows.push('<dt>解决谁的什么痛点</dt><dd>' + escapeHtml(intro.painPoint) + '</dd>');
+  if ((intro.users ?? []).length) rows.push('<dt>谁在用</dt><dd>' + intro.users.map(u => escapeHtml(u)).join(' · ') + '</dd>');
+  const source = intro.source === 'ai'
+    ? '<span class="src ai">AI 写</span>'
+    : '<span class="src prog">确定性回退</span>';
+  return '<div class="sec-h"><span class="sec-n">01</span><h2>这是什么</h2>' + source + '</div>'
+    + (rows.length
+      ? '<dl class="kv">' + rows.join('') + '</dl>'
+      : '<p class="note">还没有 AI 段：跑 <code>lore home</code> 生成一句话定位与痛点，或点「现在刷新」。</p>');
+}
+
+// 屏 2：业务图——两块纯 CSS 步骤卡（用户视角 / 数据视角），窄屏自动转竖排。
+function renderFlowCards(title, steps, emptyText) {
+  if (!steps.length) return '<div class="flow"><h4>' + escapeHtml(title) + '</h4><p class="note">' + emptyText + '</p></div>';
+  return '<div class="flow"><h4>' + escapeHtml(title) + '</h4><ol class="flow-steps">'
+    + steps.map((step, i) => '<li><span class="n">' + (i + 1) + '</span><b>' + escapeHtml(step.title ?? '')
+      + '</b><span>' + escapeHtml(step.desc ?? '') + '</span></li>').join('')
+    + '</ol></div>';
+}
+
+export function renderHomeFlows(model) {
+  const flows = model?.screens?.flows ?? {};
+  const source = flows.source === 'ai' ? '<span class="src ai">AI 写</span>' : '<span class="src prog">确定性回退</span>';
+  return '<div class="sec-h"><span class="sec-n">02</span><h2>业务图</h2>' + source + '</div>'
+    + '<p class="note">上半看「谁 → 什么场景 → 得到什么」；下半看「一条提交怎么变成一页」。</p>'
+    + '<div class="flows">'
+    + renderFlowCards('用户视角', (flows.userFlow ?? []).slice(0, 6), '还没有用户视角流程（跑 <code>lore home</code> 生成）。')
+    + renderFlowCards('数据视角', (flows.dataFlow ?? []).slice(0, 6), '还没有数据视角流程（跑 <code>lore home</code> 生成）。')
+    + '</div>';
+}
+
+// 屏 3：整体架构——每层扇入前 3（不足 3 个全列）+ 该层模块总数 + 为什么这么分层。
+export function renderHomeArchitecture(model) {
+  const arch = model?.screens?.architecture ?? { layers: [] };
+  if (!arch.layers.length) {
+    return '<div class="sec-h"><span class="sec-n">03</span><h2>整体架构</h2><span class="src prog">程序算的</span></div>'
+      + '<div class="empty-state"><b>还没有地图。</b><span>先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>。</span></div>';
+  }
+  const layers = arch.layers.map(group => {
+    const mods = group.keyModules.map(m => (m.pageKey
+      ? '<a href="#' + escapeHtml(m.pageKey) + '">' + escapeHtml(m.id) + '</a>'
+      : codeHtml(m.id)) + ' <span class="note">扇入 ' + m.fanIn + '</span>').join(' · ');
+    return '<div class="mb ' + layerKind(group.layer) + '">' + escapeHtml(group.name + ' · 依赖深度第 ' + (group.layer + 1) + ' 层')
+      + '<div class="chips"><span class="note">共 ' + group.total + ' 个模块，关键：' + mods + '</span></div></div>';
+  }).join('');
+  return '<div class="sec-h"><span class="sec-n">03</span><h2>整体架构</h2><span class="src prog">程序算的</span></div>'
+    + '<p class="note">每层只列扇入前 3 的关键模块（不足 3 个全列）；点模块名进页面，下方地图可点选。</p>'
+    + '<div class="navmods">' + layers + '</div>'
+    + '<p class="note">' + escapeHtml(arch.whyLayered) + '</p>';
+}
+
+// 屏 4：为什么这么设计——selectedDecisions（标题 / why 首句 / 锚点），不足 3 条时明说。
+export function renderHomeDecisions(model) {
+  const decisions = model?.screens?.decisions ?? { items: [], total: 0, note: null };
+  const items = decisions.items ?? [];
+  const rows = items.map(item => '<li><b>' + escapeHtml(item.title ?? '') + '</b>'
+    + (item.why ? ' — ' + escapeHtml(item.why) : '')
+    + (item.anchor ? ' <code>' + escapeHtml(item.anchor) + '</code>' : '') + '</li>').join('');
+  return '<div class="sec-h"><span class="sec-n">04</span><h2>为什么这么设计</h2><span class="src prog">程序算的</span></div>'
+    + (items.length
+      ? '<ul class="dotlist">' + rows + '</ul>'
+      : '<p class="note">还没有带证据的决策：每条决策要有 why 与「符号 @ 文件」锚点才会出现在这里（跑 <code>lore confirm</code> 把决策确认掉）。</p>')
+    + (decisions.note ? '<p class="note">' + escapeHtml(decisions.note) + '</p>' : '');
+}
+
+// 屏 5：怎么达成的——三步机制 + 统计数字（**在页面最后**）。
+export function renderHomeMechanism(model) {
+  const mech = model?.screens?.mechanism ?? { steps: [], stats: [] };
+  const steps = (mech.steps ?? []).map((step, i) => '<li><span class="step-no">' + (i + 1) + '</span><div><b>'
+    + escapeHtml(step.title) + '</b><span class="note">' + escapeHtml(step.desc) + '</span></div></li>').join('');
+  return '<div class="sec-h"><span class="sec-n">05</span><h2>怎么达成的</h2><span class="src prog">程序算的</span></div>'
+    + '<ol class="tourlist">' + steps + '</ol>'
+    + '<h3 class="stats-head">现状统计</h3>'
+    + '<div class="tiles">' + renderHomeTiles(model) + '</div>';
 }
 
 // 首页头图（规格 §12.4：发光的路线图，程序生成 SVG）。

@@ -462,3 +462,182 @@ test('tickAuto: 冷却看 ended——50 分钟长轮刚结束 20 分钟时不接
     assert.equal(spawned, false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+// ---------------------------------------------------------------------------
+// 首页五屏 S3：自动档纳入 stale 首页（同轮 / 同冷却 / 同成本账）+ 失败三档过滤
+// ---------------------------------------------------------------------------
+import { BackendError } from '../lib/backend.js';
+import { recordFailure } from '../lib/failures.js';
+
+const HOME_SEGMENTS = {
+  oneLiner: '把代码变成能读的活文档',
+  painPoint: '新人读仓库时不知道从哪开始，也不知道为什么这么设计。',
+  users: ['第一次读这个仓库的人', '维护它的开发者'],
+  userFlow: [
+    { title: '打开首页', desc: '先看一句话定位与它解决的痛点。' },
+    { title: '读前 3 步', desc: '顺着阅读路线建立全局印象。' },
+    { title: '点模块', desc: '在分层地图里看它用谁、谁用它。' },
+    { title: '查决策', desc: '需要为什么时看决策史与锚点。' },
+  ],
+  dataFlow: [
+    { title: '提交', desc: '一次 commit 触发决策捕获。' },
+    { title: '记账本', desc: '决策原子追加进 journal。' },
+    { title: '画地图', desc: '扫描源码算出模块与依赖。' },
+    { title: '写四段', desc: '每个模块只写四小段人话。' },
+  ],
+};
+const HOME_TEXT = JSON.stringify(HOME_SEGMENTS);
+// 防编造：合规生成的词元必须都能在材料里找到（README 正文写全这些句子）
+const HOME_README = '# demo\n\n' + [
+  HOME_SEGMENTS.oneLiner, HOME_SEGMENTS.painPoint, ...HOME_SEGMENTS.users,
+  ...HOME_SEGMENTS.userFlow.map(s => s.title + '：' + s.desc),
+  ...HOME_SEGMENTS.dataFlow.map(s => s.title + '：' + s.desc),
+].join('\n') + '\n';
+
+function autoRepoWithHome(ids = ['lib/a.js'], { mode = 'auto' } = {}) {
+  const fx = autoRepo(ids);
+  wf(join(fx.root, 'README.md'), HOME_README);
+  wf(join(fx.root, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', description: '把代码变成活文档' }));
+  mkdirSync(join(fx.lore, '.state'), { recursive: true });
+  wf(join(fx.lore, '.state', 'sync.json'), JSON.stringify({ mode }));
+  execFileSync('git', ['add', '.'], { cwd: fx.root });
+  execFileSync('git', ['commit', '-qm', 'home'], { cwd: fx.root });
+  return fx;
+}
+
+const homeJson = (lore) => JSON.parse(rf(join(lore, 'wiki', '.home.json'), 'utf8'));
+const homeBackend = (onHome) => fakeBackend('mcode', async ({ page }) => {
+  if (page?.id === 'home') return onHome();
+  return SEG_TEXT;
+});
+
+test('runAuto（auto 档）：stale 首页纳入同一轮——写 .home.json、成本账含 home、轮次历史带 home；第二轮缓存命中', async () => {
+  const { root, lore } = autoRepoWithHome();
+  try {
+    let pageCalls = 0;
+    let homeCalls = 0;
+    const backend = homeBackend(() => {
+      homeCalls++;
+      return { text: HOME_TEXT, requestedModel: 'm1', actualModel: 'm1' };
+    });
+    const patched = { ...backend, rewriteSegments: async (args) => {
+      if (args?.page?.id !== 'home') pageCalls++;
+      return backend.rewriteSegments(args);
+    } };
+    const at = () => new Date('2026-12-06T12:00:00');
+    const res = await runAuto(lore, { backend: patched, maxPages: 5, spawnFn: noopSpawn, now: at });
+    assert.equal(pageCalls, 1);
+    assert.equal(homeCalls, 1, 'stale 首页必须在同一轮生成');
+    assert.equal(res.pages[0].ok, true);
+    assert.deepEqual(res.home, { ok: true, cacheHit: false });
+    const home = homeJson(lore);
+    assert.equal(home.fallback, false);
+    assert.deepEqual(home.segments, HOME_SEGMENTS);
+    assert.equal(home.writer.backend, 'mcode');
+    // 同一本成本账：一页 + 一次首页
+    const cost = rf(join(lore, '.state', 'cost.ndjson'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(cost.map(c => c.page).sort(), ['home', 'lib/a.js']);
+    assert.equal(readAutoRuns(join(lore, '.state'))[0].home.ok, true);
+    // 第二轮：材料没变 → 首页零调用（缓存命中），轮次历史不再带 home
+    const res2 = await runAuto(lore, { backend: patched, maxPages: 5, spawnFn: noopSpawn, now: at });
+    assert.equal(homeCalls, 1);
+    assert.equal(res2.home, undefined);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto（auto 档）：首页 timeout 首败即停——只调用 1 次，automatic=false 且 advice 非空；下一轮跳过', async () => {
+  const { root, lore } = autoRepoWithHome();
+  try {
+    let homeCalls = 0;
+    const backend = homeBackend(() => { homeCalls++; throw new BackendError('mcode timeout', { reasonKind: 'timeout' }); });
+    const at = () => new Date('2026-12-06T12:00:00');
+    const res = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: at });
+    assert.equal(homeCalls, 1, 'structural 首败即停：绝不自动重试');
+    assert.equal(res.home.ok, false);
+    assert.equal(res.home.reasonKind, 'timeout');
+    const entry = JSON.parse(rf(join(lore, '.state', 'failures.json'), 'utf8')).entries.home;
+    assert.equal(entry.tier, 'structural');
+    assert.equal(entry.automatic, false);
+    assert.ok(typeof entry.advice === 'string' && entry.advice.length > 0);
+    // 下一轮：首页不再调用（停止自动重试），页面照常
+    const second = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: at });
+    assert.equal(homeCalls, 1);
+    assert.equal(second.home.skipped, true);
+    assert.equal(second.home.tier, 'structural');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto（auto 档）：首页 transient 失败退避 1h——同轮不重试，到期才再试', async () => {
+  const { root, lore } = autoRepoWithHome();
+  try {
+    let homeCalls = 0;
+    const backend = homeBackend(() => { homeCalls++; throw new BackendError('mcode exit: boom', { reasonKind: 'backend-exit' }); });
+    const t0 = new Date('2026-12-06T12:00:00');
+    await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => t0 });
+    assert.equal(homeCalls, 1);
+    const entry = JSON.parse(rf(join(lore, '.state', 'failures.json'), 'utf8')).entries.home;
+    assert.equal(entry.tier, 'transient');
+    assert.equal(entry.automatic, true);
+    assert.equal(entry.nextEligibleAt, new Date(t0.getTime() + 3600_000).toISOString());
+    // 10 分钟后：仍在退避 → 不调用
+    await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date(t0.getTime() + 600_000) });
+    assert.equal(homeCalls, 1);
+    // 退避到期：再试一次
+    await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date(t0.getTime() + 3600_001) });
+    assert.equal(homeCalls, 2);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto：失败账里 structural 的页在调用写手前被过滤（skipped 带原因），别的页照写', async () => {
+  const { root, lore } = autoRepo(['lib/a.js', 'lib/b.js']);
+  try {
+    // 自动档才做失败过滤（自动重试是 auto 档的能力）；首页纳入也要求 auto 档。
+    wf(join(lore, '.state', 'sync.json'), JSON.stringify({ mode: 'auto' }));
+    recordFailure(lore, 'lib/a.js', 'timeout', new Date('2026-12-06T11:00:00Z'));
+    const seen = [];
+    const backend = fakeBackend('mcode', async ({ page }) => {
+      if (page.module !== 'home') seen.push(page.module);
+      return SEG_TEXT;
+    });
+    const res = await runAuto(lore, { backend, maxPages: 9, spawnFn: noopSpawn, now: () => new Date('2026-12-06T12:00:00') });
+    assert.deepEqual(seen, ['lib/b.js'], '停止自动重试的页不该再花一次调用');
+    assert.deepEqual(res.pages.map(p => p.page), ['lib/b.js']);
+    assert.deepEqual(res.skipped.map(s => s.page), ['lib/a.js']);
+    assert.equal(res.skipped[0].tier, 'structural');
+    assert.ok(res.skipped[0].advice.length > 0);
+    assert.equal(readAutoRuns(join(lore, '.state'))[0].skipped[0].page, 'lib/a.js');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto：术语缺失 → 补候选 + 同轮重跑 1 次成功（自愈），不留下失败记录', async () => {
+  const { root, lore } = autoRepo();
+  try {
+    const gates = {
+      version: 1,
+      pages: {
+        'lib/a.js': {
+          warnings: {
+            'terminology:lib/a.js:term:黑洞': {
+              id: 'terminology:lib/a.js:term:黑洞', gate: 'terminology', key: 'term:黑洞', message: '未解释的行话',
+            },
+          },
+        },
+      },
+    };
+    wf(join(lore, '.state', 'gates.json'), JSON.stringify(gates));
+    let calls = 0;
+    const backend = fakeBackend('mcode', async () => {
+      calls++;
+      if (calls === 1) throw new Error('mcode exit: weird');   // 首次失败（不可 failover、非 schema 类）
+      return SEG_TEXT;
+    });
+    const res = await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => new Date('2026-12-06T12:00:00') });
+    assert.equal(calls, 2, '自愈：补候选后同轮重跑恰好 1 次');
+    assert.equal(res.pages[0].ok, true);
+    assert.equal(res.healed[0].page, 'lib/a.js');
+    assert.equal(res.healed[0].healed, true);
+    assert.deepEqual(res.healed[0].added, ['黑洞']);
+    assert.equal(existsSync(join(lore, '.state', 'failures.json')), false, '自愈成功后不留失败记录');
+    const queued = rf(join(lore, '.state', 'glossary-candidates.ndjson'), 'utf8');
+    assert.match(queued, /黑洞/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

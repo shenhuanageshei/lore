@@ -1303,5 +1303,93 @@ test('P4 API: 五个新端点都发 cache-control: no-store（动态内容不缓
     assert.equal(probe.headers.get('cache-control'), 'no-store');
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
+// ---------------------------------------------------------------------------
+// 首页五屏 S3：POST /api/home/refresh（串行）+ GET /api/failures（只读）
+// ---------------------------------------------------------------------------
+test('POST /api/home/refresh：只跑本地 lore home，串行（第二次 busy），非 POST 405', async () => {
+  const root = p4Fixture();
+  const spawned = [];
+  const server = createServer(root, {
+    spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; },   // 永不 exit → 串行闸保持
+  });
+  const port = await listen(server);
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.json();
+    assert.equal(body.started, true);
+    assert.match(body.jobId, /^home-/);
+    assert.equal(spawned.length, 1);
+    assert.match(spawned[0][1][0], /lib[\\/]cli\.js$/);
+    assert.equal(spawned[0][1][1], 'home');
+    assert.equal(spawned[0][1][2], root);
+
+    const again = await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' });
+    assert.deepEqual(await again.json(), { busy: true });
+    assert.equal(spawned.length, 1, '串行：同一时间只启动一个');
+
+    for (const method of ['GET', 'PUT', 'DELETE']) {
+      const bad = await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method });
+      assert.equal(bad.status, 405);
+      assert.equal((await bad.json()).error, 'method not allowed');
+    }
+    // 不接受参数：带 body 也不改变行为（只跑本地的 lore home）
+    const withBody = await fetch('http://127.0.0.1:' + port + '/api/home/refresh', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'rm -rf /' }),
+    });
+    assert.equal(withBody.status, 200);
+    assert.equal((await withBody.json()).busy, true);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('POST /api/home/refresh：子进程退出即释放串行闸（失败也不会永久 busy）', async () => {
+  const root = p4Fixture();
+  const server = createServer(root, {
+    // 立刻 exit → 闸必须释放，下一次请求还能启动
+    spawnFn: () => ({ unref() {}, once(ev, cb) { if (ev === 'exit') cb(0); } }),
+  });
+  const port = await listen(server);
+  try {
+    const first = await (await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' })).json();
+    assert.equal(first.started, true);
+    const second = await (await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' })).json();
+    assert.equal(second.started, true, '上一个已退出 → 不是 busy');
+    assert.notEqual(second.jobId, first.jobId);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('GET /api/failures：只读读出 failures.json（含档位/原因/建议）；POST 405；缺失 = 空表', async () => {
+  const root = p4Fixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  try {
+    const empty = await fetch('http://127.0.0.1:' + port + '/api/failures');
+    assert.equal(empty.status, 200);
+    assert.equal(empty.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await empty.json(), { version: 1, count: 0, entries: [] });
+
+    const file = join(root, '.state', 'failures.json');
+    writeFileSync(file, JSON.stringify({
+      version: 1,
+      entries: {
+        'lib/hook.js': { key: 'lib/hook.js', failures: 1, tier: 'structural', reasonKind: 'timeout', automatic: false, advice: '把单页超时调大' },
+        'lib/journal.js': { key: 'lib/journal.js', failures: 2, tier: 'transient', reasonKind: 'backend-exit', automatic: true, nextEligibleAt: '2026-12-06T11:00:00.000Z', advice: '退避中' },
+      },
+    }) + '\n');
+    const before = readFileSync(file, 'utf8');
+    const r = await fetch('http://127.0.0.1:' + port + '/api/failures');
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.count, 2);
+    assert.deepEqual(body.entries.map(e => e.key), ['lib/hook.js', 'lib/journal.js']);
+    assert.equal(body.entries[0].automatic, false);
+    assert.ok(body.entries[0].advice.length > 0);
+    assert.equal(readFileSync(file, 'utf8'), before, 'GET /api/failures 只读：文件字节不变');
+
+    const post = await fetch('http://127.0.0.1:' + port + '/api/failures', { method: 'POST' });
+    assert.equal(post.status, 405);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
 
 

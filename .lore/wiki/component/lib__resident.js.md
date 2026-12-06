@@ -1,7 +1,7 @@
 ---
 title: lib/resident.js
 summary: 给宿主 agent 常驻的仓库指引注入与刷新
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 7
 commits: 7

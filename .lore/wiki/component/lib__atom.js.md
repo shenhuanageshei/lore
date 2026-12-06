@@ -1,7 +1,7 @@
 ---
 title: lib/atom.js
 summary: atom（原子）是决策史的最小记录单位，这里只做校验和规范化。
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: cea08fe
 atoms: 3
 commits: 3

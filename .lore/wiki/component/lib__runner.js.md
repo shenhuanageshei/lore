@@ -1,7 +1,7 @@
 ---
 title: lib/runner.js
 summary: 自动重写调度中枢：判定何时跑、派谁写、何时组装
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 24
 commits: 24

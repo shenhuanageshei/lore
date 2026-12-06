@@ -1,7 +1,7 @@
 ---
 title: lib/lint.js
 summary: lint 是 lore 的质量闸门：查页面漂移、结构、术语与坑
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 05ea1c2
 atoms: 15
 commits: 15

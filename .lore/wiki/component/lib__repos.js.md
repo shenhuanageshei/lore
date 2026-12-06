@@ -1,7 +1,7 @@
 ---
 title: lib/repos.js
 summary: 把本机各 lore 仓库登记进 ~/.lore/repos.json 的小账本
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 2
 commits: 2

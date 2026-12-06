@@ -1,7 +1,7 @@
 ---
 title: lib/terms.js
 summary: 从 wiki 页面里挖术语候选，纯函数、零 AI。
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 0
 commits: 0

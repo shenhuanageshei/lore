@@ -1,7 +1,7 @@
 ---
 title: lib/fold.js
 summary: 把决策史原子按 git 可达性去孤儿、按 id 合并成一条
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 4
 commits: 4

@@ -1,7 +1,7 @@
 ---
 title: lib/config.js
 summary: 把 .lore/config.yml 切成各模块能直接用的配置片段
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 05ea1c2
 atoms: 11
 commits: 11

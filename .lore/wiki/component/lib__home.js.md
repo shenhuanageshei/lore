@@ -1,9 +1,9 @@
 ---
 title: lib/home.js
 summary: 首页由仓库地图零AI渲染：分层、路线、统计、未解析引用
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
-atoms: 3
+atoms: 4
 commits: 3
 map_fp: bd9bfefa9a2c762b5c06f64054c2169cd6c409e1dd37f1b304c06537b808b6e7
 glossary_fp: 3dd39eb878cb76e2c44cfd466ad64a71bc7b6b1be5ae587d940f09488fcee7bb
@@ -60,6 +60,7 @@ tour_step: 0
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **首页 AI 段恢复提示+一键重写+自动档** — owner 指出改造前就是这套：提交后页面提示需要更新/重写，另配自动档可自动重写；本次不该丢。补回时守住提交钩子零 AI 的硬约束：检测只比材料哈希、不调模型；生成只走 lore home / POST /api/home/refresh / 自动档三条路径。 (2026-12-06) <span class="atom-id" title="note:mxbzuuhlu40fyo">note:mxbzuuhlu40fyo</span>
 - **feat(home): scaffold HOME with architecture-overview placeholder, drop hardcoded tool-flow mermaid** (e5b881b, 2026-06-16)
 - **fix(home): omit empty HOME sections instead of INDEX fallback** (88c0515, 2026-06-07)
 - **feat(sync): generate human home page** (19aa253, 2026-06-05)

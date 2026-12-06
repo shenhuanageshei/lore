@@ -1,7 +1,7 @@
 ---
 title: lib/map.js
 summary: 把源码抽成依赖地图：定层、选入口、排一条最多 15 步的阅读路线
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 22c60c9
 atoms: 0
 commits: 0

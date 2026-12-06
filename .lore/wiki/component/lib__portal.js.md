@@ -1,7 +1,7 @@
 ---
 title: lib/portal.js
 summary: 一个固定端口常驻的门户进程，聚合本机所有 lore 仓库。
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 5
 commits: 5

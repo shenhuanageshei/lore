@@ -1,7 +1,7 @@
 ---
 title: lib/journal.js
 summary: journal 是记录层唯一落盘口：原子过闸才写，确认记录同源分片另存。
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 05ea1c2
 atoms: 6
 commits: 6

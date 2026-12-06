@@ -1,7 +1,7 @@
 ---
 title: lib/cost.js
 summary: 成本账本记每次模型调用，预算闸按版本窗口拦住超额重写
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: cea08fe
 atoms: 3
 commits: 3

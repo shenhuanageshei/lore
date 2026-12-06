@@ -1,7 +1,7 @@
 ---
 title: lib/noise.js
 summary: 给原子贴噪音标签：只降权，不改写不回填
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 2
 commits: 2

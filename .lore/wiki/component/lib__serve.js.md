@@ -1,7 +1,7 @@
 ---
 title: lib/serve.js
 summary: 起停本地 wiki 服务：探端口、认自己子进程、对齐 site/
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 18
 commits: 17

@@ -1,7 +1,7 @@
 ---
 title: lib/docs.js
 summary: 把仓库里的文档、变更日志和踩坑记录搬成静态 wiki 页面
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: cea08fe
 atoms: 14
 commits: 14

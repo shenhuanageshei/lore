@@ -1,7 +1,7 @@
 ---
 title: lib/section.js
 summary: wiki 页的节级手术刀：切出 8 个标准小节供复用
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 2
 commits: 2

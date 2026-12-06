@@ -1,7 +1,7 @@
 ---
 title: lib/confirm.js
 summary: 确认只追加不改写，有效状态由最新一条确认派生出来
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 5641521
 atoms: 3
 commits: 3

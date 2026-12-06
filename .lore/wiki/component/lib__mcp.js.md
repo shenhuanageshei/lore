@@ -1,7 +1,7 @@
 ---
 title: lib/mcp.js
 summary: 逐行读 stdin 的 JSON-RPC 服务，把五个工具接给 AI
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 5
 commits: 5

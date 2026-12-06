@@ -1,7 +1,7 @@
 ---
 title: lib/registry.js
 summary: 登记本机活跃 lore server 的中央 JSON 名录
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 1
 commits: 1

@@ -1,7 +1,7 @@
 ---
 title: lib/write.js
 summary: 写页模块：让模型按四段契约产出，再严格校验
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 8afcd10
 atoms: 0
 commits: 0

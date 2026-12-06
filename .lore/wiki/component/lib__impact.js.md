@@ -1,7 +1,7 @@
 ---
 title: lib/impact.js
 summary: 按依赖图算出改一处会波及谁，并给出上下文包
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 22c60c9
 atoms: 0
 commits: 0

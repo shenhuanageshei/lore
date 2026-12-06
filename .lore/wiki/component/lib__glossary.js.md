@@ -1,7 +1,7 @@
 ---
 title: lib/glossary.js
 summary: 术语表写手：批量问模型要人话，写盘前逐条校验
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 05ea1c2
 atoms: 0
 commits: 0

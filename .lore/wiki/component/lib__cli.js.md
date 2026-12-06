@@ -1,7 +1,7 @@
 ---
 title: lib/cli.js
 summary: 唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 22c60c9
 atoms: 11
 commits: 11

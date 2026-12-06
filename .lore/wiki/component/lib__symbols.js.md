@@ -1,7 +1,7 @@
 ---
 title: lib/symbols.js
 summary: 把地图里的符号名反索引成定义、导入、调用三张表
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: 8afcd10
 atoms: 0
 commits: 0

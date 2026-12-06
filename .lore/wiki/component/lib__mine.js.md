@@ -1,7 +1,7 @@
 ---
 title: lib/mine.js
 summary: 挖 git 提交与指令文件里的踩坑，写成 journal 原子
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: b52fbe1
 atoms: 17
 commits: 17

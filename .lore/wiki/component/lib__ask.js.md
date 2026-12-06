@@ -1,7 +1,7 @@
 ---
 title: lib/ask.js
 summary: ask 是 lore 的关键词检索：按词命中页面和节，直接给内容
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 code_sha: cea08fe
 atoms: 4
 commits: 4

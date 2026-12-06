@@ -485,25 +485,53 @@ lore overview [--hubs N] [--json]
 **新的 AI 产出类型（`homeSegments`，与现有「AI 只写四段」同机制）**：
 
 ```jsonc
+// HOME_SEGMENT_SCHEMA —— 与 §8.1 同格式的可执行 schema（单一真源，prompt 由它生成）
 {
-  "oneLiner":   "≤60 字：这个项目解决什么",
-  "painPoint":  "≤120 字：谁在没有它的时候会痛苦、痛在哪",
-  "users":      ["≤3 类使用者，每类一句描述"],
-  "userFlow":   [{ "title": "≤10 字", "desc": "≤40 字" }],   // 4–6 步
-  "dataFlow":   [{ "title": "≤10 字", "desc": "≤40 字" }]    // 4–6 步
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["oneLiner", "painPoint", "users", "userFlow", "dataFlow"],
+  "properties": {
+    "oneLiner":  { "type": "string", "minLength": 8, "maxLength": 60 },
+    "painPoint": { "type": "string", "minLength": 20, "maxLength": 120 },
+    "users":     { "type": "array", "minItems": 1, "maxItems": 3,
+                    "items": { "type": "string", "minLength": 4, "maxLength": 30 } },
+    "userFlow":  { "$ref": "#/$defs/flow" },
+    "dataFlow":  { "$ref": "#/$defs/flow" }
+  },
+  "$defs": {
+    "flow": {
+      "type": "array", "minItems": 4, "maxItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["title", "desc"],
+        "properties": {
+          "title": { "type": "string", "minLength": 2, "maxLength": 10 },
+          "desc":  { "type": "string", "minLength": 6, "maxLength": 40 }
+        }
+      }
+    }
+  }
 }
 ```
 
+- mcode 走 `--output-schema`（临时文件）；dsh 文本兜底走同一份 schema 的 `validateSegments` 同口径校验——**两后端校验标准一致**，不因后端不同放宽。
+
 - **依据输入（严格限定，不给全文源码）**：README 正文（复用 `lib/docs.js` 的 `readmeExtractor`，该抽取器此前注册但从未被调用）、`package.json` 的 description/version、`map.json` 的层名与模块数、最多 10 条决策标题（只给标题作事实线索）。
-- **硬约束（防编造）**：prompt 明确「只能依据给定材料；材料没说的不要编；不确定就写得更概括」；生成后再过一道确定性检查——`oneLiner` 与 `painPoint` 合计出现材料里不存在的专有名词时判失败。
-- **缓存与失效**：落 `.lore/.state/home.json`，key = README 内容 hash + package.json description + map 的 `generated.sha`；三者都没变则**零 AI 调用**。生成失败或校验不过 → 回退到**确定性版本**（只写能算出来的事实，不编造）。
+- **硬约束（防编造，2026-12-06 钉死算法）**：prompt 明确「只能依据给定材料；材料没说的不要编；不确定就写得更概括」。生成后跑确定性校验：
+  1. 从 `oneLiner` / `painPoint` / `users[]` / `userFlow[].desc` / `dataFlow[].desc` 按标点与空格切出**词元**（CJK 连续串取 ≥2 字；拉丁取 ≥3 字母，统一小写）；
+  2. 语料 = README 正文 + `description` + `version` + 层名 + 模块名 + 所选决策标题，拼接后同样小写；
+  3. 任一词元不在语料中出现且不在允许表内 = 编造嫌疑 → **整体判失败**，回退确定性版本；
+  4. 允许表（不参与校验）：中文虚词与通用词（的 / 和 / 一个 / 可以 / 自动 / 项目 / 代码 / 文档 / 仓库 / 生成 / 修改 / 读取 / 文件 / 目录 …），以常量形式落在 `lib/homeseg.js`。
+- **缓存与失效（2026-12-06 评审修正）**：落 `.lore/wiki/.home.json`（**进 git、可审**，shell 直接 fetch）；缓存 key = **实际消费输入**的哈希 = README 正文 hash + `description` + `version` + 层名集合 + 模块数 + 所选决策标题集合。**不含 `generated.sha`**——那个字段每次提交都变，会让缓存永久失效（评审 #1 红项）。材料全都没变则**零 AI 调用**；生成失败或校验不过 → 回退到**确定性版本**（逐屏内容见下）。
 
 **第 4 屏的确定性挑选规则（不花 AI）**：
 
 1. 只取 `kind: decision` 且 `confirmed` 的原子；
 2. 必须同时有 `why` 与 `refs.anchors`（没有证据的不上首页）；
-3. 按「最近 + 有明确否决对象（title 含 选/弃/改用/不采用）」加权，取前 3–5 条；
-4. 每条展示：标题（≤40 字）、为什么（≤80 字，取 `why` 首句）、锚点（`符号 @ 文件`）。
+3. 打分公式（可断言）：`score = 近度分 + 2 × 否决词命中`；近度分 = `(1 - 该条在合格集内按 ts 降序的名次 / 合格总数)`；否决词命中 = 标题含「选 / 弃 / 改用 / 不采用 / 取代」之一记 1，否则 0；
+4. 按 score 降序取前 3–5 条（第 5 条与第 4 条分数差 < 0.05 时才收第 5 条，避免凑数）；
+5. **合格决策不足 3 条时**：有几条显示几条，并在该屏底部输出一行「合格决策只有 N 条（需要 why + 锚点）」，不编造、不留空；
+6. 每条展示：标题（≤40 字）、为什么（≤80 字，取 `why` 首句）、锚点（`符号 @ 文件`）。
 
 **壳的改动（`site/shell.mjs` + `site/index.html`）**：
 
@@ -511,8 +539,27 @@ lore overview [--hubs N] [--json]
 - 统计数字（页数 / 模块数 / 路线步数 / 术语数）**移到第五屏底部**，不再出现在顶部；
 - 主题、三套强调色、搜索、侧栏、路线带**全部不动**；
 - 第 2 屏的两块流程图用纯 CSS 横排步骤卡实现（不引第三方库），窄屏自动转竖排。
+- **数据通道（评审 #5）**：屏 1/2 的内容来自 `.lore/wiki/.home.json`（`lore home` 物化，进 git 可审），屏 3/4/5 由 `map.json` + manifest 现算；shell 只 fetch 这两份静态文件，**不新增 API 端点**。
+- **头图去留（评审 #12）**：保留现有「代码 → 扫描 → 画地图 → 讲人话 → 分层 / 路线 / 术语表」发光路线图，但**压缩到首屏右侧 1/3 宽度**，左侧放定位与痛点；窄屏（<1120px）头图移到定位段下方。
+- **溯源与越界闸（评审 #9）**：`.home.json` 记录 `writer`（backend/model/replaced，与页面四段同口径）；生成前后用 `write.js` 已有的 `snapshotRepo` 前后自动核对 `.lore` 之外指纹，变了则本次首页生成判失败（与页面越界闸同规则）。
 
-**接线**：`sync finalize` 里顺带生成首页（可 `--no-ai` 跳过）；新增 `lore home` 动词用于单独刷新首页四段并重建 `HOME.md`。
+**接线与 AI 政策（2026-12-06 评审修正）**：
+
+- `lore home` 是**唯一**会为首页调用 AI 的入口；它生成 `homeSegments`、写 `.lore/wiki/.home.json` 并重建 `HOME.md`。
+- `sync finalize` **默认 `--no-ai`**：只做确定性渲染（屏 3/4/5 + 已有缓存）；`--with-ai` 才顺带生成首页 AI 段。
+- **post-commit hook 跑的 `sync refresh` 强制 `--no-ai`**，永不调 AI —— 这与规格 §8.5「提交后永不跑 AI」一致（评审 #2 红项）。
+- 语义：材料（README/描述/版本/层名/模块数/决策标题）变了，首页 AI 段**不会自动更新**；需要时跑一次 `lore home`（约 20 秒）。
+- **临时处置说明**：本条按「零成本、与现有承诺一致」选定（评审建议的①）；owner 若改为「每次提交自动检查、变了就重写」，需同时改规格 §2.1-3/§8.5/§10 的成本条款，属设计变更。
+
+**确定性回退（逐屏，评审 #8）**——生成失败 / 校验不过时页面显示什么，逐屏可断言：
+
+| 屏 | 回退内容 |
+|---|---|
+| 1 | `package.json` 的 `description`（没有则用「本仓库的活文档」）+ 一行「（AI 段未生成，运行 `lore home` 生成）」 |
+| 2 | 固定六步数据流（提交 → 原子 → 地图 → AI 写四段 → 引擎拼页 → 浏览器）+ 一行「用户视角待生成」 |
+| 3 | 不变（本来就是确定性） |
+| 4 | 不变（本来就是确定性） |
+| 5 | 不变（本来就是确定性） |
 
 **影响文件**：
 
@@ -523,7 +570,7 @@ lore overview [--hubs N] [--json]
 | `lib/sync.js` | finalize 接线（含 `--no-ai`）与缓存失效判断 |
 | `lib/cli.js` | 新增 `home` 动词（进 USAGE） |
 | `site/shell.mjs` / `site/index.html` | 五屏布局 + 两块流程图 + 统计挪底部 |
-| `test/home.test.js`（新）/ `test/shell.test.js` | 五屏模型、防编造校验、缓存命中零调用、布局含两块流程 |
+| `test/home.test.js`（**修改**，P1 已存在）/ `test/shell.test.js` | 五屏模型、防编造校验、缓存命中零调用、布局含两块流程 |
 
 **验收标准**：
 
@@ -535,6 +582,9 @@ lore overview [--hubs N] [--json]
 6. **冷读者只读首页**能说出「这个项目是干嘛的」+「我该从哪开始读」——当前冷读者只能说出「45 个模块、三层」，本项不达标即视为失败。
 7. 缓存命中时二次渲染**零 AI 调用**（成本账本字节不变）；生成失败时页面回退到确定性版本且不空白。
 8. 全量 `node --test` 除既存 2 条 doctor 自指金丝雀外全绿。
+9. `lore home` 动词可用：生成后 `.lore/wiki/.home.json` 存在且含六字段 + `writer`；`HOME.md` 同步更新。
+10. `--no-ai` 语义明确：**跳过 AI、沿用已有 `.home.json`**（没有则用确定性回退版本），不报错、不写半截文件。
+11. 校验不过 → 回退路径可测：注入一段含生造专有名词的输出，断言整体判失败且页面显示确定性回退版本（不空白、不留旧数据）。
 
 **风险与对策**：
 
@@ -543,6 +593,7 @@ lore overview [--hubs N] [--json]
 | AI 编造项目定位 | 输入限定 README/package.json/决策标题；输出后做「专名必须出现在材料里」的确定性校验；不过则回退确定性版本 |
 | 页面变长导致首屏仍看不到重点 | 第一屏只放定位与痛点；统计、路线、地图全部后移；首屏高度实测 ≤ 视口高度 |
 | 生成耗时拖慢 finalize | 缓存命中零调用；未命中才调一次（~20s），且 `--no-ai` 可跳过 |
+
 ## 8. 风险与回滚
 
 1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。

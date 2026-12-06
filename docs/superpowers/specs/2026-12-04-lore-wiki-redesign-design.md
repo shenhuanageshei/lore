@@ -251,6 +251,7 @@ post-commit 只跑 `map` + `finalize --no-ai`，**永不跑 AI**——包括首�
 | `user-requested` | 壳里排队 / 带 instruction | 叫 |
 | `cold-reader-failed` | 冷读者小测没过（`confusing` ≥ 3 条） | **只在 error 档（`coldReader.enforce=true`）才叫**；默认 warn 档不进工单 |
 | `map-changed` | 层 / 路线第几步 / 上下游集合变了 | **不叫**，只重算「位置」段 |
+| `home-seg-break` | 首页 AI 段（`homeSegments`）的材料变了或校验不过 | 只在**显式** `lore home` / `sync finalize --with-ai` 时叫；提交钩子永不触发 |
 | `glossary-changed` | 本页用到的某个词的 `plain` 改了 | **不叫**，只重摘「本页用到的词」 |
 
 `code_sha` 永远由 finalize 盖；LLM 不写 frontmatter 的机械字段（2026-11-30 事故的入口）。

@@ -493,7 +493,7 @@ lore overview [--hubs N] [--json]
   "properties": {
     "oneLiner":  { "type": "string", "minLength": 8, "maxLength": 60 },
     "painPoint": { "type": "string", "minLength": 20, "maxLength": 120 },
-    "users":     { "type": "array", "minItems": 1, "maxItems": 3,
+    "users":     { "type": "array", "minItems": 2, "maxItems": 3,
                     "items": { "type": "string", "minLength": 4, "maxLength": 30 } },
     "userFlow":  { "$ref": "#/$defs/flow" },
     "dataFlow":  { "$ref": "#/$defs/flow" }
@@ -516,7 +516,7 @@ lore overview [--hubs N] [--json]
 
 - mcode 走 `--output-schema`（临时文件）；dsh 文本兜底走同一份 schema 的 `validateSegments` 同口径校验——**两后端校验标准一致**，不因后端不同放宽。
 
-- **依据输入（严格限定，不给全文源码）**：README 正文（复用 `lib/docs.js` 的 `readmeExtractor`，该抽取器此前注册但从未被调用）、`package.json` 的 description/version、`map.json` 的层名与模块数、最多 10 条决策标题（只给标题作事实线索）。
+- **依据输入（严格限定，不给全文源码）**：README 正文（复用 `lib/docs.js` 的 `readmeExtractor`，该抽取器此前注册但从未被调用）、`package.json` 的 description/version、`map.json` 的层名与模块数、最多 10 条决策标题（**规则**：取 `confirmed` 的 decision 原子，按 `ts` 降序去重标题后取前 10 条；这批标题同时构成缓存键里的「决策标题集合」，与屏 4 最终挑中的 3–5 条**不是同一集合**——前者是给 AI 的事实线索，后者是页面展示）。
 - **硬约束（防编造，2026-12-06 钉死算法）**：prompt 明确「只能依据给定材料；材料没说的不要编；不确定就写得更概括」。生成后跑确定性校验：
   1. 从 `oneLiner` / `painPoint` / `users[]` / `userFlow[].desc` / `dataFlow[].desc` 按标点与空格切出**词元**（CJK 连续串取 ≥2 字；拉丁取 ≥3 字母，统一小写）；
   2. 语料 = README 正文 + `description` + `version` + 层名 + 模块名 + 所选决策标题，拼接后同样小写；
@@ -541,13 +541,13 @@ lore overview [--hubs N] [--json]
 - 统计数字（页数 / 模块数 / 路线步数 / 术语数）**移到第五屏底部**，不再出现在顶部；
 - 主题、三套强调色、搜索、侧栏、路线带**全部不动**；
 - 第 2 屏的两块流程图用纯 CSS 横排步骤卡实现（不引第三方库），窄屏自动转竖排。
-- **数据通道（评审 #5）**：屏 1/2 的内容来自 `.lore/wiki/.home.json`（`lore home` 物化，进 git 可审），屏 3/4/5 由 `map.json` + manifest 现算；shell 只 fetch 这两份静态文件，**不新增 API 端点**。
+- **数据通道（评审 #5 补全）**：`.lore/wiki/.home.json` 由 `lore home` 物化三块——`segments`（屏 1/2 的 AI 段）、`selectedDecisions`（屏 4 挑中的决策：标题 / why 首句 / 锚点，**不新增 journal 端点**）、`writer`（署名）。屏 3/5 由 `map.json` 现算。shell 只 fetch `.home.json` + `map.json` + manifest 三份静态文件，**不新增 API 端点**。
 - **头图去留（评审 #12）**：保留现有「代码 → 扫描 → 画地图 → 讲人话 → 分层 / 路线 / 术语表」发光路线图，但**压缩到首屏右侧 1/3 宽度**，左侧放定位与痛点；窄屏（<1120px）头图移到定位段下方。
 - **溯源与越界闸（评审 #9）**：`.home.json` 记录 `writer`（backend/model/replaced，与页面四段同口径）；生成前后用 `write.js` 已有的 `snapshotRepo` 前后自动核对 `.lore` 之外指纹，变了则本次首页生成判失败（与页面越界闸同规则）。
 
 **接线与 AI 政策（2026-12-06 评审修正）**：
 
-- `lore home` 是**唯一**会为首页调用 AI 的入口；它生成 `homeSegments`、写 `.lore/wiki/.home.json` 并重建 `HOME.md`。
+- `lore home` 是**默认唯一的自动入口**（也是唯一不经人工加旗标就会调 AI 的路径）；它生成 `homeSegments`、写 `.lore/wiki/.home.json` 并重建 `HOME.md`。另一条路径是人工显式 `sync finalize --with-ai`，语义相同、仅入口不同。
 - `sync finalize` **默认 `--no-ai`**：只做确定性渲染（屏 3/4/5 + 已有缓存）；`--with-ai` 才顺带生成首页 AI 段。
 - **post-commit hook 跑的 `sync refresh` 强制 `--no-ai`**，永不调 AI —— 这与规格 §8.5「提交后永不跑 AI」一致（评审 #2 红项）。
 - 语义：材料（README/描述/版本/层名/模块数/决策标题）变了，首页 AI 段**不会自动更新**；需要时跑一次 `lore home`（约 20 秒）。
@@ -557,7 +557,7 @@ lore overview [--hubs N] [--json]
 
 | 屏 | 回退内容 |
 |---|---|
-| 1 | `package.json` 的 `description`（没有则用「本仓库的活文档」）+ 一行「（AI 段未生成，运行 `lore home` 生成）」 |
+| 1 | `package.json` 的 `description`（没有则用「本仓库的活文档」）+ 使用者一栏写「（使用者待生成，运行 `lore home` 生成）」+ 一行提示「AI 段未生成」 |
 | 2 | 固定六步数据流（提交 → 原子 → 地图 → AI 写四段 → 引擎拼页 → 浏览器）+ 一行「用户视角待生成」 |
 | 3 | 不变（本来就是确定性） |
 | 4 | 不变（本来就是确定性） |
@@ -576,15 +576,15 @@ lore overview [--hubs N] [--json]
 
 **验收标准**：
 
-1. 首屏（不滚动）能读到：一句话定位 + 痛点 + 至少 2 类使用者；且**首屏不出现**「N 个模块 / N 页」这类统计。
+1. 首屏（不滚动）能读到：一句话定位 + 痛点 + **至少 2 类使用者**（AI 段生成时）；回退版本允许只有 1 类使用者，但必须显式标注「使用者待生成」。且**首屏不出现**「N 个模块 / N 页」这类统计。
 2. 第二屏同时有**用户视角**与**数据视角**两块流程，各 4–6 步，步骤有先后且用词人话。
 3. 第三屏给出三层名称、各层模块数与每层关键模块（与 `map.json` 自洽）。
-4. 第四屏 3–5 条决策，每条含「为什么」与 `符号 @ 文件` 锚点；无证据的决策不上。
+4. 第四屏显示 **≤5 条**决策（目标 3–5 条），每条含「为什么」与 `符号 @ 文件` 锚点；**合格决策不足 3 条时按实际条数显示并输出「合格决策只有 N 条」**，不编造、不留空。
 5. 统计数字仍存在，但位置在页面末尾。
 6. **冷读者只读首页**能说出「这个项目是干嘛的」+「我该从哪开始读」——当前冷读者只能说出「45 个模块、三层」，本项不达标即视为失败。
 7. 缓存命中时二次渲染**零 AI 调用**（成本账本字节不变）；生成失败时页面回退到确定性版本且不空白。
 8. 全量 `node --test` 除既存 2 条 doctor 自指金丝雀外全绿。
-9. `lore home` 动词可用：生成后 `.lore/wiki/.home.json` 存在且含六字段 + `writer`；`HOME.md` 同步更新。
+9. `lore home` 动词可用：生成后 `.lore/wiki/.home.json` 存在，且含 `HOME_SEGMENT_SCHEMA` 的**五个必需字段**（oneLiner / painPoint / users / userFlow / dataFlow）+ `writer` + `selectedDecisions`；`HOME.md` 同步更新。
 10. `--no-ai` 语义明确：**跳过 AI、沿用已有 `.home.json`**（没有则用确定性回退版本），不报错、不写半截文件。
 11. 校验不过 → 回退路径可测：注入一段含生造专有名词的输出，断言整体判失败且页面显示确定性回退版本（不空白、不留旧数据）。
 

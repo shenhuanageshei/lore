@@ -611,7 +611,92 @@ lore overview [--hubs N] [--json]
 | 页面变长导致首屏仍看不到重点 | 第一屏只放定位与痛点；统计、路线、地图全部后移；首屏高度实测 ≤ 视口高度 |
 | 生成耗时拖慢 finalize | 缓存命中零调用；未命中才调一次（~20s），且 `--no-ai` 可跳过 |
 
-,### 7.4 失败退避：页面与首页共用（2026-12-06 owner 拍板：一起补）,,**问题（owner 复述的历史 bug）**：早期失败项留在队列里，ticker 每轮重跑失败页，实测 **5 分钟 3 轮**的重试风暴，持续烧 AI。当时的修复是「轮间冷却（用上一轮**结束**时间算）+ 静默期」，把「每分钟」压成「每 10 分钟」。,,**但现在仍缺一层**：代码里没有任何「这项失败过几次」的记账（`lib/runner.js` 只有 `shouldRunAuto` 的时间闸）。一个**注定失败**的项（例如首页防编造校验永远不过、某页模型永远超时）会退化成「每 10 分钟失败一次」，一天 144 次调用。,,**设计：按项记账的指数退避（`lib/backoff.js`，纯函数 + 一个状态文件）**,,```jsonc,// .lore/.state/backoff.json,{,  "page:lib/atom.js": { "attempts": 2, "lastFailureAt": "2026-12-06T...", "nextEligibleAt": "2026-12-06T...", "lastReason": "mcode exit 1: …", "automatic": true },,  "home:<materialHash>": { "attempts": 3, "automatic": false, "lastReason": "校验失败：输出含材料中不存在的专名「X」" },},```,,**规则（可断言，别含糊）**：,,1. **key**：页面 = `page:<moduleId>`；首页 = `home:<materialHash>`（材料指纹变了 key 就变，计数天然归零）。,2. **退避表**：第 1 次失败 → 下次自动重试 `+1 小时`；第 2 次 → `+6 小时`；**第 3 次及以后 → `automatic: false`，自动档永久不再自动重试**（直到 key 变化或人工成功一次）。,3. **单轮一次**：一轮里同一项最多尝试 1 次，失败不在本轮内重试。,4. **成功即清零**：任何一次成功（页面写出 / 首页生成通过）立刻删除该 key 的记录。,5. **人工优先**：页面/首页上的「重试」按钮**无视 `nextEligibleAt` 与 `automatic:false`**，立即放行一次；失败则计数继续累加（不重置）。,6. **可见性（不许静默）**：`automatic:false` 的项必须出现在页面顶部「需要人工处理」一行，写明「已失败 N 次 · 原因 · 不会再自动重试」；`.lore/.state/backoff.json` 进 git 可审。,7. **预算闸优先**：既有预算上限不动，退避在预算闸之后判定（先看钱，再看这项该不该试）。,,**影响文件**：,,| 文件 | 改动 |,|---|---|,| `lib/backoff.js`（新） | `shouldAttempt(record, now)` / `recordFailure(record, now, reason)` / `clearOnSuccess(store, key)` 三个纯函数 + 状态读写 |,| `lib/runner.js` | 每轮挑选待办时过滤 `now < nextEligibleAt` 与 `automatic:false`；每项成功/失败后写记账 |,| `lib/sync.js` | 页面写成、首页生成通过时清对应 key |,| `site/shell.mjs` | 顶部「需要人工处理」一行（失败次数 / 原因 / 不再自动重试）+ 重试按钮放行语义 |,| `server.js` | `GET /api/backoff`（只读，供壳显示） |,| `test/backoff.test.js`（新）/ `test/runner.test.js` | 退避表、单轮一次、成功清零、人工放行、材料变更归零 |,,**验收标准**：,,1. 注入一个必定失败的项，模拟 5 轮 tick（时间快进）：实际尝试次数恰为 **3 次**，间隔依次 **1 小时 / 6 小时**，第 3 次后 `automatic === false`。,2. 第 3 次失败后继续推进 24 小时：**零次**自动调用（成本账本字节不变）。,3. 成功一次 → 该 key 记录被删除；再次失败从第 1 次重新计数。,4. 材料指纹变化（首页）或源文件变化（页面）→ 新 key 从 0 开始，旧的 `automatic:false` 不影响新 key。,5. 人工点「重试」：`automatic:false` 的项立即被放行一次，且失败后计数不归零。,6. `automatic:false` 的项在页面上可见（次数 + 原因 + 「不会再自动重试」字样）。,7. 全量 `node --test` 除既存 2 条 doctor 自指金丝雀外全绿。,,**风险与对策**：,,| 风险 | 对策 |,|---|---|,| 退避把「偶发失败」也永久停掉 | 只在**同一 key 连续 3 次**失败才停；任何成功立即清零；材料/源码变化即换 key |,| 状态文件被并发写坏 | 单写入口（runner 内串行）+ 写临时文件再 rename；读坏按空处理并记一条 warn |,| 用户以为「自动档开着就永远会自动」 | 页面上明确写出「这些项已停止自动重试」，并提供一键重试 |,## 8. 风险与回滚
+### 7.4 失败处理：按根因分三档（2026-12-06 owner 拍板：一起补 + 分类）
+
+**为什么要分类（owner 追问「为什么会有必定失败的任务」）**：「必定失败」不是假想——它来自**前提不成立，而重试不改变前提**。已核实的四类真实来源：
+
+| 来源 | 代码/事实依据 | 为什么重试没用 |
+|---|---|---|
+| 后端整链不可用 | `lib/backend.js:66` `classify()` 区分「不可用」与「偶发」，但整链不可用时每次都判不可用 | 配置错/CLI 没装，重试一万次也一样 |
+| 超时 | per-page timeout 1200s；踩坑记录：`autoload` 实测需 625s，卡在旧 600s 外侧连续两轮被砍 | 同一页同一材料，耗时不会自己变短 |
+| 确定性质量门 | `lib/runner.js:60-69` 四个 reason：`empty` / `frontmatter missing` / `journal token destroyed` / `truncated (<1/3)` | 同一 prompt 反复跑，往往同样违规（尤其截断与哨兵破坏跟长度相关） |
+| 材料缺信息 | 首页防编造校验要求「材料里没有的不许写」 | README 没写「给谁用」时，模型只能失败——这是**输入与约束打架** |
+| （可自愈类）术语缺失 | 术语闸要求页面用词都在术语表 | 但补一条候选就能过——**这类该自愈，不该退避** |
+
+**历史 bug 的现状**：早期失败项留在队列 → ticker 每轮重跑失败页（实测 **5 分钟 3 轮**）。已由「轮间冷却（用上一轮**结束**时间算）+ 静默期」压到每 10 分钟一轮；但代码里**没有「这项失败过几次」的记账**，注定失败的项仍会每 10 分钟烧一次。
+
+**设计：三档分类（`lib/failures.js`，纯函数 + 一个状态文件）**
+
+```jsonc
+// .lore/.state/failures.json
+{
+  "page:lib/atom.js": { "class": "structural", "attempts": 1, "lastReasonKind": "timeout",
+                        "lastReason": "mcode timeout after 1200s", "automatic": false,
+                        "advice": "该页材料过大：把 timeout 提到 2400s，或把模块拆成两页" },
+  "page:lib/write.js": { "class": "transient", "attempts": 2, "nextEligibleAt": "2026-12-07T...", "automatic": true },
+  "home:<materialHash>": { "class": "self-healing", "attempts": 1, "note": "缺术语 TTL，已补候选并重试" }
+}
+```
+
+**分类判据（确定性，不靠模型）**
+
+| 档 | 判据 | 处理 |
+|---|---|---|
+| **structural（结构性）** | `lastReasonKind` ∈ {`timeout`, `journal token destroyed`, `truncated`, `frontmatter missing`, `backend unavailable`, `schema invalid`, `anti-fabrication`} | **第一次即 `automatic:false`**，不重试；写入 `advice`（见下表）；页面「需要人工处理」明示 |
+| **transient（偶发）** | 其余失败（非零退出但 classify 非不可用、首次空输出、单次网络错误） | 退避：第 1 次 `+1h`、第 2 次 `+6h`、第 3 次起 `automatic:false` |
+| **self-healing（可自愈）** | 术语闸命中「术语表里没有的词」 | 自动把该词加入 glossary 候选（既有机制），**同一轮内自动重跑 1 次**；仍失败 → 升级为 structural |
+
+**处置建议映射（`advice` 文案，确定性生成）**
+
+| reasonKind | advice |
+|---|---|
+| `timeout` | 该页材料过大：把 timeout 提到 2× 实测，或把模块拆成两页 |
+| `journal token destroyed` / `truncated` | 该页疑似超长或写手截断：减少 07 节材料，或换更强的写手 |
+| `frontmatter missing` | 写手输出不合契约：切到另一个写手，或降思考强度重试一次 |
+| `backend unavailable` | 后端不可用：去设置页检查写手命令，或切换后端 |
+| `schema invalid` | 输出不合 schema：看「失败详情」里的字段路径，可能是提示与 schema 漂移 |
+| `anti-fabrication` | 材料里缺少该段所需信息：补 README / 项目描述，或改写你的定位文案 |
+
+**通用规则**
+
+1. **key**：页面 = `page:<moduleId>`；首页 = `home:<materialHash>`（材料变了 key 变，计数天然归零）。
+2. **单轮一次**：一轮里同一项最多 1 次（self-healing 的自愈重试是同一轮内唯一例外，且只允许 1 次）。
+3. **成功即清零**：任何一次成功立刻删除该 key。
+4. **人工优先**：页面/首页的「重试」按钮无视 `nextEligibleAt` 与 `automatic:false`，立即放行一次；失败继续按当前档累计。
+5. **不许静默**：`automatic:false` 的项必须出现在页面顶部「需要人工处理」，写明**已失败 N 次 · 档位 · 原因 · 建议做法**；`.lore/.state/failures.json` 进 git 可审。
+6. **预算闸优先**：既有预算上限不动，分类判定在预算闸之后（先看钱，再看该不该试）。
+
+**影响文件**
+
+| 文件 | 改动 |
+|---|---|
+| `lib/failures.js`（新） | `classifyFailure(reasonKind)` / `shouldAttempt(record, now)` / `recordFailure(store, key, reasonKind, now)` / `clearOnSuccess(store, key)` + 状态读写（临时文件 + rename） |
+| `lib/backend.js` | `classify()` 的 `reasonKind` 对外可见（现在只用于切后端），供 `failures.js` 判定档位 |
+| `lib/runner.js` | 每轮过滤 `automatic:false` 与 `now < nextEligibleAt`；每项成功/失败写记账；self-healing 触发一次自愈重跑 |
+| `lib/glossary.js` | 暴露「把某个词加入候选」的入口供自愈使用（已有候选机制，只补一个函数） |
+| `lib/sync.js` | 页面写成、首页生成通过时清对应 key |
+| `site/shell.mjs` | 顶部「需要人工处理」（次数 / 档位 / 原因 / 建议）+ 重试按钮 |
+| `server.js` | `GET /api/failures`（只读，供壳显示） |
+| `test/failures.test.js`（新）/ `test/runner.test.js` | 三档判据、退避表、自愈、成功清零、人工放行、换 key 归零 |
+
+**验收标准**
+
+1. **结构性**：注入 `timeout` 失败 → **只调用 1 次**即 `automatic=false`，`advice` 非空，页面「需要人工处理」可见。
+2. **偶发**：注入非结构性非零退出 → 尝试 3 次后停，间隔依次 1 小时 / 6 小时；推进 24 小时后再无调用（成本账本字节不变）。
+3. **自愈**：注入「页面用了术语表外的词」→ 断言自动补候选并重跑成功，总调用 2 次、记录被清除；若重跑仍失败，档位升级为 structural。
+4. **成功清零**：任一档成功后 key 记录被删除，再次失败从第 1 次计数。
+5. **换 key 归零**：材料指纹变化（首页）或源文件变化（页面）→ 新 key 从 0 开始，旧 `automatic:false` 不影响。
+6. **人工优先**：`automatic:false` 的项点「重试」立即放行一次，失败后计数不归零。
+7. 全量 `node --test` 除既存 2 条 doctor 自指金丝雀外全绿。
+
+**风险与对策**
+
+| 风险 | 对策 |
+|---|---|
+| 分类把「其实是偶发」误判成结构性、永久停掉 | 结构性判据是**白名单且理由明确**；只要一次成功就清零；人工重试随时可放行；`advice` 直接告诉人怎么改前提 |
+| 自愈补候选把术语表撑大 | 候选进 `.lore/glossary.json` 的 `candidates` 区（既有机制），需人确认才升为正式词条；自愈只用它过关一次 |
+| 状态文件并发写坏 | 单写入口（runner 串行）+ 临时文件 rename；读坏按空处理并记一条 warn |
+
 
 1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。
 2. **schema 与 prompt 漂移**：schema 是单一真源，prompt 由 `SEGMENT_SCHEMA` 生成，不手写字段说明。

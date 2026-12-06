@@ -175,11 +175,20 @@ export function parseFrontmatter(md) {
 
 const INLINE_CODE_RE = new RegExp(BT + '([^' + BT + ']+)' + BT, 'g');
 
+// markdown 链接的 href 白名单（XSS 面，2026-12-07）：只放行页内锚点 #、站内绝对/相对路径 /，
+// 以及 http(s)://。javascript: / data: / vbscript: / 协议相对 //host 等一律按纯文本渲染——
+// 绝不生成 <a>（读者看到一个链接文字，但点不动、也执行不了脚本）。
+const SAFE_HREF_RE = /^(?:#|\/(?!\/)|https?:\/\/)/i;
+
 function renderInline(text) {
   return escapeHtml(text)
     .replace(INLINE_CODE_RE, (_, c) => '<code>' + c + '</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => '<a href="' + href.replace(/"/g, '&quot;') + '">' + label + '</a>');
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
+      const target = String(href ?? '').trim();
+      if (!SAFE_HREF_RE.test(target)) return label;
+      return '<a href="' + target.replace(/"/g, '&quot;') + '">' + label + '</a>';
+    });
 }
 
 // 行级 markdown 渲染：标题 / 段落 / 列表 / 引用 / 表格 / 围栏代码。LF 输入约定（wiki 由 sync 以 LF 写出）。
@@ -704,6 +713,21 @@ export function buildWriter(page = null) {
   };
 }
 
+// 页面失败读数：failures.json 的 key = page:<moduleId>:<sources 内容哈希>（计划 §7.4）。
+// 壳拿到的 failures 可能是完整 key（新格式）或裸模块 id / path（旧格式）——统一按前缀查，
+// 界面不必知道哈希（页面右栏「自动重试已停 / 退避中」照旧可见）。
+export function pageFailureEntry(failures = null, id = '', path = '') {
+  if (!failures || typeof failures !== 'object') return null;
+  for (const key of [String(id ?? ''), String(path ?? '')]) {
+    if (!key) continue;
+    if (failures[key]) return failures[key];
+    const prefix = 'page:' + key + ':';
+    const hit = Object.keys(failures).find(k => k.startsWith(prefix));
+    if (hit) return failures[hit];
+  }
+  return null;
+}
+
 // 整页模型：页面标题 / 8 节 / 右栏（目录 / 位置 / 影响 / 检查 / 谁写的 / 改这一页）。
 export function buildPageModel({ page = {}, markdown = '', map = null, glossary = null, gates = null, manifest = null, failures = null } = {}) {
   const parsed = parseSections(markdown);
@@ -727,6 +751,7 @@ export function buildPageModel({ page = {}, markdown = '', map = null, glossary 
     };
   });
   const decisions = parseDecisionEntries(sections.find(s => s.number === '07')?.body ?? '');
+  const failure = pageFailureEntry(failures, id, page?.path);
   const writer = buildWriter({
     id,
     writer: page?.writer ?? null,
@@ -751,8 +776,8 @@ export function buildPageModel({ page = {}, markdown = '', map = null, glossary 
     where,
     whereSvg: renderNeighborSvg(where),
     impact: buildImpact(where),
-    failure: (failures ?? {})[id] ?? (failures ?? {})[page?.path] ?? null,
-    checks: buildChecks({ page: { ...page, id }, gates, map, where, sections, failure: (failures ?? {})[id] ?? null }),
+    failure,
+    checks: buildChecks({ page: { ...page, id }, gates, map, where, sections, failure }),
     tiles: buildTiles({ page: { ...page, id }, frontmatter: fm, where, map, sections }),
     writer,
     crumbs: buildCrumbs(id, page),

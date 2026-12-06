@@ -1,7 +1,7 @@
 // test/runner.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldRunAuto, qualityGate, axisPrompt } from '../lib/runner.js';
+import { shouldRunAuto, qualityGate, axisPrompt, failureKeyOf } from '../lib/runner.js';
 
 const NOW = new Date('2026-06-10T12:00:00');
 const cfgAuto = { mode: 'auto', debounce_minutes: 10, schedule: null, max_pages: 5 };
@@ -168,6 +168,17 @@ function mapFor(ids) {
     version: 1, generated: { at: '2026-06-10T00:00:00.000Z', sha: null },
     modules: ids.map(moduleOf), edges: [], entryPoints: [], tour: [], unresolved: [],
   };
+}
+
+// 页面失败账的 key = page:<moduleId>:<sources 内容哈希>（同一构造器在 lib/runner.js）。
+const pageFailureKeyOf = (lore, id) => failureKeyOf({ page: id, sources: [id] }, { store: lore });
+// 从 failures.json 里按模块 id 找**当前**哈希 key 的条目（旧 key 留在账上可审计，不能按裸 id 取；
+// 同一模块换过源码会有多个 page:<id>:<hash>，当前 key 是最后写入的那个）。
+function pageFailureEntry(lore, id) {
+  const entries = JSON.parse(rf(join(lore, '.state', 'failures.json'), 'utf8')).entries;
+  const keys = Object.keys(entries).filter(k => k.startsWith('page:' + id + ':'));
+  const key = keys.length ? keys[keys.length - 1] : undefined;
+  return { key, entry: key ? entries[key] : null, entries };
 }
 
 // 自动档夹具：真 git 仓库 + .lore/map.json（工单的唯一真源）+ 一个模块源文件。
@@ -598,7 +609,8 @@ test('runAuto：失败账里 structural 的页在调用写手前被过滤（skip
   try {
     // 自动档才做失败过滤（自动重试是 auto 档的能力）；首页纳入也要求 auto 档。
     wf(join(lore, '.state', 'sync.json'), JSON.stringify({ mode: 'auto' }));
-    recordFailure(lore, 'lib/a.js', 'timeout', new Date('2026-12-06T11:00:00Z'));
+    // key 与 runner 同一构造器：page:<id>:<sources 内容哈希>（源码没变 → 仍是同一个失败对象）。
+    recordFailure(lore, pageFailureKeyOf(lore, 'lib/a.js'), 'timeout', new Date('2026-12-06T11:00:00Z'));
     const seen = [];
     const backend = fakeBackend('mcode', async ({ page }) => {
       if (page.module !== 'home') seen.push(page.module);
@@ -611,6 +623,39 @@ test('runAuto：失败账里 structural 的页在调用写手前被过滤（skip
     assert.equal(res.skipped[0].tier, 'structural');
     assert.ok(res.skipped[0].advice.length > 0);
     assert.equal(readAutoRuns(join(lore, '.state'))[0].skipped[0].page, 'lib/a.js');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto（auto 档）：页面失败 key 随 sources 内容变——改源码后旧 structural 不再拦，放行一次', async () => {
+  const { root, lore } = autoRepo(['lib/a.js']);
+  try {
+    wf(join(lore, '.state', 'sync.json'), JSON.stringify({ mode: 'auto' }));
+    const at = new Date('2026-12-06T12:00:00Z');
+    let aCalls = 0;
+    const backend = fakeBackend('mcode', async ({ page }) => {
+      if (page.module === 'lib/a.js') { aCalls++; throw new BackendError('mcode timeout', { reasonKind: 'timeout' }); }
+      return page.module === 'home' ? HOME_TEXT : SEG_TEXT;
+    });
+    await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => at });
+    assert.equal(aCalls, 1);
+    const first = pageFailureEntry(lore, 'lib/a.js');
+    assert.match(first.key, /^page:lib\/a\.js:[0-9a-f]{16}$/);
+    assert.equal(first.entry.automatic, false, '源头不成立 → structural 首败即停');
+
+    // 源码没变 → 同一个 key → 继续跳过（不重复烧钱）
+    await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => at });
+    assert.equal(aCalls, 1, '源码不变 → 仍被跳过');
+
+    // 用户按 advice 改了源码（拆模块 / 改实现）→ 前提变了 → 新 key 从 0 开始，放行一次
+    wf(join(root, 'lib/a.js'), 'export const x = 2; // 按 advice 改过实现\n');
+    assert.notEqual(pageFailureKeyOf(lore, 'lib/a.js'), first.key, '源码变 → key 必须变');
+    await runAuto(lore, { backend, maxPages: 5, spawnFn: noopSpawn, now: () => at });
+    assert.equal(aCalls, 2, '源码变了 → 自动档必须再试一次');
+    const second = pageFailureEntry(lore, 'lib/a.js');
+    assert.notEqual(second.key, first.key);
+    assert.equal(second.entry.automatic, false);
+    // 旧 key 留在账本里可审计，但不再拦新前提
+    assert.ok(second.entries[first.key]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -669,7 +714,8 @@ test('runAuto：timeout + 术语告警 → 仍按 timeout 记账（不重跑、�
     assert.equal(calls, 1, '真实结构性原因不触发自愈重跑');
     assert.equal(res.pages[0].ok, false);
     assert.deepEqual(res.healed ?? [], [], '真实结构性原因不走自愈：本轮没有 healed 记录');
-    const entry = JSON.parse(rf(join(lore, '.state', 'failures.json'), 'utf8')).entries['lib/a.js'];
+    const { key, entry } = pageFailureEntry(lore, 'lib/a.js');
+    assert.match(key, /^page:lib\/a\.js:[0-9a-f]{16}$/);
     assert.equal(entry.reasonKind, 'timeout', '按真实 reasonKind 记账');
     assert.equal(entry.tier, 'structural');
     assert.equal(entry.automatic, false);
@@ -697,7 +743,7 @@ test('runAuto：backend-exit（无具体根因）+ 术语告警 → 走自愈一
     assert.equal(res.pages[0].ok, false);
     assert.equal(res.healed[0].page, 'lib/a.js');
     assert.equal(res.healed[0].escalated, true);
-    const entry = JSON.parse(rf(join(lore, '.state', 'failures.json'), 'utf8')).entries['lib/a.js'];
+    const { entry } = pageFailureEntry(lore, 'lib/a.js');
     assert.equal(entry.reasonKind, 'backend-exit', '重跑的失败按真实 reasonKind 记账，不二次改写成术语缺失');
     assert.equal(entry.tier, 'structural', '自愈仍失败 → 升级 structural');
     assert.equal(entry.automatic, false);
@@ -737,7 +783,7 @@ test('runAuto（auto 档）：人工排队的页跳过自动闸——automatic:f
   const { root, lore } = autoRepo();
   try {
     wf(join(lore, '.state', 'sync.json'), JSON.stringify({ mode: 'auto' }));
-    recordFailure(lore, 'lib/a.js', 'timeout', new Date('2026-12-06T11:00:00Z'));   // structural → 自动档停
+    recordFailure(lore, pageFailureKeyOf(lore, 'lib/a.js'), 'timeout', new Date('2026-12-06T11:00:00Z'));   // structural → 自动档停
     appendRewriteRequest(join(lore, '.state'), { page: 'lib/a.js', instruction: '就要现在写' });
     let pageCalls = 0;
     const backend = fakeBackend('mcode', async ({ page }) => {

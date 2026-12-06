@@ -627,9 +627,13 @@ function renderHome(scrollTarget) {
 // 刷新完成的判据 = .home.json 被重新写过（checkedAt >= 点击时刻）。不能只看 stale：
 // 生成失败会回退成确定性版本（stale=false、fallback=true），那也是一次「写完了」，页面要重载
 // 并把失败横幅 / 建议显示出来（规格 §2.1-3：保留下一次人工重试）。
+// 轮询上限对齐服务端的生成 TTL（25 分钟，server.js HOME_REFRESH_TTL_MS）：一次生成最坏可达
+// 20+ 分钟，旧的 90 秒上限会在生成中途 reload，读者看到旧内容、再点还撞 busy。
+const HOME_REFRESH_POLL_MS = 1500;
+const HOME_REFRESH_POLL_TRIES = Math.ceil((25 * 60 * 1000) / HOME_REFRESH_POLL_MS);
 async function waitForHomeRefresh(startedAt, tries) {
-  for (let i = 0; i < (tries || 60); i++) {
-    await new Promise(function (r) { setTimeout(r, 1500); });
+  for (let i = 0; i < (tries || HOME_REFRESH_POLL_TRIES); i++) {
+    await new Promise(function (r) { setTimeout(r, HOME_REFRESH_POLL_MS); });
     try {
       const body = await fetchJson(BASE + 'wiki/.home.json');
       const checked = body && body.checkedAt ? Date.parse(body.checkedAt) : NaN;
@@ -653,10 +657,10 @@ function wireHomeRefresh() {
         const r = await fetchJson(BASE + HOME_REFRESH_ENDPOINT, { method: 'POST' });
         if (r && r.busy) {
           btn.textContent = '已在刷新，稍等…';
-          await waitForHomeRefresh(startedAt, 60);
+          await waitForHomeRefresh(startedAt);
           return;
         }
-        await waitForHomeRefresh(startedAt, 60);
+        await waitForHomeRefresh(startedAt);
       } catch (e) {
         btn.disabled = false;
         btn.textContent = label;

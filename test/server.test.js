@@ -7,7 +7,7 @@ import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, createPortalServer, HOME_REFRESH_TTL_MS } from '../server.js';
+import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey } from '../server.js';
 import {
   buildCrossRepoIndex, buildHomeModel, renderHomeFailureBanner, renderPageFailureBanner,
 } from '../site/shell.mjs';
@@ -1308,6 +1308,14 @@ test('P4 API: 五个新端点都发 cache-control: no-store（动态内容不缓
 // ---------------------------------------------------------------------------
 // 首页五屏 S3：POST /api/home/refresh（串行）+ GET /api/failures（只读）
 // ---------------------------------------------------------------------------
+test('homeRefreshKey：Windows 归一小写（同一目录不同大小写共享一把闸）；POSIX 大小写敏感', () => {
+  // 非 Windows 不能 toLowerCase：/repo 与 /Repo 是两个不同仓库，误共享闸会让第二个仓库永远 busy。
+  assert.notEqual(homeRefreshKey('lore-repo-a', 'linux'), homeRefreshKey('LORE-REPO-A', 'linux'));
+  assert.notEqual(homeRefreshKey('lore-repo-a', 'darwin'), homeRefreshKey('LORE-REPO-A', 'darwin'));
+  // Windows 路径大小写不敏感：同一目录的不同写法必须落到同一把闸。
+  assert.equal(homeRefreshKey('lore-repo-a', 'win32'), homeRefreshKey('LORE-REPO-A', 'win32'));
+});
+
 test('POST /api/home/refresh：只跑本地 lore home，串行（第二次 busy），非 POST 405', async () => {
   const root = p4Fixture();
   const spawned = [];

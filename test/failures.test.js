@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   STRUCTURAL_KINDS, SELF_HEALING_KINDS, TRANSIENT_BACKOFF_MS, classifyFailure, normalizeReasonKind,
   readFailures, writeFailures, failuresPath, shouldAttempt, recordFailure, clearOnSuccess, failureAdvice,
-  reasonKindFromError, reasonKindFromMessage, failureEntry,
+  reasonKindFromError, reasonKindFromMessage, failureEntry, pageFailureKey, sourcesContentHash,
 } from '../lib/failures.js';
 import { filterAttemptable, attemptPageWithHealing, failureKeyOf } from '../lib/runner.js';
 import { homeFailureKey, materialHash } from '../lib/homeseg.js';
@@ -18,6 +18,19 @@ function storeFixture() {
   const root = mkdtempSync(join(tmpdir(), 'lore-failures-'));
   mkdirSync(join(root, '.state'), { recursive: true });
   return root;
+}
+// 真 repo 形态：<root>/lib/*.js + <root>/.lore（store = lore 目录，repoRoot = dirname(store)）。
+// 页面失败 key 要读 sources 内容哈希，所以这里必须给真文件，不能用空目录伪造。
+function repoFixture(files = { 'lib/a.js': 'export const x = 1;\n' }) {
+  const root = mkdtempSync(join(tmpdir(), 'lore-failures-repo-'));
+  const lore = join(root, '.lore');
+  mkdirSync(join(lore, '.state'), { recursive: true });
+  for (const [rel, body] of Object.entries(files)) {
+    const abs = join(root, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, body);
+  }
+  return { root, lore };
 }
 const quiet = () => {};
 
@@ -259,29 +272,88 @@ test('读坏状态按空处理并 warn；写入是「临时文件再 rename」�
 });
 
 test('filterAttemptable：跳过 automatic:false 与退避中的 key，skipped 带可读 readout', () => {
-  const store = storeFixture();
+  const { root, lore } = repoFixture({
+    'lib/stopped.js': 'export const s = 1;\n',
+    'lib/backoff.js': 'export const b = 1;\n',
+    'lib/fresh.js': 'export const f = 1;\n',
+  });
   try {
     const t0 = new Date('2026-12-06T10:00:00Z');
-    recordFailure(store, 'lib/stopped.js', 'timeout', t0, { warn: quiet });        // structural → 停
-    recordFailure(store, 'lib/backoff.js', 'backend-exit', t0, { warn: quiet });   // transient → +1h
     const items = [
-      { page: 'lib/stopped.js' }, { page: 'lib/backoff.js' }, { page: 'lib/fresh.js' },
+      { page: 'lib/stopped.js', sources: ['lib/stopped.js'] },
+      { page: 'lib/backoff.js', sources: ['lib/backoff.js'] },
+      { page: 'lib/fresh.js', sources: ['lib/fresh.js'] },
     ];
-    const early = filterAttemptable(items, { store, now: new Date(t0.getTime() + 60_000), warn: quiet });
+    const keyOf = (id) => failureKeyOf(items.find(i => i.page === id), { store: lore });
+    recordFailure(lore, keyOf('lib/stopped.js'), 'timeout', t0, { warn: quiet });        // structural → 停
+    recordFailure(lore, keyOf('lib/backoff.js'), 'backend-exit', t0, { warn: quiet });   // transient → +1h
+    const early = filterAttemptable(items, { store: lore, now: new Date(t0.getTime() + 60_000), warn: quiet });
     assert.deepEqual(early.kept.map(i => i.page), ['lib/fresh.js']);
     assert.deepEqual(early.skipped.map(s => s.page).sort(), ['lib/backoff.js', 'lib/stopped.js']);
     const stopped = early.skipped.find(s => s.page === 'lib/stopped.js');
     assert.equal(stopped.record.tier, 'structural');
     assert.ok(stopped.record.advice);
+    assert.equal(stopped.key, keyOf('lib/stopped.js'), 'skipped 的 key 与写账同一构造器');
     // 退避到期后放行；停止的仍不放行
-    const later = filterAttemptable(items, { store, now: new Date(t0.getTime() + TRANSIENT_BACKOFF_MS[0]), warn: quiet });
+    const later = filterAttemptable(items, { store: lore, now: new Date(t0.getTime() + TRANSIENT_BACKOFF_MS[0]), warn: quiet });
     assert.deepEqual(later.kept.map(i => i.page), ['lib/backoff.js', 'lib/fresh.js']);
     // 无 store（或 items 非数组）时不过滤、不崩
     assert.deepEqual(filterAttemptable(items, {}).skipped, []);
-    assert.deepEqual(filterAttemptable(null, { store }).kept, []);
-    assert.equal(failureKeyOf({ page: 'p' }), 'p');
-    assert.equal(failureKeyOf({ module: 'm' }), 'm');
-  } finally { rmSync(store, { recursive: true, force: true }); }
+    assert.deepEqual(filterAttemptable(null, { store: lore }).kept, []);
+    // 没有 store 时 key 仍稳定可构造（repoRoot 未知 → 只看 sources 名单，不读盘）
+    assert.match(failureKeyOf({ page: 'p' }), /^page:p:[0-9a-f]{16}$/);
+    assert.match(failureKeyOf({ module: 'm' }), /^page:m:[0-9a-f]{16}$/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('页面失败 key 带 sources 内容哈希：源码变 → 放行一次；源码不变 → 仍跳过', () => {
+  const { root, lore } = repoFixture({ 'lib/a.js': 'export const x = 1;\n' });
+  try {
+    const now = new Date('2026-12-07T00:00:00Z');
+    const item = { page: 'lib/a.js', sources: ['lib/a.js'] };
+    const key1 = failureKeyOf(item, { store: lore });
+    // 构造只有一处：failureKeyOf 就是 pageFailureKey + sourcesContentHash 的组合
+    assert.equal(key1, pageFailureKey('lib/a.js', sourcesContentHash(root, ['lib/a.js'])));
+    assert.match(key1, /^page:lib\/a\.js:[0-9a-f]{16}$/);
+
+    recordFailure(lore, key1, 'timeout', now, { warn: quiet });   // structural → automatic:false
+    const blocked = filterAttemptable([item], { store: lore, now, warn: quiet });
+    assert.deepEqual(blocked.kept, [], '源码没变 → 同一个失败对象，不上自动档');
+    assert.equal(blocked.skipped[0].page, 'lib/a.js');
+    assert.equal(blocked.skipped[0].key, key1);
+
+    // 按 advice 改了源码（拆模块 / 改实现都行：这里改内容）→ 前提变了 → 新 key 从 0 开始
+    writeFileSync(join(root, 'lib/a.js'), 'export const x = 2;\n');
+    const key2 = failureKeyOf(item, { store: lore });
+    assert.notEqual(key2, key1, '源码变 → key 必须变');
+    const once = filterAttemptable([item], { store: lore, now, warn: quiet });
+    assert.deepEqual(once.kept.map(i => i.page), ['lib/a.js'], '新 key 没有记录 → 放行一次');
+
+    // 新前提再失败 → 记在新 key；源码不再变 → 继续跳过（不重复烧钱）
+    recordFailure(lore, key2, 'timeout', now, { warn: quiet });
+    const again = filterAttemptable([item], { store: lore, now, warn: quiet });
+    assert.deepEqual(again.kept, []);
+    assert.equal(again.skipped[0].key, key2);
+    // 旧 key 的记录仍在（可审计），只是不再作用于新前提
+    assert.equal(failureEntry(readFailures(lore, { warn: quiet }), key1).automatic, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('成功清零（源哈希 key）：写成即删；sync 的裸页面 id 清零也覆盖哈希 key', async () => {
+  const { root, lore } = repoFixture({ 'lib/a.js': 'export const x = 1;\n' });
+  try {
+    const now = new Date('2026-12-07T00:00:00Z');
+    const key = failureKeyOf({ page: 'lib/a.js', sources: ['lib/a.js'] }, { store: lore });
+    recordFailure(lore, key, 'timeout', now, { warn: quiet });
+    const r = await attemptPageWithHealing({ key, store: lore, now, warn: quiet, attempt: async () => ({ ok: true }) });
+    assert.equal(r.ok, true);
+    assert.equal(failureEntry(readFailures(lore, { warn: quiet }), key), null, '成功 → 该 key 记录删除');
+
+    // sync.js 写成一页时仍按裸页面 id 清账：必须一起清掉带哈希的页 key（否则永远拦着自动档）
+    recordFailure(lore, key, 'timeout', now, { warn: quiet });
+    assert.equal(clearOnSuccess(lore, 'lib/a.js', { warn: quiet }), true);
+    assert.deepEqual(readFailures(lore, { warn: quiet }).entries, {});
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('failureAdvice：structural 必给可执行建议；transient 给退避说明', () => {

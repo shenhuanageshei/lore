@@ -2,10 +2,15 @@
 // 依据：设计规格 §11 / 实施计划 §7.3（五屏顺序 / 屏 3 扇入前 3 / 屏 4 打分公式 / 统计数字在最后）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   DECISION_FIFTH_MARGIN, HOME_STATUS_TOKEN, decisionScore, defaultHomePage, finalizeHomeText,
-  keyModulesOfLayer, renderHomeFromMap, selectDecisions,
+  homeMarkdownStats, keyModulesOfLayer, renderHomeFromMap, selectDecisions,
 } from '../lib/home.js';
+import { writeHomeMarkdown } from '../lib/sync.js';
 import {
   buildHomeModel, renderHomeHero, renderHomeIntro, renderHomeFlows, renderHomeArchitecture,
   renderHomeDecisions, renderHomeMechanism, renderHomeStaleBanner, renderHomeTiles,
@@ -76,12 +81,51 @@ test('renderHomeFromMap：五屏顺序固定，统计数字在最后（首屏无
   const head = md.slice(0, at('## 3 整体架构'));
   assert.doesNotMatch(head, /- 模块 `\d+`/);
   assert.doesNotMatch(head, /依赖边 `\d+`/);
-  // 统计在最后一段
+  // 统计在最后一段，且与壳同口径（页面 / 模块 / 路线步数；术语数需要 glossary，这里没有）
+  assert.match(md.slice(at('### 统计数字')), /- 页面 `1`/);
   assert.match(md.slice(at('### 统计数字')), /- 模块 `5`/);
-  assert.match(md.slice(at('### 统计数字')), /- 依赖边 `4`/);
+  assert.match(md.slice(at('### 统计数字')), /- 路线步数 `2`/);
+  assert.doesNotMatch(md.slice(at('### 统计数字')), /- 依赖边/);
   // 一句话定位进正文（不是 title 占位 token）
   assert.match(md, /\*\*把代码变成能读的活文档\*\*/);
   assert.match(md, /解决谁的什么痛点：新人读仓库时/);
+});
+
+test('homeMarkdownStats：与壳的统计口径一致（页面 / 模块 / 路线步数 / 术语数）', () => {
+  assert.deepEqual(
+    homeMarkdownStats({ map: sampleMap, axisPages: { component: [{ id: 'a' }, { id: 'b' }] }, termCount: 7 }),
+    { 页面: 2, 模块: 5, 路线步数: 2, 术语: 7 },
+  );
+  // 没有 axisPages.component → 页面数按模块数兜底；术语数未知 → 不出现（不编造 0）
+  assert.deepEqual(homeMarkdownStats({ map: sampleMap, axisPages: {} }), { 页面: 5, 模块: 5, 路线步数: 2 });
+  assert.deepEqual(homeMarkdownStats({ map: null }), { 页面: 0, 模块: 0, 路线步数: 0 });
+});
+
+test('writeHomeMarkdown：HOME.md 第五屏统计含页数/路线步数/术语数（与壳同口径）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lore-home-stats-'));
+  const lore = join(root, '.lore');
+  try {
+    mkdirSync(join(lore, 'wiki'), { recursive: true });
+    mkdirSync(join(lore, '.state'), { recursive: true });
+    writeFileSync(join(lore, 'map.json'), JSON.stringify(sampleMap));
+    writeFileSync(join(lore, 'glossary.json'), JSON.stringify({
+      version: 1, terms: [{ term: '原子' }, { term: '决策史' }, { term: '锚点' }],
+    }));
+    writeFileSync(join(lore, 'wiki', '.home.json'), JSON.stringify(HOME_DATA));
+    // writeHomeMarkdown 会盖 code_sha（gitCurrentSha 要求真 repo + 至少一个 commit）。
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['config', 'user.email', 't@t'], { cwd: root });
+    execFileSync('git', ['config', 'user.name', 't'], { cwd: root });
+    execFileSync('git', ['add', '.'], { cwd: root });
+    execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
+    const mdPath = writeHomeMarkdown(lore, new Date('2026-12-07T00:00:00Z'), { warn: () => {} });
+    const md = readFileSync(mdPath, 'utf8');
+    const stats = md.slice(md.indexOf('### 统计数字'));
+    assert.match(stats, /- 页面 `5`/);
+    assert.match(stats, /- 模块 `5`/);
+    assert.match(stats, /- 路线步数 `2`/);
+    assert.match(stats, /- 术语 `3`/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('renderHomeFromMap：两块流程各 4–6 步、屏 3 每层扇入前 3、屏 4 带 why/锚点', () => {

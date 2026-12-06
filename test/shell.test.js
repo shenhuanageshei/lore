@@ -275,6 +275,20 @@ test('renderMarkdown: 标题 / 段落 / 列表 / 表格 / 围栏代码 / 行内�
   assert.equal(escapeHtml('a & b < c "d"'), 'a &amp; b &lt; c &quot;d&quot;');
 });
 
+test('renderMarkdown: markdown 链接 href 白名单——javascript:/data:/vbscript: 按纯文本，不生成 <a>', () => {
+  // 放行的四种：页内锚点 / 站内路径 / 站内相对 / http(s)
+  assert.match(renderMarkdown('[锚](#sec-01)'), /<a href="#sec-01">锚<\/a>/);
+  assert.match(renderMarkdown('[页](/component/lib__a.js.md)'), /<a href="\/component\/lib__a\.js\.md">页<\/a>/);
+  assert.match(renderMarkdown('[简](https://example.com/x)'), /<a href="https:\/\/example\.com\/x">简<\/a>/);
+  assert.match(renderMarkdown('[纯](HTTP://example.com)'), /<a href="HTTP:\/\/example\.com">纯<\/a>/);
+  // 不存在的 scheme / 协议相对 / 内嵌在句子里：只留文字，不留链接
+  for (const bad of ['javascript:alert(1)', 'data:text/html,<script>x</script>', 'vbscript:msgbox', '//evil.example/x', 'file:///etc/passwd']) {
+    const html = renderMarkdown('[点我](' + bad + ')');
+    assert.doesNotMatch(html, /<a /, bad + ' 不得生成 <a>');
+    assert.match(html, /点我/, '链接文字仍按纯文本显示');
+  }
+});
+
 test('frontmatter: 解析 + stripFrontmatter 不吞正文', () => {
   const { data, body } = parseFrontmatter(pageMd);
   assert.equal(data.title, 'lib/hook.js');
@@ -358,6 +372,26 @@ test('buildPageModel: 8 节齐全 / 目录 8 项 / 决策 2 条 / 术语 2 个 /
   assert.equal(model.title, 'lib/hook.js');
   assert.equal(model.lede, PAGE.summary);
   assert.match(model.whereSvg, /lib\/hook\.js/);
+});
+
+test('buildPageModel：失败账 key = page:<id>:<sources 哈希> 时右栏仍能显示（旧裸 id 也兼容）', () => {
+  const hashed = {
+    'page:lib/hook.js:0123456789abcdef': {
+      key: 'page:lib/hook.js:0123456789abcdef', failures: 1, tier: 'structural',
+      reasonKind: 'timeout', automatic: false, advice: '把单页超时调大',
+    },
+  };
+  const model = buildPageModel({ page: PAGE, markdown: pageMd, map: MAP, glossary: GLOSSARY, gates: { pages: {} }, manifest: MANIFEST, failures: hashed });
+  assert.equal(model.failure.tier, 'structural');
+  assert.ok(model.checks.some(c => /自动重试已停/.test(String(c.text ?? ''))), '右栏检查卡必须看到停止自动重试');
+  assert.ok(renderPageRail(model).includes('自动重试已停'));
+  // 旧格式（裸模块 id）继续可读：升级前写下的失败记录不能突然从界面消失
+  const legacy = buildPageModel({
+    page: PAGE, markdown: pageMd, map: MAP, glossary: GLOSSARY, gates: { pages: {} }, manifest: MANIFEST,
+    failures: { 'lib/hook.js': { failures: 2, tier: 'transient', reasonKind: 'backend-exit', automatic: true, advice: '偶发失败' } },
+  });
+  assert.equal(legacy.failure.failures, 2);
+  assert.equal(legacy.failure.tier, 'transient');
 });
 
 test('buildPageModel: 缺节显式空态（不伪造内容），且绝不出现 undefined/[object Object]', () => {
@@ -784,6 +818,14 @@ test('index.html: 五 tab（从零开始/地图/术语表/决策史/设置）+ �
   assert.match(SHELL_HTML, /data-set-accent="gold"/);
   assert.match(SHELL_HTML, /data-set-accent="teal"/);   // 设置面板第三个可选项（青绿）
   assert.match(SHELL_HTML, /id="term-pop"/);
+});
+
+test('index.html: 首页刷新轮询上限对齐 25 分钟生成 TTL（不再 90 秒提前 reload）', () => {
+  // 一次生成最坏 20+ 分钟；旧上限 60×1.5s=90s，会在生成中途 reload，读者看到旧内容、再点撞 busy。
+  assert.match(SHELL_HTML, /HOME_REFRESH_POLL_TRIES/);
+  assert.match(SHELL_HTML, /25 \* 60 \* 1000/);
+  assert.doesNotMatch(SHELL_HTML, /waitForHomeRefresh\(startedAt, 60\)/, '不许再传 60 次（90 秒）的旧上限');
+  assert.match(SHELL_HTML, /homeRefresh|HOME_REFRESH_TTL_MS|25 分钟/, '注释里写明与服务端 TTL 对齐');
 });
 
 test('index.html: 加载态 / 错误态 / 空态都有可见文案（不是空白骨架）', () => {

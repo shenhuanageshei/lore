@@ -260,6 +260,14 @@ const PORTAL_PORT = 7842;   // 与 lib/portal.js 固定端口一致
 // 否则一次挂死会让「现在刷新」永久 busy。TTL 必须大于一次生成的最坏耗时（25 分钟）。
 export const HOME_REFRESH_TTL_MS = 25 * 60 * 1000;
 const HOME_REFRESH_INFLIGHT = new Map();
+
+// 串行闸的 key：同一份 lore 目录只能有一个刷新在飞。
+// Windows 路径大小写不敏感（同一目录可能以不同大小写出现）→ 归一；POSIX 大小写敏感
+// （/repo 与 /Repo 是两个目录）→ 绝不 toLowerCase，否则两个不同仓库会误共享一把闸。
+export function homeRefreshKey(root, platform = process.platform) {
+  const key = resolve(root);
+  return platform === 'win32' ? key.toLowerCase() : key;
+}
 let HOME_JOB_SEQ = 0;
 const slashLower = p => normalize(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
@@ -524,7 +532,7 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   // 忙时返回 { busy:true }，启动成功返回 { started:true, jobId }。非 POST → 405。
   if (pathname === '/api/home/refresh') {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
-    const key = resolve(root).toLowerCase();
+    const key = homeRefreshKey(root);
     const requestedAt = now();
     const startedAt = HOME_REFRESH_INFLIGHT.get(key);
     // 在飞且未超时 → busy；超过 TTL（子进程挂死）→ 视为已死，删掉旧标记后放行新的一次。

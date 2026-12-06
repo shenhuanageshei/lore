@@ -256,7 +256,10 @@ export function serveCrossManifest(req, res, pathname, reposPath) {
 const PORTAL_PORT = 7842;   // 与 lib/portal.js 固定端口一致
 
 // 首页刷新串行闸：模块级（per-repo root）。进程内单例即可——刷新动作本身就是本服务器的子进程。
-const HOME_REFRESH_INFLIGHT = new Set();
+// 首页刷新串行闸：key → 启动时间戳。子进程挂死（永不 exit）时按 TTL 过期放行，
+// 否则一次挂死会让「现在刷新」永久 busy。TTL 必须大于一次生成的最坏耗时（25 分钟）。
+export const HOME_REFRESH_TTL_MS = 25 * 60 * 1000;
+const HOME_REFRESH_INFLIGHT = new Map();
 let HOME_JOB_SEQ = 0;
 const slashLower = p => normalize(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
@@ -331,7 +334,7 @@ function versionStampCached(repoRoot, exec, ttlMs = VERSION_STAMP_TTL_MS, now = 
   return value;
 }
 
-export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends } = {}) {
+export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, now = () => Date.now() } = {}) {
   // 写 API 都必须过 localhost Host 检查（防 DNS-rebinding）；PUT 与 POST 同权。
   if ((req.method === 'POST' || req.method === 'PUT') && pathname.startsWith('/api/') && !localHost(req)) {
     sendJson(res, 403, { error: 'forbidden host' });
@@ -522,20 +525,25 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   if (pathname === '/api/home/refresh') {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
     const key = resolve(root).toLowerCase();
-    if (HOME_REFRESH_INFLIGHT.has(key)) return sendJson(res, 200, { busy: true });
-    HOME_REFRESH_INFLIGHT.add(key);
+    const requestedAt = now();
+    const startedAt = HOME_REFRESH_INFLIGHT.get(key);
+    // 在飞且未超时 → busy；超过 TTL（子进程挂死）→ 视为已死，删掉旧标记后放行新的一次。
+    if (startedAt != null && requestedAt - startedAt < refreshTtlMs) return sendJson(res, 200, { busy: true });
+    if (startedAt != null) HOME_REFRESH_INFLIGHT.delete(key);
+    HOME_REFRESH_INFLIGHT.set(key, requestedAt);
+    // 只删除**本次**登记的那条（过期后可能已有新的一次登记，别把新标记删掉）。
+    const done = () => { if (HOME_REFRESH_INFLIGHT.get(key) === requestedAt) HOME_REFRESH_INFLIGHT.delete(key); };
     const jobId = 'home-' + Date.now() + '-' + (++HOME_JOB_SEQ);
     try {
       const child = spawnFn(process.execPath, [join(HERE, 'lib', 'cli.js'), 'home', root],
         { detached: true, stdio: 'ignore', windowsHide: true });
-      const done = () => HOME_REFRESH_INFLIGHT.delete(key);
-      // 串行标记的释放点：进程退出（成功/失败都释放，绝不会永久 busy）。
+      // 串行标记的释放点：进程退出（成功/失败都释放，绝不会永久 busy）+ TTL 兜底挂死。
       child.once?.('exit', done);
       child.once?.('error', done);
       child.unref?.();
       return sendJson(res, 200, { started: true, jobId });
     } catch (e) {
-      HOME_REFRESH_INFLIGHT.delete(key);
+      done();
       return sendJson(res, 500, { error: 'spawn failed: ' + publicMessage(root, e) });
     }
   }
@@ -604,7 +612,7 @@ function failInternal(res, req, e) {
   if (!res.writableEnded) res.end(isApi ? JSON.stringify({ error: 'internal error' }) + '\n' : 'internal error');
 }
 
-export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends } = {}) {
+export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, now = () => Date.now() } = {}) {
   const root = normalize(rootDir).replace(/[/\\]+$/, '');
   return http.createServer(async (req, res) => {
     let pathname;
@@ -617,7 +625,7 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
     // fs 之类的意外抛错（readSyncConfig / readFileSync / readAutoRuns）会一路冒到这里。
     // 注意：既有的显式分支本来就是正常返回，走不到 catch——兜底不吞任何正常路径。
     try {
-      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn })) return;
+      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, now })) return;
       // 跨仓 manifest 同源路由（R4 🟡#1）：只在 per-repo server 上开——portal 自己就是聚合者，
       // 壳在 portal 形态下走 /<repo>/… 本就是同源，无需（也不该）多一条读路径。
       if (serveCrossManifest(req, res, pathname, reposPath)) return;

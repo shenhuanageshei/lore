@@ -448,6 +448,55 @@ test('generateHome：越界闸与写页同规则——写手改了 .lore 之外�
     assert.equal(existsSync(join(lore, 'wiki', '.home.json')), true, '失败也要落确定性版本，页面照常可读');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------------------
+// Stage 3 修复轮：cmdHome 旗标纪律 / refreshHome 成本账逐后端
+// ---------------------------------------------------------------------------
+test('lore home 拒绝未知旗标（不静默忽略）：--foo bar → 用法错误 + exit 1', () => {
+  const { root, lore } = repoFixture();
+  try {
+    const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'cli.js');
+    let failed = null;
+    try {
+      execFileSync(process.execPath, [cli, 'home', '--foo', 'bar'], { cwd: root, stdio: 'pipe' });
+    } catch (e) {
+      failed = e;
+    }
+    assert.ok(failed, '未知旗标必须非零退出');
+    assert.equal(failed.status, 1);
+    assert.match(String(failed.stderr ?? ''), /home does not accept --foo/);
+    assert.equal(existsSync(join(lore, 'wiki', '.home.json')), false, '参数错误时不得启动生成');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('refreshHome：成本账按「每个尝试过的后端一行」记（failover 两行，与 writeSync 同口径）', async () => {
+  const { refreshHome } = await import('../lib/sync.js');
+  const { BackendError } = await import('../lib/backend.js');
+  const { root, lore } = repoFixture();
+  try {
+    const gone = {
+      name: 'gone', supportsSchema: true,
+      async rewriteSegments() { throw new BackendError('gone-cli-missing', { unavailable: true }); },
+    };
+    const good = fakeBackend(async () => ({
+      text: JSON.stringify(GOOD), requestedModel: 'm', actualModel: 'm',
+    }), 'good');
+    const at = new Date('2026-12-06T10:00:00Z');
+    const r = await refreshHome(lore, { backends: [gone, good], manual: true, now: at, warn: quiet });
+    assert.equal(r.ok, true);
+    const cost = readFileSync(join(lore, '.state', 'cost.ndjson'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(cost.length, 2, '每个尝试过的后端各一行（不是只留最后一行）');
+    assert.deepEqual(cost.map(c => c.backend), ['gone', 'good']);
+    assert.deepEqual(cost.map(c => c.ok), [false, true]);
+    assert.ok(cost.every(c => c.page === 'home'));
+    assert.ok(cost.every(c => typeof c.ms === 'number' && Number.isFinite(c.ms)));
+    // 缓存命中 = 零 AI 调用 → 不再记成本行。
+    const hit = await refreshHome(lore, { backends: [good], manual: true, now: new Date('2026-12-06T11:00:00Z'), warn: quiet });
+    assert.equal(hit.cacheHit, true);
+    assert.equal(readFileSync(join(lore, '.state', 'cost.ndjson'), 'utf8').trim().split('\n').length, 2);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('finalize（默认 --no-ai）：写 .home.json + stale 检测；README 改了 stale=true 且成本账本字节不变', async () => {
   const { finalizeSync } = await import('../lib/sync.js');
   const { root, lore, map } = repoFixture();

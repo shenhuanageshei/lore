@@ -751,6 +751,7 @@ export function buildPageModel({ page = {}, markdown = '', map = null, glossary 
     where,
     whereSvg: renderNeighborSvg(where),
     impact: buildImpact(where),
+    failure: (failures ?? {})[id] ?? (failures ?? {})[page?.path] ?? null,
     checks: buildChecks({ page: { ...page, id }, gates, map, where, sections, failure: (failures ?? {})[id] ?? null }),
     tiles: buildTiles({ page: { ...page, id }, frontmatter: fm, where, map, sections }),
     writer,
@@ -877,7 +878,7 @@ function normalizeHomeDecisions(home) {
   return { items: [], total: 0, note: null };
 }
 
-export function buildHomeModel({ map = null, manifest = null, glossary = null, home = null } = {}) {
+export function buildHomeModel({ map = null, manifest = null, glossary = null, home = null, failures = null } = {}) {
   const modules = (map?.modules ?? []).filter(m => m && m.id);
   const ids = new Set(modules.map(m => m.id));
   const tour = (map?.tour ?? []).filter(Boolean);
@@ -976,6 +977,8 @@ export function buildHomeModel({ map = null, manifest = null, glossary = null, h
     stats,
     screens,
     home: home ?? null,
+    // 首页 AI 段的失败读数（/api/failures 的 home:<materialHash> 条目，其次 .home.json.failure）。
+    homeFailure: homeFailureEntry(home, failures),
     stale: home?.stale === true,
     staleReason: Array.isArray(home?.staleReason) ? home.staleReason.filter(Boolean) : [],
     modules,
@@ -1186,6 +1189,62 @@ export const STALE_REASON_LABELS = Object.freeze({
   readme: 'README', description: '项目描述', version: '版本', layers: '层名', modules: '模块数',
   decisions: '决策标题', missing: '还没生成过',
 });
+
+// ---------------------------------------------------------------------------
+// 失败三档的顶部汇总（规格 §2.1-3「不许静默」/ 计划 §7.4）：
+//   · 首页 key = home:<materialHash>（材料变即新 key）；兼容旧格式 'home'；
+//   · 没有 failures 记录但 .home.json.failure 在（首败刚回退）时也要露出来；
+//   · 页面级记录的汇总行放在正文顶部（右栏的检查卡继续并存）。
+// ---------------------------------------------------------------------------
+export function homeFailureEntry(home = null, failures = null) {
+  const list = Array.isArray(failures) ? failures : [];
+  const hash = typeof home?.materialHash === 'string' ? home.materialHash : null;
+  const currentKey = hash ? 'home:' + hash : null;
+  // 优先级：当前材料 key → .home.json.failure（与缓存里的 materialHash 同批）→ 旧格式 'home'（兼容）。
+  const current = currentKey ? list.find(e => e && e.key === currentKey) : null;
+  if (current) return current;
+  const failure = home?.failure;
+  if (failure && typeof failure === 'object') {
+    return {
+      key: currentKey, failures: null, tier: failure.tier ?? null,
+      reasonKind: failure.reasonKind ?? null, advice: failure.advice ?? null,
+      automatic: false, message: failure.message ?? null,
+    };
+  }
+  // 旧格式 'home' 只在缓存还没有 materialHash（升级前的 .home.json）时兼容：
+  // 新缓存已有 key 纪元，再回落到旧记录会把「早已修好的旧失败」永久挂在顶部（假阳性）。
+  return hash ? null : (list.find(e => e && e.key === 'home') ?? null);
+}
+
+// 一句话汇总：已失败 N 次 · 档位 · 原因 · 建议（structural 必有 advice）。
+function failureSummaryBits(failure) {
+  const bits = [];
+  bits.push(Number.isFinite(Number(failure.failures)) ? '已失败 ' + failure.failures + ' 次' : '已失败（次数未记录）');
+  bits.push('档位 ' + String(failure.tier ?? '未知'));
+  bits.push('原因 ' + String(failure.reasonKind ?? '未知'));
+  if (failure.advice) bits.push('建议：' + String(failure.advice));
+  return bits.join(' · ');
+}
+
+// 首页顶部「需要人工处理」：与过期横幅共存，按钮用同一个「现在刷新」动作。
+export function renderHomeFailureBanner(model) {
+  const failure = model?.homeFailure ?? null;
+  // 「需要人工处理」只收停止自动重试的项（automatic:false / 未知）；退避中的仍在右栏说明，不冒充人工活。
+  if (!failure || failure.automatic === true) return '';
+  return '<div class="stale-banner failure-banner" data-failure-banner="home" role="status">'
+    + '<div><b>需要人工处理</b><span class="note"> 首页 AI 段 · ' + escapeHtml(failureSummaryBits(failure)) + '</span></div>'
+    + '<button class="btn primary" data-home-refresh>现在刷新</button></div>';
+}
+
+// 页面级记录的顶部汇总行（右栏的「过关检查」卡继续保留，两处并存）。
+export function renderPageFailureBanner(model) {
+  const failure = model?.failure ?? null;
+  if (!failure || failure.automatic === true || !Number.isFinite(Number(failure.failures))) return '';
+  return '<div class="stale-banner failure-banner" data-failure-banner="page" role="status">'
+    + '<div><b>需要人工处理</b><span class="note"> 这一页 · ' + escapeHtml(failureSummaryBits(failure))
+    + '（人工重试：点「排队重写」，无视退避）</span></div>'
+    + '<button class="btn" data-rewrite-page="' + escapeHtml(model.path ?? '') + '">排队重写</button></div>';
+}
 
 // 过期 / 未生成横幅：stale 之外，**确定性回退版本**也露出横幅（否则生成失败后横幅消失、
 // 人工重试入口就没了——规格 §2.1-3 要求「保留人工重试」）。

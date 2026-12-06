@@ -13,6 +13,7 @@ import { appendRewriteRequest, readRewriteRequests } from '../lib/syncstate.js';
 import { parseFrontmatter } from '../lib/manifest.js';
 import { appendAtom } from '../lib/journal.js';
 import { BackendError } from '../lib/backend.js';
+import { failureEntry, readFailures, recordFailure } from '../lib/failures.js';
 
 const SEGMENTS_A = {
   summary: 'A 的一句话', analogy: { metaphor: '像公司前台', breaksAt: '前台不会替你干活' },
@@ -442,6 +443,18 @@ test('writeSync: map-changed / glossary-changed never call the writer (zero AI)'
   assert.equal(r.written, 0);
   assert.equal(r.failed, 0);
   assert.equal(listWriteArtifacts(lore)['lib/a.js'].summary, SEGMENTS_A.summary);   // 产物没被重写
+});
+
+test('writeSync: 成功写出一页后清掉该页的失败账（页面写成 = clearOnSuccess，成功即清零）', async () => {
+  const { lore } = setup();
+  const quiet = () => {};
+  const at = new Date('2026-12-06T10:00:00Z');
+  recordFailure(lore, 'lib/a.js', 'timeout', at, { warn: quiet });          // structural: automatic=false
+  recordFailure(lore, 'lib/b.js', 'backend-exit', at, { warn: quiet });     // transient: 退避中
+  assert.equal(failureEntry(readFailures(lore, { warn: quiet }), 'lib/a.js').automatic, false);
+  const r = await writeSync(lore, { backends: [fake(SEGMENTS_A)], warn: quiet });
+  assert.equal(r.written, 2);
+  assert.deepEqual(readFailures(lore, { warn: quiet }).entries, {}, '两页都写成 → 两条记录都被清掉');
 });
 
 test('writeSync: writes only AI pages, artifacts land in .state/write, page body waits for finalize', async () => {

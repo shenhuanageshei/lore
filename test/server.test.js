@@ -7,8 +7,10 @@ import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, createPortalServer } from '../server.js';
-import { buildCrossRepoIndex } from '../site/shell.mjs';
+import { createServer, createPortalServer, HOME_REFRESH_TTL_MS } from '../server.js';
+import {
+  buildCrossRepoIndex, buildHomeModel, renderHomeFailureBanner, renderPageFailureBanner,
+} from '../site/shell.mjs';
 import { execFileSync } from 'node:child_process';
 import net from 'node:net';
 
@@ -1359,6 +1361,36 @@ test('POST /api/home/refresh：子进程退出即释放串行闸（失败也不�
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+
+test('POST /api/home/refresh：在飞标记带时间戳，超过生成超时（25 分钟）自动过期放行（挂死不永久 busy）', async () => {
+  const root = p4Fixture();
+  const spawned = [];
+  let clock = 1_700_000_000_000;
+  const server = createServer(root, {
+    // 永不 exit → 模拟子进程挂死：串行闸只能靠 TTL 放行。
+    spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; },
+    refreshTtlMs: HOME_REFRESH_TTL_MS,
+    now: () => clock,
+  });
+  const port = await listen(server);
+  try {
+    assert.equal(HOME_REFRESH_TTL_MS, 25 * 60 * 1000, 'TTL = 生成超时 25 分钟');
+    const first = await (await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' })).json();
+    assert.equal(first.started, true);
+    assert.equal(spawned.length, 1);
+    // TTL 未到 → 仍是 busy（不会因为第二个请求就放行）。
+    clock += HOME_REFRESH_TTL_MS - 1;
+    assert.deepEqual(await (await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' })).json(), { busy: true });
+    assert.equal(spawned.length, 1);
+    // TTL 到（>= 25 分钟）→ 旧标记过期，放行新的一次。
+    clock += 1;
+    const third = await (await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' })).json();
+    assert.equal(third.started, true, '过期后必须放行，不能永久 busy');
+    assert.notEqual(third.jobId, first.jobId);
+    assert.equal(spawned.length, 2);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('GET /api/failures：只读读出 failures.json（含档位/原因/建议）；POST 405；缺失 = 空表', async () => {
   const root = p4Fixture();
   const server = createServer(root);
@@ -1392,4 +1424,59 @@ test('GET /api/failures：只读读出 failures.json（含档位/原因/建议�
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+// ---------------------------------------------------------------------------
+// Stage 2 修复轮：首页失败也必须进页面顶部「需要人工处理」横幅（规格 §2.1-3）
+// ---------------------------------------------------------------------------
+test('顶部「需要人工处理」横幅：首页失败（home:<材料哈希>）显示次数/档位/原因/建议 + 现在刷新', () => {
+  const home = {
+    materialHash: 'a'.repeat(64),
+    fallback: true,
+    failure: { tier: 'structural', reasonKind: 'anti-fabrication', advice: '补 README' },
+  };
+  const failures = [{
+    key: 'home:' + 'a'.repeat(64), failures: 3, tier: 'structural',
+    reasonKind: 'timeout', advice: '把单页超时调大', automatic: false,
+  }];
+  const model = buildHomeModel({ home, failures });
+  assert.equal(model.homeFailure.key, 'home:' + 'a'.repeat(64), '优先当前材料 key，而不是 .home.json 的旧 failure');
+  const html = renderHomeFailureBanner(model);
+  assert.match(html, /需要人工处理/);
+  assert.match(html, /已失败 3 次/);
+  assert.match(html, /档位 structural/);
+  assert.match(html, /原因 timeout/);
+  assert.match(html, /建议：把单页超时调大/);
+  assert.match(html, /现在刷新/);
+  assert.match(html, /data-failure-banner="home"/);
 
+  // /api/failures 还没有条目（首败刚回退）→ 用 .home.json.failure，同样要可见（不静默）。
+  const onlyCache = buildHomeModel({ home, failures: null });
+  const cacheHtml = renderHomeFailureBanner(onlyCache);
+  assert.match(cacheHtml, /原因 anti-fabrication/);
+  assert.match(cacheHtml, /建议：补 README/);
+  // 旧格式 key 'home' 仍认（可审计的历史记录），但不抢占当前材料 key。
+  const legacy = buildHomeModel({ home, failures: [{ key: 'home', failures: 1, tier: 'transient', reasonKind: 'backend-exit', advice: '退避中' }] });
+  assert.equal(legacy.homeFailure.reasonKind, 'anti-fabrication', '当前材料 key 优先；没有时才退回 .home.json.failure');
+  // 没有失败 → 不出横幅（不能拿「过期」冒充失败）。
+  assert.equal(renderHomeFailureBanner(buildHomeModel({ home: { materialHash: 'x', fallback: true } })), '');
+  // 退避中的偶发失败不算「需要人工处理」（仍在右栏说明），不占顶部横幅。
+  const backoff = buildHomeModel({ home: { materialHash: 'x' }, failures: [{ key: 'home:x', failures: 1, automatic: true, tier: 'transient', reasonKind: 'backend-exit' }] });
+  assert.equal(renderHomeFailureBanner(backoff), '');
+});
+
+test('页面级失败记录的汇总行移到顶部（次数/档位/原因/建议），与右栏检查卡并存', () => {
+  const html = renderPageFailureBanner({
+    path: 'component/lib__a.js.md',
+    failure: { failures: 2, tier: 'transient', reasonKind: 'backend-exit', advice: '偶发失败，已安排退避重试', automatic: false },
+  });
+  assert.match(html, /需要人工处理/);
+  assert.match(html, /已失败 2 次/);
+  assert.match(html, /档位 transient/);
+  assert.match(html, /原因 backend-exit/);
+  assert.match(html, /排队重写/);
+  assert.match(html, /data-rewrite-page="component\/lib__a\.js\.md"/);
+  assert.match(html, /data-failure-banner="page"/);
+  // 没有记录（或记录里没有次数）→ 不出汇总行。
+  assert.equal(renderPageFailureBanner({ path: 'x.md', failure: null }), '');
+  assert.equal(renderPageFailureBanner({ path: 'x.md', failure: { tier: 'structural' } }), '');
+  assert.equal(renderPageFailureBanner({ path: 'x.md', failure: { failures: 1, automatic: true, tier: 'transient' } }), '', '退避中不进人工横幅');
+});

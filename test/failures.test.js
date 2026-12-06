@@ -11,6 +11,7 @@ import {
   reasonKindFromError, reasonKindFromMessage, failureEntry,
 } from '../lib/failures.js';
 import { filterAttemptable, attemptPageWithHealing, failureKeyOf } from '../lib/runner.js';
+import { homeFailureKey, materialHash } from '../lib/homeseg.js';
 import { BackendError } from '../lib/backend.js';
 
 function storeFixture() {
@@ -164,6 +165,27 @@ test('成功清零：失败过（含退避中）后一次成功即清空该 key 
     assert.equal(failureEntry(readFailures(store, { warn: quiet }), 'lib/a.js'), null);
     // 没有记录时清零是幂等的 no-op（不抛、不写坏文件）
     assert.equal(clearOnSuccess(store, 'lib/a.js', { warn: quiet }), false);
+  } finally { rmSync(store, { recursive: true, force: true }); }
+});
+
+test('首页 key 随材料变：旧 home:<旧 hash> 的 automatic:false 不拦新材料（新 key 放行）', () => {
+  const store = storeFixture();
+  try {
+    const t0 = new Date('2026-12-06T10:00:00Z');
+    const base = { layers: ['入口层'], moduleCount: 2, decisionTitles: [] };
+    const oldKey = homeFailureKey(materialHash({ ...base, readme: '旧 README', description: null, version: '1.0.0' }));
+    const newKey = homeFailureKey(materialHash({ ...base, readme: '补完 README（材料变了）', description: null, version: '1.0.0' }));
+    assert.match(oldKey, /^home:[0-9a-f]{64}$/);
+    assert.match(newKey, /^home:[0-9a-f]{64}$/);
+    assert.notEqual(newKey, oldKey, '材料变 → key 必须变');
+    const old = recordFailure(store, oldKey, 'timeout', t0, { warn: quiet });
+    assert.equal(old.automatic, false);
+    assert.equal(shouldAttempt(old, t0), false);
+    // 新材料 = 新 key = 没有记录 → 自动档可以再试一次（首页结构性失败的后果消失）。
+    assert.equal(failureEntry(readFailures(store, { warn: quiet }), newKey), null);
+    assert.equal(shouldAttempt(failureEntry(readFailures(store, { warn: quiet }), newKey), t0), true);
+    // 旧 key 的记录仍在（可审计），只是不再作用于新材料。
+    assert.equal(failureEntry(readFailures(store, { warn: quiet }), oldKey).automatic, false);
   } finally { rmSync(store, { recursive: true, force: true }); }
 });
 

@@ -418,7 +418,8 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
 import {
   PREFS_STORAGE_KEY, resolvePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
   buildHomeModel, renderHomeHero, renderHomeMap, renderTourList, renderHomeRail,
-  renderHomeStaleBanner, renderHomeIntro, renderHomeFlows, renderHomeArchitecture, renderHomeDecisions,
+  renderHomeStaleBanner, renderHomeFailureBanner, renderPageFailureBanner,
+  renderHomeIntro, renderHomeFlows, renderHomeArchitecture, renderHomeDecisions,
   renderHomeMechanism, HOME_REFRESH_ENDPOINT, FAILURES_ENDPOINT,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote,
   renderLeftRail, buildRouteOrder, routeNeighbors, renderRouteBand,
@@ -561,7 +562,7 @@ function route() {
 function renderHome(scrollTarget) {
   CURRENT_KEY = 'home';
   const seq = ++ROUTE_SEQ;
-  HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY, home: HOME });
+  HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY, home: HOME, failures: FAILURES });
   const prose = $('#prose');
   const rail = $('#rail');
   const left = $('#left-rail');
@@ -573,6 +574,7 @@ function renderHome(scrollTarget) {
   if (BOOT_ERROR) html += errorHtml('页面目录加载失败', BOOT_ERROR, '外壳其余部分照常可用；目录恢复后刷新本页即可。');
   if (MAP_ERROR) html += errorHtml('地图取不到', MAP_ERROR, '先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，再刷新。');
   if (HOME_ERROR) html += errorHtml('首页介绍取不到', HOME_ERROR, '修好 <code>.lore/wiki/.home.json</code> 后刷新；页面其余部分照常可用。');
+  html += renderHomeFailureBanner(HOME_MODEL);   // 顶部「需要人工处理」：首页失败也要可见（规格 §2.1-3）
   html += renderHomeStaleBanner(HOME_MODEL);
   if (MANIFEST_MISSING) {
     html += emptyPagesNote();   // 柔和提示：404 是「还没 sync」，不是错误
@@ -638,30 +640,33 @@ async function waitForHomeRefresh(startedAt, tries) {
 }
 
 function wireHomeRefresh() {
-  const btn = $('[data-home-refresh]');
-  if (!btn) return;
-  btn.onclick = async function () {
-    btn.disabled = true;
-    const label = btn.textContent;
-    const startedAt = Date.now();
-    btn.textContent = '正在刷新…';
-    try {
-      const r = await fetchJson(BASE + HOME_REFRESH_ENDPOINT, { method: 'POST' });
-      if (r && r.busy) {
-        btn.textContent = '已在刷新，稍等…';
+  // 顶部可能同时有「需要人工处理」与「已过期」两个横幅，各带一个「现在刷新」——全部绑定。
+  const buttons = $$('[data-home-refresh]');
+  if (!buttons.length) return;
+  buttons.forEach(function (btn) {
+    btn.onclick = async function () {
+      btn.disabled = true;
+      const label = btn.textContent;
+      const startedAt = Date.now();
+      btn.textContent = '正在刷新…';
+      try {
+        const r = await fetchJson(BASE + HOME_REFRESH_ENDPOINT, { method: 'POST' });
+        if (r && r.busy) {
+          btn.textContent = '已在刷新，稍等…';
+          await waitForHomeRefresh(startedAt, 60);
+          return;
+        }
         await waitForHomeRefresh(startedAt, 60);
-        return;
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = label;
+        const msg = document.createElement('span');
+        msg.className = 'warn-text';
+        msg.textContent = '刷新失败：' + (e && e.message ? e.message : String(e || '未知错误'));
+        btn.parentNode.appendChild(msg);
       }
-      await waitForHomeRefresh(startedAt, 60);
-    } catch (e) {
-      btn.disabled = false;
-      btn.textContent = label;
-      const msg = document.createElement('span');
-      msg.className = 'warn-text';
-      msg.textContent = '刷新失败：' + (e && e.message ? e.message : String(e || '未知错误'));
-      btn.parentNode.appendChild(msg);
-    }
-  };
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -894,7 +899,8 @@ async function renderPage(key) {
     failures: failuresByPage(),
   });
   if (seq !== ROUTE_SEQ) return;
-  prose.innerHTML = renderPageHeader(model) + renderPageBody(model);
+  // 页面级失败记录位置按设计移到顶部区域：汇总行在正文最前（右栏检查卡继续并存）。
+  prose.innerHTML = renderPageHeader(model) + renderPageFailureBanner(model) + renderPageBody(model);
   rail.innerHTML = renderPageRail(model, { wikiHref: BASE + 'wiki/' });
   wirePage();
   annotateTerms(prose);
@@ -940,9 +946,10 @@ function wirePage() {
     };
   });
   // 改这一页 → 排队重写
-  const rewrite = $('[data-rewrite-page]');
+  // 顶部失败汇总行与右栏「改这一页」各有一个排队按钮：全部绑定，不能只绑第一个。
+  const rewrites = $$('[data-rewrite-page]');
   const msg = $('[data-rewrite-msg]');
-  if (rewrite) {
+  rewrites.forEach(function (rewrite) {
     rewrite.onclick = async function () {
       const input = $('[data-rewrite-input]');
       const instruction = input ? input.value.trim() : '';
@@ -962,7 +969,7 @@ function wirePage() {
         rewrite.disabled = false;
       }
     };
-  }
+  });
 }
 
 function pingVisit(path) {

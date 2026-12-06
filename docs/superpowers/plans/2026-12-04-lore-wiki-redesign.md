@@ -545,13 +545,22 @@ lore overview [--hubs N] [--json]
 - **头图去留（评审 #12）**：保留现有「代码 → 扫描 → 画地图 → 讲人话 → 分层 / 路线 / 术语表」发光路线图，但**压缩到首屏右侧 1/3 宽度**，左侧放定位与痛点；窄屏（<1120px）头图移到定位段下方。
 - **溯源与越界闸（评审 #9）**：`.home.json` 记录 `writer`（backend/model/replaced，与页面四段同口径）；生成前后用 `write.js` 已有的 `snapshotRepo` 前后自动核对 `.lore` 之外指纹，变了则本次首页生成判失败（与页面越界闸同规则）。
 
-**接线与 AI 政策（2026-12-06 评审修正）**：
+**新鲜度、提示与刷新（owner 2026-12-06 定稿：恢复改造前的「提示 + 一键重写 + 自动档」三件套）**
 
-- `lore home` 是**默认唯一的自动入口**（也是唯一不经人工加旗标就会调 AI 的路径）；它生成 `homeSegments`、写 `.lore/wiki/.home.json` 并重建 `HOME.md`。另一条路径是人工显式 `sync finalize --with-ai`，语义相同、仅入口不同。
-- `sync finalize` **默认 `--no-ai`**：只做确定性渲染（屏 3/4/5 + 已有缓存）；`--with-ai` 才顺带生成首页 AI 段。
-- **post-commit hook 跑的 `sync refresh` 强制 `--no-ai`**，永不调 AI —— 这与规格 §8.5「提交后永不跑 AI」一致（评审 #2 红项）。
-- 语义：材料（README/描述/版本/层名/模块数/决策标题）变了，首页 AI 段**不会自动更新**；需要时跑一次 `lore home`（约 20 秒）。
-- **临时处置说明**：本条按「零成本、与现有承诺一致」选定（评审建议的①）；owner 若改为「每次提交自动检查、变了就重写」，需同时改规格 §2.1-3/§8.5/§10 的成本条款，属设计变更。
+分三层，**检测永远零 AI，生成才花钱**：
+
+1. **检测（零 AI，每次都做）**：`sync finalize` / hook 里算一次当前材料哈希（README 正文 + description + version + 层名集合 + 模块数 + 所选决策标题集合），与 `.home.json` 里记的 `materialHash` 比对，不一致就把 `.home.json` 的 `stale` 置 `true`（并在 `staleReason` 里写变了哪几项，如 `readme` / `description` / `decisions`）。耗时毫秒级，hook 仍然是**永不调 AI**。
+2. **提示 + 一键重写（人工路径）**：`.home.json` 的 `stale: true` 时，首页顶部出现横幅「**首页介绍已过期**（README 或项目描述变了）」+ 一个「**现在刷新**」按钮。按钮调 `POST /api/home/refresh`：服务端串行执行一次 `lore home`（同一时间只允许一个，返回 `{ started, jobId }` 或 `{ busy }`），完成后页面自动重载。**这是唯一新增的接口**，且只做本地生成、不接受参数、不能指定任意命令。
+3. **自动档（可选，用户开启「自动同步」后生效）**：`tickAuto` 的下一轮把「`stale: true` 的首页」纳入既有自动轮（与页面重写同一轮、同一冷却窗口、同一成本账）；关闭自动档时一切照旧（只在提示横幅里等人工点）。
+
+**入口与语义（与上一版一致，仅措辞收口）**：
+
+- `lore home`：直接生成（手动 / 上面那个按钮 / 自动档都走它）；`sync finalize --with-ai` 是同一语义的另一条人工入口。
+- `sync finalize` 默认 `--no-ai`：只做确定性渲染 + **新鲜度检测**（不生成）。
+- **post-commit hook 跑的 `sync refresh` 强制 `--no-ai`**：只检测、不生成 —— 与规格 §8.5「提交后永不跑 AI」一致；自动档是**用户显式开启**的独立机制，不属于 hook。
+- `--no-ai` 精确语义（评审 #13）：跳过生成、沿用已有 `.home.json`（没有则用确定性回退版本），不报错、不写半截文件；**检测照做**。
+
+**为什么这么定（owner 原话）**：「这个不就是之前我们本次修改之前那版嘛，提交后页面会提示需要更新/重写，然后有自动档可以自动重写。」——改造前正是这套，本次不该丢；补回来的同时保持 hook 零 AI 的硬约束。
 
 **确定性回退（逐屏，评审 #8）**——生成失败 / 校验不过时页面显示什么，逐屏可断言：
 
@@ -571,7 +580,10 @@ lore overview [--hubs N] [--json]
 | `lib/homeseg.js`（新） | `homeSegments` 的 schema、prompt 构造、生成、缓存、防编造校验、确定性回退 |
 | `lib/sync.js` | finalize 接线（含 `--no-ai`）与缓存失效判断 |
 | `lib/cli.js` | 新增 `home` 动词（进 USAGE） |
-| `site/shell.mjs` / `site/index.html` | 五屏布局 + 两块流程图 + 统计挪底部 |
+| `site/shell.mjs` / `site/index.html` | 五屏布局 + 两块流程图 + 统计挪底部 + **过期横幅与「现在刷新」按钮** |
+| `server.js` | 新增 `POST /api/home/refresh`（串行、无参数、只跑本地 `lore home`，返回 started/busy） |
+| `lib/runner.js` | 自动档把 `stale` 首页纳入同一轮（同冷却、同成本账） |
+| `test/server.test.js` | 新端点用例（正常 / 忙碌时 busy / 非 POST 拒绝） |
 | `test/home.test.js`（**修改**，P1 已存在）/ `test/shell.test.js` | 五屏模型、防编造校验、缓存命中零调用、布局含两块流程 |
 
 **验收标准**：
@@ -587,6 +599,9 @@ lore overview [--hubs N] [--json]
 9. `lore home` 动词可用：生成后 `.lore/wiki/.home.json` 存在，且含 `HOME_SEGMENT_SCHEMA` 的**五个必需字段**（oneLiner / painPoint / users / userFlow / dataFlow）+ `writer` + `selectedDecisions`；`HOME.md` 同步更新。
 10. `--no-ai` 语义明确：**跳过 AI、沿用已有 `.home.json`**（没有则用确定性回退版本），不报错、不写半截文件。
 11. 校验不过 → 回退路径可测：注入一段含生造专有名词的输出，断言整体判失败且页面显示确定性回退版本（不空白、不留旧数据）。
+12. **过期检测零 AI**：改一次 README 后跑 `sync finalize`（无 `--with-ai`），断言 `.home.json` 的 `stale=true` 且 `staleReason` 含 `readme`，且**成本账本字节不变**（零调用）。
+13. **提示与一键重写**：`stale=true` 时首页显示横幅与「现在刷新」按钮；点击后 `POST /api/home/refresh` 返回 `started`，生成完成后 `stale` 变 `false`、横幅消失；并发点击第二个返回 `busy` 而不是起两个进程。
+14. **自动档衔接**：开启自动同步且首页 `stale=true` 时，下一轮 `tickAuto` 会触发一次首页生成（计入同一成本账）；关闭自动档时不触发（只有横幅）。
 
 **风险与对策**：
 

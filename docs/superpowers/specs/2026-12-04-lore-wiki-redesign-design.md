@@ -35,7 +35,7 @@
 
 1. 新人 5 分钟：只读首页 + 路线前 3 步的人（或冷读者）能说出 **① 这个项目是干嘛的、给谁用 ② 整体架构由哪几块组成、怎么协作 ③ 从哪读起**，复述里不含未解释术语。（2026-12-06 owner 反馈：原口径只有 ②③，缺 ① —— 首页曾因此只呈现统计数字，见计划 §7.3）
 2. 每页可读：全部页通过术语闸、类比闸、长度闸、结构闸；冷读者小测 v1 只报 warn（**判红门槛 = `confusing` ≥ 3 条**，1–2 条只算改进清单），**通过 = 无未处理 warning（每条 warning 必须记录处置：修复 / 豁免并写理由）且无 `blocked` 页**（见 §9）。
-3. 成本：单页 AI 输出只有四段（≤ 300 字 + 类比 + 清单）；六类触发里只有四类会调用 AI，地图变了、术语变了都不调用（见 §10）。**首页 AI 段（`homeSegments`）不计入单页成本**：只在显式 `lore home`（或人工 `sync finalize --with-ai`）时生成一次，缓存键 = 真材料哈希（README 正文 / 描述 / 版本 / 层名 / 模块数 / 决策标题），材料不变则零调用。
+3. 成本：单页 AI 输出只有四段（≤ 300 字 + 类比 + 清单）；六类触发里只有四类会调用 AI，地图变了、术语变了都不调用（见 §10）。**首页 AI 段（`homeSegments`）不计入单页成本**：只在显式 `lore home`、页面「现在刷新」或**自动档开启时**生成，缓存键 = 真材料哈希（README 正文 / 描述 / 版本 / 层名 / 模块数 / 决策标题），材料不变则零调用；**检测本身永远零 AI**。自动档的首页生成与页面重写同轮同冷却、计入同一成本账。
 4. 保鲜：连改无关文件 N 次 → 零 AI 调用；改某模块源文件 → 只重写该页。
 5. 零越界：一次全量 sync 后 `.lore/` 之外零改动。**受管资产**（`AGENTS.md` / `.mcp.json`）默认**不在 sync 中改写**——需要 lore 自动维护它们时显式配 `resident.refresh: true`（2026-12-05 owner 裁决：默认算越界，开关打开才允许）。
 6. 决策史不回归：journal 原子数不减、决策史段非空、`lore confirm` / `lore evidence` 仍可用。
@@ -220,7 +220,7 @@ prompt = 框架切片（层、路线第几步、上下游、**允许使用的术
 
 ### 8.5 hook
 
-post-commit 只跑 `map` + `finalize --no-ai`，**永不跑 AI**——包括首页 AI 段（`homeSegments` 只由 `lore home` 或手动 `sync finalize --with-ai` 生成，2026-12-06 明确）；沿用现有的主检出判定与 `GIT_DIR` 清理。
+post-commit 只跑 `map` + `finalize --no-ai`，**永不跑 AI**——含首页 AI 段；但**每次都做零成本的新鲜度检测**（比对材料哈希，变了就把 `.home.json` 的 `stale` 置 `true`，见计划 §7.3）。首页生成只发生在三处：手动 `lore home`、页面「现在刷新」按钮（`POST /api/home/refresh`）、或用户开启的**自动档**。沿用现有的主检出判定与 `GIT_DIR` 清理。
 
 ## 9. 闸门
 
@@ -251,7 +251,7 @@ post-commit 只跑 `map` + `finalize --no-ai`，**永不跑 AI**——包括首�
 | `user-requested` | 壳里排队 / 带 instruction | 叫 |
 | `cold-reader-failed` | 冷读者小测没过（`confusing` ≥ 3 条） | **只在 error 档（`coldReader.enforce=true`）才叫**；默认 warn 档不进工单 |
 | `map-changed` | 层 / 路线第几步 / 上下游集合变了 | **不叫**，只重算「位置」段 |
-| `home-seg-break` | 首页 AI 段（`homeSegments`）的材料变了或校验不过 | 只在**显式** `lore home` / `sync finalize --with-ai` 时叫；提交钩子永不触发 |
+| `home-seg-break` | 首页 AI 段的材料变了（`stale=true`）或校验不过 | **检测零 AI**（hook 只打标记）；生成发生在 `lore home` / 页面「现在刷新」/ 自动档 |
 | `glossary-changed` | 本页用到的某个词的 `plain` 改了 | **不叫**，只重摘「本页用到的词」 |
 
 `code_sha` 永远由 finalize 盖；LLM 不写 frontmatter 的机械字段（2026-11-30 事故的入口）。

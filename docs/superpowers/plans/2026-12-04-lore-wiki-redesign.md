@@ -299,7 +299,7 @@ P2 重写 `sync` 后，旧轴用例按归属分批转绿；期间它们**保持�
 
 **目标**：输入一个符号名，一次回答「它定义在哪个文件、谁在用它、谁在调用它」。这是「先做查得到」的第一刀。
 
-**现状缺口（2026-12-05 实测更正，原稿此处写错）**：`map.json` **没有** `symbols` / `exports` 字段——实测 `modules[]` 只有 `id / sources / extracted / language / layer / layerName / depth / fanIn / fanOut / upstream / downstream / external / entryScore / reasons`，`edges[]` 只有文件级边（`{"from":"lib/ask.js","to":"lib/section.js","kind":"import"}`），缓存 `.lore/cache/extract.json` 也只有版本头。
+**现状缺口（2026-12-05 实测更正，原稿此处写错；2026-12-08 补注：t-30 交付后已有 `symbols`/`exports`/`imports`/`calls`，但当时确实没有）**：t-30 之前 `map.json` **没有** `symbols` / `exports` 字段——实测 `modules[]` 只有 `id / sources / extracted / language / layer / layerName / depth / fanIn / fanOut / upstream / downstream / external / entryScore / reasons`，`edges[]` 只有文件级边（`{"from":"lib/ask.js","to":"lib/section.js","kind":"import"}`），缓存 `.lore/cache/extract.json` 也只有版本头。
 
 因此 t-30 的**第一步不是补 import 绑定，而是先补符号与导出抽取**（顶层 function / class / const / export 形态），再补 import 绑定，最后补调用点。原稿把这三件事说成「只差最后一件」，是把未实现的能力当成了已有能力。
 
@@ -829,22 +829,24 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
   { "id": "docs/superpowers/specs/2026-12-04-lore-wiki-redesign-design.md",
     "title": "lore wiki 重设计",
     "modules": ["lib/hook.js", "lib/journal.js"],
-    "symbols": [ { "module": "lib/hook.js", "symbol": "captureHead" } ] }
+    "symbols": [ { "module": "lib/hook.js", "symbol": "captureHead" } ],
+    "truncated": 0 }   // 被丢弃的超出 20 条的符号边数（>0 时 CLI 如实报数）
 ]
 ```
 
 - `docs[]` 只收**至少一个真符号命中**的文档；只有模块提及而没有符号的文档**不进**（owner 口径）。
-- `modules` = 该文档点名过且在地图里真实存在的模块 id（去重、按 id 排序，稳定）。
+- `modules` = **该文档有真实符号命中的模块**（注意到但与符号无关的模块提及**不入库**，避免“顺手一提成边”）；去重、按 id 排序，稳定。
 - `symbols` = 命中的 `{module, symbol}` 对；**每篇最多 20 条**，超出部分丢弃并在 `notes` 报数（不静默截断）。
 - `MAP_VERSION` 4→5、`CACHE_VERSION` 同步升级；缺 `docs` 的旧缓存按 miss 重算（与 v3 加 `loc` / v4 加 `tests` 同法）。
 
 **抽取规则（确定性，零 AI）**：
 
 1. **复用抽取器**：文档发现与正文读取一律走 `lib/docs.js` 的 `docsExtractor`（glob `docs/**/*.md`），不另写文件遍历——这是「同一文档抽取只有一处实现」的落点。
-2. **模块识别**：正文里匹配 `lib/[a-z0-9_-]+\.js`，**只保留命中 `map.modules` 的 id**。因此 `v2` / `docs` / `open` 这类泛词、以及不存在的路径，天然不产生边。
+2. **模块识别**：正文里匹配**任意仓库相对 js 路径词元**（如 `lib/x.js`、`server.js`、`lib/sub/y.js`），**只保留命中 `map.modules` 的 id**（过滤步骤即挡板：`v2` / `docs` / `open` 这类泛词与不存在的路径天然不产生边）。放宽候选而不是写死单段 `lib/` 正则，是为了让根级模块 `server.js` 与将来嵌套路径也能成边。
 3. **符号识别**：取正文里的**反引号词元**（`` `xxx` ``），仅当它在该模块的 `symbols[].name` 或 `exports[]` 里**真实存在**时才算命中；符号归属 = 「它之前最近的一个模块提及」。
 4. **同现窗口**：模块与符号必须在**同一段落**内（以空行分段）才算同现，跨越段落不算。
-5. **纯函数边界**：抽取结果（doc id / title / 模块 / 符号）由 `lib/docmap.js` 的纯函数计算；`lib/map.js` 只负责调用与落盘，不在抽取器里掺查询逻辑。
+5. **纯函数边界**：抽取结果（doc id / title / 模块 / 符号）由 `lib/docmap.js` 的纯函数计算；`lib/map.js` 只负责调用与落盘，不在抽取器里掺查询逻辑。`title` 一并取自 `docsExtractor` 的既有输出，不另写标题解析。
+6. **缓存口径**：**docs 不进 `.lore/cache/extract.json`**——91 篇全扫成本可忽略（毫秒级），进缓存反而要处理除 mtime/size 之外的内容变更；`generated.cache` 只统计源码抽取。围栏代码块内部的反引号词元**同样参与符号匹配**（与模块口径一致、确定性可测）。
 
 **查询模型（`lib/docmap.js`，纯函数、零 IO）**：
 
@@ -852,7 +854,7 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
 docsOf(map, moduleId)  // -> { direct: [{ id, title, symbols: [names] }], counts, notes }
 ```
 
-- `direct`：`docs[].modules` 含该模块的文档，按「命中符号数降序 → 文档 id 升序」稳定排序；
+- `direct`：**对该模块本身至少有 1 条 `symbols[]` 命中**的文档（等价于 `docs[].modules` 含该模块，因为 `modules` 已按上一条定义为“有符号命中的模块”）；排序 = 「该模块自己的命中符号数降序 → 文档 id 升序」，稳定；
 - `notes`：记录「某篇超过 20 条被截断」等口径说明，供输出层如实呈现。
 
 **CLI**：
@@ -871,7 +873,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 文件 | 改动 |
 |---|---|
 | `lib/docs.js` | 复用 `docsExtractor`；如需补充「段落切分」等小工具，加在此处而不是新文件 |
-| `lib/docmap.js`（新） | `docsOf(map, moduleId)` 纯函数 + 截断 notes |
+| `lib/docmap.js`（新） | **匹配纯函数**（模块 / 符号 / 段落 / 归属）+ `docsOf(map, moduleId)` + 截断 notes |
 | `lib/map.js` | `MAP_VERSION` 4→5、`CACHE_VERSION` 升级；新增 `docs[]` 抽取（调用 `docsExtractor` + `docmap` 的纯匹配） |
 | `lib/cli.js` | 新动词 `docs`（进 USAGE）；`context` 增加「相关文档」行 |
 | `.lore/map.json` | 重新生成（v5，含 docs） |
@@ -882,6 +884,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 1. **四类夹具**（决定性，各一条）：① 文档提 `lib/x.js` + 该模块真实符号 → 成边；② 只提 `lib/x.js`、无符号 → **不成边**；③ 只有 `v2` / `docs` / `open` 泛词 → **不成边**；④ 提 `lib/x.js` + 不存在的假符号 → **不成边**。
 2. **多模块归属**：夹具里一篇文档先提 `lib/a.js` 再提 `lib/b.js`，各自后面跟一个各自模块的真符号 → 两个符号分别归属正确（不串台）。
+2b. **顺手一提不算（第⑤类夹具，评审 #1 要求）**：同一段落里提 `lib/x.js` 与 `lib/y.js`，但只有 `lib/y.js` 的真符号 → `lore docs lib/x.js` **不出现**该文档，`lib/y.js` 出现。这条是「模块+真符号」口径的反向证据。
 3. **跨段落不算**：模块在第 1 段、符号在第 2 段 → 不成边。
 4. **真仓抽查**：`lore context lib/hook.js` 的「相关文档」非空，且包含实际讨论 hook 的文档（首发基准由交付时实跑给出，写入本节）。
 5. **不编造**：无关联时输出「没找到相关文档」；旧地图时输出「地图没有 docs 字段」而不是「没有相关文档」。

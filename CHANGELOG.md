@@ -36,6 +36,38 @@ All notable changes to **lore** are documented here. Format loosely follows
 - 本仓 `doctor` 的 2 条自指金丝雀仍红：post-commit hook 缺失 + journal 断流（环境事实，非代码回归）；装上 hook 并恢复捕获后转绿。
 ## [Unreleased]
 
+### 2026-12-07 — P5 知识图谱 + 首页五屏
+
+**新增**
+
+- **符号级反查**（`lib/symbols.js`，地图 v2 起）：`map.json` 带 `symbols` / `exports` / `imports` / `calls`；`lore symbol <名>` 给定义与使用点，`lore refs <名>` 反向列引用（支持 `--type import|call|all`、`--offset`/`--limit` 翻页）；命中别名按 `import {a as b}` 解析；找不到时给「只是相似，不是命中」的候选。
+- **影响面 / 上下文 / 全仓骨架**（`lib/impact.js`，地图 v3 起）：`lore impact <模块> --depth N` 反向多跳（环会终止并报出）；`lore context <模块>` 给层 / 行数 / 上下游 / 外部包 / 该模块的 wiki 页面是否存在；`lore overview` 给枢纽模块（按扇入）与模块级互相依赖。地图 v3 新增 `modules[].loc`（源码行数，查询期零 IO）。
+- **首页五屏讲故事**（`lib/homeseg.js` + `lib/home.js` + 壳）：① 这是什么（定位/痛点/使用者）② 业务图（用户视角 + 数据视角两条流程）③ 整体架构（三层 + 每层扇入前 3 + 阅读路线）④ 为什么这么设计（3–5 条带 `符号 @ 文件` 锚点的真实决策）⑤ 怎么达成的（三步机制 + 统计数字置于末尾）。首屏不再出现任何模块数/页数。
+- **首页 AI 段的确定性护栏**：`HOME_SEGMENT_SCHEMA` 单一真源；防编造 = 拉丁/代码词逐字查语料 + 中文按「语料 2–6 字 n-gram + 贪心最长匹配」算未覆盖率（>12% 判失败）；任一失败回退到确定性版本（通用两类使用者 + 固定 4/6 步流程，禁截断英文）。
+- **首页新鲜度与刷新**：`.lore/wiki/.home.json` 记 `materialHash`（README 正文 + 描述 + 版本 + 层名 + 模块数 + 决策标题，**不含会变的 sha**）、`stale`、`staleReason`；`finalize` 默认零 AI 只做检测；生成走 `lore home`、`POST /api/home/refresh`（串行、忙时返回 busy）或自动档同轮。
+- **失败按根因三档**（`lib/failures.js`）：structural（超时 / 哨兵被破坏 / 截断 / 缺头信息 / 后端不可用 / 不合 schema / 防编造不过）**首败即停**并给可执行建议；transient 退避 1h → 6h → 停；self-healing（术语表缺词）自动补候选同轮重跑一次。失败 key 带内容指纹（页面按源码哈希、首页按材料哈希），**前提变了就解锁**；人工重试无视退避。`GET /api/failures` 供页面顶部「需要人工处理」显示。
+- **第三套强调色「青绿」**：深色 `#2DD4BF` / 浅色 `#0F766E`，设置页与 `?accent=teal` 生效。
+
+**变更**
+
+- 地图 schema 升 v3；缓存版本同步升级，缺 `loc` 的旧缓存按 miss 重算。
+- 冷读者判红门槛（owner 裁决）：`confusing ≥ 3` 条才判红，1–2 条只算改进清单。
+- `sync finalize` 默认零 AI（新增 `--with-ai` 才顺带生成首页 AI 段）；提交钩子路径强制零 AI，只做新鲜度检测。
+
+**修复**
+
+- 顶栏「地图」tab 的滚动锚点 `#home-map` 曾缺失 → 点击退化为「回顶部」；已补并加静态断言防漂移。
+- 同步状态胶囊的文案映射曾有两份实现（`site/index.html` 内联 + `site/shell.mjs` 导出），现统一复用 `syncPillText` / `syncPillClass`。
+- 页面内 markdown 链接的 `href` 加 scheme 白名单（只放行 `#`、`/`、`http(s)://`），`javascript:` 之类按纯文本渲染。
+- `HOME.md` 第五屏统计与壳对齐（页数 / 模块数 / 路线步数 / 术语数）。
+
+**已知**
+
+- 本仓 `doctor` 两条自指金丝雀仍红（未装 post-commit hook、capture-rate 2%）——环境事实，非代码回归。
+- 计划 §7.5 两条 deferred：`HOME.md` 的「页面数」语义（按模块数兜底 vs 实际 md 文件数）、自动档一轮里 `planSync` 算两遍。
+
+### 2026-10-19 — 历史修复记录
+
 **三处静默故障 + 一处自我破坏循环**（2026-10-19 → 10-20 的排查与修复）
 
 - **auto 档在 main 分支上「每页必失败」**（`lib/backend.js`）：claude 调用的 argv 顺序是

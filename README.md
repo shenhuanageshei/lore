@@ -109,7 +109,7 @@ node lib/host.js status                   # 查状态；node lib/host.js uninsta
 | `/lore:translate` | 双语 | 按需生成翻译 sidecar（语言切换器 + stale 检测） | agent |
 | `/lore:ask` | 消费 | 按关键词检索 wiki 页 → agent 从合成页答（resident-mode payoff） | agent |
 | `/lore:lint` | 检查 | 只读漂移报告（stale / orphan / missing / unfolded / **mermaid 语法五检**），不自动改 | 否 |
-| **`lore` CLI**（`node lib/cli.js <verb>`，或装了 bin 直接 `lore`） | 统一入口 | `visit`（壳打开痕迹）/ `read`（已阅 @ 版本）/ `blackbox`（黑盒自评）/ `human export|clear`（per-human 档案导出与清除）/ `confirm`（决策确认，追加式）/ `evidence`（证据账本）/ `doctor`（体检 + 捕获闸门）/ `budget`（成本预算闸）/ `note`（决策草稿） | 否（`note` 可为 agent） |
+| **`lore` CLI**（`node lib/cli.js <verb>`，或装了 bin 直接 `lore`） | 统一入口 | `visit`（壳打开痕迹）/ `read`（已阅 @ 版本）/ `blackbox`（黑盒自评）/ `human export|clear`（per-human 档案导出与清除）/ `confirm`（决策确认，追加式）/ `evidence`（证据账本）/ `doctor`（体检 + 捕获闸门）/ `budget`（成本预算闸）/ `note`（决策草稿）/ `symbol`·`refs`（符号级反查）/ `impact`·`context`·`overview`（影响面 / 上下文 / 全仓骨架）/ `home`（首页 AI 段） | 否（`note` 可为 agent） |
 | **auto 档**（壳里切） | 合成（自动） | commit 静默期后 runner 调只读 LLM CLI 重写 stale 页（后端链 failover），机械质量门过门才落盘，任务历史可查 | claude/codex/opencode CLI（`.state/sync.json` 的 `backend` 可选：auto 探测（含 provider 检查）或显式指定；控制台有下拉） |
 
 ## 架构
@@ -140,7 +140,7 @@ node lib/host.js status                   # 查状态；node lib/host.js uninsta
 
 **三轴打标**：component = 变更路径前缀匹配 `code_roots`；theme = `title+why` 含 config `match:` 关键词（子串，大小写无关）；flow = 原子的 component ∈ config flow 的 `spans`。
 
-**引擎文件**（`lib/`，全零依赖）：`config` `journal` `atom` `confirm` `evidence` `noise` `doctor` `cost` `human` `cli` `mine` `hook` `note` `sync` `fold` `fingerprint` `manifest` `graph` `docs` `home` `i18n` `translate` `syncstate` `runner` `serve` `portal` `repos` `registry` `lint` `ask` `mcp` `init` `host` `backend` + 根 `server.js`（静态壳 + 控制 API + auto ticker + 门户）。
+**引擎文件**（`lib/`，全零依赖）：`ask` `assemble` `atom` `backend` `cli` `coldreader` `config` `confirm` `cost` `docs` `doctor` `evidence` `failures` `fingerprint` `fold` `glossary` `graph` `home` `homeseg` `hook` `human` `impact` `init` `journal` `lint` `lorehook` `manifest` `map` `mcp` `migrate` `mine` `noise` `note` `portal` `registry` `repos` `resident` `runner` `section` `serve` `source` `symbols` `sync` `syncstate` `terms` `write`（46 个文件）+ 根 `server.js`（静态壳 + 控制 API + auto ticker + 门户）。
 
 ## 不变量（测试显式守）
 
@@ -155,7 +155,7 @@ node lib/host.js status                   # 查状态；node lib/host.js uninsta
 ## 开发
 
 ```bash
-node --test                       # 全部测试（769 项，零外部依赖）
+node --test                       # 全部测试（995 项，零外部依赖）
 ```
 
 - 流程：每功能走 brainstorming → spec（`docs/superpowers/specs/`）→ plan（`docs/superpowers/plans/`）→ TDD → 双审 → 合并。
@@ -163,7 +163,7 @@ node --test                       # 全部测试（769 项，零外部依赖）
 
 ## 路线图
 
-见 [`docs/ROADMAP.md`](docs/ROADMAP.md)。核心链路已完整：捕获三源 + journal + 多轴合成（component/theme/flow/docs + 深度页两档标准）+ lint + serve/portal + ask 节级检索 + **resident-mode**（CLAUDE.md 注入 + MCP，agent 冷启动实测省 25% token）+ **auto 档**（runner token 态重写 + 五道质量门）+ **自动迁移**（引擎升级资产自动收敛）。后续：docs 自动发现、ask-miss 质量环（查询落空→补页工单）、裸 API/codex 后端、codegraph 可选集成。
+见 [`docs/ROADMAP.md`](docs/ROADMAP.md)。核心链路已完整：捕获三源 + journal + 多轴合成（component/theme/flow/docs + 深度页两档标准）+ lint + serve/portal + ask 节级检索 + **resident-mode**（CLAUDE.md 注入 + MCP，agent 冷启动实测省 25% token）+ **auto 档**（runner token 态重写 + 五道质量门）+ **自动迁移**（引擎升级资产自动收敛）。**v1.0.0 已交付**：符号级反查（`symbol`/`refs`）、影响面/上下文/全仓骨架（`impact`/`context`/`overview`，地图 v3 带行数）、**首页五屏讲故事**（是什么/业务图/架构/为什么这么设计/怎么达成）、失败按根因三档重试保护、首页新鲜度提示与一键重写。后续：测试↔代码边、文档↔代码边、`lore_graph` 宿主适配、被动提醒 + read-state、插画库；更远：docs 自动发现、ask-miss 质量环（查询落空→补页工单）、裸 API/codex 后端、codegraph 可选集成。
 
 ## 变更
 

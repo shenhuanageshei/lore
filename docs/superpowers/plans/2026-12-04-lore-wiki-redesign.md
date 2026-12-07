@@ -718,6 +718,91 @@ lore overview [--hubs N] [--json]
 本轮已修：🟡 顶栏「地图」tab 的 `#home-map` 锚点不存在（点击退化成回顶部）+ 🔵 同步胶囊映射在 `site/index.html` 与 `site/shell.mjs` 各写一份。
 
 
+### 7.6 t-33 测试↔代码边设计（2026-12-07 owner 确认：静态精确 + 子进程标启发式）
+
+**目标**：改一段代码前，知道**哪些测试会挂**。账本 t-33 的验收原文：「`lib/hook.js` 的 context 带 `test/hook.test.js`；间接依赖的测试标注为间接，不冒充直接测试」。
+
+**现状事实（2026-12-07 实测）**：
+
+- 测试文件**不在代码地图里**：`.lore/config.yml` 的 `code_roots: [lib, server.js]`，地图 45 个模块中 `test/` 前缀为 0；
+- 51 个测试文件，其中 **47 个直接 `import` `../lib/*`**，**31 个还会起子进程**跑 `lib/cli.js` / `lib/sync.js` 等入口。
+
+**三个档（同一测试只出现在最高那一档）**：
+
+| 档 | 判据 | 精度 |
+|---|---|---|
+| **直接** | 测试文件的静态 import 直接指向该模块（`from '../lib/x.js'` / `require('../lib/x.js')`） | 精确 |
+| **间接** | 测试 import 了模块 M，而 M 沿 upstream 依赖到该模块（即该模块是 M 的依赖） | 精确（基于地图的边） |
+| **启发式** | 测试起子进程跑入口 E，且该模块在 E 的依赖闭包内 | **可能相关**，必须显式标注，不得暗示确定性 |
+
+**数据模型（地图升 v4）**：
+
+```jsonc
+"tests": [
+  { "id": "test/hook.test.js",
+    "imports": ["lib/hook.js"],
+    "spawns":  ["lib/cli.js"] }
+]
+```
+
+- `imports`：只记录以 `../lib/` 或 `../server.js` 开头的目标，统一成模块 id；测试之间互引、第三方导入一律不记。
+- `spawns`：只在 `spawn` / `spawnSync` / `exec` / `execFile` / `execFileSync` 的**参数字面量**里提取 `lib/<path>.js` 形态的路径；注释与普通字符串不算。
+- `MAP_VERSION` 3→4、`CACHE_VERSION` 同步升级；缺 `tests` 的旧缓存按 miss 重算（与 v3 加 `loc` 同法）。
+
+**查询模型（`lib/testmap.js`，纯函数、零 IO）**：
+
+```js
+testsOf(map, moduleId, { indirectDepth = 3 })
+// -> { direct: [...], indirect: [...], heuristic: [...],
+//      counts: { direct, indirect, heuristic }, notes: [] }
+```
+
+- 直接：`tests[].imports` 含 `moduleId`；
+- 间接：对每个测试已 import 的模块 M，若 `moduleId` 在 M 的 upstream 闭包内（复用 `lib/impact.js` 的反向 BFS，深度 ≤ `indirectDepth`）→ 间接；已被直接判定的测试不再重复；
+- 启发式：`tests[].spawns` 的入口 E 的**下游**闭包含 `moduleId` → 启发式；已被前两档判定的不重复；
+- **`notes` 记录口径**（例：`启发式：test/cli.test.js 起子进程跑 lib/cli.js，不保证实际触达`），供输出层如实呈现。
+
+**CLI**：
+
+```bash
+lore tests <module> [--json]      # 三档分组：直接 / 间接 / 启发式；每组报数量，超 20 条截断并提示 --json
+lore context <module>             # 新增一行「相关测试」：直接列 ≤3 个名字 + 「另有 N 个间接、M 个启发式（lore tests 查看）」
+```
+
+- 模块不存在：沿用现有「没有这个模块」+ 最多 3 个「只是相似，不是命中」候选；
+- 一条都没有：输出「没找到相关测试（静态 import 与子进程入口都没命中）」，**不编造**；
+- `--json` 形状稳定：`{ module, direct, indirect, heuristic, counts, notes }`。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/map.js` | `MAP_VERSION` 3→4；新增 `tests` 抽取（imports 静态解析 + spawns 参数字面量提取）；缓存版本升级 |
+| `lib/testmap.js`（新） | `testsOf` 纯函数（三档判定 + notes）；复用 impact 的反向 BFS |
+| `lib/impact.js` | 导出可复用的 upstream/downstream 闭包helper（若已有则复用，不新写第二份） |
+| `lib/cli.js` | 新动词 `tests`（进 USAGE）；`context` 增加「相关测试」行 |
+| `.lore/map.json` | 重新生成（v4，含 tests） |
+| `test/testmap.test.js`（新）/ `test/map.test.js` / `test/cli.test.js` | 三档判据、优先级去重、真仓验收、JSON 形状 |
+| `docs/…design.md` §6.1 | 交付后同步地图 schema 到 v4（补 `tests` 说明），保持单一真源 |
+
+**验收标准**：
+
+1. 夹具仓：`test/a.test.js` import `lib/a.js`；`lib/b.js` 依赖 `lib/a.js`；`test/b.test.js` 只 import `lib/b.js`；`test/c.test.js` 只 spawn `lib/cli.js`（cli 链路含 a）。断言 `testsOf('lib/a.js')` → 直接含 `test/a.test.js`、间接含 `test/b.test.js`、启发式含 `test/c.test.js`。
+2. **真仓（账本口径）**：`lore tests lib/hook.js` 的直接档含 `test/hook.test.js`；`lore context lib/hook.js` 的「相关测试」行带出 `test/hook.test.js` 且标「直接」。
+3. **不冒充**：仅间接的测试出现在间接档；启发式档的每条都带「可能相关」标注；同一测试不跨档重复。
+4. **不编造**：无任何关联时输出「没找到相关测试」，不列相似名字充当测试。
+5. 截断报数：某档 > 20 条时输出「共 N 条，已列 20 条，用 --json 取全量」。
+6. 地图升 v4 后，缺 `tests` 的旧缓存按 miss 重算、不冒充空数组。
+7. 全量 `node --test` 除既存 2 条 doctor 自指金丝雀外全绿。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 子进程解析误判（字符串/注释里的 `lib/x.js`） | 只在 spawn 系列调用的参数字面量里提取；结果**一律标启发式**，不参与「直接」判定 |
+| 间接档噪音（枢纽模块几乎全仓测试都间接覆盖） | `indirectDepth` 默认 3 且输出报数量；超过 20 条只列代表 + 提示 `--json` |
+| 地图变大 | 51 个测试文件 × 少量边，实测增量可忽略；仍只存 id 数组 |
+| 测试文件改名/新增后边过期 | `tests` 抽取与地图同一次扫描，`lore map` 即刷新；缓存版本升级保证旧缓存不冒充 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

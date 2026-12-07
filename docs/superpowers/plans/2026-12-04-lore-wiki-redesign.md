@@ -715,6 +715,9 @@ lore overview [--hubs N] [--json]
 |---|---|---|---|
 | A | `HOME.md` 第五屏「页面」数按模块数兜底（`lib/home.js:287`） | 壳端按 manifest 真实页数，两边只在「页数 == 模块数」时一致；wiki 一页没写时 markdown 会虚高 | 需先定语义（「页面」= 实际 md 文件数，还是「模块（含待写页）」），改完要同步 `test/home.test.js` 既有断言；不影响用户主看的壳 |
 | B | 一轮 auto 里 `planSync` 算两遍（`lib/runner.js:221` + `lib/sync.js:395`） | 每遍都跑 `gitCurrentSha` + 逐页 `countSince`，热路径开销翻倍；两快照间的极窄窗口可能口径不一 | 需给 `writeSync` 加可选 `plan` 入参或把过滤下沉，属接口改动；当前无实测性能问题 |
+| C | `lore tests` 在旧地图上正文行与 notes 各提示一次（冗余，不矛盾） | 只在旧地图状态出现 | 纯文案打磨，信息一致，不影响判断；已登记待清 |
+| D | `lore context --json` 不含「相关测试」计数（人读路径才有） | 机器消费方需另调 `lore tests --json` | 计划 §7.2 钉死的 context JSON 形状本就不含 tests，属按设计交付；若要加只读 counts 字段，需一次小的形状评审 |
+| E | `extractSpawnPaths` 对所有源文件执行，只有测试文件的 `spawns` 被消费 | 非测试文件多一遍扫描 | 本仓量级可忽略（毫秒级）；等有性能实测再优化 |
 
 本轮已修：🟡 顶栏「地图」tab 的 `#home-map` 锚点不存在（点击退化成回顶部）+ 🔵 同步胶囊映射在 `site/index.html` 与 `site/shell.mjs` 各写一份。
 

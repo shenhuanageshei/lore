@@ -761,7 +761,7 @@ testsOf(map, moduleId, { indirectDepth = 3 })
 - 直接：`tests[].imports` 含 `moduleId`；
 - 间接：对每个测试已 import 的模块 M，若 **`moduleId` 在 M 的 downstream 闭包内**（即 M 依赖目标模块；等价：**M 在 `moduleId` 的 upstream 闭包内**，从目标出发复用 `impact` 的反向 BFS，深度 ≤ `indirectDepth`）→ 间接；已被直接判定的测试不再重复；
   - **方向口径钉死**（规格 §6.1）：`upstream(x)` = 谁依赖 x（入边）；`downstream(x)` = x 依赖谁（出边）。本节一律按此，不许按口语读。
-- 启发式：`tests[].spawns` 的入口 E 的**下游**闭包含 `moduleId` → 启发式；已被前两档判定的不重复；
+- 启发式：`tests[].spawns` 的入口 E 的**下游**闭包含 `moduleId`（**含 E 自身**：`moduleId === E` 时同样计入）→ 启发式；已被前两档判定的不重复；
 - **`notes` 记录口径**（例：`启发式：test/cli.test.js 起子进程跑 lib/cli.js，不保证实际触达`），供输出层如实呈现。
 
 **CLI**：
@@ -791,8 +791,8 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
 
 1. 夹具仓：`test/a.test.js` import `lib/a.js`；`lib/b.js` 依赖 `lib/a.js`；`test/b.test.js` 只 import `lib/b.js`；`test/c.test.js` 只 spawn `lib/cli.js`（cli 链路含 a）。断言 `testsOf('lib/a.js')` → 直接含 `test/a.test.js`、间接含 `test/b.test.js`、启发式含 `test/c.test.js`。
 2. **真仓（账本口径）**：`lore tests lib/hook.js` 的直接档含 `test/hook.test.js`；`lore context lib/hook.js` 的「相关测试」行带出 `test/hook.test.js` 且标「直接」。
-2b. **真仓启发式抽查**：`lore tests lib/cli.js` 的启发式档非空，且包含已知起子进程的测试文件（首发抽查 `test/cli.test.js`）。
-2c. **漏报要说**：`notes` 里固定带一句「动态拼接的路径（`path.join` / 模板字符串）不计入启发式」——宁可漏报，也不假装全覆盖。
+2b. **启发式档由夹具验证（不用真仓充当验收）**：夹具里 `test/c.test.js` 只字面量 spawn `lib/cli.js`、且不 import 任何 lib 模块；断言它在「某个位于 cli 下游的模块」的启发式档命中、且不出现于直接/间接档。
+2c. **真仓只验诚实性，不验非空**：真仓的启发式档**允许为空**（本仓实测：字面量 spawn 的测试多已直接 import 同一入口，其余路径是 `path.join` 动态拼接）。因此只断言两件事：① `notes` 固定带「动态拼接的路径（`path.join` / 模板字符串）不计入启发式」；② 启发式档为空时输出**明说**「本仓暂无字面量入口的子进程测试命中」，不许沉默。
 3. **不冒充**：仅间接的测试出现在间接档；启发式档的每条都带「可能相关」标注；同一测试不跨档重复。
 4. **不编造**：无任何关联时输出「没找到相关测试」，不列相似名字充当测试。
 5. 截断报数：某档 > 20 条时输出「共 N 条，已列 20 条，用 --json 取全量」。
@@ -805,6 +805,7 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
 |---|---|
 | 子进程解析误判（字符串/注释里的 `lib/x.js`） | 只在 spawn 系列调用的参数字面量里提取；结果**一律标启发式**，不参与「直接」判定 |
 | 子进程**漏报**（`path.join(...)`、模板字符串拼出的路径） | 这是有意取舍：宁可漏、不可误。验收 2c 要求 `notes` 明示该局限 |
+| 真仓**启发式档为空**（本仓即如此） | 不许用真仓「必须非空」当验收（会把实现方逼去放宽抽取口径或违反去重规则）；启发式逻辑由夹具 2b 验证，真仓只验「为空时明说」（2c） |
 | 间接档噪音（枢纽模块几乎全仓测试都间接覆盖） | `indirectDepth` 默认 3 且输出报数量；超过 20 条只列代表 + 提示 `--json` |
 | 地图变大 | 51 个测试文件 × 少量边，实测增量可忽略；仍只存 id 数组 |
 | 测试文件改名/新增后边过期 | `tests` 抽取与地图同一次扫描，`lore map` 即刷新；缓存版本升级保证旧缓存不冒充 |

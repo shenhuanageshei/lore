@@ -1,12 +1,12 @@
 {
-  "version": 3,
+  "version": 4,
   "generated": {
-    "at": "2026-12-05T17:03:05.122Z",
-    "sha": "5c1b0a8",
-    "extractor": "builtin-3",
+    "at": "2026-12-07T15:09:52.671Z",
+    "sha": "2599a8c",
+    "extractor": "builtin-4",
     "cache": {
-      "hit": 43,
-      "miss": 2,
+      "hit": 95,
+      "miss": 5,
       "corrupt": false
     }
   },
@@ -287,13 +287,14 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 5,
+      "fanIn": 6,
       "fanOut": 2,
       "upstream": [
         "lib/coldreader.js",
         "lib/impact.js",
         "lib/lint.js",
         "lib/manifest.js",
+        "lib/runner.js",
         "lib/sync.js"
       ],
       "downstream": [
@@ -502,7 +503,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 464,
+      "loc": 470,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -716,7 +717,7 @@
       "sources": [
         "lib/cli.js"
       ],
-      "loc": 1155,
+      "loc": 1307,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -729,8 +730,16 @@
           "kind": "const"
         },
         {
+          "name": "CONTEXT_TESTS_SAMPLE",
+          "kind": "const"
+        },
+        {
           "name": "FlagValueError",
           "kind": "class"
+        },
+        {
+          "name": "HOME_FLAGS",
+          "kind": "const"
         },
         {
           "name": "IMPACT_FLAGS",
@@ -738,6 +747,14 @@
         },
         {
           "name": "OVERVIEW_FLAGS",
+          "kind": "const"
+        },
+        {
+          "name": "TESTS_FLAGS",
+          "kind": "const"
+        },
+        {
+          "name": "TESTS_TRUNCATE_AT",
           "kind": "const"
         },
         {
@@ -770,6 +787,10 @@
         },
         {
           "name": "cmdGlossary",
+          "kind": "function"
+        },
+        {
+          "name": "cmdHome",
           "kind": "function"
         },
         {
@@ -806,6 +827,10 @@
         },
         {
           "name": "cmdSymbol",
+          "kind": "function"
+        },
+        {
+          "name": "cmdTests",
           "kind": "function"
         },
         {
@@ -1172,6 +1197,12 @@
           "kind": "named"
         },
         {
+          "from": "lib/sync.js",
+          "specifier": "refreshHome",
+          "localName": "refreshHome",
+          "kind": "named"
+        },
+        {
           "from": "lib/syncstate.js",
           "specifier": "readBudgetConfig",
           "localName": "readBudgetConfig",
@@ -1181,6 +1212,12 @@
           "from": "lib/syncstate.js",
           "specifier": "writeBudgetConfig",
           "localName": "writeBudgetConfig",
+          "kind": "named"
+        },
+        {
+          "from": "lib/testmap.js",
+          "specifier": "testsOf",
+          "localName": "testsOf",
           "kind": "named"
         },
         {
@@ -1257,6 +1294,11 @@
           "kind": "call"
         },
         {
+          "name": "cmdHome",
+          "localName": "cmdHome",
+          "kind": "call"
+        },
+        {
           "name": "cmdHumanClear",
           "localName": "cmdHumanClear",
           "kind": "call"
@@ -1299,6 +1341,11 @@
         {
           "name": "cmdSymbol",
           "localName": "cmdSymbol",
+          "kind": "call"
+        },
+        {
+          "name": "cmdTests",
+          "localName": "cmdTests",
           "kind": "call"
         },
         {
@@ -1497,6 +1544,11 @@
           "kind": "call"
         },
         {
+          "name": "refreshHome",
+          "localName": "refreshHome",
+          "kind": "call"
+        },
+        {
           "name": "rejectUnsupportedFlags",
           "localName": "rejectUnsupportedFlags",
           "kind": "call"
@@ -1522,6 +1574,11 @@
           "kind": "call"
         },
         {
+          "name": "testsOf",
+          "localName": "testsOf",
+          "kind": "call"
+        },
+        {
           "name": "visitRecord",
           "localName": "visitRecord",
           "kind": "call"
@@ -1541,7 +1598,7 @@
       "layerName": "入口层",
       "depth": 0,
       "fanIn": 0,
-      "fanOut": 16,
+      "fanOut": 18,
       "upstream": [],
       "downstream": [
         "lib/backend.js",
@@ -1558,7 +1615,9 @@
         "lib/map.js",
         "lib/note.js",
         "lib/symbols.js",
+        "lib/sync.js",
         "lib/syncstate.js",
+        "lib/testmap.js",
         "lib/write.js"
       ],
       "external": [
@@ -2345,12 +2404,14 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 3,
+      "fanIn": 5,
       "fanOut": 2,
       "upstream": [
         "lib/cli.js",
         "lib/doctor.js",
-        "lib/evidence.js"
+        "lib/evidence.js",
+        "lib/homeseg.js",
+        "lib/sync.js"
       ],
       "downstream": [
         "lib/fold.js",
@@ -2741,12 +2802,14 @@
           "kind": "call"
         }
       ],
-      "layer": 0,
-      "layerName": "入口层",
-      "depth": 0,
-      "fanIn": 0,
+      "layer": 2,
+      "layerName": "基础层",
+      "depth": 3,
+      "fanIn": 1,
       "fanOut": 2,
-      "upstream": [],
+      "upstream": [
+        "lib/homeseg.js"
+      ],
       "downstream": [
         "lib/init.js",
         "lib/manifest.js"
@@ -3112,10 +3175,9 @@
         "path",
         "url"
       ],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇出前 10%"
+        "一层深"
       ]
     },
     {
@@ -3326,6 +3388,246 @@
       ]
     },
     {
+      "id": "lib/failures.js",
+      "sources": [
+        "lib/failures.js"
+      ],
+      "loc": 329,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "ADVICE",
+          "kind": "const"
+        },
+        {
+          "name": "ALIASES",
+          "kind": "const"
+        },
+        {
+          "name": "FAILURES_FILE",
+          "kind": "const"
+        },
+        {
+          "name": "FAILURES_VERSION",
+          "kind": "const"
+        },
+        {
+          "name": "MESSAGE_RULES",
+          "kind": "const"
+        },
+        {
+          "name": "PAGE_FAILURE_KEY_PREFIX",
+          "kind": "const"
+        },
+        {
+          "name": "REASON_KINDS",
+          "kind": "const"
+        },
+        {
+          "name": "SELF_HEALING_KINDS",
+          "kind": "const"
+        },
+        {
+          "name": "STRUCTURAL_KINDS",
+          "kind": "const"
+        },
+        {
+          "name": "TRANSIENT_BACKOFF_MS",
+          "kind": "const"
+        },
+        {
+          "name": "TRANSIENT_KINDS",
+          "kind": "const"
+        },
+        {
+          "name": "TRANSIENT_MAX_FAILURES",
+          "kind": "const"
+        },
+        {
+          "name": "classifyFailure",
+          "kind": "function"
+        },
+        {
+          "name": "clearOnSuccess",
+          "kind": "function"
+        },
+        {
+          "name": "defaultWarn",
+          "kind": "const"
+        },
+        {
+          "name": "emptyState",
+          "kind": "function"
+        },
+        {
+          "name": "failureAdvice",
+          "kind": "function"
+        },
+        {
+          "name": "failureEntry",
+          "kind": "function"
+        },
+        {
+          "name": "failuresPath",
+          "kind": "function"
+        },
+        {
+          "name": "normalizeReasonKind",
+          "kind": "function"
+        },
+        {
+          "name": "pageFailureKey",
+          "kind": "function"
+        },
+        {
+          "name": "readFailures",
+          "kind": "function"
+        },
+        {
+          "name": "reasonKindFromError",
+          "kind": "function"
+        },
+        {
+          "name": "reasonKindFromMessage",
+          "kind": "function"
+        },
+        {
+          "name": "recordFailure",
+          "kind": "function"
+        },
+        {
+          "name": "shouldAttempt",
+          "kind": "function"
+        },
+        {
+          "name": "sourcesContentHash",
+          "kind": "function"
+        },
+        {
+          "name": "stoppedAdvice",
+          "kind": "const"
+        },
+        {
+          "name": "toDate",
+          "kind": "const"
+        },
+        {
+          "name": "toIso",
+          "kind": "const"
+        },
+        {
+          "name": "writeFailures",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "FAILURES_FILE",
+        "FAILURES_VERSION",
+        "PAGE_FAILURE_KEY_PREFIX",
+        "REASON_KINDS",
+        "SELF_HEALING_KINDS",
+        "STRUCTURAL_KINDS",
+        "TRANSIENT_BACKOFF_MS",
+        "TRANSIENT_KINDS",
+        "TRANSIENT_MAX_FAILURES",
+        "classifyFailure",
+        "clearOnSuccess",
+        "failureAdvice",
+        "failureEntry",
+        "failuresPath",
+        "normalizeReasonKind",
+        "pageFailureKey",
+        "readFailures",
+        "reasonKindFromError",
+        "reasonKindFromMessage",
+        "recordFailure",
+        "shouldAttempt",
+        "sourcesContentHash",
+        "writeFailures"
+      ],
+      "defaultExport": null,
+      "imports": [],
+      "calls": [
+        {
+          "name": "classifyFailure",
+          "localName": "classifyFailure",
+          "kind": "call"
+        },
+        {
+          "name": "emptyState",
+          "localName": "emptyState",
+          "kind": "call"
+        },
+        {
+          "name": "failureAdvice",
+          "localName": "failureAdvice",
+          "kind": "call"
+        },
+        {
+          "name": "failuresPath",
+          "localName": "failuresPath",
+          "kind": "call"
+        },
+        {
+          "name": "normalizeReasonKind",
+          "localName": "normalizeReasonKind",
+          "kind": "call"
+        },
+        {
+          "name": "readFailures",
+          "localName": "readFailures",
+          "kind": "call"
+        },
+        {
+          "name": "reasonKindFromMessage",
+          "localName": "reasonKindFromMessage",
+          "kind": "call"
+        },
+        {
+          "name": "stoppedAdvice",
+          "localName": "stoppedAdvice",
+          "kind": "call"
+        },
+        {
+          "name": "toDate",
+          "localName": "toDate",
+          "kind": "call"
+        },
+        {
+          "name": "toIso",
+          "localName": "toIso",
+          "kind": "call"
+        },
+        {
+          "name": "writeFailures",
+          "localName": "writeFailures",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 4,
+      "fanOut": 0,
+      "upstream": [
+        "lib/homeseg.js",
+        "lib/runner.js",
+        "lib/sync.js",
+        "server.js"
+      ],
+      "downstream": [],
+      "external": [
+        "crypto",
+        "fs",
+        "path"
+      ],
+      "entryScore": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
       "id": "lib/fingerprint.js",
       "sources": [
         "lib/fingerprint.js"
@@ -3486,10 +3788,14 @@
       "sources": [
         "lib/glossary.js"
       ],
-      "loc": 579,
+      "loc": 653,
       "extracted": true,
       "language": "js",
       "symbols": [
+        {
+          "name": "CANDIDATES_FILE",
+          "kind": "const"
+        },
         {
           "name": "DEFAULT_FILL_BATCH_SIZE",
           "kind": "const"
@@ -3533,6 +3839,14 @@
         {
           "name": "POSIX",
           "kind": "const"
+        },
+        {
+          "name": "SELF_HEAL_SOURCE",
+          "kind": "const"
+        },
+        {
+          "name": "addTermCandidates",
+          "kind": "function"
         },
         {
           "name": "askModel",
@@ -3591,6 +3905,10 @@
           "kind": "function"
         },
         {
+          "name": "readTermCandidates",
+          "kind": "function"
+        },
+        {
           "name": "requestPlain",
           "kind": "function"
         },
@@ -3608,6 +3926,10 @@
         },
         {
           "name": "stripFences",
+          "kind": "function"
+        },
+        {
+          "name": "termCandidatesPath",
           "kind": "function"
         },
         {
@@ -3630,6 +3952,8 @@
         "GLOSSARY_VERSION",
         "JOURNAL_TOKEN_PLAIN",
         "MAX_FILL_BATCH_SIZE",
+        "SELF_HEAL_SOURCE",
+        "addTermCandidates",
         "collectCandidates",
         "extractConfigKeys",
         "fillPlain",
@@ -3638,8 +3962,10 @@
         "parsePlainOutput",
         "readGateTermCandidates",
         "readGlossary",
+        "readTermCandidates",
         "sanitizePlainJournalToken",
         "sourceHashFor",
+        "termCandidatesPath",
         "writeGlossary"
       ],
       "defaultExport": null,
@@ -3735,8 +4061,18 @@
           "kind": "call"
         },
         {
+          "name": "readGlossary",
+          "localName": "readGlossary",
+          "kind": "call"
+        },
+        {
           "name": "readMap",
           "localName": "readMap",
+          "kind": "call"
+        },
+        {
+          "name": "readTermCandidates",
+          "localName": "readTermCandidates",
           "kind": "call"
         },
         {
@@ -3765,6 +4101,11 @@
           "kind": "call"
         },
         {
+          "name": "termCandidatesPath",
+          "localName": "termCandidatesPath",
+          "kind": "call"
+        },
+        {
           "name": "tryJson",
           "localName": "tryJson",
           "kind": "call"
@@ -3778,11 +4119,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 3,
+      "fanIn": 4,
       "fanOut": 3,
       "upstream": [
         "lib/cli.js",
         "lib/lint.js",
+        "lib/runner.js",
         "server.js"
       ],
       "downstream": [
@@ -3889,7 +4231,7 @@
       "sources": [
         "lib/home.js"
       ],
-      "loc": 152,
+      "loc": 367,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3898,11 +4240,31 @@
           "kind": "const"
         },
         {
+          "name": "DECISION_FIFTH_MARGIN",
+          "kind": "const"
+        },
+        {
+          "name": "DECISION_MAX_SHOWN",
+          "kind": "const"
+        },
+        {
+          "name": "DECISION_MIN_SHOWN",
+          "kind": "const"
+        },
+        {
+          "name": "DECISION_VETO_WORDS",
+          "kind": "const"
+        },
+        {
           "name": "HOME_LEDE_TOKEN",
           "kind": "const"
         },
         {
           "name": "HOME_STATUS_TOKEN",
+          "kind": "const"
+        },
+        {
+          "name": "LAYER_ROLE",
           "kind": "const"
         },
         {
@@ -3918,7 +4280,15 @@
           "kind": "function"
         },
         {
+          "name": "clipChars",
+          "kind": "function"
+        },
+        {
           "name": "cmpStr",
+          "kind": "function"
+        },
+        {
+          "name": "decisionScore",
           "kind": "function"
         },
         {
@@ -3930,8 +4300,28 @@
           "kind": "function"
         },
         {
+          "name": "firstSentence",
+          "kind": "function"
+        },
+        {
+          "name": "homeMarkdownStats",
+          "kind": "function"
+        },
+        {
+          "name": "isPlainObject",
+          "kind": "const"
+        },
+        {
+          "name": "keyModulesOfLayer",
+          "kind": "function"
+        },
+        {
           "name": "layerGroups",
           "kind": "function"
+        },
+        {
+          "name": "layerRole",
+          "kind": "const"
         },
         {
           "name": "linkForModule",
@@ -3940,21 +4330,83 @@
         {
           "name": "renderHomeFromMap",
           "kind": "function"
+        },
+        {
+          "name": "screenArchitecture",
+          "kind": "function"
+        },
+        {
+          "name": "screenDecisions",
+          "kind": "function"
+        },
+        {
+          "name": "screenFlows",
+          "kind": "function"
+        },
+        {
+          "name": "screenIntro",
+          "kind": "function"
+        },
+        {
+          "name": "screenMechanism",
+          "kind": "function"
+        },
+        {
+          "name": "selectDecisions",
+          "kind": "function"
         }
       ],
       "exports": [
+        "DECISION_FIFTH_MARGIN",
+        "DECISION_MAX_SHOWN",
+        "DECISION_MIN_SHOWN",
+        "DECISION_VETO_WORDS",
         "HOME_LEDE_TOKEN",
         "HOME_STATUS_TOKEN",
+        "decisionScore",
         "defaultHomePage",
         "finalizeHomeText",
-        "renderHomeFromMap"
+        "homeMarkdownStats",
+        "keyModulesOfLayer",
+        "renderHomeFromMap",
+        "selectDecisions"
       ],
       "defaultExport": null,
-      "imports": [],
+      "imports": [
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "FALLBACK_ONELINER",
+          "localName": "FALLBACK_ONELINER",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "FALLBACK_PAINPOINT",
+          "localName": "FALLBACK_PAINPOINT",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "confirmedDecisionAtoms",
+          "localName": "confirmedDecisionAtoms",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "hasCjk",
+          "localName": "hasCjk",
+          "kind": "named"
+        }
+      ],
       "calls": [
         {
           "name": "buildPageIndex",
           "localName": "buildPageIndex",
+          "kind": "call"
+        },
+        {
+          "name": "clipChars",
+          "localName": "clipChars",
           "kind": "call"
         },
         {
@@ -3963,30 +4415,785 @@
           "kind": "call"
         },
         {
+          "name": "confirmedDecisionAtoms",
+          "localName": "confirmedDecisionAtoms",
+          "kind": "call"
+        },
+        {
+          "name": "decisionScore",
+          "localName": "decisionScore",
+          "kind": "call"
+        },
+        {
+          "name": "firstSentence",
+          "localName": "firstSentence",
+          "kind": "call"
+        },
+        {
+          "name": "hasCjk",
+          "localName": "hasCjk",
+          "kind": "call"
+        },
+        {
+          "name": "homeMarkdownStats",
+          "localName": "homeMarkdownStats",
+          "kind": "call"
+        },
+        {
+          "name": "isPlainObject",
+          "localName": "isPlainObject",
+          "kind": "call"
+        },
+        {
+          "name": "keyModulesOfLayer",
+          "localName": "keyModulesOfLayer",
+          "kind": "call"
+        },
+        {
           "name": "layerGroups",
           "localName": "layerGroups",
+          "kind": "call"
+        },
+        {
+          "name": "layerRole",
+          "localName": "layerRole",
           "kind": "call"
         },
         {
           "name": "linkForModule",
           "localName": "linkForModule",
           "kind": "call"
+        },
+        {
+          "name": "screenArchitecture",
+          "localName": "screenArchitecture",
+          "kind": "call"
+        },
+        {
+          "name": "screenDecisions",
+          "localName": "screenDecisions",
+          "kind": "call"
+        },
+        {
+          "name": "screenFlows",
+          "localName": "screenFlows",
+          "kind": "call"
+        },
+        {
+          "name": "screenIntro",
+          "localName": "screenIntro",
+          "kind": "call"
+        },
+        {
+          "name": "screenMechanism",
+          "localName": "screenMechanism",
+          "kind": "call"
         }
       ],
-      "layer": 2,
-      "layerName": "基础层",
-      "depth": 3,
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
       "fanIn": 1,
-      "fanOut": 0,
+      "fanOut": 1,
       "upstream": [
         "lib/sync.js"
       ],
-      "downstream": [],
+      "downstream": [
+        "lib/homeseg.js"
+      ],
       "external": [],
       "entryScore": 2,
       "reasons": [
         "一层深",
         "扇入后 25%"
+      ]
+    },
+    {
+      "id": "lib/homeseg.js",
+      "sources": [
+        "lib/homeseg.js"
+      ],
+      "loc": 959,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "ALLOWED_TOKENS",
+          "kind": "const"
+        },
+        {
+          "name": "BLOCK_KEYS",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_CHAR_RE",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_FRAGMENT_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_MIN_FIELD_CHARS",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_NGRAM_MAX",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_NGRAM_MIN",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_RUN_RE",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_UNCOVERED_MAX",
+          "kind": "const"
+        },
+        {
+          "name": "FALLBACK_ONELINER",
+          "kind": "const"
+        },
+        {
+          "name": "FALLBACK_PAINPOINT",
+          "kind": "const"
+        },
+        {
+          "name": "FENCE",
+          "kind": "const"
+        },
+        {
+          "name": "FENCE_RE",
+          "kind": "const"
+        },
+        {
+          "name": "FLOW_STEPS",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_CACHE_REL",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_CACHE_VERSION",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_DECISION_HINT_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_OUTPUT_SCHEMA",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_PAGE_ID",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_SEGMENT_SCHEMA",
+          "kind": "const"
+        },
+        {
+          "name": "HomeSegmentError",
+          "kind": "class"
+        },
+        {
+          "name": "LATIN_RUN_RE",
+          "kind": "const"
+        },
+        {
+          "name": "NGRAM_CACHE_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "PAINPOINT_FILLER",
+          "kind": "const"
+        },
+        {
+          "name": "PAINPOINT_MISSING",
+          "kind": "const"
+        },
+        {
+          "name": "POSIX",
+          "kind": "const"
+        },
+        {
+          "name": "README_PROMPT_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "STALE_REASONS",
+          "kind": "const"
+        },
+        {
+          "name": "VERSION_RE",
+          "kind": "const"
+        },
+        {
+          "name": "antiFabricationIssues",
+          "kind": "function"
+        },
+        {
+          "name": "buildHomeBlocksGuide",
+          "kind": "function"
+        },
+        {
+          "name": "buildHomeMaterial",
+          "kind": "function"
+        },
+        {
+          "name": "buildHomePrompt",
+          "kind": "function"
+        },
+        {
+          "name": "changedComponents",
+          "kind": "function"
+        },
+        {
+          "name": "cjkCoverage",
+          "kind": "function"
+        },
+        {
+          "name": "cjkNgramCache",
+          "kind": "const"
+        },
+        {
+          "name": "confirmedDecisionAtoms",
+          "kind": "function"
+        },
+        {
+          "name": "corpusCjkNgrams",
+          "kind": "function"
+        },
+        {
+          "name": "coverCjkRuns",
+          "kind": "function"
+        },
+        {
+          "name": "decisionTitlesForMaterial",
+          "kind": "function"
+        },
+        {
+          "name": "describeField",
+          "kind": "function"
+        },
+        {
+          "name": "describeHomeSchema",
+          "kind": "function"
+        },
+        {
+          "name": "deterministicHomeSegments",
+          "kind": "function"
+        },
+        {
+          "name": "ensureHomeState",
+          "kind": "function"
+        },
+        {
+          "name": "ensureMin",
+          "kind": "function"
+        },
+        {
+          "name": "firstParagraph",
+          "kind": "function"
+        },
+        {
+          "name": "fitSentence",
+          "kind": "function"
+        },
+        {
+          "name": "generateHome",
+          "kind": "function"
+        },
+        {
+          "name": "hasCjk",
+          "kind": "const"
+        },
+        {
+          "name": "homeCachePath",
+          "kind": "function"
+        },
+        {
+          "name": "homeCopyCoverage",
+          "kind": "function"
+        },
+        {
+          "name": "homeCopyFields",
+          "kind": "function"
+        },
+        {
+          "name": "homeFailureKey",
+          "kind": "const"
+        },
+        {
+          "name": "isPlainObject",
+          "kind": "const"
+        },
+        {
+          "name": "latinLetterCount",
+          "kind": "const"
+        },
+        {
+          "name": "materialComponents",
+          "kind": "function"
+        },
+        {
+          "name": "materialHash",
+          "kind": "function"
+        },
+        {
+          "name": "parseBlocks",
+          "kind": "function"
+        },
+        {
+          "name": "parseHomeSegments",
+          "kind": "function"
+        },
+        {
+          "name": "readHomeCache",
+          "kind": "function"
+        },
+        {
+          "name": "readPackageMeta",
+          "kind": "function"
+        },
+        {
+          "name": "readReadmeBody",
+          "kind": "function"
+        },
+        {
+          "name": "resolveRefs",
+          "kind": "function"
+        },
+        {
+          "name": "sha256Hex",
+          "kind": "function"
+        },
+        {
+          "name": "stripFences",
+          "kind": "function"
+        },
+        {
+          "name": "titleOf",
+          "kind": "const"
+        },
+        {
+          "name": "tokenizeHomeCopy",
+          "kind": "function"
+        },
+        {
+          "name": "tryJson",
+          "kind": "function"
+        },
+        {
+          "name": "tsOf",
+          "kind": "const"
+        },
+        {
+          "name": "validateHomeSegments",
+          "kind": "function"
+        },
+        {
+          "name": "writeHomeCache",
+          "kind": "function"
+        },
+        {
+          "name": "writerOf",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "ALLOWED_TOKENS",
+        "CJK_FRAGMENT_LIMIT",
+        "CJK_MIN_FIELD_CHARS",
+        "CJK_NGRAM_MAX",
+        "CJK_NGRAM_MIN",
+        "CJK_UNCOVERED_MAX",
+        "FALLBACK_ONELINER",
+        "FALLBACK_PAINPOINT",
+        "HOME_CACHE_REL",
+        "HOME_CACHE_VERSION",
+        "HOME_DECISION_HINT_LIMIT",
+        "HOME_OUTPUT_SCHEMA",
+        "HOME_PAGE_ID",
+        "HOME_SEGMENT_SCHEMA",
+        "HomeSegmentError",
+        "README_PROMPT_LIMIT",
+        "STALE_REASONS",
+        "antiFabricationIssues",
+        "buildHomeBlocksGuide",
+        "buildHomeMaterial",
+        "buildHomePrompt",
+        "changedComponents",
+        "cjkCoverage",
+        "confirmedDecisionAtoms",
+        "decisionTitlesForMaterial",
+        "describeHomeSchema",
+        "deterministicHomeSegments",
+        "ensureHomeState",
+        "generateHome",
+        "hasCjk",
+        "homeCachePath",
+        "homeCopyCoverage",
+        "homeCopyFields",
+        "homeFailureKey",
+        "materialComponents",
+        "materialHash",
+        "parseHomeSegments",
+        "readHomeCache",
+        "sha256Hex",
+        "tokenizeHomeCopy",
+        "validateHomeSegments",
+        "writeHomeCache"
+      ],
+      "defaultExport": null,
+      "imports": [
+        {
+          "from": "lib/confirm.js",
+          "specifier": "deriveStatuses",
+          "localName": "deriveStatuses",
+          "kind": "named"
+        },
+        {
+          "from": "lib/docs.js",
+          "specifier": "readmeExtractor",
+          "localName": "readmeExtractor",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "classifyFailure",
+          "localName": "classifyFailure",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "failureAdvice",
+          "localName": "failureAdvice",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "normalizeReasonKind",
+          "localName": "normalizeReasonKind",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "reasonKindFromError",
+          "localName": "reasonKindFromError",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "assertNoBoundaryChange",
+          "localName": "assertNoBoundaryChange",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "charLength",
+          "localName": "charLength",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "modelLabel",
+          "localName": "modelLabel",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "readCodeRoots",
+          "localName": "readCodeRoots",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "snapshotRepo",
+          "localName": "snapshotRepo",
+          "kind": "named"
+        }
+      ],
+      "calls": [
+        {
+          "name": "HomeSegmentError",
+          "localName": "HomeSegmentError",
+          "kind": "construct"
+        },
+        {
+          "name": "POSIX",
+          "localName": "POSIX",
+          "kind": "call"
+        },
+        {
+          "name": "antiFabricationIssues",
+          "localName": "antiFabricationIssues",
+          "kind": "call"
+        },
+        {
+          "name": "assertNoBoundaryChange",
+          "localName": "assertNoBoundaryChange",
+          "kind": "call"
+        },
+        {
+          "name": "buildHomeBlocksGuide",
+          "localName": "buildHomeBlocksGuide",
+          "kind": "call"
+        },
+        {
+          "name": "buildHomeMaterial",
+          "localName": "buildHomeMaterial",
+          "kind": "call"
+        },
+        {
+          "name": "buildHomePrompt",
+          "localName": "buildHomePrompt",
+          "kind": "call"
+        },
+        {
+          "name": "changedComponents",
+          "localName": "changedComponents",
+          "kind": "call"
+        },
+        {
+          "name": "charLength",
+          "localName": "charLength",
+          "kind": "call"
+        },
+        {
+          "name": "classifyFailure",
+          "localName": "classifyFailure",
+          "kind": "call"
+        },
+        {
+          "name": "confirmedDecisionAtoms",
+          "localName": "confirmedDecisionAtoms",
+          "kind": "call"
+        },
+        {
+          "name": "corpusCjkNgrams",
+          "localName": "corpusCjkNgrams",
+          "kind": "call"
+        },
+        {
+          "name": "coverCjkRuns",
+          "localName": "coverCjkRuns",
+          "kind": "call"
+        },
+        {
+          "name": "decisionTitlesForMaterial",
+          "localName": "decisionTitlesForMaterial",
+          "kind": "call"
+        },
+        {
+          "name": "deriveStatuses",
+          "localName": "deriveStatuses",
+          "kind": "call"
+        },
+        {
+          "name": "describeField",
+          "localName": "describeField",
+          "kind": "call"
+        },
+        {
+          "name": "deterministicHomeSegments",
+          "localName": "deterministicHomeSegments",
+          "kind": "call"
+        },
+        {
+          "name": "ensureMin",
+          "localName": "ensureMin",
+          "kind": "call"
+        },
+        {
+          "name": "failureAdvice",
+          "localName": "failureAdvice",
+          "kind": "call"
+        },
+        {
+          "name": "firstParagraph",
+          "localName": "firstParagraph",
+          "kind": "call"
+        },
+        {
+          "name": "fitSentence",
+          "localName": "fitSentence",
+          "kind": "call"
+        },
+        {
+          "name": "hasCjk",
+          "localName": "hasCjk",
+          "kind": "call"
+        },
+        {
+          "name": "homeCachePath",
+          "localName": "homeCachePath",
+          "kind": "call"
+        },
+        {
+          "name": "homeCopyCoverage",
+          "localName": "homeCopyCoverage",
+          "kind": "call"
+        },
+        {
+          "name": "homeCopyFields",
+          "localName": "homeCopyFields",
+          "kind": "call"
+        },
+        {
+          "name": "isPlainObject",
+          "localName": "isPlainObject",
+          "kind": "call"
+        },
+        {
+          "name": "latinLetterCount",
+          "localName": "latinLetterCount",
+          "kind": "call"
+        },
+        {
+          "name": "materialComponents",
+          "localName": "materialComponents",
+          "kind": "call"
+        },
+        {
+          "name": "materialHash",
+          "localName": "materialHash",
+          "kind": "call"
+        },
+        {
+          "name": "modelLabel",
+          "localName": "modelLabel",
+          "kind": "call"
+        },
+        {
+          "name": "normalizeReasonKind",
+          "localName": "normalizeReasonKind",
+          "kind": "call"
+        },
+        {
+          "name": "parseBlocks",
+          "localName": "parseBlocks",
+          "kind": "call"
+        },
+        {
+          "name": "parseHomeSegments",
+          "localName": "parseHomeSegments",
+          "kind": "call"
+        },
+        {
+          "name": "readCodeRoots",
+          "localName": "readCodeRoots",
+          "kind": "call"
+        },
+        {
+          "name": "readHomeCache",
+          "localName": "readHomeCache",
+          "kind": "call"
+        },
+        {
+          "name": "readPackageMeta",
+          "localName": "readPackageMeta",
+          "kind": "call"
+        },
+        {
+          "name": "readReadmeBody",
+          "localName": "readReadmeBody",
+          "kind": "call"
+        },
+        {
+          "name": "readmeExtractor",
+          "localName": "readmeExtractor",
+          "kind": "call"
+        },
+        {
+          "name": "reasonKindFromError",
+          "localName": "reasonKindFromError",
+          "kind": "call"
+        },
+        {
+          "name": "resolveRefs",
+          "localName": "resolveRefs",
+          "kind": "call"
+        },
+        {
+          "name": "sha256Hex",
+          "localName": "sha256Hex",
+          "kind": "call"
+        },
+        {
+          "name": "snapshotRepo",
+          "localName": "snapshotRepo",
+          "kind": "call"
+        },
+        {
+          "name": "stripFences",
+          "localName": "stripFences",
+          "kind": "call"
+        },
+        {
+          "name": "titleOf",
+          "localName": "titleOf",
+          "kind": "call"
+        },
+        {
+          "name": "tokenizeHomeCopy",
+          "localName": "tokenizeHomeCopy",
+          "kind": "call"
+        },
+        {
+          "name": "tryJson",
+          "localName": "tryJson",
+          "kind": "call"
+        },
+        {
+          "name": "tsOf",
+          "localName": "tsOf",
+          "kind": "call"
+        },
+        {
+          "name": "validateHomeSegments",
+          "localName": "validateHomeSegments",
+          "kind": "call"
+        },
+        {
+          "name": "writeHomeCache",
+          "localName": "writeHomeCache",
+          "kind": "call"
+        },
+        {
+          "name": "writerOf",
+          "localName": "writerOf",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 2,
+      "fanOut": 4,
+      "upstream": [
+        "lib/home.js",
+        "lib/sync.js"
+      ],
+      "downstream": [
+        "lib/confirm.js",
+        "lib/docs.js",
+        "lib/failures.js",
+        "lib/write.js"
+      ],
+      "external": [
+        "crypto",
+        "fs",
+        "path"
+      ],
+      "entryScore": 1,
+      "reasons": [
+        "一层深"
       ]
     },
     {
@@ -4378,7 +5585,7 @@
       "sources": [
         "lib/impact.js"
       ],
-      "loc": 296,
+      "loc": 333,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -4395,6 +5602,10 @@
           "kind": "const"
         },
         {
+          "name": "DIRECTIONS",
+          "kind": "const"
+        },
+        {
           "name": "adjacency",
           "kind": "function"
         },
@@ -4404,6 +5615,10 @@
         },
         {
           "name": "canonicalCycle",
+          "kind": "function"
+        },
+        {
+          "name": "closureOf",
           "kind": "function"
         },
         {
@@ -4441,12 +5656,17 @@
         {
           "name": "overviewOf",
           "kind": "function"
+        },
+        {
+          "name": "reachOf",
+          "kind": "function"
         }
       ],
       "exports": [
         "DEFAULT_HUB_LIMIT",
         "DEFAULT_IMPACT_DEPTH",
         "DEFAULT_IMPACT_LIMIT",
+        "closureOf",
         "contextOf",
         "impactOf",
         "nearestModules",
@@ -4511,24 +5731,29 @@
           "name": "pageRelFor",
           "localName": "pageRelFor",
           "kind": "call"
+        },
+        {
+          "name": "reachOf",
+          "localName": "reachOf",
+          "kind": "call"
         }
       ],
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 1,
+      "fanIn": 2,
       "fanOut": 1,
       "upstream": [
-        "lib/cli.js"
+        "lib/cli.js",
+        "lib/testmap.js"
       ],
       "downstream": [
         "lib/assemble.js"
       ],
       "external": [],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇入后 25%"
+        "一层深"
       ]
     },
     {
@@ -4839,9 +6064,9 @@
           "kind": "call"
         }
       ],
-      "layer": 1,
-      "layerName": "编排层",
-      "depth": 1,
+      "layer": 2,
+      "layerName": "基础层",
+      "depth": 3,
       "fanIn": 2,
       "fanOut": 4,
       "upstream": [
@@ -5734,11 +6959,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 3,
+      "fanIn": 4,
       "fanOut": 8,
       "upstream": [
         "lib/cli.js",
         "lib/coldreader.js",
+        "lib/runner.js",
         "server.js"
       ],
       "downstream": [
@@ -6104,7 +7330,7 @@
       "sources": [
         "lib/map.js"
       ],
-      "loc": 1348,
+      "loc": 1455,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -6154,6 +7380,18 @@
         },
         {
           "name": "RUST_STD",
+          "kind": "const"
+        },
+        {
+          "name": "SPAWN_CALL_RE",
+          "kind": "const"
+        },
+        {
+          "name": "SPAWN_LITERAL_RE",
+          "kind": "const"
+        },
+        {
+          "name": "STRING_LITERAL_RE",
           "kind": "const"
         },
         {
@@ -6245,6 +7483,10 @@
           "kind": "function"
         },
         {
+          "name": "extractSpawnPaths",
+          "kind": "function"
+        },
+        {
           "name": "filterResolvedCalls",
           "kind": "function"
         },
@@ -6266,6 +7508,10 @@
         },
         {
           "name": "listSourceFiles",
+          "kind": "function"
+        },
+        {
+          "name": "listTestFiles",
           "kind": "function"
         },
         {
@@ -6346,6 +7592,10 @@
         },
         {
           "name": "selectEntryPoints",
+          "kind": "function"
+        },
+        {
+          "name": "spawnPathFromLiteral",
           "kind": "function"
         },
         {
@@ -6498,6 +7748,11 @@
           "kind": "call"
         },
         {
+          "name": "extractSpawnPaths",
+          "localName": "extractSpawnPaths",
+          "kind": "call"
+        },
+        {
           "name": "filterResolvedCalls",
           "localName": "filterResolvedCalls",
           "kind": "call"
@@ -6525,6 +7780,11 @@
         {
           "name": "listSourceFiles",
           "localName": "listSourceFiles",
+          "kind": "call"
+        },
+        {
+          "name": "listTestFiles",
+          "localName": "listTestFiles",
           "kind": "call"
         },
         {
@@ -6640,6 +7900,11 @@
         {
           "name": "selectEntryPoints",
           "localName": "selectEntryPoints",
+          "kind": "call"
+        },
+        {
+          "name": "spawnPathFromLiteral",
+          "localName": "spawnPathFromLiteral",
           "kind": "call"
         },
         {
@@ -7412,9 +8677,10 @@
         "path",
         "url"
       ],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -8189,13 +9455,25 @@
       "sources": [
         "lib/runner.js"
       ],
-      "loc": 175,
+      "loc": 406,
       "extracted": true,
       "language": "js",
       "symbols": [
         {
           "name": "SENTINEL_RE",
           "kind": "const"
+        },
+        {
+          "name": "attemptPageWithHealing",
+          "kind": "function"
+        },
+        {
+          "name": "failureKeyOf",
+          "kind": "function"
+        },
+        {
+          "name": "filterAttemptable",
+          "kind": "function"
         },
         {
           "name": "qualityGate",
@@ -8223,7 +9501,10 @@
         }
       ],
       "exports": [
+        "attemptPageWithHealing",
         "axisPrompt",
+        "failureKeyOf",
+        "filterAttemptable",
         "qualityGate",
         "runAuto",
         "runEndedAt",
@@ -8248,6 +9529,72 @@
           "from": "lib/cost.js",
           "specifier": "budgetStatus",
           "localName": "budgetStatus",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "PAGE_FAILURE_KEY_PREFIX",
+          "localName": "PAGE_FAILURE_KEY_PREFIX",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "classifyFailure",
+          "localName": "classifyFailure",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "clearOnSuccess",
+          "localName": "clearOnSuccess",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "failureEntry",
+          "localName": "failureEntry",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "pageFailureKey",
+          "localName": "pageFailureKey",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "readFailures",
+          "localName": "readFailures",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "reasonKindFromError",
+          "localName": "reasonKindFromError",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "reasonKindFromMessage",
+          "localName": "reasonKindFromMessage",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "recordFailure",
+          "localName": "recordFailure",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "shouldAttempt",
+          "localName": "shouldAttempt",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "sourcesContentHash",
+          "localName": "sourcesContentHash",
           "kind": "named"
         },
         {
@@ -8330,8 +9677,18 @@
           "kind": "call"
         },
         {
+          "name": "attemptPageWithHealing",
+          "localName": "attemptPageWithHealing",
+          "kind": "call"
+        },
+        {
           "name": "budgetStatus",
           "localName": "budgetStatus",
+          "kind": "call"
+        },
+        {
+          "name": "classifyFailure",
+          "localName": "classifyFailure",
           "kind": "call"
         },
         {
@@ -8340,8 +9697,33 @@
           "kind": "call"
         },
         {
+          "name": "clearOnSuccess",
+          "localName": "clearOnSuccess",
+          "kind": "call"
+        },
+        {
           "name": "clearRunnerPid",
           "localName": "clearRunnerPid",
+          "kind": "call"
+        },
+        {
+          "name": "failureEntry",
+          "localName": "failureEntry",
+          "kind": "call"
+        },
+        {
+          "name": "failureKeyOf",
+          "localName": "failureKeyOf",
+          "kind": "call"
+        },
+        {
+          "name": "filterAttemptable",
+          "localName": "filterAttemptable",
+          "kind": "call"
+        },
+        {
+          "name": "pageFailureKey",
+          "localName": "pageFailureKey",
           "kind": "call"
         },
         {
@@ -8365,6 +9747,11 @@
           "kind": "call"
         },
         {
+          "name": "readFailures",
+          "localName": "readFailures",
+          "kind": "call"
+        },
+        {
           "name": "readRewriteRequests",
           "localName": "readRewriteRequests",
           "kind": "call"
@@ -8372,6 +9759,21 @@
         {
           "name": "readSyncConfig",
           "localName": "readSyncConfig",
+          "kind": "call"
+        },
+        {
+          "name": "reasonKindFromError",
+          "localName": "reasonKindFromError",
+          "kind": "call"
+        },
+        {
+          "name": "reasonKindFromMessage",
+          "localName": "reasonKindFromMessage",
+          "kind": "call"
+        },
+        {
+          "name": "recordFailure",
+          "localName": "recordFailure",
           "kind": "call"
         },
         {
@@ -8395,8 +9797,18 @@
           "kind": "call"
         },
         {
+          "name": "shouldAttempt",
+          "localName": "shouldAttempt",
+          "kind": "call"
+        },
+        {
           "name": "shouldRunAuto",
           "localName": "shouldRunAuto",
+          "kind": "call"
+        },
+        {
+          "name": "sourcesContentHash",
+          "localName": "sourcesContentHash",
           "kind": "call"
         },
         {
@@ -8414,27 +9826,33 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 2,
-      "fanOut": 6,
+      "fanOut": 11,
       "upstream": [
         "lib/portal.js",
         "server.js"
       ],
       "downstream": [
+        "lib/assemble.js",
         "lib/backend.js",
         "lib/cost.js",
+        "lib/failures.js",
+        "lib/glossary.js",
+        "lib/lint.js",
         "lib/manifest.js",
         "lib/serve.js",
         "lib/sync.js",
-        "lib/syncstate.js"
+        "lib/syncstate.js",
+        "lib/write.js"
       ],
       "external": [
         "child_process",
         "path",
         "url"
       ],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇出前 10%"
       ]
     },
     {
@@ -9133,7 +10551,7 @@
       "sources": [
         "lib/sync.js"
       ],
-      "loc": 867,
+      "loc": 1085,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -9218,12 +10636,24 @@
           "kind": "function"
         },
         {
+          "name": "homeFreshness",
+          "kind": "function"
+        },
+        {
+          "name": "issuesSafeWarn",
+          "kind": "function"
+        },
+        {
           "name": "listWikiMarkdown",
           "kind": "function"
         },
         {
           "name": "mechanicalFingerprints",
           "kind": "function"
+        },
+        {
+          "name": "nowToDate",
+          "kind": "const"
         },
         {
           "name": "pageGlossaryChanged",
@@ -9274,6 +10704,10 @@
           "kind": "function"
         },
         {
+          "name": "refreshHome",
+          "kind": "function"
+        },
+        {
           "name": "renderDecisionHistory",
           "kind": "function"
         },
@@ -9294,6 +10728,10 @@
           "kind": "function"
         },
         {
+          "name": "writeHomeMarkdown",
+          "kind": "function"
+        },
+        {
           "name": "writeSync",
           "kind": "function"
         }
@@ -9302,11 +10740,14 @@
         "buildIndex",
         "finalizeSync",
         "foldJournal",
+        "homeFreshness",
         "planSync",
+        "refreshHome",
         "renderDecisionHistory",
         "resolveConfiguredDeep",
         "stampFrontmatter",
         "terminologyTermsForPage",
+        "writeHomeMarkdown",
         "writeSync"
       ],
       "defaultExport": null,
@@ -9354,6 +10795,12 @@
           "kind": "named"
         },
         {
+          "from": "lib/confirm.js",
+          "specifier": "readConfirmations",
+          "localName": "readConfirmations",
+          "kind": "named"
+        },
+        {
           "from": "lib/cost.js",
           "specifier": "appendCost",
           "localName": "appendCost",
@@ -9363,6 +10810,24 @@
           "from": "lib/cost.js",
           "specifier": "versionStamp",
           "localName": "versionStamp",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "clearOnSuccess",
+          "localName": "clearOnSuccess",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "reasonKindFromError",
+          "localName": "reasonKindFromError",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "recordFailure",
+          "localName": "recordFailure",
           "kind": "named"
         },
         {
@@ -9385,8 +10850,62 @@
         },
         {
           "from": "lib/home.js",
+          "specifier": "homeMarkdownStats",
+          "localName": "homeMarkdownStats",
+          "kind": "named"
+        },
+        {
+          "from": "lib/home.js",
           "specifier": "renderHomeFromMap",
           "localName": "renderHomeFromMap",
+          "kind": "named"
+        },
+        {
+          "from": "lib/home.js",
+          "specifier": "selectDecisions",
+          "localName": "selectDecisions",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "buildHomeMaterial",
+          "localName": "buildHomeMaterial",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "ensureHomeState",
+          "localName": "ensureHomeState",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "generateHome",
+          "localName": "generateHome",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "homeFailureKey",
+          "localName": "homeFailureKey",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "materialHash",
+          "localName": "materialHash",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "readHomeCache",
+          "localName": "readHomeCache",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "writeHomeCache",
+          "localName": "writeHomeCache",
           "kind": "named"
         },
         {
@@ -9547,8 +11066,18 @@
           "kind": "call"
         },
         {
+          "name": "buildHomeMaterial",
+          "localName": "buildHomeMaterial",
+          "kind": "call"
+        },
+        {
           "name": "buildIndex",
           "localName": "buildIndex",
+          "kind": "call"
+        },
+        {
+          "name": "clearOnSuccess",
+          "localName": "clearOnSuccess",
           "kind": "call"
         },
         {
@@ -9564,6 +11093,11 @@
         {
           "name": "ensureGatesPlaceholder",
           "localName": "ensureGatesPlaceholder",
+          "kind": "call"
+        },
+        {
+          "name": "ensureHomeState",
+          "localName": "ensureHomeState",
           "kind": "call"
         },
         {
@@ -9612,6 +11146,11 @@
           "kind": "call"
         },
         {
+          "name": "generateHome",
+          "localName": "generateHome",
+          "kind": "call"
+        },
+        {
           "name": "gitCurrentSha",
           "localName": "gitCurrentSha",
           "kind": "call"
@@ -9624,6 +11163,21 @@
         {
           "name": "glossaryFingerprint",
           "localName": "glossaryFingerprint",
+          "kind": "call"
+        },
+        {
+          "name": "homeFailureKey",
+          "localName": "homeFailureKey",
+          "kind": "call"
+        },
+        {
+          "name": "homeMarkdownStats",
+          "localName": "homeMarkdownStats",
+          "kind": "call"
+        },
+        {
+          "name": "issuesSafeWarn",
+          "localName": "issuesSafeWarn",
           "kind": "call"
         },
         {
@@ -9657,6 +11211,11 @@
           "kind": "call"
         },
         {
+          "name": "materialHash",
+          "localName": "materialHash",
+          "kind": "call"
+        },
+        {
           "name": "mechanicalFingerprints",
           "localName": "mechanicalFingerprints",
           "kind": "call"
@@ -9664,6 +11223,11 @@
         {
           "name": "modelLabel",
           "localName": "modelLabel",
+          "kind": "call"
+        },
+        {
+          "name": "nowToDate",
+          "localName": "nowToDate",
           "kind": "call"
         },
         {
@@ -9717,6 +11281,11 @@
           "kind": "call"
         },
         {
+          "name": "readConfirmations",
+          "localName": "readConfirmations",
+          "kind": "call"
+        },
+        {
           "name": "readGates",
           "localName": "readGates",
           "kind": "call"
@@ -9724,6 +11293,11 @@
         {
           "name": "readGlossary",
           "localName": "readGlossary",
+          "kind": "call"
+        },
+        {
+          "name": "readHomeCache",
+          "localName": "readHomeCache",
           "kind": "call"
         },
         {
@@ -9757,8 +11331,23 @@
           "kind": "call"
         },
         {
+          "name": "reasonKindFromError",
+          "localName": "reasonKindFromError",
+          "kind": "call"
+        },
+        {
+          "name": "recordFailure",
+          "localName": "recordFailure",
+          "kind": "call"
+        },
+        {
           "name": "recordedFingerprint",
           "localName": "recordedFingerprint",
+          "kind": "call"
+        },
+        {
+          "name": "refreshHome",
+          "localName": "refreshHome",
           "kind": "call"
         },
         {
@@ -9779,6 +11368,11 @@
         {
           "name": "runManifestCli",
           "localName": "runManifestCli",
+          "kind": "call"
+        },
+        {
+          "name": "selectDecisions",
+          "localName": "selectDecisions",
           "kind": "call"
         },
         {
@@ -9822,6 +11416,16 @@
           "kind": "call"
         },
         {
+          "name": "writeHomeCache",
+          "localName": "writeHomeCache",
+          "kind": "call"
+        },
+        {
+          "name": "writeHomeMarkdown",
+          "localName": "writeHomeMarkdown",
+          "kind": "call"
+        },
+        {
           "name": "writePage",
           "localName": "writePage",
           "kind": "call"
@@ -9834,10 +11438,11 @@
       ],
       "layer": 1,
       "layerName": "编排层",
-      "depth": 2,
-      "fanIn": 1,
-      "fanOut": 14,
+      "depth": 1,
+      "fanIn": 2,
+      "fanOut": 17,
       "upstream": [
+        "lib/cli.js",
         "lib/runner.js"
       ],
       "downstream": [
@@ -9845,9 +11450,12 @@
         "lib/backend.js",
         "lib/coldreader.js",
         "lib/config.js",
+        "lib/confirm.js",
         "lib/cost.js",
+        "lib/failures.js",
         "lib/fold.js",
         "lib/home.js",
+        "lib/homeseg.js",
         "lib/journal.js",
         "lib/manifest.js",
         "lib/map.js",
@@ -10206,6 +11814,102 @@
         "lib/glossary.js"
       ],
       "downstream": [],
+      "external": [],
+      "entryScore": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "id": "lib/testmap.js",
+      "sources": [
+        "lib/testmap.js"
+      ],
+      "loc": 115,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "DEFAULT_INDIRECT_DEPTH",
+          "kind": "const"
+        },
+        {
+          "name": "HEURISTIC_EMPTY_NOTE",
+          "kind": "const"
+        },
+        {
+          "name": "HEURISTIC_LIMITATION_NOTE",
+          "kind": "const"
+        },
+        {
+          "name": "asArray",
+          "kind": "function"
+        },
+        {
+          "name": "cmpStr",
+          "kind": "function"
+        },
+        {
+          "name": "positiveInt",
+          "kind": "function"
+        },
+        {
+          "name": "stringIds",
+          "kind": "function"
+        },
+        {
+          "name": "testsOf",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "DEFAULT_INDIRECT_DEPTH",
+        "HEURISTIC_EMPTY_NOTE",
+        "HEURISTIC_LIMITATION_NOTE",
+        "testsOf"
+      ],
+      "defaultExport": null,
+      "imports": [
+        {
+          "from": "lib/impact.js",
+          "specifier": "closureOf",
+          "localName": "closureOf",
+          "kind": "named"
+        }
+      ],
+      "calls": [
+        {
+          "name": "asArray",
+          "localName": "asArray",
+          "kind": "call"
+        },
+        {
+          "name": "closureOf",
+          "localName": "closureOf",
+          "kind": "call"
+        },
+        {
+          "name": "positiveInt",
+          "localName": "positiveInt",
+          "kind": "call"
+        },
+        {
+          "name": "stringIds",
+          "localName": "stringIds",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 1,
+      "fanIn": 1,
+      "fanOut": 1,
+      "upstream": [
+        "lib/cli.js"
+      ],
+      "downstream": [
+        "lib/impact.js"
+      ],
       "external": [],
       "entryScore": 1,
       "reasons": [
@@ -10768,14 +12472,16 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 7,
+      "fanIn": 9,
       "fanOut": 3,
       "upstream": [
         "lib/assemble.js",
         "lib/cli.js",
         "lib/coldreader.js",
         "lib/glossary.js",
+        "lib/homeseg.js",
         "lib/lint.js",
+        "lib/runner.js",
         "lib/sync.js",
         "server.js"
       ],
@@ -10800,7 +12506,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 690,
+      "loc": 750,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -10830,6 +12536,18 @@
         },
         {
           "name": "HERE",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_JOB_SEQ",
+          "kind": "let"
+        },
+        {
+          "name": "HOME_REFRESH_INFLIGHT",
+          "kind": "const"
+        },
+        {
+          "name": "HOME_REFRESH_TTL_MS",
           "kind": "const"
         },
         {
@@ -10874,6 +12592,10 @@
         },
         {
           "name": "handleApi",
+          "kind": "function"
+        },
+        {
+          "name": "homeRefreshKey",
           "kind": "function"
         },
         {
@@ -10938,9 +12660,11 @@
         }
       ],
       "exports": [
+        "HOME_REFRESH_TTL_MS",
         "createPortalServer",
         "createServer",
         "handleApi",
+        "homeRefreshKey",
         "serveCrossManifest",
         "serveStatic"
       ],
@@ -10968,6 +12692,12 @@
           "from": "lib/doctor.js",
           "specifier": "fuelReadout",
           "localName": "fuelReadout",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "readFailures",
+          "localName": "readFailures",
           "kind": "named"
         },
         {
@@ -11109,6 +12839,11 @@
           "kind": "call"
         },
         {
+          "name": "homeRefreshKey",
+          "localName": "homeRefreshKey",
+          "kind": "call"
+        },
+        {
           "name": "localHost",
           "localName": "localHost",
           "kind": "call"
@@ -11131,6 +12866,11 @@
         {
           "name": "readConfigView",
           "localName": "readConfigView",
+          "kind": "call"
+        },
+        {
+          "name": "readFailures",
+          "localName": "readFailures",
           "kind": "call"
         },
         {
@@ -11248,7 +12988,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 1,
-      "fanOut": 10,
+      "fanOut": 11,
       "upstream": [
         "lib/portal.js"
       ],
@@ -11256,6 +12996,7 @@
         "lib/backend.js",
         "lib/cost.js",
         "lib/doctor.js",
+        "lib/failures.js",
         "lib/glossary.js",
         "lib/human.js",
         "lib/lint.js",
@@ -11419,7 +13160,23 @@
     },
     {
       "from": "lib/cli.js",
+      "to": "lib/sync.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/cli.js"
+      ]
+    },
+    {
+      "from": "lib/cli.js",
       "to": "lib/syncstate.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/cli.js"
+      ]
+    },
+    {
+      "from": "lib/cli.js",
+      "to": "lib/testmap.js",
       "kind": "import",
       "evidence": [
         "import @ lib/cli.js"
@@ -11607,6 +13364,46 @@
       "kind": "import",
       "evidence": [
         "import @ lib/glossary.js"
+      ]
+    },
+    {
+      "from": "lib/home.js",
+      "to": "lib/homeseg.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/home.js"
+      ]
+    },
+    {
+      "from": "lib/homeseg.js",
+      "to": "lib/confirm.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/homeseg.js"
+      ]
+    },
+    {
+      "from": "lib/homeseg.js",
+      "to": "lib/docs.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/homeseg.js"
+      ]
+    },
+    {
+      "from": "lib/homeseg.js",
+      "to": "lib/failures.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/homeseg.js"
+      ]
+    },
+    {
+      "from": "lib/homeseg.js",
+      "to": "lib/write.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/homeseg.js"
       ]
     },
     {
@@ -11915,6 +13712,14 @@
     },
     {
       "from": "lib/runner.js",
+      "to": "lib/assemble.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/runner.js",
       "to": "lib/backend.js",
       "kind": "import",
       "evidence": [
@@ -11924,6 +13729,30 @@
     {
       "from": "lib/runner.js",
       "to": "lib/cost.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/runner.js",
+      "to": "lib/failures.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/runner.js",
+      "to": "lib/glossary.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/runner.js",
+      "to": "lib/lint.js",
       "kind": "import",
       "evidence": [
         "import @ lib/runner.js"
@@ -11956,6 +13785,14 @@
     {
       "from": "lib/runner.js",
       "to": "lib/syncstate.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/runner.js",
+      "to": "lib/write.js",
       "kind": "import",
       "evidence": [
         "import @ lib/runner.js"
@@ -12011,7 +13848,23 @@
     },
     {
       "from": "lib/sync.js",
+      "to": "lib/confirm.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/sync.js"
+      ]
+    },
+    {
+      "from": "lib/sync.js",
       "to": "lib/cost.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/sync.js"
+      ]
+    },
+    {
+      "from": "lib/sync.js",
+      "to": "lib/failures.js",
       "kind": "import",
       "evidence": [
         "import @ lib/sync.js"
@@ -12028,6 +13881,14 @@
     {
       "from": "lib/sync.js",
       "to": "lib/home.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/sync.js"
+      ]
+    },
+    {
+      "from": "lib/sync.js",
+      "to": "lib/homeseg.js",
       "kind": "import",
       "evidence": [
         "import @ lib/sync.js"
@@ -12098,6 +13959,14 @@
       ]
     },
     {
+      "from": "lib/testmap.js",
+      "to": "lib/impact.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/testmap.js"
+      ]
+    },
+    {
       "from": "lib/write.js",
       "to": "lib/config.js",
       "kind": "import",
@@ -12140,6 +14009,14 @@
     {
       "from": "server.js",
       "to": "lib/doctor.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
+      ]
+    },
+    {
+      "from": "server.js",
+      "to": "lib/failures.js",
       "kind": "import",
       "evidence": [
         "import @ server.js"
@@ -12239,14 +14116,6 @@
       ]
     },
     {
-      "module": "lib/doctor.js",
-      "score": 2,
-      "reasons": [
-        "一层深",
-        "扇出前 10%"
-      ]
-    },
-    {
       "module": "lib/evidence.js",
       "score": 2,
       "reasons": [
@@ -12287,14 +14156,6 @@
       ]
     },
     {
-      "module": "lib/impact.js",
-      "score": 2,
-      "reasons": [
-        "一层深",
-        "扇入后 25%"
-      ]
-    },
-    {
       "module": "lib/lint.js",
       "score": 2,
       "reasons": [
@@ -12319,11 +14180,27 @@
       ]
     },
     {
+      "module": "lib/mine.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
       "module": "lib/portal.js",
       "score": 2,
       "reasons": [
         "一层深",
         "扇入后 25%"
+      ]
+    },
+    {
+      "module": "lib/runner.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇出前 10%"
       ]
     },
     {
@@ -12384,6 +14261,20 @@
       ]
     },
     {
+      "module": "lib/doctor.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/failures.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
       "module": "lib/fold.js",
       "score": 1,
       "reasons": [
@@ -12398,7 +14289,21 @@
       ]
     },
     {
+      "module": "lib/homeseg.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
       "module": "lib/human.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/impact.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -12440,13 +14345,6 @@
       ]
     },
     {
-      "module": "lib/mine.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
       "module": "lib/noise.js",
       "score": 1,
       "reasons": [
@@ -12476,13 +14374,6 @@
     },
     {
       "module": "lib/resident.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
-      "module": "lib/runner.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -12531,6 +14422,13 @@
       ]
     },
     {
+      "module": "lib/testmap.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
       "module": "lib/write.js",
       "score": 1,
       "reasons": [
@@ -12546,13 +14444,13 @@
     },
     {
       "step": 2,
-      "module": "lib/journal.js",
-      "why": "编排层 · 扇入 8 · 依赖深度第 2 层"
+      "module": "lib/write.js",
+      "why": "编排层 · 扇入 9 · 依赖深度第 2 层"
     },
     {
       "step": 3,
-      "module": "lib/write.js",
-      "why": "编排层 · 扇入 7 · 依赖深度第 2 层"
+      "module": "lib/journal.js",
+      "why": "编排层 · 扇入 8 · 依赖深度第 2 层"
     },
     {
       "step": 4,
@@ -12566,23 +14464,23 @@
     },
     {
       "step": 6,
-      "module": "lib/syncstate.js",
+      "module": "lib/confirm.js",
       "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
     },
     {
       "step": 7,
-      "module": "lib/confirm.js",
-      "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
+      "module": "lib/syncstate.js",
+      "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
     },
     {
       "step": 8,
       "module": "lib/glossary.js",
-      "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
+      "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
     },
     {
       "step": 9,
       "module": "lib/lint.js",
-      "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
+      "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
     },
     {
       "step": 10,
@@ -12601,18 +14499,467 @@
     },
     {
       "step": 13,
-      "module": "lib/map.js",
+      "module": "lib/impact.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
       "step": 14,
-      "module": "lib/symbols.js",
+      "module": "lib/map.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
       "step": 15,
-      "module": "lib/evidence.js",
-      "why": "编排层 · 扇入 1 · 依赖深度第 2 层"
+      "module": "lib/symbols.js",
+      "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
+    }
+  ],
+  "tests": [
+    {
+      "id": "test/ask.test.js",
+      "imports": [
+        "lib/ask.js"
+      ],
+      "spawns": [
+        "lib/ask.js"
+      ]
+    },
+    {
+      "id": "test/assemble.test.js",
+      "imports": [
+        "lib/assemble.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/atom.test.js",
+      "imports": [
+        "lib/atom.js",
+        "lib/journal.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/backend.test.js",
+      "imports": [
+        "lib/backend.js",
+        "lib/write.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/cli.test.js",
+      "imports": [
+        "lib/cli.js",
+        "lib/human.js",
+        "lib/init.js",
+        "lib/journal.js",
+        "lib/syncstate.js"
+      ],
+      "spawns": [
+        "lib/note.js"
+      ]
+    },
+    {
+      "id": "test/coldreader.test.js",
+      "imports": [
+        "lib/coldreader.js",
+        "lib/lint.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/config.test.js",
+      "imports": [
+        "lib/config.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/confirm.test.js",
+      "imports": [
+        "lib/confirm.js",
+        "lib/fold.js",
+        "lib/journal.js",
+        "lib/sync.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/cost.test.js",
+      "imports": [
+        "lib/backend.js",
+        "lib/cost.js",
+        "lib/runner.js",
+        "lib/syncstate.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/docs.test.js",
+      "imports": [
+        "lib/docs.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/doctor.test.js",
+      "imports": [
+        "lib/cli.js",
+        "lib/doctor.js",
+        "lib/migrate.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/evidence.test.js",
+      "imports": [
+        "lib/confirm.js",
+        "lib/doctor.js",
+        "lib/evidence.js",
+        "lib/journal.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/failures.test.js",
+      "imports": [
+        "lib/backend.js",
+        "lib/failures.js",
+        "lib/homeseg.js",
+        "lib/runner.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/fingerprint.test.js",
+      "imports": [
+        "lib/fingerprint.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/fold.test.js",
+      "imports": [
+        "lib/fold.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/glossary.test.js",
+      "imports": [
+        "lib/glossary.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/graph.test.js",
+      "imports": [
+        "lib/graph.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/home.test.js",
+      "imports": [
+        "lib/home.js",
+        "lib/sync.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/homeseg.test.js",
+      "imports": [
+        "lib/backend.js",
+        "lib/homeseg.js",
+        "lib/sync.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/hook.test.js",
+      "imports": [
+        "lib/atom.js",
+        "lib/hook.js",
+        "lib/init.js",
+        "lib/journal.js",
+        "lib/syncstate.js"
+      ],
+      "spawns": [
+        "lib/hook.js"
+      ]
+    },
+    {
+      "id": "test/human.test.js",
+      "imports": [
+        "lib/human.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/impact.test.js",
+      "imports": [
+        "lib/impact.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/init.test.js",
+      "imports": [
+        "lib/init.js"
+      ],
+      "spawns": [
+        "lib/init.js"
+      ]
+    },
+    {
+      "id": "test/integration.test.js",
+      "imports": [
+        "lib/init.js",
+        "lib/manifest.js",
+        "lib/serve.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/journal.test.js",
+      "imports": [
+        "lib/atom.js",
+        "lib/journal.js",
+        "lib/mine.js",
+        "lib/note.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/lint.test.js",
+      "imports": [
+        "lib/lint.js"
+      ],
+      "spawns": [
+        "lib/lint.js"
+      ]
+    },
+    {
+      "id": "test/lorehook.test.js",
+      "imports": [
+        "lib/lorehook.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/manifest.test.js",
+      "imports": [
+        "lib/manifest.js"
+      ],
+      "spawns": [
+        "lib/manifest.js"
+      ]
+    },
+    {
+      "id": "test/map.test.js",
+      "imports": [
+        "lib/map.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/mcp.test.js",
+      "imports": [],
+      "spawns": []
+    },
+    {
+      "id": "test/migrate.test.js",
+      "imports": [
+        "lib/init.js",
+        "lib/migrate.js",
+        "lib/sync.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/mine.test.js",
+      "imports": [
+        "lib/atom.js",
+        "lib/init.js",
+        "lib/journal.js",
+        "lib/mine.js"
+      ],
+      "spawns": [
+        "lib/mine.js"
+      ]
+    },
+    {
+      "id": "test/noise.test.js",
+      "imports": [
+        "lib/journal.js",
+        "lib/noise.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/note.test.js",
+      "imports": [
+        "lib/atom.js",
+        "lib/cli.js",
+        "lib/fold.js",
+        "lib/init.js",
+        "lib/journal.js",
+        "lib/note.js"
+      ],
+      "spawns": [
+        "lib/mine.js",
+        "lib/note.js",
+        "lib/sync.js"
+      ]
+    },
+    {
+      "id": "test/portal.test.js",
+      "imports": [
+        "lib/portal.js",
+        "lib/repos.js",
+        "server.js"
+      ],
+      "spawns": [
+        "lib/portal.js"
+      ]
+    },
+    {
+      "id": "test/registry.test.js",
+      "imports": [
+        "lib/registry.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/repos.test.js",
+      "imports": [
+        "lib/repos.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/resident.test.js",
+      "imports": [
+        "lib/init.js",
+        "lib/resident.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/runner.test.js",
+      "imports": [
+        "lib/backend.js",
+        "lib/failures.js",
+        "lib/runner.js",
+        "lib/sync.js",
+        "lib/syncstate.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/section.test.js",
+      "imports": [
+        "lib/section.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/serve.test.js",
+      "imports": [
+        "lib/registry.js",
+        "lib/serve.js",
+        "server.js"
+      ],
+      "spawns": [
+        "lib/serve.js"
+      ]
+    },
+    {
+      "id": "test/server-api.test.js",
+      "imports": [
+        "server.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/server.test.js",
+      "imports": [
+        "lib/cost.js",
+        "lib/syncstate.js",
+        "server.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/shell.test.js",
+      "imports": [],
+      "spawns": []
+    },
+    {
+      "id": "test/source.test.js",
+      "imports": [
+        "lib/source.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/symbols.test.js",
+      "imports": [
+        "lib/map.js",
+        "lib/symbols.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/sync.test.js",
+      "imports": [
+        "lib/backend.js",
+        "lib/failures.js",
+        "lib/journal.js",
+        "lib/manifest.js",
+        "lib/sync.js",
+        "lib/syncstate.js",
+        "lib/write.js"
+      ],
+      "spawns": [
+        "lib/sync.js"
+      ]
+    },
+    {
+      "id": "test/syncstate.test.js",
+      "imports": [
+        "lib/syncstate.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/terms.test.js",
+      "imports": [
+        "lib/glossary.js",
+        "lib/terms.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/testmap.test.js",
+      "imports": [
+        "lib/impact.js",
+        "lib/testmap.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/version.test.js",
+      "imports": [],
+      "spawns": []
+    },
+    {
+      "id": "test/write.test.js",
+      "imports": [
+        "lib/cost.js",
+        "lib/write.js"
+      ],
+      "spawns": []
     }
   ],
   "unresolved": []

@@ -521,7 +521,7 @@ test('map verb：转发 lib/map.js，生成 .lore/map.json；缺 .lore/config.ym
     assert.match(r.stdout, /✓ map 2 modules/);
     assert.match(r.stdout, /→ .*map\.json/);
     const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
-    assert.equal(map.version, 3);
+    assert.equal(map.version, 4);
     assert.deepEqual(map.modules.map(m => m.id), ['lib/a.js', 'lib/b.js']);
     assert.ok(map.modules.every(m => Number.isInteger(m.loc) && m.loc > 0), 'v3 地图每个模块都带正整数 loc');
     assert.equal(map.edges.length, 1);
@@ -564,7 +564,7 @@ test('symbol / refs：定义 + 全部导入方（别名）+ 精确匹配 + 类�
     const mapped = run('map', '--root', root);
     assert.equal(mapped.status, 0, mapped.stderr);
     const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
-    assert.equal(map.version, 3);
+    assert.equal(map.version, 4);
 
     // 定义 + 全部导入方（含别名）都列出
     const sym = run('symbol', 'startAdvisor', '--root', root);
@@ -1183,6 +1183,99 @@ test('lint 参数错误：未 init 目录 → 明确报错 exit 1（不造 .lore
   } finally { rmSync(bare, { recursive: true, force: true }); }
 });
 
+// ---------- t-33：tests（测试 ↔ 代码边）与 context 的「相关测试」行 ----------
+test('tests / context：三档分组（直接 / 间接 / 启发式）、跨档去重、截断报数、空结果明说、未知旗标报错', () => {
+  const root = tmp();
+  const bare = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    writeFileSync(join(loreOf(root), 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
+    mkdirSync(join(root, 'lib'), { recursive: true });
+    // 链：b 依赖 a，cli 依赖 b（反向边：a ← b ← cli）
+    writeFileSync(join(root, 'lib', 'a.js'), 'export const a = 1;\n');
+    writeFileSync(join(root, 'lib', 'b.js'), "import { a } from './a.js';\nexport const b = a;\n");
+    writeFileSync(join(root, 'lib', 'cli.js'), "import { b } from './b.js';\nexport const main = () => b;\n");
+    writeFileSync(join(root, 'lib', 'isolated.js'), 'export const alone = 1;\n');
+    mkdirSync(join(root, 'test'), { recursive: true });
+    writeFileSync(join(root, 'test', 'a.test.js'), "import { a } from '../lib/a.js';\n");
+    writeFileSync(join(root, 'test', 'b.test.js'), "import { b } from '../lib/b.js';\n");
+    writeFileSync(join(root, 'test', 'c.test.js'),
+      "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['lib/cli.js']);\n");
+    const mapped = run('map', '--root', root);
+    assert.equal(mapped.status, 0, mapped.stderr);
+
+    // 三档分组 + 每档数量；启发式每条带「可能相关」；notes 带动态拼接局限句
+    const t = run('tests', 'lib/a.js', '--root', root);
+    assert.equal(t.status, 0, t.stderr);
+    assert.match(t.stdout, /直接（1）/);
+    assert.match(t.stdout, /· test\/a\.test\.js/);
+    assert.match(t.stdout, /间接（1）/);
+    assert.match(t.stdout, /· test\/b\.test\.js/);
+    assert.match(t.stdout, /启发式（1）/);
+    assert.match(t.stdout, /· test\/c\.test\.js（可能相关）/);
+    assert.match(t.stdout, /动态拼接的路径/);
+
+    // JSON 形状 = 计划 §7.6 的六个键；同一测试不跨档重复
+    const json = JSON.parse(run('tests', 'lib/a.js', '--json', '--root', root).stdout);
+    assert.deepEqual(Object.keys(json).sort(), ['counts', 'direct', 'heuristic', 'indirect', 'module', 'notes']);
+    assert.equal(json.module, 'lib/a.js');
+    assert.deepEqual(json.direct, ['test/a.test.js']);
+    assert.deepEqual(json.indirect, ['test/b.test.js']);
+    assert.deepEqual(json.heuristic, ['test/c.test.js']);
+    assert.deepEqual(json.counts, { direct: 1, indirect: 1, heuristic: 1 });
+    const allIds = [...json.direct, ...json.indirect, ...json.heuristic];
+    assert.equal(new Set(allIds).size, allIds.length, '同一测试不跨档重复');
+    assert.ok(json.notes.some(n => n.includes('动态拼接的路径')));
+
+    // context 的「相关测试」行：直接列 ≤3 个且标「直接」，另报间接 / 启发式数量
+    const ctx = run('context', 'lib/a.js', '--root', root);
+    assert.equal(ctx.status, 0, ctx.stderr);
+    assert.match(ctx.stdout,
+      /相关测试：直接 1 个 · test\/a\.test\.js（直接） · 另有 1 个间接、1 个启发式（lore tests 查看）/);
+
+    // 一条都没命中：明说「没找到相关测试」，并明说启发式档为空的原因（不沉默、不编造）
+    const none = run('tests', 'lib/isolated.js', '--root', root);
+    assert.equal(none.status, 0, none.stderr);
+    assert.match(none.stdout, /没找到相关测试（静态 import 与子进程入口都没命中）/);
+    assert.match(none.stdout, /本仓暂无字面量入口的子进程测试命中/);
+
+    // 模块不存在：沿用「没有这个模块」+「只是相似，不是命中」候选
+    const miss = run('tests', 'lib/a', '--root', root);
+    assert.equal(miss.status, 1);
+    assert.match(miss.stdout, /没有这个模块：lib\/a/);
+    assert.match(miss.stdout, /只是相似，不是命中：lib\/a\.js/);
+    const missJson = run('tests', 'lib/a', '--json', '--root', root);
+    assert.equal(missJson.status, 1);
+    assert.deepEqual(JSON.parse(missJson.stdout).direct, []);
+
+    // 不支持的旗标 → 用法错误（不静默忽略）
+    const badFlag = run('tests', 'lib/a.js', '--limit', '5', '--root', root);
+    assert.equal(badFlag.status, 1);
+    assert.match(badFlag.stderr, /tests does not accept --limit/);
+
+    // 某档 > 20 条 → 截断并报数（提示 --json 取全量）
+    for (let i = 0; i < 21; i++) {
+      writeFileSync(join(root, 'test', 'many-' + String(i).padStart(2, '0') + '.test.js'),
+        "import { a } from '../lib/a.js';\n");
+    }
+    assert.equal(run('map', '--root', root).status, 0);
+    const many = run('tests', 'lib/a.js', '--root', root);
+    assert.equal(many.status, 0, many.stderr);
+    assert.match(many.stdout, /直接（22）/);
+    assert.match(many.stdout, /共 22 条，已列 20 条，用 --json 取全量/);
+    const manyJson = JSON.parse(run('tests', 'lib/a.js', '--json', '--root', root).stdout);
+    assert.equal(manyJson.direct.length, 22);
+
+    // 没有地图 → 明确报错（不输出空三档）
+    const noMap = run('tests', 'lib/a.js', '--root', bare);
+    assert.equal(noMap.status, 1);
+    assert.match(noMap.stderr, /map\.json missing/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  }
+});
+
 test('USAGE 里列出 glossary / lint / coldread / symbol / refs / impact / context / overview 子命令与旗标', () => {
   const r = run();
   assert.equal(r.status, 1);
@@ -1197,6 +1290,7 @@ test('USAGE 里列出 glossary / lint / coldread / symbol / refs / impact / cont
   assert.match(r.stderr, /--limit <m>/);
   assert.match(r.stderr, /impact <module> \[--depth N\] \[--limit M\] \[--json\]/);
   assert.match(r.stderr, /context <module> \[--json\]/);
+  assert.match(r.stderr, /tests <module> \[--json\]/);
   assert.match(r.stderr, /overview \[--hubs N\] \[--json\]/);
   assert.match(r.stderr, /--depth <n>/);
   assert.match(r.stderr, /--hubs <n>/);

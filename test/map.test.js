@@ -354,8 +354,8 @@ test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / �
   try {
     const loreDir = join(root, '.lore');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    assert.equal(map.version, 3);
-    assert.equal(map.generated.extractor, 'builtin-3');
+    assert.equal(map.version, 4);
+    assert.equal(map.generated.extractor, 'builtin-4');
     assert.equal(map.generated.at, '2026-12-04T00:00:00.000Z');
     assert.deepEqual(map.modules.map(m => m.id), [
       'lib/cli.js', 'lib/hook.js', 'lib/journal.js', 'lib/run.js', 'tools/helper.py', 'tools/pipeline.py',
@@ -605,7 +605,7 @@ test('buildMap: 缓存结构不对（缺 files）→ corrupt:true（与正常升
   try {
     const loreDir = join(root, '.lore');
     buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 3, extractor: 'builtin-3' }) + '\n');
+    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 4, extractor: 'builtin-4' }) + '\n');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
     assert.equal(map.generated.cache.corrupt, true);
     assert.equal(map.generated.cache.hit, 0);
@@ -625,7 +625,7 @@ test('writeMap: 写 .lore/map.json（合法 JSON、结尾换行）', () => {
     const text = readFileSync(out, 'utf8');
     assert.ok(text.endsWith('\n'));
     const parsed = JSON.parse(text);
-    assert.equal(parsed.version, 3);
+    assert.equal(parsed.version, 4);
     assert.equal(parsed.modules.length, map.modules.length);
     assert.equal(parsed.tour.length, map.tour.length);
   } finally { cleanup(src); cleanup(outRoot); }
@@ -890,5 +890,92 @@ test('buildMap: 缓存记录缺 t-30 新字段 → 按 miss 重算（不假装�
     assert.ok(mod(again, 'lib/journal.js').exports.includes('append'), '重算后的符号 / 导出必须回来');
     const clean = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
     assert.deepEqual(clean.generated.cache, { hit: 6, miss: 0, corrupt: false });
+  } finally { cleanup(root); }
+});
+
+// ---------- S1（t-33）：测试 ↔ 代码边（tests[]） ----------
+
+test('buildMap: tests[] 抽取 test/**/*.test.js 的静态 import 并归一到模块 id（嵌套目录也能归位）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/a.js', 'export const a = 1;\n');
+    put(root, 'lib/b.js', "import { a } from './a.js';\nexport const b = a;\n");
+    put(root, 'test/a.test.js', [
+      "import { a } from '../lib/a.js';",
+      "import { helper } from './helper.js';",            // 测试自己的 helper：不是模块，不记
+      "import { spawnSync } from 'node:child_process';",  // 第三方 / 内置：不记
+    ].join('\n') + '\n');
+    put(root, 'test/helper.js', 'export const helper = 1;\n');
+    put(root, 'test/sub/nested.test.js', [
+      "import { b } from '../../lib/b.js';",
+      "import { a } from '../../lib/a';",                  // 省略扩展名也要归位
+    ].join('\n') + '\n');
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-07T00:00:00Z' },
+    });
+    assert.equal(map.version, 4);
+    assert.deepEqual(map.tests.map(t => t.id), ['test/a.test.js', 'test/sub/nested.test.js']);
+    const aTest = map.tests.find(t => t.id === 'test/a.test.js');
+    assert.deepEqual(aTest.imports, ['lib/a.js'], '测试自己的 helper / 内置模块不记');
+    assert.deepEqual(aTest.spawns, []);
+    const nested = map.tests.find(t => t.id === 'test/sub/nested.test.js');
+    assert.deepEqual(nested.imports, ['lib/a.js', 'lib/b.js'], '嵌套测试的 ../../lib/... 必须归位');
+    assert.equal(map.modules.some(m => m.id.startsWith('test/')), false, '测试文件不是模块（不进 modules）');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: tests[].spawns 只认 spawn 系列调用的字符串字面量（注释 / 普通字符串 / path.join / 模板串都不算）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/cli.js', 'export function main() { return 1; }\n');
+    put(root, 'lib/map.js', 'export const x = 1;\n');
+    const BT = String.fromCharCode(96);
+    put(root, 'test/c.test.js', [
+      "import { spawnSync, execFile } from 'node:child_process';",
+      "import { join } from 'node:path';",
+      "// spawnSync('lib/from-comment.js');",                           // 注释里的调用不算
+      "const notACall = \"spawnSync('lib/from-string.js')\";",           // 普通字符串里的文本不算
+      "const fake = 'lib/not-a-spawn.js';",                             // 不在 spawn 参数里的普通字面量不算
+      "spawnSync(process.execPath, ['lib/cli.js']);",
+      "spawnSync(process.execPath, ['lib/cli.js']);",                   // 重复入口去重
+      "execFile('lib/map.js', []);",
+      "spawnSync(process.execPath, [join(process.cwd(), 'lib', 'sync.js')]);", // 动态拼接不算
+      'spawnSync(process.execPath, [' + BT + 'lib/${name}.js' + BT + ']);',    // 模板串不算
+      "spawnSync(process.execPath, ['lib/missing.js']);",               // 不是模块 → 不记
+    ].join('\n') + '\n');
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-07T00:00:00Z' },
+    });
+    const cTest = map.tests.find(t => t.id === 'test/c.test.js');
+    assert.deepEqual(cTest.spawns, ['lib/cli.js', 'lib/map.js'],
+      '只认参数字面量里的模块入口：注释 / 字符串 / path.join / 模板串 / 非模块路径一律不算');
+    assert.deepEqual(cTest.imports, [], 'spawn 不算静态 import');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 缓存记录缺 spawns → 按 miss 重算（不冒充「没有子进程入口」）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/cli.js', 'export const x = 1;\n');
+    put(root, 'test/c.test.js', "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['lib/cli.js']);\n");
+    const cfg = { codeRoots: ['lib'], map: {}, now: '2026-12-07T00:00:00Z' };
+    const loreDir = join(root, '.lore');
+    const first = buildMap({ repoRoot: root, loreDir, config: cfg });
+    assert.deepEqual(first.generated.cache, { hit: 0, miss: 2, corrupt: false }, '源码 + 测试文件都进抽取缓存');
+    assert.deepEqual(first.tests[0].spawns, ['lib/cli.js']);
+
+    const cachePath = join(loreDir, 'cache', 'extract.json');
+    const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
+    assert.equal(raw.version, 4, '缓存版本随地图升到 4');
+    delete raw.files['test/c.test.js'].spawns;              // 模拟旧记录：版本对但缺 spawns
+    writeFileSync(cachePath, JSON.stringify(raw) + '\n');
+
+    const second = buildMap({ repoRoot: root, loreDir, config: cfg });
+    assert.deepEqual(second.generated.cache, { hit: 1, miss: 1, corrupt: false }, '缺 spawns 的测试文件按 miss 重算');
+    assert.deepEqual(second.tests[0].spawns, ['lib/cli.js'], '重算后子进程入口必须回来');
+    const third = buildMap({ repoRoot: root, loreDir, config: cfg });
+    assert.deepEqual(third.generated.cache, { hit: 2, miss: 0, corrupt: false });
   } finally { cleanup(root); }
 });

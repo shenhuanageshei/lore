@@ -1276,6 +1276,38 @@ test('tests / context：三档分组（直接 / 间接 / 启发式）、跨档�
   }
 });
 
+// 旧地图（v3，没有 tests 字段）在 CLI 组合层的行为：三档全空 = 「不知道」，不是「查过、没有」。
+// 这类缺陷只在 context 修过、tests 漏在纯函数直测里（t-33 代码评审二轮 #2 / #5），所以这里补端到端用例。
+test('tests / context：旧 v3 地图（无 tests 字段）→ 输出「地图没有 tests 字段」，不冒充「没找到相关测试」', () => {
+  const root = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    // 手写 v3 地图：模块在场、但没有 v4 的 tests 字段。
+    writeFileSync(join(loreOf(root), 'map.json'), JSON.stringify({
+      version: 3,
+      modules: [{
+        id: 'lib/a.js', sources: ['lib/a.js'], extracted: true, language: 'js',
+        layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+        upstream: [], downstream: [], external: [], loc: 1,
+        entryScore: 4, reasons: [],
+      }],
+      edges: [], entryPoints: [], tour: [], unresolved: [],
+    }, null, 2) + '\n');
+
+    // ① tests：旧地图提示，且不出现「没找到相关测试」（那是「查过、没有」的断言）
+    const t = run('tests', 'lib/a.js', '--root', root);
+    assert.equal(t.status, 0, t.stderr);
+    assert.match(t.stdout, /（地图没有 tests 字段——跑 lore map 重新生成）/);
+    assert.doesNotMatch(t.stdout, /没找到相关测试/);
+
+    // ② context：同一道门（这里原先就写对了，用例把它钉住，防止退化）
+    const ctx = run('context', 'lib/a.js', '--root', root);
+    assert.equal(ctx.status, 0, ctx.stderr);
+    assert.match(ctx.stdout, /相关测试：（地图没有 tests 字段——跑 lore map 重新生成）/);
+    assert.doesNotMatch(ctx.stdout, /没找到相关测试/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('USAGE 里列出 glossary / lint / coldread / symbol / refs / impact / context / overview 子命令与旗标', () => {
   const r = run();
   assert.equal(r.status, 1);

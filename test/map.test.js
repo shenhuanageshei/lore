@@ -955,6 +955,56 @@ test('buildMap: tests[].spawns 只认 spawn 系列调用的字符串字面量（
   } finally { cleanup(root); }
 });
 
+test('buildMap: tests[].spawns 认 execSync（child_process 六个子进程 API 全覆盖；评审 #3）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/x.js', 'export const x = 1;\n');
+    put(root, 'test/x.test.js', [
+      "import { execSync } from 'node:child_process';",
+      "execSync('node', ['lib/x.js']);",
+    ].join('\n') + '\n');
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-07T00:00:00Z' },
+    });
+    const t = map.tests.find(entry => entry.id === 'test/x.test.js');
+    assert.deepEqual(t.spawns, ['lib/x.js'], 'execSync 的字面量入口同样要记进 spawns');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: RegExp.prototype.exec 不产生 spawn 边（/x/.exec(...) 不是子进程调用；评审 #4a）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/a.js', 'export const a = 1;\n');
+    put(root, 'lib/fake.js', 'export const fake = 1;\n');
+    put(root, 'test/regex.test.js', [
+      "const m = /x/.exec('lib/fake.js');",                 // 正则的成员 exec：不是子进程调用
+      "const f = /lib\\/([a-z]+)\\.js/gi.exec('lib/fake.js');",   // flags 形态同样跳过
+      "exec('lib/a.js');",                                  // 裸 exec 是正当的子进程调用，不能被连带误杀
+    ].join('\n') + '\n');
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-07T00:00:00Z' },
+    });
+    const t = map.tests.find(entry => entry.id === 'test/regex.test.js');
+    assert.deepEqual(t.spawns, ['lib/a.js'], '只记裸 exec 的入口；正则 exec 的 lib/fake.js 不得混进来');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: 反斜杠转义的字面量路径归一后能归位（lib\\\\x.js → lib/x.js；评审 #4b）', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/x.js', 'export const x = 1;\n');
+    put(root, 'test/win.test.js', "spawnSync(process.execPath, ['lib\\\\x.js']);\n");
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-07T00:00:00Z' },
+    });
+    const t = map.tests.find(entry => entry.id === 'test/win.test.js');
+    assert.deepEqual(t.spawns, ['lib/x.js'], '连续斜杠压成一个后必须归位到模块 id');
+  } finally { cleanup(root); }
+});
+
 test('buildMap: 缓存记录缺 spawns → 按 miss 重算（不冒充「没有子进程入口」）', () => {
   const root = tmp();
   try {

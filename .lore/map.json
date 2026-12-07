@@ -1,12 +1,12 @@
 {
   "version": 4,
   "generated": {
-    "at": "2026-12-07T15:09:52.671Z",
-    "sha": "2599a8c",
+    "at": "2026-12-07T15:35:48.096Z",
+    "sha": "7c173ef",
     "extractor": "builtin-4",
     "cache": {
-      "hit": 95,
-      "miss": 5,
+      "hit": 96,
+      "miss": 4,
       "corrupt": false
     }
   },
@@ -7330,7 +7330,7 @@
       "sources": [
         "lib/map.js"
       ],
-      "loc": 1455,
+      "loc": 1476,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7496,6 +7496,10 @@
         },
         {
           "name": "isDeepEntryFile",
+          "kind": "function"
+        },
+        {
+          "name": "isRegexExecCall",
           "kind": "function"
         },
         {
@@ -7765,6 +7769,11 @@
         {
           "name": "isDeepEntryFile",
           "localName": "isDeepEntryFile",
+          "kind": "call"
+        },
+        {
+          "name": "isRegexExecCall",
+          "localName": "isRegexExecCall",
           "kind": "call"
         },
         {
@@ -11825,7 +11834,7 @@
       "sources": [
         "lib/testmap.js"
       ],
-      "loc": 115,
+      "loc": 119,
       "extracted": true,
       "language": "js",
       "symbols": [

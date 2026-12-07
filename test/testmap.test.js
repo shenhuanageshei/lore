@@ -128,4 +128,7 @@ test('testsOf: 旧地图（没有 tests 字段）→ notes 明说地图是旧版
   const r = testsOf(legacy, 'lib/a.js');
   assert.deepEqual([r.direct, r.indirect, r.heuristic], [[], [], []]);
   assert.ok(r.notes.some(n => n.includes('没有 tests 字段')), JSON.stringify(r.notes));
+  // 「旧地图」与「本仓暂无字面量入口命中」互斥：前者是「不知道」，后者是「查过、没有」——
+  // 两条一起打印会把「不知道」断言成「没有」（评审 #2）。
+  assert.equal(r.notes.includes(HEURISTIC_EMPTY_NOTE), false, JSON.stringify(r.notes));
 });

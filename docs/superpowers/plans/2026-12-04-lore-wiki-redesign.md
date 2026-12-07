@@ -237,6 +237,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P4c（增量） | 已交付 · 已验收 | 冷读者判红门槛 = `confusing` ≥3（owner 裁决）· 第三套强调色青绿 · 骨架/页面自解释 | 提交 `8afcd10`；真跑实测「confusing 6 条（≥3）→ failed」且 warn 档不阻断；青绿 `#2DD4BF`（深）/`#0F766E`（浅），设置项 + `?accent=teal` 生效 |
 | P5a t-30 | 已交付 · 已验收 | 符号/导出抽取 + import 绑定与调用点 + 反向索引 + `lore symbol`/`refs` | 提交 `ae72db5` + 评审修复 `8afcd10`；79/79 单测；真仓 `symbol buildSymbolIndex` / `refs parseSegments` 符合预期；map v2 / 44 模块 / 无行号字段 |
 | P5b t-33 | 已交付 · 已验收 | 测试↔代码边：地图 v4 加 `tests[]`（静态 import 归一 + spawn 字面量）、三档判定（直接/间接/启发式）、`lore tests` + `context` 接线 | 提交 `83d0808`；地图 v4 / 52 个测试文件 / 11 条字面量 spawn 边；真实仓 `context lib/hook.js` 带出 `test/hook.test.js` 且标「直接」；三段测试 89/89、全量 1008 项 / 1006 过（仅 2 条 doctor 金丝雀） |
+| P5c t-31 | 已交付 · 已验收 | 文档↔代码边：地图 v5 加 `docs[]`（模块+真符号、同段命中、20 条上限）、`lore docs` + `context` 接线 | 提交 `4097e46`；地图 v5 / 91 篇扫出 70 篇成边（21 篇无真符号被正确排除）/ 293 条符号边 / 1 篇截断；真实仓 `lore docs lib/hook.js` 命中 7 篇（captureHead / maybeRefresh）；三段测试 104/104、全量 1032 项 / 1030 过（仅 2 条 doctor 金丝雀） |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -718,6 +719,8 @@ lore overview [--hubs N] [--json]
 | C | `lore tests` 在旧地图上正文行与 notes 各提示一次（冗余，不矛盾） | 只在旧地图状态出现 | 纯文案打磨，信息一致，不影响判断；已登记待清 |
 | D | `lore context --json` 不含「相关测试」计数（人读路径才有） | 机器消费方需另调 `lore tests --json` | 计划 §7.2 钉死的 context JSON 形状本就不含 tests，属按设计交付；若要加只读 counts 字段，需一次小的形状评审 |
 | E | `extractSpawnPaths` 对所有源文件执行，只有测试文件的 `spawns` 被消费 | 非测试文件多一遍扫描 | 本仓量级可忽略（毫秒级）；等有性能实测再优化 |
+| F | `lib/docmap.js` 每篇按 (module, symbol) 排序取前 20 条：若模块 A 挤掉模块 B 的唯一一条，查 B 时该文档整体消失（截断数只留在 `truncated` 字段） | 极限情形；截断本身就是上限策略 | 已登记；如要更诚实，可在 `docsOf` 对 `truncated>0` 的文档补一句「该篇另有 N 条被上限丢弃，可能涉及本模块」 |
+| G | `lore docs` 的「命中 N 个符号」是 (文档 × 符号) 出现次数，不是去重后的符号种数 | 同一符号出现在两篇会显示 2 | 语义选择；若要改成去重计数，需同步 `test/docmap.test.js` 断言与 `--json` 形状 |
 
 本轮已修：🟡 顶栏「地图」tab 的 `#home-map` 锚点不存在（点击退化成回顶部）+ 🔵 同步胶囊映射在 `site/index.html` 与 `site/shell.mjs` 各写一份。
 
@@ -814,6 +817,9 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
 | 地图变大 | 51 个测试文件 × 少量边，实测增量可忽略；仍只存 id 数组 |
 | 测试文件改名/新增后边过期 | `tests` 抽取与地图同一次扫描，`lore map` 即刷新；缓存版本升级保证旧缓存不冒充 |
 ### 7.7 t-31 文档↔代码边设计（2026-12-07 owner 确认：只扫 docs/、模块+真符号才成边）
+
+> **已交付（2026-12-08）**：提交 `4097e46`；地图 v5 / 70 篇成边 / 293 条符号边；代码评审 PASS（2🟡 + 2🔵，🟡 已在本轮补齐文档、🔵 登记 §7.5）。
+> **真仓基准（验收 4 的首轮实跑）**：`lore context lib/hook.js` 的相关文档共 **7 篇**——`docs/superpowers/plans/2026-06-03-lore-theme.md`、`…/2026-06-08-lore-low-friction-sync.md`、`…/2026-06-09-lore-sync-console.md`、`…/2026-06-10-lore-auto-rewrite.md`、`docs/superpowers/specs/2026-06-03-lore-theme-design.md`、`…/2026-06-08-lore-low-friction-sync-design.md`、`…/2026-06-10-lore-auto-rewrite-design.md`；命中符号为 `captureHead` 与 `maybeRefresh`。
 
 **目标**：`lore context <模块>` 能带出「真正讨论过这段代码的文档」；泛词与顺手一提不产生边。账本 t-31 验收原文：「文档点名 `lib/x.js` 与真符号时 context 能带出该文档；泛词（v2/docs/open）不产生边；同一文档抽取只有一处实现」。
 

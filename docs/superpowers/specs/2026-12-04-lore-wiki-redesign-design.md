@@ -105,7 +105,7 @@
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "generated": { "at": "2026-12-05T23:00:00+08:00", "sha": "ae72db5", "extractor": "builtin-2",
                  "cache": { "hit": 44, "miss": 0, "corrupt": false } },
   "modules": [
@@ -120,6 +120,11 @@
       "calls": [ { "name": "appendAtom", "localName": "appendAtom", "kind": "call" } ],
       "entryScore": 5, "reasons": ["文件名命中入口词", "根级", "扇出前 10%"] }
   ],
+  "docs": [ { "id": "docs/superpowers/plans/2026-06-03-lore-theme.md",
+              "title": "theme axis Implementation Plan",
+              "modules": ["lib/hook.js"],
+              "symbols": [ { "module": "lib/hook.js", "symbol": "captureHead" } ],
+              "truncated": 0 } ],
   "tests": [ { "id": "test/hook.test.js",
                "imports": ["lib/atom.js", "lib/hook.js", "lib/init.js"],
                "spawns": [] } ],
@@ -131,6 +136,7 @@
 ```
 
 - `evidence` 只到"文件 + 符号"，**不写行号**（2026-10-19 定案：全库带行号的锚点实测 100% 漂移）。
+- `docs` 为 **map version 5** 新增（2026-12-08，t-31 交付）：每篇「同时点名某模块 + 该模块真实符号」的 `docs/**/*.md` 一条，字段 `{ id, title, modules[], symbols[{module,symbol}], truncated }`。`modules` 只收**有真实符号命中的模块**（顺手提及不入库）；模块与符号必须**同一段落**内同现；符号归属 = 它之前最近的一个模块提及；每篇 ≤20 条，超出数量记在 `truncated`。**文档不进 `modules` / 拓扑 / 分层 / 路线**，也不进源码抽取缓存。
 - `tests` 为 **map version 4** 新增（2026-12-07，t-33 交付）：每个测试文件一条，字段 `{ id, imports[], spawns[] }`。`imports` 是测试静态 import 到的模块 id（specifier 相对测试文件目录解析后归一到 `code_roots`）；`spawns` 只从 **`spawn` / `spawnSync` / `execSync` / `exec` / `execFile` / `execFileSync`**（child_process 的六个子进程 API）的**字符串字面量参数**里提取 `lib/<path>.js`（动态拼接的 `path.join` / 模板串不计入）。**测试文件不进 `modules`**，不参与拓扑 / 分层 / 路线，也不占扇入扇出；它们只用于「改这段代码会挂哪些测试」的三档判定（直接 / 间接 / 启发式，见计划 §7.6）。
 - `loc` 为 **map version 3** 新增（2026-12-06，t-28 交付）：该模块所有 source 的行数之和，由 `lib/map.js` 在算地图时一次算好，查询期零 IO。
 - `symbols` / `exports` / `imports` / `calls` 为 **map version 2** 新增（2026-12-05，t-30 交付）：`symbols` 是顶层 function/class/const 声明，`exports` 是导出名，`imports` 记录导入绑定（default/named/alias/namespace/dynamic），`calls` 记录调用点（call/method/construct，别名按本地名）。**只有 JS/TS 抽调用点**，其它语言只抽导入并在查询时标 `degraded`。

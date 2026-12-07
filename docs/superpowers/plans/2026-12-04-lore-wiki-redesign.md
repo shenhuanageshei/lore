@@ -732,7 +732,7 @@ lore overview [--hubs N] [--json]
 | 档 | 判据 | 精度 |
 |---|---|---|
 | **直接** | 测试文件的静态 import 直接指向该模块（`from '../lib/x.js'` / `require('../lib/x.js')`） | 精确 |
-| **间接** | 测试 import 了模块 M，而 M 沿 upstream 依赖到该模块（即该模块是 M 的依赖） | 精确（基于地图的边） |
+| **间接** | 测试 import 了模块 M，而 **M 沿 downstream 依赖到该模块**（即该模块是 M 的依赖；等价说法：M ∈ 目标的 upstream 闭包） | 精确（基于地图的边） |
 | **启发式** | 测试起子进程跑入口 E，且该模块在 E 的依赖闭包内 | **可能相关**，必须显式标注，不得暗示确定性 |
 
 **数据模型（地图升 v4）**：
@@ -745,7 +745,8 @@ lore overview [--hubs N] [--json]
 ]
 ```
 
-- `imports`：只记录以 `../lib/` 或 `../server.js` 开头的目标，统一成模块 id；测试之间互引、第三方导入一律不记。
+- **文件发现规则**：首版**硬编码** `test/**/*.test.js`（本仓当前扁平 `test/*.test.js` 也在内）；不做 config 键，避免半实现的配置面；将来若需可配置再加 `map.tests` 并在影响文件表补 `lib/config.js` 与 `.lore/config.yml`。
+- `imports`：把每个 import 的 `specifier` 相对**测试文件所在目录**解析成绝对路径，再映射到 `code_roots` 内的模块 id（因此 `test/sub/x.test.js` 的 `../../lib/a.js` 也能正确归位）；解析不到 code_roots 内的（测试间互引、第三方包）一律不记。
 - `spawns`：只在 `spawn` / `spawnSync` / `exec` / `execFile` / `execFileSync` 的**参数字面量**里提取 `lib/<path>.js` 形态的路径；注释与普通字符串不算。
 - `MAP_VERSION` 3→4、`CACHE_VERSION` 同步升级；缺 `tests` 的旧缓存按 miss 重算（与 v3 加 `loc` 同法）。
 
@@ -758,7 +759,8 @@ testsOf(map, moduleId, { indirectDepth = 3 })
 ```
 
 - 直接：`tests[].imports` 含 `moduleId`；
-- 间接：对每个测试已 import 的模块 M，若 `moduleId` 在 M 的 upstream 闭包内（复用 `lib/impact.js` 的反向 BFS，深度 ≤ `indirectDepth`）→ 间接；已被直接判定的测试不再重复；
+- 间接：对每个测试已 import 的模块 M，若 **`moduleId` 在 M 的 downstream 闭包内**（即 M 依赖目标模块；等价：**M 在 `moduleId` 的 upstream 闭包内**，从目标出发复用 `impact` 的反向 BFS，深度 ≤ `indirectDepth`）→ 间接；已被直接判定的测试不再重复；
+  - **方向口径钉死**（规格 §6.1）：`upstream(x)` = 谁依赖 x（入边）；`downstream(x)` = x 依赖谁（出边）。本节一律按此，不许按口语读。
 - 启发式：`tests[].spawns` 的入口 E 的**下游**闭包含 `moduleId` → 启发式；已被前两档判定的不重复；
 - **`notes` 记录口径**（例：`启发式：test/cli.test.js 起子进程跑 lib/cli.js，不保证实际触达`），供输出层如实呈现。
 
@@ -766,7 +768,7 @@ testsOf(map, moduleId, { indirectDepth = 3 })
 
 ```bash
 lore tests <module> [--json]      # 三档分组：直接 / 间接 / 启发式；每组报数量，超 20 条截断并提示 --json
-lore context <module>             # 新增一行「相关测试」：直接列 ≤3 个名字 + 「另有 N 个间接、M 个启发式（lore tests 查看）」
+lore context <module>             # 新增一行「相关测试」：直接列 ≤3 个名字（按测试文件名稳定升序）+ 「另有 N 个间接、M 个启发式（lore tests 查看）」
 ```
 
 - 模块不存在：沿用现有「没有这个模块」+ 最多 3 个「只是相似，不是命中」候选；
@@ -779,7 +781,7 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
 |---|---|
 | `lib/map.js` | `MAP_VERSION` 3→4；新增 `tests` 抽取（imports 静态解析 + spawns 参数字面量提取）；缓存版本升级 |
 | `lib/testmap.js`（新） | `testsOf` 纯函数（三档判定 + notes）；复用 impact 的反向 BFS |
-| `lib/impact.js` | 导出可复用的 upstream/downstream 闭包helper（若已有则复用，不新写第二份） |
+| `lib/impact.js` | 新增并导出 `closureOf(map, moduleId, { direction: 'upstream' \| 'downstream', depth })`（纯函数，返回模块 id 数组）；`impactOf` / `testmap` 共用这一份，不写第二份 BFS |
 | `lib/cli.js` | 新动词 `tests`（进 USAGE）；`context` 增加「相关测试」行 |
 | `.lore/map.json` | 重新生成（v4，含 tests） |
 | `test/testmap.test.js`（新）/ `test/map.test.js` / `test/cli.test.js` | 三档判据、优先级去重、真仓验收、JSON 形状 |
@@ -789,6 +791,8 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
 
 1. 夹具仓：`test/a.test.js` import `lib/a.js`；`lib/b.js` 依赖 `lib/a.js`；`test/b.test.js` 只 import `lib/b.js`；`test/c.test.js` 只 spawn `lib/cli.js`（cli 链路含 a）。断言 `testsOf('lib/a.js')` → 直接含 `test/a.test.js`、间接含 `test/b.test.js`、启发式含 `test/c.test.js`。
 2. **真仓（账本口径）**：`lore tests lib/hook.js` 的直接档含 `test/hook.test.js`；`lore context lib/hook.js` 的「相关测试」行带出 `test/hook.test.js` 且标「直接」。
+2b. **真仓启发式抽查**：`lore tests lib/cli.js` 的启发式档非空，且包含已知起子进程的测试文件（首发抽查 `test/cli.test.js`）。
+2c. **漏报要说**：`notes` 里固定带一句「动态拼接的路径（`path.join` / 模板字符串）不计入启发式」——宁可漏报，也不假装全覆盖。
 3. **不冒充**：仅间接的测试出现在间接档；启发式档的每条都带「可能相关」标注；同一测试不跨档重复。
 4. **不编造**：无任何关联时输出「没找到相关测试」，不列相似名字充当测试。
 5. 截断报数：某档 > 20 条时输出「共 N 条，已列 20 条，用 --json 取全量」。
@@ -800,6 +804,7 @@ lore context <module>             # 新增一行「相关测试」：直接列 �
 | 风险 | 对策 |
 |---|---|
 | 子进程解析误判（字符串/注释里的 `lib/x.js`） | 只在 spawn 系列调用的参数字面量里提取；结果**一律标启发式**，不参与「直接」判定 |
+| 子进程**漏报**（`path.join(...)`、模板字符串拼出的路径） | 这是有意取舍：宁可漏、不可误。验收 2c 要求 `notes` 明示该局限 |
 | 间接档噪音（枢纽模块几乎全仓测试都间接覆盖） | `indirectDepth` 默认 3 且输出报数量；超过 20 条只列代表 + 提示 `--json` |
 | 地图变大 | 51 个测试文件 × 少量边，实测增量可忽略；仍只存 id 数组 |
 | 测试文件改名/新增后边过期 | `tests` 抽取与地图同一次扫描，`lore map` 即刷新；缓存版本升级保证旧缓存不冒充 |

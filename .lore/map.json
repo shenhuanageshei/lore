@@ -1,12 +1,12 @@
 {
-  "version": 4,
+  "version": 5,
   "generated": {
-    "at": "2026-12-07T15:35:48.096Z",
-    "sha": "7c173ef",
-    "extractor": "builtin-4",
+    "at": "2026-12-07T16:40:29.696Z",
+    "sha": "a4f813d",
+    "extractor": "builtin-5",
     "cache": {
-      "hit": 96,
-      "miss": 4,
+      "hit": 100,
+      "miss": 2,
       "corrupt": false
     }
   },
@@ -717,7 +717,7 @@
       "sources": [
         "lib/cli.js"
       ],
-      "loc": 1307,
+      "loc": 1410,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -726,11 +726,23 @@
           "kind": "const"
         },
         {
+          "name": "CONTEXT_DOCS_SAMPLE",
+          "kind": "const"
+        },
+        {
           "name": "CONTEXT_FLAGS",
           "kind": "const"
         },
         {
           "name": "CONTEXT_TESTS_SAMPLE",
+          "kind": "const"
+        },
+        {
+          "name": "DOCS_FLAGS",
+          "kind": "const"
+        },
+        {
+          "name": "DOCS_TRUNCATE_AT",
           "kind": "const"
         },
         {
@@ -783,6 +795,10 @@
         },
         {
           "name": "cmdContext",
+          "kind": "function"
+        },
+        {
+          "name": "cmdDocs",
           "kind": "function"
         },
         {
@@ -990,6 +1006,12 @@
           "from": "lib/cost.js",
           "specifier": "DEFAULT_BUDGET_DIMENSION",
           "localName": "DEFAULT_BUDGET_DIMENSION",
+          "kind": "named"
+        },
+        {
+          "from": "lib/docmap.js",
+          "specifier": "docsOf",
+          "localName": "docsOf",
           "kind": "named"
         },
         {
@@ -1289,6 +1311,11 @@
           "kind": "call"
         },
         {
+          "name": "cmdDocs",
+          "localName": "cmdDocs",
+          "kind": "call"
+        },
+        {
           "name": "cmdGlossary",
           "localName": "cmdGlossary",
           "kind": "call"
@@ -1381,6 +1408,11 @@
         {
           "name": "diagnose",
           "localName": "diagnose",
+          "kind": "call"
+        },
+        {
+          "name": "docsOf",
+          "localName": "docsOf",
           "kind": "call"
         },
         {
@@ -1598,13 +1630,14 @@
       "layerName": "入口层",
       "depth": 0,
       "fanIn": 0,
-      "fanOut": 18,
+      "fanOut": 19,
       "upstream": [],
       "downstream": [
         "lib/backend.js",
         "lib/coldreader.js",
         "lib/confirm.js",
         "lib/cost.js",
+        "lib/docmap.js",
         "lib/doctor.js",
         "lib/evidence.js",
         "lib/glossary.js",
@@ -2602,6 +2635,148 @@
       ]
     },
     {
+      "id": "lib/docmap.js",
+      "sources": [
+        "lib/docmap.js"
+      ],
+      "loc": 197,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "MAX_SYMBOL_EDGES_PER_DOC",
+          "kind": "const"
+        },
+        {
+          "name": "MODULE_TOKEN_RE",
+          "kind": "const"
+        },
+        {
+          "name": "PATH_CONTINUES_AFTER",
+          "kind": "const"
+        },
+        {
+          "name": "asArray",
+          "kind": "function"
+        },
+        {
+          "name": "attributeEdges",
+          "kind": "function"
+        },
+        {
+          "name": "buildDocEdges",
+          "kind": "function"
+        },
+        {
+          "name": "cmpStr",
+          "kind": "function"
+        },
+        {
+          "name": "docsOf",
+          "kind": "function"
+        },
+        {
+          "name": "findModuleMentions",
+          "kind": "function"
+        },
+        {
+          "name": "findSymbolTokens",
+          "kind": "function"
+        },
+        {
+          "name": "matchDocument",
+          "kind": "function"
+        },
+        {
+          "name": "normalizeTokenPath",
+          "kind": "function"
+        },
+        {
+          "name": "splitParagraphs",
+          "kind": "function"
+        },
+        {
+          "name": "symbolsOfModule",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "MAX_SYMBOL_EDGES_PER_DOC",
+        "attributeEdges",
+        "buildDocEdges",
+        "docsOf",
+        "findModuleMentions",
+        "findSymbolTokens",
+        "matchDocument",
+        "splitParagraphs",
+        "symbolsOfModule"
+      ],
+      "defaultExport": null,
+      "imports": [],
+      "calls": [
+        {
+          "name": "asArray",
+          "localName": "asArray",
+          "kind": "call"
+        },
+        {
+          "name": "attributeEdges",
+          "localName": "attributeEdges",
+          "kind": "call"
+        },
+        {
+          "name": "cmpStr",
+          "localName": "cmpStr",
+          "kind": "call"
+        },
+        {
+          "name": "findModuleMentions",
+          "localName": "findModuleMentions",
+          "kind": "call"
+        },
+        {
+          "name": "findSymbolTokens",
+          "localName": "findSymbolTokens",
+          "kind": "call"
+        },
+        {
+          "name": "matchDocument",
+          "localName": "matchDocument",
+          "kind": "call"
+        },
+        {
+          "name": "normalizeTokenPath",
+          "localName": "normalizeTokenPath",
+          "kind": "call"
+        },
+        {
+          "name": "splitParagraphs",
+          "localName": "splitParagraphs",
+          "kind": "call"
+        },
+        {
+          "name": "symbolsOfModule",
+          "localName": "symbolsOfModule",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 1,
+      "fanIn": 2,
+      "fanOut": 0,
+      "upstream": [
+        "lib/cli.js",
+        "lib/map.js"
+      ],
+      "downstream": [],
+      "external": [],
+      "entryScore": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
       "id": "lib/docs.js",
       "sources": [
         "lib/docs.js"
@@ -2802,13 +2977,14 @@
           "kind": "call"
         }
       ],
-      "layer": 2,
-      "layerName": "基础层",
-      "depth": 3,
-      "fanIn": 1,
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 2,
       "fanOut": 2,
       "upstream": [
-        "lib/homeseg.js"
+        "lib/homeseg.js",
+        "lib/map.js"
       ],
       "downstream": [
         "lib/init.js",
@@ -2818,10 +2994,9 @@
         "fs",
         "path"
       ],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇入后 25%"
+        "一层深"
       ]
     },
     {
@@ -7330,7 +7505,7 @@
       "sources": [
         "lib/map.js"
       ],
-      "loc": 1476,
+      "loc": 1509,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7669,6 +7844,18 @@
           "kind": "named"
         },
         {
+          "from": "lib/docmap.js",
+          "specifier": "buildDocEdges",
+          "localName": "buildDocEdges",
+          "kind": "named"
+        },
+        {
+          "from": "lib/docs.js",
+          "specifier": "docsExtractor",
+          "localName": "docsExtractor",
+          "kind": "named"
+        },
+        {
           "from": "lib/source.js",
           "specifier": "CODE_EXT",
           "localName": "CODE_EXT",
@@ -7684,6 +7871,11 @@
         {
           "name": "assignLayers",
           "localName": "assignLayers",
+          "kind": "call"
+        },
+        {
+          "name": "buildDocEdges",
+          "localName": "buildDocEdges",
           "kind": "call"
         },
         {
@@ -7729,6 +7921,11 @@
         {
           "name": "dedupeImports",
           "localName": "dedupeImports",
+          "kind": "call"
+        },
+        {
+          "name": "docsExtractor",
+          "localName": "docsExtractor",
           "kind": "call"
         },
         {
@@ -7946,13 +8143,15 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 2,
-      "fanOut": 2,
+      "fanOut": 4,
       "upstream": [
         "lib/cli.js",
         "lib/sync.js"
       ],
       "downstream": [
         "lib/config.js",
+        "lib/docmap.js",
+        "lib/docs.js",
         "lib/source.js"
       ],
       "external": [
@@ -9028,9 +9227,10 @@
         "path",
         "url"
       ],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -9294,9 +9494,10 @@
         "os",
         "path"
       ],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -13089,6 +13290,14 @@
     },
     {
       "from": "lib/cli.js",
+      "to": "lib/docmap.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/cli.js"
+      ]
+    },
+    {
+      "from": "lib/cli.js",
       "to": "lib/doctor.js",
       "kind": "import",
       "evidence": [
@@ -13578,6 +13787,22 @@
     {
       "from": "lib/map.js",
       "to": "lib/config.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/map.js"
+      ]
+    },
+    {
+      "from": "lib/map.js",
+      "to": "lib/docmap.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/map.js"
+      ]
+    },
+    {
+      "from": "lib/map.js",
+      "to": "lib/docs.js",
       "kind": "import",
       "evidence": [
         "import @ lib/map.js"
@@ -14117,14 +14342,6 @@
       ]
     },
     {
-      "module": "lib/docs.js",
-      "score": 2,
-      "reasons": [
-        "一层深",
-        "扇入后 25%"
-      ]
-    },
-    {
       "module": "lib/evidence.js",
       "score": 2,
       "reasons": [
@@ -14197,7 +14414,23 @@
       ]
     },
     {
+      "module": "lib/note.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
       "module": "lib/portal.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
+      "module": "lib/registry.js",
       "score": 2,
       "reasons": [
         "一层深",
@@ -14264,6 +14497,20 @@
     },
     {
       "module": "lib/cost.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/docmap.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/docs.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -14355,20 +14602,6 @@
     },
     {
       "module": "lib/noise.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
-      "module": "lib/note.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
-      "module": "lib/registry.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -14498,27 +14731,27 @@
     },
     {
       "step": 11,
-      "module": "lib/doctor.js",
+      "module": "lib/docmap.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
       "step": 12,
-      "module": "lib/human.js",
+      "module": "lib/doctor.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
       "step": 13,
-      "module": "lib/impact.js",
+      "module": "lib/human.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
       "step": 14,
-      "module": "lib/map.js",
+      "module": "lib/impact.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
       "step": 15,
-      "module": "lib/symbols.js",
+      "module": "lib/map.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     }
   ],
@@ -14600,6 +14833,13 @@
         "lib/cost.js",
         "lib/runner.js",
         "lib/syncstate.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/docmap.test.js",
+      "imports": [
+        "lib/docmap.js"
       ],
       "spawns": []
     },
@@ -14969,6 +15209,1967 @@
         "lib/write.js"
       ],
       "spawns": []
+    }
+  ],
+  "docs": [
+    {
+      "id": "docs/DEFECT-deep-source-ambiguity.md",
+      "title": "引擎缺陷：深度页模块歧义无法消解（deep source ambiguity has no resolution path）",
+      "modules": [
+        "lib/lint.js",
+        "lib/source.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/lint.js",
+          "symbol": "lintDeepConfig"
+        },
+        {
+          "module": "lib/source.js",
+          "symbol": "resolveConfiguredDeep"
+        },
+        {
+          "module": "lib/source.js",
+          "symbol": "resolveDeepSource"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/ROADMAP.md",
+      "title": "lore 路线图",
+      "modules": [
+        "lib/docs.js",
+        "lib/fold.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/docs.js",
+          "symbol": "buildDocsAxis"
+        },
+        {
+          "module": "lib/fold.js",
+          "symbol": "stripTrailers"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/notes/2026-06-08-lore-golden-page-sync.md",
+      "title": "GOLDEN PAGE 样例 —— component: sync",
+      "modules": [
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "foldJournal"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "stampFrontmatter"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/notes/2026-09-10-session-handoff.md",
+      "title": "会话交接文档 · lore 人读理解层（2026-09-10）",
+      "modules": [
+        "lib/atom.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/atom.js",
+          "symbol": "normalizeAtom"
+        },
+        {
+          "module": "lib/atom.js",
+          "symbol": "parseAtom"
+        },
+        {
+          "module": "lib/atom.js",
+          "symbol": "validateAtom"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/notes/2026-10-20-session-handoff.md",
+      "title": "会话交接文档 · lore 拉起 + mal-analyze-cli wiki 复位（2026-10-20）",
+      "modules": [
+        "lib/evidence.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/evidence.js",
+          "symbol": "EVIDENCE_SCHEMA_VERSION"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-05-31-lore-serve.md",
+      "title": "/lore:serve Implementation Plan",
+      "modules": [
+        "lib/manifest.js",
+        "lib/serve.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/manifest.js",
+          "symbol": "deriveAxes"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "findPort"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "killPid"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "start"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "stop"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-01-lore-init.md",
+      "title": "/lore:init Implementation Plan",
+      "modules": [
+        "lib/init.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "copyShell"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "discoverComponents"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "discoverJsWorkspaces"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "discoverPython"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "ensureGitignore"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "init"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "isDir"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "renderConfigYaml"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "scaffold"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-01-lore-journal-mine.md",
+      "title": "journal + /lore:mine Implementation Plan",
+      "modules": [
+        "lib/journal.js",
+        "lib/mine.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/journal.js",
+          "symbol": "appendAtom"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "existingIds"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "readAllAtoms"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "walkNdjson"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "GIT_FORMAT"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "commitAtom"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "mineCommits"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "parseGitLog"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-01-lore-sync.md",
+      "title": "/lore:sync Implementation Plan",
+      "modules": [
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/manifest.js",
+          "symbol": "parseFrontmatter"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "buildIndex"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "stampFrontmatter"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-02-lore-hook.md",
+      "title": "post-commit hook Implementation Plan",
+      "modules": [
+        "lib/mine.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/mine.js",
+          "symbol": "GIT_FORMAT"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "commitAtom"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-02-lore-sync-journal-fold.md",
+      "title": "sync folds journal Implementation Plan",
+      "modules": [
+        "lib/journal.js",
+        "lib/mine.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/journal.js",
+          "symbol": "appendAtom"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "readAllAtoms"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "commitAtom"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "renderDecisionHistory"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-03-lore-flow.md",
+      "title": "flow axis Implementation Plan",
+      "modules": [
+        "lib/mine.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/mine.js",
+          "symbol": "mineCommits"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-03-lore-lint.md",
+      "title": "/lore:lint Implementation Plan",
+      "modules": [
+        "lib/lint.js",
+        "lib/manifest.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/lint.js",
+          "symbol": "lintMissing"
+        },
+        {
+          "module": "lib/lint.js",
+          "symbol": "lintOrphans"
+        },
+        {
+          "module": "lib/lint.js",
+          "symbol": "lintStale"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "gitCurrentSha"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "makeCountCommitsSince"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "parseFrontmatter"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-03-lore-note.md",
+      "title": "/lore:note Implementation Plan",
+      "modules": [
+        "lib/journal.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/journal.js",
+          "symbol": "appendAtom"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "readAllAtoms"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "renderDecisionHistory"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-03-lore-theme.md",
+      "title": "theme axis Implementation Plan",
+      "modules": [
+        "lib/hook.js",
+        "lib/mine.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/hook.js",
+          "symbol": "captureHead"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "commitAtom"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-05-lore-docs-axis-v2.md",
+      "title": "lore docs 轴 v2 + mermaid 懒加载 Implementation Plan",
+      "modules": [
+        "lib/docs.js",
+        "lib/manifest.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/docs.js",
+          "symbol": "buildDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "changelogExtractor"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "docsExtractor"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "pitfallsExtractor"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "renderDocsPage"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-05-lore-docs-ingestion.md",
+      "title": "lore docs 摄取 Implementation Plan",
+      "modules": [
+        "lib/config.js",
+        "lib/docs.js",
+        "lib/init.js",
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "buildDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "extractDate"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "extractSummary"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "extractTitle"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "renderDocsPage"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "slugifyDocPath"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "walkMd"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "renderConfigYaml"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "AXIS_ORDER"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "buildIndex"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-06-lore-agent-graph.md",
+      "title": "Agent Graph 数据层 Implementation Plan",
+      "modules": [
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-06-lore-decision-history-rebuild.md",
+      "title": "决策史 section 重建（foldJournal 哨兵化）Implementation Plan",
+      "modules": [
+        "lib/lint.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/lint.js",
+          "symbol": "JOURNAL_TOKEN"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "JOURNAL_TOKEN"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "foldJournal"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-06-lore-human-home-translation.md",
+      "title": "lore Human HOME + Persistent Translation Layer Implementation Plan",
+      "modules": [
+        "lib/init.js",
+        "lib/serve.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "renderConfigYaml"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "probeRuntime"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-06-lore-journal-fold.md",
+      "title": "Journal 折叠层 Implementation Plan",
+      "modules": [
+        "lib/fold.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/fold.js",
+          "symbol": "foldAtoms"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "reachableShaSet"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-07-lore-mcp-server.md",
+      "title": "lore MCP 接口层 Implementation Plan",
+      "modules": [
+        "lib/graph.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/graph.js",
+          "symbol": "neighbors"
+        },
+        {
+          "module": "lib/graph.js",
+          "symbol": "resolvePagePath"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-07-lore-portal.md",
+      "title": "lore 单机共享门户（portal）Implementation Plan",
+      "modules": [
+        "lib/init.js",
+        "lib/portal.js",
+        "lib/repos.js",
+        "lib/serve.js",
+        "server.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "init"
+        },
+        {
+          "module": "lib/portal.js",
+          "symbol": "start"
+        },
+        {
+          "module": "lib/portal.js",
+          "symbol": "stop"
+        },
+        {
+          "module": "lib/portal.js",
+          "symbol": "toMap"
+        },
+        {
+          "module": "lib/repos.js",
+          "symbol": "defaultReposPath"
+        },
+        {
+          "module": "lib/repos.js",
+          "symbol": "listRepos"
+        },
+        {
+          "module": "lib/repos.js",
+          "symbol": "registerRepo"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "isAlive"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "killPid"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "stablePort"
+        },
+        {
+          "module": "server.js",
+          "symbol": "MIME"
+        },
+        {
+          "module": "server.js",
+          "symbol": "createPortalServer"
+        },
+        {
+          "module": "server.js",
+          "symbol": "createServer"
+        },
+        {
+          "module": "server.js",
+          "symbol": "renderRepoList"
+        },
+        {
+          "module": "server.js",
+          "symbol": "serveStatic"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-07-lore-roadmap-cleanup.md",
+      "title": "lore roadmap 收尾 Implementation Plan",
+      "modules": [
+        "lib/home.js",
+        "lib/manifest.js",
+        "lib/serve.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/home.js",
+          "symbol": "defaultHomePage"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "listRunning"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "stablePort"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "stopAllRunning"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-08-lore-content-quality.md",
+      "title": "lore 内容质量（两档好页 + 源文件级深度页）Implementation Plan",
+      "modules": [
+        "lib/config.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigDeep"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-08-lore-low-friction-sync.md",
+      "title": "lore 低摩擦合成（增量 sync + 提交即机械刷新）Implementation Plan",
+      "modules": [
+        "lib/fingerprint.js",
+        "lib/hook.js",
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/fingerprint.js",
+          "symbol": "fingerprintsPath"
+        },
+        {
+          "module": "lib/fingerprint.js",
+          "symbol": "proseHash"
+        },
+        {
+          "module": "lib/fingerprint.js",
+          "symbol": "readFingerprints"
+        },
+        {
+          "module": "lib/fingerprint.js",
+          "symbol": "writeFingerprints"
+        },
+        {
+          "module": "lib/hook.js",
+          "symbol": "maybeRefresh"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "makeCountCommitsSince"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-09-lore-shell-presentation.md",
+      "title": "lore 壳呈现（mermaid 放大 + component 排序分组）Implementation Plan",
+      "modules": [
+        "lib/config.js",
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigDeep"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-09-lore-sync-console.md",
+      "title": "lore 同步控制台 B1（档位 + 控制 API + 壳控制台）Implementation Plan",
+      "modules": [
+        "lib/hook.js",
+        "lib/serve.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/hook.js",
+          "symbol": "maybeRefresh"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "start"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-10-lore-auto-rewrite.md",
+      "title": "lore 自动重写 B2（LLM 运行器 + auto 档 + schedule + 质量门）Implementation Plan",
+      "modules": [
+        "lib/hook.js",
+        "lib/runner.js",
+        "lib/syncstate.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/hook.js",
+          "symbol": "maybeRefresh"
+        },
+        {
+          "module": "lib/runner.js",
+          "symbol": "qualityGate"
+        },
+        {
+          "module": "lib/runner.js",
+          "symbol": "runAuto"
+        },
+        {
+          "module": "lib/runner.js",
+          "symbol": "shouldRunAuto"
+        },
+        {
+          "module": "lib/syncstate.js",
+          "symbol": "readSyncConfig"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-10-lore-docs-axis-regroup.md",
+      "title": "lore docs 轴重构（分组置顶 + feature 配对 + 默认折叠）Implementation Plan",
+      "modules": [
+        "lib/docs.js",
+        "lib/manifest.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/docs.js",
+          "symbol": "buildDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "docGroup"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "pairDocs"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "renderDocsPage"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-11-lore-agent-residency.md",
+      "title": "lore agent 常驻消费（resident-mode + 节级检索 + deep 补录）Implementation Plan",
+      "modules": [
+        "lib/ask.js",
+        "lib/manifest.js",
+        "lib/resident.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/ask.js",
+          "symbol": "searchPages"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        },
+        {
+          "module": "lib/resident.js",
+          "symbol": "installResident"
+        },
+        {
+          "module": "lib/resident.js",
+          "symbol": "mergeMcpConfig"
+        },
+        {
+          "module": "lib/resident.js",
+          "symbol": "refreshResident"
+        },
+        {
+          "module": "lib/resident.js",
+          "symbol": "removeResident"
+        },
+        {
+          "module": "lib/resident.js",
+          "symbol": "residentSection"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-11-lore-migrate.md",
+      "title": "lore 迁移机制 Implementation Plan",
+      "modules": [
+        "lib/init.js",
+        "lib/mcp.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "installHook"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "renderConfigYaml"
+        },
+        {
+          "module": "lib/mcp.js",
+          "symbol": "callTool"
+        },
+        {
+          "module": "lib/mcp.js",
+          "symbol": "wikiDir"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-06-16-lore-home-repo-diagram.md",
+      "title": "HOME 图改造（工具流程图 → 本仓库架构总览）Implementation Plan",
+      "modules": [
+        "lib/home.js",
+        "lib/runner.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/home.js",
+          "symbol": "defaultHomePage"
+        },
+        {
+          "module": "lib/runner.js",
+          "symbol": "axisPrompt"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-07-11-deep-source-and-journal-heading.md",
+      "title": "Deep Source Resolution and Journal Heading Compatibility Implementation Plan",
+      "modules": [
+        "lib/init.js",
+        "lib/source.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "dirHasCode"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "discoverDeepModules"
+        },
+        {
+          "module": "lib/source.js",
+          "symbol": "CODE_EXT"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-07-19-lore-multi-host.md",
+      "title": "lore 多宿主兼容（Codex + opencode）实施计划",
+      "modules": [
+        "lib/migrate.js",
+        "lib/runner.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/migrate.js",
+          "symbol": "alignAssets"
+        },
+        {
+          "module": "lib/migrate.js",
+          "symbol": "alignResidentAssets"
+        },
+        {
+          "module": "lib/runner.js",
+          "symbol": "axisPrompt"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-08-03-deep-source-disambiguation.md",
+      "title": "深度页模块消歧（deep source disambiguation）实施计划",
+      "modules": [
+        "lib/init.js",
+        "lib/lint.js",
+        "lib/source.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "renderDeepBlock"
+        },
+        {
+          "module": "lib/lint.js",
+          "symbol": "legalIds"
+        },
+        {
+          "module": "lib/lint.js",
+          "symbol": "lintDeepConfig"
+        },
+        {
+          "module": "lib/source.js",
+          "symbol": "parseDeepEntry"
+        },
+        {
+          "module": "lib/source.js",
+          "symbol": "resolveConfiguredDeep"
+        },
+        {
+          "module": "lib/source.js",
+          "symbol": "resolveDeepSource"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-08-05-theme-multi-source-deep-pages.md",
+      "title": "Theme Multi-Source Deep Pages（axes.theme.deep）实施计划",
+      "modules": [
+        "lib/ask.js",
+        "lib/config.js",
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/ask.js",
+          "symbol": "searchPages"
+        },
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigDocsAxis"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "buildIndex"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-09-09-lore-comprehension-phase0.md",
+      "title": "实施计划 · ⓪ 数据与证据地基",
+      "modules": [
+        "lib/atom.js",
+        "lib/note.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/atom.js",
+          "symbol": "normalizeAtom"
+        },
+        {
+          "module": "lib/note.js",
+          "symbol": "noteAtom"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-09-09-lore-comprehension-phase1.md",
+      "title": "实施计划 · ① 证据清洗与确认",
+      "modules": [
+        "lib/atom.js",
+        "lib/evidence.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/atom.js",
+          "symbol": "normalizeAtom"
+        },
+        {
+          "module": "lib/atom.js",
+          "symbol": "validateAtom"
+        },
+        {
+          "module": "lib/evidence.js",
+          "symbol": "EVIDENCE_SCHEMA_VERSION"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-09-10-lore-shell-light-workbench.md",
+      "title": "壳：浅色精密工作台 —— 实施计划（③ 期附属，2026-09-10）",
+      "modules": [
+        "lib/doctor.js",
+        "server.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/doctor.js",
+          "symbol": "DEFAULT_CAPTURE_WINDOW"
+        },
+        {
+          "module": "lib/doctor.js",
+          "symbol": "UNKNOWN"
+        },
+        {
+          "module": "server.js",
+          "symbol": "createServer"
+        },
+        {
+          "module": "server.js",
+          "symbol": "failInternal"
+        },
+        {
+          "module": "server.js",
+          "symbol": "serveCrossManifest"
+        },
+        {
+          "module": "server.js",
+          "symbol": "serveStatic"
+        },
+        {
+          "module": "server.js",
+          "symbol": "versionStampCached"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/plans/2026-12-04-lore-wiki-redesign.md",
+      "title": "lore 页面重设计 · 实施计划（P1–P4）",
+      "modules": [
+        "lib/assemble.js",
+        "lib/backend.js",
+        "lib/docs.js",
+        "lib/glossary.js",
+        "lib/home.js",
+        "lib/impact.js",
+        "lib/map.js",
+        "lib/migrate.js",
+        "lib/symbols.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/assemble.js",
+          "symbol": "pageRelFor"
+        },
+        {
+          "module": "lib/backend.js",
+          "symbol": "classify"
+        },
+        {
+          "module": "lib/backend.js",
+          "symbol": "mcodeBackend"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "buildDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "docsExtractor"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "readmeExtractor"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "roadmapExtractor"
+        },
+        {
+          "module": "lib/glossary.js",
+          "symbol": "extractConfigKeys"
+        },
+        {
+          "module": "lib/glossary.js",
+          "symbol": "readGlossary"
+        },
+        {
+          "module": "lib/glossary.js",
+          "symbol": "writeGlossary"
+        },
+        {
+          "module": "lib/home.js",
+          "symbol": "defaultHomePage"
+        },
+        {
+          "module": "lib/impact.js",
+          "symbol": "contextOf"
+        },
+        {
+          "module": "lib/impact.js",
+          "symbol": "impactOf"
+        },
+        {
+          "module": "lib/impact.js",
+          "symbol": "overviewOf"
+        },
+        {
+          "module": "lib/map.js",
+          "symbol": "CACHE_VERSION"
+        },
+        {
+          "module": "lib/map.js",
+          "symbol": "MAP_VERSION"
+        },
+        {
+          "module": "lib/map.js",
+          "symbol": "builtinExtractors"
+        },
+        {
+          "module": "lib/migrate.js",
+          "symbol": "GITIGNORE_LINES"
+        },
+        {
+          "module": "lib/symbols.js",
+          "symbol": "buildSymbolIndex"
+        },
+        {
+          "module": "lib/symbols.js",
+          "symbol": "findDefinitions"
+        }
+      ],
+      "truncated": 7
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-01-lore-journal-mine-design.md",
+      "title": "journal 基座 + `/lore:mine` — 捕获生产者（commits）",
+      "modules": [
+        "lib/config.js",
+        "lib/journal.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigCodeRoots"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "appendAtom"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "atomPath"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "existingIds"
+        },
+        {
+          "module": "lib/journal.js",
+          "symbol": "readAllAtoms"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-01-lore-sync-design.md",
+      "title": "/lore:sync — 合成 component 页（v1 MVP：code → wiki，LLM 架构 prose）",
+      "modules": [
+        "lib/manifest.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "parseFrontmatter"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-02-lore-hook-design.md",
+      "title": "post-commit hook — 耐久捕获地板（§4①）",
+      "modules": [
+        "lib/mine.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/mine.js",
+          "symbol": "GIT_FORMAT"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "commitAtom"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-02-lore-sync-journal-fold-design.md",
+      "title": "sync 折叠 journal — 决策历史机械渲染 + token 注入",
+      "modules": [
+        "lib/journal.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/journal.js",
+          "symbol": "readAllAtoms"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-03-lore-ask-design.md",
+      "title": "/lore:ask — wiki 消费（§5，resident-mode payoff）",
+      "modules": [
+        "lib/ask.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/ask.js",
+          "symbol": "searchPages"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-03-lore-flow-design.md",
+      "title": "flow 轴端到端（§4，对称 theme）",
+      "modules": [
+        "lib/mine.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/mine.js",
+          "symbol": "commitAtom"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "mineCommits"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "buildIndex"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-03-lore-lint-design.md",
+      "title": "/lore:lint — 只读漂移报告（§5）",
+      "modules": [
+        "lib/manifest.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/manifest.js",
+          "symbol": "gitCurrentSha"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "makeCountCommitsSince"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-03-lore-note-design.md",
+      "title": "/lore:note — agent 决策捕获（§4②，MVP）",
+      "modules": [
+        "lib/note.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/note.js",
+          "symbol": "noteAtom"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "renderDecisionHistory"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-03-lore-theme-design.md",
+      "title": "theme 轴端到端（§4 层2 + sync 多轴）",
+      "modules": [
+        "lib/hook.js",
+        "lib/mine.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/hook.js",
+          "symbol": "captureHead"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "commitAtom"
+        },
+        {
+          "module": "lib/mine.js",
+          "symbol": "mineCommits"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "buildIndex"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-04-lore-mermaid-diagrams-design.md",
+      "title": "lore mermaid 图 —— 设计",
+      "modules": [
+        "lib/init.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "copyShell"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-05-lore-docs-axis-v2-design.md",
+      "title": "lore docs 轴 v2 + mermaid 懒加载 —— 设计",
+      "modules": [
+        "lib/docs.js",
+        "lib/manifest.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/docs.js",
+          "symbol": "buildDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "renderDocsPage"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-05-lore-docs-ingestion-design.md",
+      "title": "lore docs 摄取 → docs 轴 —— 设计",
+      "modules": [
+        "lib/config.js",
+        "lib/docs.js",
+        "lib/init.js",
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "buildDocsAxis"
+        },
+        {
+          "module": "lib/docs.js",
+          "symbol": "renderDocsPage"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "renderConfigYaml"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "AXIS_ORDER"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "buildIndex"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-06-lore-agent-graph-design.md",
+      "title": "lore agent graph 数据层（buildGraph + .graph.json）—— 设计",
+      "modules": [
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-06-lore-decision-history-rebuild-design.md",
+      "title": "lore 决策史 section 重建（foldJournal 哨兵化）—— 设计",
+      "modules": [
+        "lib/home.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/home.js",
+          "symbol": "finalizeHomeText"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "foldJournal"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "renderDecisionHistory"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-06-lore-journal-fold-design.md",
+      "title": "lore journal 折叠层（fold layer）—— 设计",
+      "modules": [
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "reachableShaSet"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-07-lore-mcp-server-design.md",
+      "title": "lore MCP 接口层（stdio server + lore_ask/page/neighbors）—— 设计",
+      "modules": [
+        "lib/ask.js",
+        "lib/graph.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/ask.js",
+          "symbol": "searchPages"
+        },
+        {
+          "module": "lib/graph.js",
+          "symbol": "neighbors"
+        },
+        {
+          "module": "lib/graph.js",
+          "symbol": "resolvePagePath"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-07-lore-portal-design.md",
+      "title": "lore 单机共享门户（portal）—— 设计",
+      "modules": [
+        "server.js"
+      ],
+      "symbols": [
+        {
+          "module": "server.js",
+          "symbol": "createPortalServer"
+        },
+        {
+          "module": "server.js",
+          "symbol": "createServer"
+        },
+        {
+          "module": "server.js",
+          "symbol": "serveStatic"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-07-lore-roadmap-cleanup-design.md",
+      "title": "lore roadmap 收尾（#3 server 踏脚石 + #4/#5/#6 known issues）—— 设计",
+      "modules": [
+        "lib/home.js",
+        "lib/serve.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/home.js",
+          "symbol": "HOME_STATUS_TOKEN"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "start"
+        },
+        {
+          "module": "lib/serve.js",
+          "symbol": "stop"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-08-lore-content-quality-design.md",
+      "title": "lore 内容质量（两档好页 + 源文件级深度页）—— 设计",
+      "modules": [
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "runManifestCli"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "finalizeSync"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-08-lore-low-friction-sync-design.md",
+      "title": "lore 低摩擦合成（增量 sync + 提交即机械刷新）—— 设计",
+      "modules": [
+        "lib/hook.js",
+        "lib/manifest.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/hook.js",
+          "symbol": "captureHead"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "emitManifest"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "makeCountCommitsSince"
+        },
+        {
+          "module": "lib/manifest.js",
+          "symbol": "pageEntry"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-09-lore-shell-presentation-design.md",
+      "title": "lore 壳呈现（mermaid 放大 + component 排序分组）—— 设计",
+      "modules": [
+        "lib/config.js",
+        "lib/sync.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigDeep"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-09-lore-sync-console-design.md",
+      "title": "lore 同步控制台 B1（档位 + 控制 API + 壳控制台）—— 设计",
+      "modules": [
+        "lib/serve.js",
+        "server.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/serve.js",
+          "symbol": "probeRuntime"
+        },
+        {
+          "module": "server.js",
+          "symbol": "createServer"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-10-lore-auto-rewrite-design.md",
+      "title": "lore 自动重写 B2（LLM 运行器 + auto 档 + schedule + 质量门）—— 设计",
+      "modules": [
+        "lib/hook.js",
+        "lib/syncstate.js",
+        "server.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/hook.js",
+          "symbol": "maybeRefresh"
+        },
+        {
+          "module": "lib/syncstate.js",
+          "symbol": "MODES"
+        },
+        {
+          "module": "server.js",
+          "symbol": "createServer"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-06-16-lore-home-repo-diagram-design.md",
+      "title": "HOME 图改造：从工具流程图 → 本仓库架构总览",
+      "modules": [
+        "lib/home.js",
+        "lib/runner.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/home.js",
+          "symbol": "defaultHomePage"
+        },
+        {
+          "module": "lib/runner.js",
+          "symbol": "axisPrompt"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-07-11-deep-source-and-journal-heading-design.md",
+      "title": "Deep Source Resolution and Journal Heading Compatibility Design",
+      "modules": [
+        "lib/init.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/init.js",
+          "symbol": "discoverDeepModules"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-08-03-deep-source-disambiguation-design.md",
+      "title": "lore 深度页模块消歧（deep source disambiguation）—— 设计",
+      "modules": [
+        "lib/config.js",
+        "lib/init.js",
+        "lib/lint.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/config.js",
+          "symbol": "parseConfigDeep"
+        },
+        {
+          "module": "lib/init.js",
+          "symbol": "renderConfigYaml"
+        },
+        {
+          "module": "lib/lint.js",
+          "symbol": "lintDeepConfig"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-08-05-theme-multi-source-deep-pages-design.md",
+      "title": "Theme Multi-Source Deep Pages Design",
+      "modules": [
+        "lib/source.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/source.js",
+          "symbol": "resolveDeepSource"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-08-05-theme-multi-source-deep-pages-design.zh.md",
+      "title": "主题轴多源深度页设计",
+      "modules": [
+        "lib/source.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/source.js",
+          "symbol": "resolveDeepSource"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-12-04-lore-wiki-redesign-design.md",
+      "title": "lore 页面重设计：地图册式阅读台（设计规格）",
+      "modules": [
+        "lib/backend.js",
+        "lib/home.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/backend.js",
+          "symbol": "axisPrompt"
+        },
+        {
+          "module": "lib/home.js",
+          "symbol": "defaultHomePage"
+        }
+      ],
+      "truncated": 0
     }
   ],
   "unresolved": []

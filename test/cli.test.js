@@ -521,7 +521,7 @@ test('map verb：转发 lib/map.js，生成 .lore/map.json；缺 .lore/config.ym
     assert.match(r.stdout, /✓ map 2 modules/);
     assert.match(r.stdout, /→ .*map\.json/);
     const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
-    assert.equal(map.version, 4);
+    assert.equal(map.version, 5);
     assert.deepEqual(map.modules.map(m => m.id), ['lib/a.js', 'lib/b.js']);
     assert.ok(map.modules.every(m => Number.isInteger(m.loc) && m.loc > 0), 'v3 地图每个模块都带正整数 loc');
     assert.equal(map.edges.length, 1);
@@ -564,7 +564,7 @@ test('symbol / refs：定义 + 全部导入方（别名）+ 精确匹配 + 类�
     const mapped = run('map', '--root', root);
     assert.equal(mapped.status, 0, mapped.stderr);
     const map = JSON.parse(readFileSync(join(loreOf(root), 'map.json'), 'utf8'));
-    assert.equal(map.version, 4);
+    assert.equal(map.version, 5);
 
     // 定义 + 全部导入方（含别名）都列出
     const sym = run('symbol', 'startAdvisor', '--root', root);
@@ -1447,6 +1447,172 @@ function fakeColdQueue(results) {
 function readColdGates(lore) {
   return JSON.parse(readFileSync(join(lore, '.state', 'gates.json'), 'utf8'));
 }
+
+// ---------- t-31：docs（文档 ↔ 代码边）与 context 的「相关文档」行 ----------
+// 夹具仓库：docs/ 下同时放「模块 + 真符号」「只提模块」「假符号」「泛词」「多模块同段」五种文档，
+// 断言只有第一类成边；顺手一提的模块（lib/x.js 型）不会被冒充成相关文档。
+function docsRepo() {
+  const root = tmp();
+  mkdirSync(loreOf(root), { recursive: true });
+  writeFileSync(join(loreOf(root), 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
+  mkdirSync(join(root, 'lib'), { recursive: true });
+  mkdirSync(join(root, 'docs'), { recursive: true });
+  writeFileSync(join(root, 'lib', 'hook.js'), 'export function captureHead() { return 1; }\n');
+  writeFileSync(join(root, 'lib', 'journal.js'), 'export function appendAtom() { return 1; }\n');
+  writeFileSync(join(root, 'lib', 'silent.js'), 'export function quiet() { return 1; }\n');
+  writeFileSync(join(root, 'docs', 'guide.md'),
+    '# 指南\n\n改 `lib/hook.js` 时先看 `captureHead`。\n');
+  writeFileSync(join(root, 'docs', 'only-mention.md'), '`lib/hook.js` 只是被提到。\n');
+  writeFileSync(join(root, 'docs', 'fake-symbol.md'), '`lib/hook.js` 的 `nopeFn` 不存在。\n');
+  writeFileSync(join(root, 'docs', 'generic.md'), '`v2` / `docs` / `open` 这些泛词不产生边。\n');
+  writeFileSync(join(root, 'docs', 'multi.md'),
+    '`lib/hook.js` 与 `lib/journal.js` 同段出现，`appendAtom` 只属于 journal。\n');
+  return root;
+}
+
+test('docs：只列「模块 + 真符号」同段命中的文档；JSON 形状稳定；一条都没有就明说', () => {
+  const root = docsRepo();
+  const bare = tmp();
+  try {
+    const mapped = run('map', '--root', root);
+    assert.equal(mapped.status, 0, mapped.stderr);
+
+    const r = run('docs', 'lib/hook.js', '--root', root);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /lore docs — lib\/hook\.js/);
+    assert.match(r.stdout, /相关文档 1 篇（命中 1 个符号）/);
+    assert.match(r.stdout, /· docs\/guide\.md（指南） — captureHead/);
+    // 只提模块 / 假符号 / 泛词 / 顺手一提（lib/hook.js 同段但真符号属于 journal）都不成边
+    for (const id of ['only-mention', 'fake-symbol', 'generic', 'multi']) {
+      assert.doesNotMatch(r.stdout, new RegExp('docs/' + id + '\\.md'), id);
+    }
+
+    const json = JSON.parse(run('docs', 'lib/hook.js', '--json', '--root', root).stdout);
+    assert.deepEqual(Object.keys(json).sort(), ['counts', 'direct', 'found', 'module', 'notes']);
+    assert.equal(json.module, 'lib/hook.js');
+    assert.equal(json.found, true);
+    assert.deepEqual(json.direct.map(doc => doc.id), ['docs/guide.md']);
+    assert.equal(json.direct[0].title, '指南');
+    assert.deepEqual(json.direct[0].symbols, ['captureHead']);
+    assert.deepEqual(json.counts, { documents: 1, symbols: 1 });
+    assert.deepEqual(json.notes, []);
+
+    // 多模块同段：真符号归最近的前一个模块提及 → journal 成边、hook 不成边
+    const journal = run('docs', 'lib/journal.js', '--root', root);
+    assert.equal(journal.status, 0, journal.stderr);
+    assert.match(journal.stdout, /docs\/multi\.md/);
+
+    // 一条都没命中：明说「没找到相关文档」，不拿只提模块的文档凑数
+    const none = run('docs', 'lib/silent.js', '--root', root);
+    assert.equal(none.status, 0, none.stderr);
+    assert.match(none.stdout, /没找到相关文档（docs\/ 下没有文档同时点名该模块与其真实符号）/);
+
+    // 模块不存在：沿用「没有这个模块」+ 最多 3 个「只是相似，不是命中」
+    const miss = run('docs', 'lib/hook', '--root', root);
+    assert.equal(miss.status, 1);
+    assert.match(miss.stdout, /没有这个模块：lib\/hook/);
+    assert.match(miss.stdout, /只是相似，不是命中：lib\/hook\.js/);
+    const missJson = run('docs', 'lib/hook', '--json', '--root', root);
+    assert.equal(missJson.status, 1);
+    assert.equal(JSON.parse(missJson.stdout).found, false);
+    assert.match(missJson.stderr, /没有这个模块：lib\/hook/);
+
+    // 不支持的旗标 → 用法错误（不静默忽略）；缺参数 → 用法
+    const badFlag = run('docs', 'lib/hook.js', '--limit', '5', '--root', root);
+    assert.equal(badFlag.status, 1);
+    assert.match(badFlag.stderr, /docs does not accept --limit/);
+    const noArg = run('docs', '--root', root);
+    assert.equal(noArg.status, 1);
+    assert.match(noArg.stderr, /docs requires <module>/);
+
+    // 没有地图 → 明确报错（不输出空列表）
+    const noMap = run('docs', 'lib/hook.js', '--root', bare);
+    assert.equal(noMap.status, 1);
+    assert.match(noMap.stderr, /map\.json missing/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  }
+});
+
+test('docs：相关文档超过 20 篇时截断并提示 --json；--json 返回全量', () => {
+  const root = docsRepo();
+  try {
+    for (let i = 0; i < 21; i++) {
+      writeFileSync(join(root, 'docs', 'many-' + String(i).padStart(2, '0') + '.md'),
+        '# many ' + i + '\n\n`lib/hook.js` 的 `captureHead`。\n');
+    }
+    assert.equal(run('map', '--root', root).status, 0);
+    const r = run('docs', 'lib/hook.js', '--root', root);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /相关文档 22 篇/);
+    assert.match(r.stdout, /（共 22 篇，已列 20 篇，用 --json 取全量）/);
+    const json = JSON.parse(run('docs', 'lib/hook.js', '--json', '--root', root).stdout);
+    assert.equal(json.direct.length, 22, '--json 取全量（不受 20 篇展示上限影响）');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('context：新增「相关文档」行（≤3 篇 + 另有 N 篇）；旧地图明说「没有 docs 字段」，不冒充「没有相关文档」', () => {
+  const root = docsRepo();
+  const legacy = tmp();
+  try {
+    // 22 篇相关文档 → context 只列前 3 篇 + 另有 19 篇
+    for (let i = 0; i < 21; i++) {
+      writeFileSync(join(root, 'docs', 'many-' + String(i).padStart(2, '0') + '.md'),
+        '# many ' + i + '\n\n`lib/hook.js` 的 `captureHead`。\n');
+    }
+    assert.equal(run('map', '--root', root).status, 0);
+    const ctx = run('context', 'lib/hook.js', '--root', root);
+    assert.equal(ctx.status, 0, ctx.stderr);
+    assert.match(ctx.stdout, /相关文档：docs\/guide\.md、docs\/many-00\.md、docs\/many-01\.md · 另有 19 篇（lore docs 查看）/);
+    // 无关模块：明说没找到（不是「另有 0 篇」这种空行）
+    const none = run('context', 'lib/silent.js', '--root', root);
+    assert.match(none.stdout, /相关文档：没找到相关文档（docs\/ 下没有文档同时点名该模块与其真实符号）/);
+
+    // 旧地图（v4，没有 docs 字段）→ 明说「地图没有 docs 字段」，不许说成「没有相关文档」
+    mkdirSync(loreOf(legacy), { recursive: true });
+    writeFileSync(join(loreOf(legacy), 'map.json'), JSON.stringify({
+      version: 4,
+      modules: [{
+        id: 'lib/hook.js', sources: ['lib/hook.js'], extracted: true, language: 'js',
+        layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+        upstream: [], downstream: [], external: [], loc: 1, symbols: [], exports: [], imports: [], calls: [],
+        entryScore: 4, reasons: [],
+      }, {
+        id: 'lib/silent.js', sources: ['lib/silent.js'], extracted: true, language: 'js',
+        layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 0,
+        upstream: [], downstream: [], external: [], loc: 1, symbols: [], exports: [], imports: [], calls: [],
+        entryScore: 4, reasons: [],
+      }],
+      edges: [], entryPoints: [], tour: [], tests: [], unresolved: [],
+    }, null, 2) + '\n');
+
+    const oldDocs = run('docs', 'lib/hook.js', '--root', legacy);
+    assert.equal(oldDocs.status, 0, oldDocs.stderr);
+    assert.match(oldDocs.stdout, /（地图没有 docs 字段——跑 lore map 重新生成）/);
+    assert.doesNotMatch(oldDocs.stdout, /没找到相关文档/);
+
+    const oldCtx = run('context', 'lib/hook.js', '--root', legacy);
+    assert.equal(oldCtx.status, 0, oldCtx.stderr);
+    assert.match(oldCtx.stdout, /相关文档：（地图没有 docs 字段——跑 lore map 重新生成）/);
+    assert.doesNotMatch(oldCtx.stdout, /没找到相关文档/);
+
+    // --json 同样不许把「地图太旧」说成「没有相关文档」：direct 为空时必须带口径说明。
+    const oldJson = JSON.parse(run('docs', 'lib/hook.js', '--json', '--root', legacy).stdout);
+    assert.deepEqual(oldJson.direct, []);
+    assert.ok(oldJson.notes.some(note => note.includes('没有 docs 字段')), JSON.stringify(oldJson.notes));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(legacy, { recursive: true, force: true });
+  }
+});
+
+test('USAGE 里列出 docs 子命令与 --json', () => {
+  const r = run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /docs <module> \[--json\]/);
+  assert.match(r.stderr, /--json +doctor \/ evidence \/ lint \/ symbol \/ refs \/ impact \/ context \/ tests \/ docs/);
+});
 
 test('coldread --page：合格复述 → pass 写 gates；退出码 0（输出带复述原文）', async () => {
   const { root, lore } = coldRepo();

@@ -354,8 +354,8 @@ test('buildMap: 端到端——边 / depth / fanIn-fanOut / 入口 / 路线 / �
   try {
     const loreDir = join(root, '.lore');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    assert.equal(map.version, 4);
-    assert.equal(map.generated.extractor, 'builtin-4');
+    assert.equal(map.version, 5);
+    assert.equal(map.generated.extractor, 'builtin-5');
     assert.equal(map.generated.at, '2026-12-04T00:00:00.000Z');
     assert.deepEqual(map.modules.map(m => m.id), [
       'lib/cli.js', 'lib/hook.js', 'lib/journal.js', 'lib/run.js', 'tools/helper.py', 'tools/pipeline.py',
@@ -605,7 +605,7 @@ test('buildMap: 缓存结构不对（缺 files）→ corrupt:true（与正常升
   try {
     const loreDir = join(root, '.lore');
     buildMap({ repoRoot: root, loreDir, config: mainConfig() });
-    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 4, extractor: 'builtin-4' }) + '\n');
+    writeFileSync(join(loreDir, 'cache', 'extract.json'), JSON.stringify({ version: 5, extractor: 'builtin-5' }) + '\n');
     const map = buildMap({ repoRoot: root, loreDir, config: mainConfig() });
     assert.equal(map.generated.cache.corrupt, true);
     assert.equal(map.generated.cache.hit, 0);
@@ -625,7 +625,7 @@ test('writeMap: 写 .lore/map.json（合法 JSON、结尾换行）', () => {
     const text = readFileSync(out, 'utf8');
     assert.ok(text.endsWith('\n'));
     const parsed = JSON.parse(text);
-    assert.equal(parsed.version, 4);
+    assert.equal(parsed.version, 5);
     assert.equal(parsed.modules.length, map.modules.length);
     assert.equal(parsed.tour.length, map.tour.length);
   } finally { cleanup(src); cleanup(outRoot); }
@@ -914,7 +914,7 @@ test('buildMap: tests[] 抽取 test/**/*.test.js 的静态 import 并归一到�
       repoRoot: root, loreDir: join(root, '.lore'),
       config: { codeRoots: ['lib'], map: {}, now: '2026-12-07T00:00:00Z' },
     });
-    assert.equal(map.version, 4);
+    assert.equal(map.version, 5);
     assert.deepEqual(map.tests.map(t => t.id), ['test/a.test.js', 'test/sub/nested.test.js']);
     const aTest = map.tests.find(t => t.id === 'test/a.test.js');
     assert.deepEqual(aTest.imports, ['lib/a.js'], '测试自己的 helper / 内置模块不记');
@@ -1018,7 +1018,7 @@ test('buildMap: 缓存记录缺 spawns → 按 miss 重算（不冒充「没有�
 
     const cachePath = join(loreDir, 'cache', 'extract.json');
     const raw = JSON.parse(readFileSync(cachePath, 'utf8'));
-    assert.equal(raw.version, 4, '缓存版本随地图升到 4');
+    assert.equal(raw.version, 5, '缓存版本随地图升到 5');
     delete raw.files['test/c.test.js'].spawns;              // 模拟旧记录：版本对但缺 spawns
     writeFileSync(cachePath, JSON.stringify(raw) + '\n');
 
@@ -1029,3 +1029,57 @@ test('buildMap: 缓存记录缺 spawns → 按 miss 重算（不冒充「没有�
     assert.deepEqual(third.generated.cache, { hit: 2, miss: 0, corrupt: false });
   } finally { cleanup(root); }
 });
+
+// ---------- S1（t-31）：文档 ↔ 代码边（docs[]） ----------
+
+test('buildMap: docs[] 只收「模块 + 真符号」同段命中的文档；title 取自 docsExtractor；docs 不进抽取缓存', () => {
+  const root = tmp();
+  try {
+    put(root, 'lib/hook.js', 'export function captureHead() { return 1; }\n');
+    put(root, 'lib/journal.js', 'export function appendAtom() { return 1; }\n');
+    put(root, 'docs/guide.md', '# 指南\n\n改 `lib/hook.js` 时先看 `captureHead`。\n');
+    put(root, 'docs/b.md', '# B\n\n`lib/journal.js` 的 `appendAtom`。\n');
+    put(root, 'docs/only-mention.md', '`lib/hook.js` 只是被提到。\n');
+    put(root, 'docs/fake-symbol.md', '`lib/hook.js` 的 `notARealSymbol` 不存在。\n');
+    put(root, 'docs/generic.md', '`v2` / `docs` / `open` 不产生边。\n');
+    put(root, 'docs/cross-paragraph.md', '`lib/hook.js`\n\n`captureHead`\n');
+    const loreDir = join(root, '.lore');
+    const cfg = { codeRoots: ['lib'], map: {}, now: '2026-12-08T00:00:00Z' };
+    const map = buildMap({ repoRoot: root, loreDir, config: cfg });
+    assert.deepEqual(map.docs.map(d => d.id), ['docs/b.md', 'docs/guide.md'], '只提模块 / 假符号 / 泛词 / 跨段落都不入库');
+    const guide = map.docs.find(d => d.id === 'docs/guide.md');
+    assert.equal(guide.title, '指南', 'title 取自 docsExtractor（frontmatter title / 首个 H1）');
+    assert.deepEqual(guide.modules, ['lib/hook.js']);
+    assert.deepEqual(guide.symbols, [{ module: 'lib/hook.js', symbol: 'captureHead' }]);
+    assert.equal(guide.truncated, 0);
+
+    // docs 不进 .lore/cache/extract.json（只缓存源码 / 测试文件的抽取）
+    const cache = JSON.parse(readFileSync(join(loreDir, 'cache', 'extract.json'), 'utf8'));
+    assert.equal('docs' in cache, false);
+    assert.deepEqual(Object.keys(cache.files).sort(), ['lib/hook.js', 'lib/journal.js']);
+
+    // 旧缓存（没有 docs 能力的地图版本）→ 按 miss 全量重算，不冒充「docs: []」
+    writeFileSync(join(loreDir, 'cache', 'extract.json'),
+      JSON.stringify({ version: 4, extractor: 'builtin-4', files: {} }) + '\n');
+    const rebuilt = buildMap({ repoRoot: root, loreDir, config: cfg });
+    assert.deepEqual(rebuilt.generated.cache, { hit: 0, miss: 2, corrupt: false });
+    assert.deepEqual(rebuilt.docs, map.docs, '重算后 docs 边必须照常生成');
+  } finally { cleanup(root); }
+});
+
+test('buildMap: docs[].symbols 每篇 ≤ 20 条、truncated = 被丢弃的条数（落盘可见，不静默截断）', () => {
+  const root = tmp();
+  try {
+    const names = Array.from({ length: 23 }, (_, i) => 'fn' + String(i).padStart(2, '0'));
+    put(root, 'lib/big.js', names.map(name => 'export function ' + name + '() { return 1; }').join('\n') + '\n');
+    put(root, 'docs/big.md', '# big\n\n`lib/big.js` ' + names.map(name => '`' + name + '`').join(' ') + '\n');
+    const map = buildMap({
+      repoRoot: root, loreDir: join(root, '.lore'),
+      config: { codeRoots: ['lib'], map: {}, now: '2026-12-08T00:00:00Z' },
+    });
+    assert.equal(map.docs.length, 1);
+    assert.equal(map.docs[0].symbols.length, 20);
+    assert.equal(map.docs[0].truncated, 3);
+  } finally { cleanup(root); }
+});
+

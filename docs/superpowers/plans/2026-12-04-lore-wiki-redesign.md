@@ -236,6 +236,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P4b | 已交付 · 已验收 | 自动档迁移 / 旧模块清理 / 迁移与 v1.0.0 | 提交 `4dc5f0f`；runner+cost 50/50（8 条旧用例按新语义改写）；全量 771 项 / 769 过（仅 2 条 doctor 金丝雀）；版本 1.0.0，tag `v1.0.0` |
 | P4c（增量） | 已交付 · 已验收 | 冷读者判红门槛 = `confusing` ≥3（owner 裁决）· 第三套强调色青绿 · 骨架/页面自解释 | 提交 `8afcd10`；真跑实测「confusing 6 条（≥3）→ failed」且 warn 档不阻断；青绿 `#2DD4BF`（深）/`#0F766E`（浅），设置项 + `?accent=teal` 生效 |
 | P5a t-30 | 已交付 · 已验收 | 符号/导出抽取 + import 绑定与调用点 + 反向索引 + `lore symbol`/`refs` | 提交 `ae72db5` + 评审修复 `8afcd10`；79/79 单测；真仓 `symbol buildSymbolIndex` / `refs parseSegments` 符合预期；map v2 / 44 模块 / 无行号字段 |
+| P5b t-33 | 已交付 · 已验收 | 测试↔代码边：地图 v4 加 `tests[]`（静态 import 归一 + spawn 字面量）、三档判定（直接/间接/启发式）、`lore tests` + `context` 接线 | 提交 `83d0808`；地图 v4 / 52 个测试文件 / 11 条字面量 spawn 边；真实仓 `context lib/hook.js` 带出 `test/hook.test.js` 且标「直接」；三段测试 89/89、全量 1008 项 / 1006 过（仅 2 条 doctor 金丝雀） |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -747,7 +748,7 @@ lore overview [--hubs N] [--json]
 
 - **文件发现规则**：首版**硬编码** `test/**/*.test.js`（本仓当前扁平 `test/*.test.js` 也在内）；不做 config 键，避免半实现的配置面；将来若需可配置再加 `map.tests` 并在影响文件表补 `lib/config.js` 与 `.lore/config.yml`。
 - `imports`：把每个 import 的 `specifier` 相对**测试文件所在目录**解析成绝对路径，再映射到 `code_roots` 内的模块 id（因此 `test/sub/x.test.js` 的 `../../lib/a.js` 也能正确归位）；解析不到 code_roots 内的（测试间互引、第三方包）一律不记。
-- `spawns`：只在 `spawn` / `spawnSync` / `exec` / `execFile` / `execFileSync` 的**参数字面量**里提取 `lib/<path>.js` 形态的路径；注释与普通字符串不算。
+- `spawns`：只在 `spawn` / `spawnSync` / `execSync` / `exec` / `execFile` / `execFileSync` 的**参数字面量**里提取 `lib/<path>.js` 形态的路径；注释与普通字符串不算。已知边界（登记不修）：`RegExp.prototype.exec` 形态会被词法命中，反斜杠转义路径归一时会被丢——两者都落在「宁可漏、不误判」的容差内。
 - `MAP_VERSION` 3→4、`CACHE_VERSION` 同步升级；缺 `tests` 的旧缓存按 miss 重算（与 v3 加 `loc` 同法）。
 
 **查询模型（`lib/testmap.js`，纯函数、零 IO）**：

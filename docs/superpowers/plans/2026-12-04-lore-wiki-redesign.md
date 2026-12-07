@@ -706,6 +706,22 @@ lore overview [--hubs N] [--json]
 | 状态文件并发写坏 | 单写入口（runner 串行）+ 临时文件 rename；读坏按空处理并记一条 warn |
 
 
+### 7.5 首页 v2 代码评审余项（2026-12-07，均非阻断）
+
+第三轮代码评审 `VERDICT: PASS`。余下两条不进本轮实现，登记为后续增强：
+
+| # | 项 | 现状 | 为什么现在不做 |
+|---|---|---|---|
+| A | `HOME.md` 第五屏「页面」数按模块数兜底（`lib/home.js:287`） | 壳端按 manifest 真实页数，两边只在「页数 == 模块数」时一致；wiki 一页没写时 markdown 会虚高 | 需先定语义（「页面」= 实际 md 文件数，还是「模块（含待写页）」），改完要同步 `test/home.test.js` 既有断言；不影响用户主看的壳 |
+| B | 一轮 auto 里 `planSync` 算两遍（`lib/runner.js:221` + `lib/sync.js:395`） | 每遍都跑 `gitCurrentSha` + 逐页 `countSince`，热路径开销翻倍；两快照间的极窄窗口可能口径不一 | 需给 `writeSync` 加可选 `plan` 入参或把过滤下沉，属接口改动；当前无实测性能问题 |
+
+本轮已修：🟡 顶栏「地图」tab 的 `#home-map` 锚点不存在（点击退化成回顶部）+ 🔵 同步胶囊映射在 `site/index.html` 与 `site/shell.mjs` 各写一份。
+
+
+## 8. 风险与回滚
+
+（本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）
+
 1. **抽取器质量**：多语言降级为文件级依赖；`unresolved` 必须可见；`config.map.overrides` 可人工钉边/钉层。
 2. **schema 与 prompt 漂移**：schema 是单一真源，prompt 由 `SEGMENT_SCHEMA` 生成，不手写字段说明。
 3. **冷读者误报**：首版只 warn；`gates.json` 记处置，不阻断发布。

@@ -427,6 +427,7 @@ import {
   buildGlossaryModel, renderGlossaryView, renderConfigView, renderConfigRail,
   buildCrossRepoIndex, searchManifestPages, searchGlossaryTerms, renderSearchResults,
   validateConfigPatch, moduleMatches, escapeHtml,
+  syncPillText, syncPillClass,
 } from './shell.mjs';
 
 const BASE = baseFromPathname(location.pathname);
@@ -1317,18 +1318,14 @@ function wireChrome() {
   }
 }
 
+// 文案 / 状态色只有一份真源：shell.mjs 的 syncPillText / syncPillClass（纯函数，单测覆盖）。
+// 这里只做 DOM 赋值，不再内联一份 mode→文案 / 状态→class 的映射。
 function renderSyncPill() {
   const pill = $('#sync-pill');
   const text = $('#sync-pill-text');
   if (!pill || !text) return;
-  const modes = { manual: '手动', notify: '自动同步', auto: '全自动' };
-  const label = SYNC_STATUS ? (modes[SYNC_STATUS.mode] || '自动同步') : '同步状态未知';
-  let cls = SYNC_STATUS ? 'ok' : 'unknown';
-  if (SYNC_STATUS && SYNC_STATUS.mode === 'manual') cls = 'off';
-  if (SYNC_STATUS && SYNC_STATUS.runner_running) cls = 'busy';
-  if (SYNC_STATUS && SYNC_STATUS.budget && SYNC_STATUS.budget.exceeded) cls = 'warn';
-  pill.className = 'sync ' + cls;
-  text.textContent = label + (SYNC_STATUS && SYNC_STATUS.runner_running ? ' · 正在重写…' : '');
+  pill.className = 'sync ' + syncPillClass(SYNC_STATUS);
+  text.textContent = syncPillText(SYNC_STATUS);
 }
 
 async function loadSyncStatus() {

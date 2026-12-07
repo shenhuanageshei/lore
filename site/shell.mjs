@@ -1103,6 +1103,8 @@ export function renderLeftRail(model, manifest = null, currentKey = 'home') {
 //   · 层标题写「依赖深度第 N 层」，与路线的「路线第 M 步」用不同措辞；
 //   · 每层标题旁标模块数 + 一句「这一层通常是…」；
 //   · 模块卡：有页面显示「看这一页」（真链接），没页面明确写「还没有页面」，不伪造入口。
+// id="home-map" 是顶栏「地图」tab 的滚动锚点（规格 §11：地图、决策史是首页锚点）。
+// 这个 id 必须落在渲染输出里——index.html 的滚锚条件查 $('#home-map')，缺了就会静默回顶部。
 export function renderHomeMap(model) {
   if (!model || model.empty) {
     return '<div class="empty-state"><b>还没有地图。</b><span>先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，首页会自动出现分层地图。</span></div>';
@@ -1127,7 +1129,7 @@ export function renderHomeMap(model) {
   }).join('');
   const edgesJson = JSON.stringify(model.edges).replace(/'/g, '&#39;');
   const metaJson = JSON.stringify(model.meta).replace(/'/g, '&#39;');
-  return '<div class="mapwrap" data-edges=\'' + edgesJson + '\' data-meta=\'' + metaJson + '\'>'
+  return '<div class="mapwrap" id="home-map" data-edges=\'' + edgesJson + '\' data-meta=\'' + metaJson + '\'>'
     + '<svg></svg>'
     + '<p class="note map-glossary">扇入 = 有多少模块依赖它；扇出 = 它依赖多少模块。</p>'
     + '<p class="note map-naming">模块 id 即页面名，例如 lib/journal.js 的页面就是 lib/journal.js。</p>'

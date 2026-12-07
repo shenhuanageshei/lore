@@ -19,6 +19,7 @@ import {
   normalizeConfig, validateConfigPatch, renderConfigView, renderConfigRail,
   searchManifestPages, searchGlossaryTerms, renderSearchResults, buildCrossRepoIndex,
   moduleMatches, baseFromPathname,
+  syncPillText, syncPillClass,
 } from '../site/shell.mjs';
 
 const BT = String.fromCharCode(96);
@@ -587,6 +588,14 @@ test('home map: 节点带 data-id、边带 data-edges；点选/搜索所需的 m
   assert.match(html, /class="node"/);
 });
 
+test('home map: 顶栏「地图」tab 的锚点 #home-map 真实存在（防静默回顶部）', () => {
+  // index.html 的滚锚分支查 $('#home-map')；这个 id 必须出现在 renderHomeMap 的输出里，
+  // 否则条件恒 false，「地图」tab 会静默回落到 scrollTo({top:0})——等于回顶部（规格 §11）。
+  assert.ok(SHELL_HTML.includes('#home-map'), 'index.html 必须引用 #home-map 锚点');
+  const html = renderHomeMap(buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY }));
+  assert.ok(html.includes('id="home-map"'), 'renderHomeMap 输出必须带 id="home-map"');
+});
+
 test('home map: 扇入/扇出定义与「模块 id 即页面名」两条固定说明（不新增数据源）', () => {
   const html = renderHomeMap(buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY }));
   assert.match(html, /扇入 = 有多少模块依赖它；扇出 = 它依赖多少模块。/);
@@ -818,6 +827,26 @@ test('index.html: 五 tab（从零开始/地图/术语表/决策史/设置）+ �
   assert.match(SHELL_HTML, /data-set-accent="gold"/);
   assert.match(SHELL_HTML, /data-set-accent="teal"/);   // 设置面板第三个可选项（青绿）
   assert.match(SHELL_HTML, /id="term-pop"/);
+});
+
+test('同步胶囊：index.html 复用 shell.mjs 的 syncPillText / syncPillClass，不再内联映射', () => {
+  // 映射只有一份真源（shell.mjs 的纯函数）；index.html 只做 DOM 赋值。
+  assert.match(SHELL_HTML, /syncPillText\(SYNC_STATUS\)/);
+  assert.match(SHELL_HTML, /syncPillClass\(SYNC_STATUS\)/);
+  assert.equal(SHELL_HTML.includes("const modes = { manual:"), false, 'index.html 不许再留一份 mode→文案');
+  assert.equal(SHELL_HTML.includes('modes[SYNC_STATUS.mode]'), false, 'index.html 不许再留一份状态→class');
+
+  // 纯函数口径（旧内联副本在「预算超限」上已经漂移：只换颜色、不写文案）
+  assert.equal(syncPillText(null), '同步状态未知');
+  assert.equal(syncPillClass(null), 'unknown');
+  assert.equal(syncPillText({ mode: 'manual' }), '手动');
+  assert.equal(syncPillClass({ mode: 'manual' }), 'off');
+  assert.equal(syncPillText({ mode: 'notify' }), '自动同步');
+  assert.equal(syncPillClass({ mode: 'notify' }), 'ok');
+  assert.equal(syncPillText({ mode: 'auto', runner_running: true }), '全自动 · 正在重写…');
+  assert.equal(syncPillClass({ mode: 'auto', runner_running: true }), 'busy');
+  assert.equal(syncPillText({ mode: 'notify', budget: { exceeded: true } }), '自动同步 · 预算超限');
+  assert.equal(syncPillClass({ mode: 'notify', budget: { exceeded: true } }), 'warn');
 });
 
 test('index.html: 首页刷新轮询上限对齐 25 分钟生成 TTL（不再 90 秒提前 reload）', () => {

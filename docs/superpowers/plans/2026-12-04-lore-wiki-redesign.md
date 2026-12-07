@@ -387,7 +387,7 @@ lore refs <name> [--type import|call|all] [--offset N] [--limit M] [--json]
 **目标**：改一个模块之前，能一眼看到「会影响谁、影响多远、这个模块的上下文是什么、全仓的枢纽和循环在哪」。
 
 **现状核实（2026-12-06 实测，避免又按假设设计）**：
-- `map.json` 只有 modules / edges / entryPoints / tour / unresolved，**没有文档区**；
+- `map.json` 只有 modules / edges / entryPoints / tour / unresolved + （t-30 后）symbols 等模块内字段，**没有文档区**（2026-12-08 补注：该快照写于 t-30 交付前，模块内字段部分已过时，结论「没有文档区」仍成立）；
 - `lib/docs.js` 的 `docsExtractor` / `readmeExtractor` / `roadmapExtractor` 只被注册（lib/docs.js:207-210），**没有被任何调用方使用**；
 - 模块**没有行数**字段；
 - 44 个模块**各有 wiki 页面**（`.lore/wiki/component/<slug>.md`）。
@@ -877,12 +877,12 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | `lib/map.js` | `MAP_VERSION` 4→5、`CACHE_VERSION` 升级；新增 `docs[]` 抽取（调用 `docsExtractor` + `docmap` 的纯匹配） |
 | `lib/cli.js` | 新动词 `docs`（进 USAGE）；`context` 增加「相关文档」行 |
 | `.lore/map.json` | 重新生成（v5，含 docs） |
-| `test/docmap.test.js`（新）/ `test/map.test.js` / `test/cli.test.js` | 四类夹具、旧地图分支、CLI 输出与 JSON 形状 |
+| `test/docmap.test.js`（新）/ `test/map.test.js` / `test/cli.test.js` | 五类夹具、旧地图分支、CLI 输出与 JSON 形状 |
 | `docs/…design.md` §6.1 | 交付后同步地图 schema 到 v5（补 `docs` 说明），保持单一真源 |
 
 **验收标准**：
 
-1. **四类夹具**（决定性，各一条）：① 文档提 `lib/x.js` + 该模块真实符号 → 成边；② 只提 `lib/x.js`、无符号 → **不成边**；③ 只有 `v2` / `docs` / `open` 泛词 → **不成边**；④ 提 `lib/x.js` + 不存在的假符号 → **不成边**。
+1. **五类夹具**（决定性，各一条；第⑤类见 2b）：① 文档提 `lib/x.js` + 该模块真实符号 → 成边；② 只提 `lib/x.js`、无符号 → **不成边**；③ 只有 `v2` / `docs` / `open` 泛词 → **不成边**；④ 提 `lib/x.js` + 不存在的假符号 → **不成边**。
 2. **多模块归属**：夹具里一篇文档先提 `lib/a.js` 再提 `lib/b.js`，各自后面跟一个各自模块的真符号 → 两个符号分别归属正确（不串台）。
 2b. **顺手一提不算（第⑤类夹具，评审 #1 要求）**：同一段落里提 `lib/x.js` 与 `lib/y.js`，但只有 `lib/y.js` 的真符号 → `lore docs lib/x.js` **不出现**该文档，`lib/y.js` 出现。这条是「模块+真符号」口径的反向证据。
 3. **跨段落不算**：模块在第 1 段、符号在第 2 段 → 不成边。

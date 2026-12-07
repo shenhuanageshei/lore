@@ -748,7 +748,7 @@ lore overview [--hubs N] [--json]
 
 - **文件发现规则**：首版**硬编码** `test/**/*.test.js`（本仓当前扁平 `test/*.test.js` 也在内）；不做 config 键，避免半实现的配置面；将来若需可配置再加 `map.tests` 并在影响文件表补 `lib/config.js` 与 `.lore/config.yml`。
 - `imports`：把每个 import 的 `specifier` 相对**测试文件所在目录**解析成绝对路径，再映射到 `code_roots` 内的模块 id（因此 `test/sub/x.test.js` 的 `../../lib/a.js` 也能正确归位）；解析不到 code_roots 内的（测试间互引、第三方包）一律不记。
-- `spawns`：只在 `spawn` / `spawnSync` / `execSync` / `exec` / `execFile` / `execFileSync` 的**参数字面量**里提取 `lib/<path>.js` 形态的路径；注释与普通字符串不算。已知边界（登记不修）：`RegExp.prototype.exec` 形态会被词法命中，反斜杠转义路径归一时会被丢——两者都落在「宁可漏、不误判」的容差内。
+- `spawns`：只在 `spawn` / `spawnSync` / `execSync` / `exec` / `execFile` / `execFileSync` 的**参数字面量**里提取 `lib/<path>.js` 形态的路径；注释与普通字符串不算。已知边界：① `RegExp.prototype.exec` 形态与 ② 反斜杠转义路径，**均已按代码评审 #4a/#4b 修复**（`isRegexExecCall` / `spawnPathFromLiteral`）；③ 仍登记不修——除法形态 `a /b.exec('lib/x.js')` 会被误判为正则 exec 而漏报（落在「宁可漏、不误判」的容差内，见代码评审二轮 #4）。
 - `MAP_VERSION` 3→4、`CACHE_VERSION` 同步升级；缺 `tests` 的旧缓存按 miss 重算（与 v3 加 `loc` 同法）。
 
 **查询模型（`lib/testmap.js`，纯函数、零 IO）**：

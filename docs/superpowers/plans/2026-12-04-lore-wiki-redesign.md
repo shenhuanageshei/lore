@@ -240,6 +240,9 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P5a t-30 | 已交付 · 已验收 | 符号/导出抽取 + import 绑定与调用点 + 反向索引 + `lore symbol`/`refs` | 提交 `ae72db5` + 评审修复 `8afcd10`；79/79 单测；真仓 `symbol buildSymbolIndex` / `refs parseSegments` 符合预期；map v2 / 44 模块 / 无行号字段 |
 | P5b t-33 | 已交付 · 已验收 | 测试↔代码边：地图 v4 加 `tests[]`（静态 import 归一 + spawn 字面量）、三档判定（直接/间接/启发式）、`lore tests` + `context` 接线 | 提交 `83d0808`；地图 v4 / 52 个测试文件 / 11 条字面量 spawn 边；真实仓 `context lib/hook.js` 带出 `test/hook.test.js` 且标「直接」；三段测试 89/89、全量 1008 项 / 1006 过（仅 2 条 doctor 金丝雀） |
 | P5c t-31 | 已交付 · 已验收 | 文档↔代码边：地图 v5 加 `docs[]`（模块+真符号、同段命中、20 条上限）、`lore docs` + `context` 接线 | 提交 `4097e46`；地图 v5 / 91 篇扫出 70 篇成边（21 篇无真符号被正确排除）/ 293 条符号边 / 1 篇截断；真实仓 `lore docs lib/hook.js` 命中 7 篇（captureHead / maybeRefresh）；三段测试 104/104、全量 1032 项 / 1030 过（仅 2 条 doctor 金丝雀） |
+| P5d t-35 | 已交付 | 插画库：12 张 SVG 独立文件成唯一真源；壳改 fetch + innerHTML 注入（`<img>` 不继承 `currentColor`，深色主题下会看不见——评审 #1 挡下）；migrate 递归拷 `assets/` | 提交 `10999f7`；`test/shell.test.js` + `test/migrate.test.js` 81/81；实测 12 文件含 `viewBox`/`currentColor`、无 `<text>`，壳内联常量已删 |
+| P5e t-29 | 已交付（契约层） | `lore_graph` 最小适配层：只读数据层（复用 outcap 预算闸 + 四类降级）+ 鸭子类型薄壳（面缺失恰一行 warn、卸载幂等） | 提交 `9169971`；`test/loregraph.test.js` + `test/hostadapter.test.js` 17/17；grep 确认两模块零写盘。**真机安装属 owner 步骤**，接线指引见 notes/2026-12-09-lore-graph-host-wiring.md |
+| P5f t-32 | 已交付 | 被动提醒注入 + read-state：整档读注入 `relatedUnread`（关系级上限 2 次），部分读不解除，坏读态 fail-open，2,000 条 LRU | 提交 `a0dee09`；`test/readstate+remind+mcp` 32/32；真仓手验读 `lib/hook.js` 注入 3 条邻居（带 why），取 `section` 不注入 |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -712,7 +715,7 @@ lore overview [--hubs N] [--json]
 
 ### 7.5 首页 v2 代码评审余项（2026-12-07，均非阻断）
 
-第三轮代码评审 `VERDICT: PASS`。余下两条不进本轮实现，登记为后续增强：
+第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（截至 2026-12-09 共 **A–H 八条**）：
 
 | # | 项 | 现状 | 为什么现在不做 |
 |---|---|---|---|
@@ -723,6 +726,7 @@ lore overview [--hubs N] [--json]
 | E | `extractSpawnPaths` 对所有源文件执行，只有测试文件的 `spawns` 被消费 | 非测试文件多一遍扫描 | 本仓量级可忽略（毫秒级）；等有性能实测再优化 |
 | F | `lib/docmap.js` 每篇按 (module, symbol) 排序取前 20 条：若模块 A 挤掉模块 B 的唯一一条，查 B 时该文档整体消失（截断数只留在 `truncated` 字段） | 极限情形；截断本身就是上限策略 | 已登记；如要更诚实，可在 `docsOf` 对 `truncated>0` 的文档补一句「该篇另有 N 条被上限丢弃，可能涉及本模块」 |
 | G | `lore docs` 的「命中 N 个符号」是 (文档 × 符号) 出现次数，不是去重后的符号种数 | 同一符号出现在两篇会显示 2 | 语义选择；若要改成去重计数，需同步 `test/docmap.test.js` 断言与 `--json` 形状 |
+| H | 地图读取与降级规则在 `lib/mcp.js` 与 `lib/loregraph.js` **各有一份实现**（`takeMap` / `readJsonSource` / 降级文案） | t-29 交付评审时由实现方提出；口径一致但**两处维护** | 抽公共模块（如 `lib/mapload.js`）会改 `lib/mcp.js`，超出 t-29 允许范围；等下一次动 `mcp.js` 时一并收口 |
 
 本轮已修：🟡 顶栏「地图」tab 的 `#home-map` 锚点不存在（点击退化成回顶部）+ 🔵 同步胶囊映射在 `site/index.html` 与 `site/shell.mjs` 各写一份。
 

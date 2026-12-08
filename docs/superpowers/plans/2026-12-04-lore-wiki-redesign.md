@@ -920,12 +920,12 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **设计**：
 
 1. **预算闸**（`lib/outcap.js` 新，纯函数；**命名避开 `lib/cost.js` 的成本预算**，会诊 #1 指出撞名）
-   - **先瘦身再截断**（会诊 #1）：`extracted` 恒 true 时不输出该字段、`tourStep` 为 null 时不输出——实测模块段 5,102 → 3,725 字符，等于白赚约 29 条边的预算。
+   - **先瘦身再截断**（会诊 #1）：`extracted` 恒 true 时不输出该字段、`tourStep` 为 null 时不输出——实测模块段 5,102 → 3,725 字符（省 1,377），按本仓 8,229 字符 / 135 边 ≈ 61 字符/边折算，约等于**多留 23 条边**的预算（评审 #8 复核：初稿写「29 条」算错）。
    - 入口 `capPayload(payload, { limit = 6000, priority })`：对**序列化后的文本长度**计量（客户端看到的就是这个）。
    - **两级截断**（会诊 #1 采纳，原设计只有字段级、对大图不可能收敛）：
      - **字段级**：整段丢弃低价值字段；
-     - **条目级**：对仍超预算的数组按**重要性排序后留前 N 条**（`modules` 按 `fanIn+fanOut` 降序、同分按 id 升序；`edges` 按 `from`/`to` 字典序；`terms` 按词频后再按 term），并报 `dropped/total`。
-   - **无处可丢时**（所有字段都已到条目级最小值仍超）→ 保留元信息与 `truncated`，返回最小骨架，绝不返回超预算文本、也不抛错。
+     - **条目级**：对仍超预算的数组按**重要性排序后留前 N 条**（`modules` 按 `fanIn+fanOut` 降序、同分按 id 升序；`edges` 按 `from`/`to` 字典序；`terms` 按**词频 = `appearsIn.length`** 降序、同分按 `term` 升序），并报 `dropped/total`。
+   - **无处可丢时**（所有字段都已裁到 **0 条**仍超）→ 保留 `degradation`/`hint`/`truncated` 与字段名，返回**最小骨架**（字段存在、内容为空数组或 null），绝不返回超预算文本、也不抛错。
    - 丢弃优先级（先丢后留，高→低保留），**按工具形状分别定义**：
      - `lore_map` 全图：`unresolved` → `entryPoints` → `edges` → `tour` → `layers` → `modules`（条目级截断）；元信息与 `degradation` 只增不丢；
      - `lore_map(module)`：`sources` / 外部包 → 远端上下游 → 近端上下游；
@@ -936,6 +936,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
    - **确定性**：同一输入 + 同一预算 → 逐字节相同输出（固定顺序丢弃，不做随机/采样）。
 2. **作用面**
    - `lore_map`（全图）/ `lore_tour` / `lore_glossary` / `lore_ask` 一律过预算闸；
+   - **实现落点**（评审 #5）：页面分节**复用 `lib/section.js` 既有能力**（`sliceSection` 已按 `## ` 标题切节），不另写分节器；`lore_ask` 的形状变更落在 `lib/mcp.js` 的 `toolAsk`（**不改** `lib/ask.js` 的 `searchPages`，那是 CLI 与 MCP 共用的检索核心）。
    - `lore_page` 用**独立上限**（默认 20,000 字符，本仓各页均未触达——预防性护栏）：超限时**按节边界截断**（绝不切在节中或代码块中），`truncated.content` 报出被丢弃的节标题，并指路 `section=` / `view=agent`（后者已省约 60%）。**单节自身超限的兜底**（会诊 #1：07 决策史在最大页里占 70%，`section=` 也救不了）：该节正文做字符截断，但**必须带显式标记**（`…[本节已截断 N 字符]`），不许假装完整。
 3. **降级行（fail-open）**：分**四**类，语义不许混（会诊 #1 补充 IO 类）
    - 文件**缺失**（ENOENT）→ 沿用既有 `notice`（不变）；
@@ -955,7 +956,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | `AGENTS.md` | resident 注入里的工具用法若受影响需同步（本次仅 `lore_ask` 返回形状，评估后决定是否改） |
 | `CHANGELOG.md` | 新增「破坏性：`lore_ask` 返回 `{hits:[]}`」条目 |
 | `lib/mcp.js` | 四个聚合工具过预算闸；`lore_page` 独立上限；坏 JSON 走 `degradation` 而非 `throw`；`isError` 语义按上面三类分 |
-| `test/budget.test.js`（新） | 纯函数：超限丢序、truncated 计数、确定性 |
+| `test/outcap.test.js`（新） | 纯函数：超限丢序、truncated 计数、确定性（**随模块改名 `outcap`**，避免与 `test/cost.test.js` 的成本预算相邻混淆——评审 #3） |
 | `test/mcp.test.js` | 集成：本仓真图 ≤6000、坏 map → 降级且 isError=false、未知模块仍 isError、page 超限截断 |
 | 规格 §11 消费端 | 交付后在该节补「输出预算与降级行」摘要并指向计划 §7.8（会诊 #1：原写的「§7 / §6.5」不可解析——§7 是术语表、无 §6.5） |
 
@@ -963,12 +964,13 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 1. **夹具大图**：造 400 模块 / 1500 边 → `lore_map` 文本 ≤ 6000 字符，`truncated` 报出被丢边数与模块数（与造数总数对得上）。
 2. **本仓真图（只记录，不当断言）**：17,433 字符 → `lore_map` 输出 ≤ 6000；`truncated` 同时报字段级与条目级计数；保留的 modules 是扇入扇出最高的那些。**不钉「modules 仍在」**——会诊 #1 指出模块均长 104 字符，约 58 个模块时 modules 自身就超 6000，真仓断言会随仓库长大而假红；核心行为由验收 1 的夹具负责。
-3. **坏数据 fail-open**：把 map.json 截断成非法 JSON → `lore_map` / `lore_tour` 返回 `degradation` 行、`isError:false`、仍带可用段与 hint。
+3. **坏数据 fail-open**（按评审 #1 改成可断言契约）：把 map.json 截断成非法 JSON → `lore_map` / `lore_tour` 返回 **`isError:false` + `degradation` 非空 + `hint` + 结构完整的最小骨架**（字段在、内容空或缺失标注）。**不再要求「仍带可用段」**——这两个工具的数据全部来自 map.json，整文件坏时没有可用段；「部分字段可用」由验收 4b 覆盖。
 4. **输入错误不被吞**：未知模块 / 未知页 → 仍 `isError:true`（回归）。
 4b. **结构部分缺失不当空**：地图里删掉 `edges` 字段（其余完好）→ 返回 `degradation` 点名「edges 缺失」，**而不是**返回 `edges: []` 让调用方以为没有依赖。
 4c. **页面按节截断**：构造超 20k 的页 → 截断点落在节边界（结果里的 `truncated.content.droppedSections` 列出被丢的节标题），正文里不出现半截代码块。
+4d. **其它数据源同纪律**（评审 #2）：坏 `glossary.json` → `lore_glossary` 返回 `degradation` + `isError:false`；坏 `.manifest.json` → `lore_ask` / `lore_page` 同样走降级，**不许**只给 `notice` 或直接 `isError:true`。
 5. **确定性**：同一输入连跑两次，输出逐字节相同。
-6. **窄测试**：`node --test test/budget.test.js test/mcp.test.js` 全绿（owner 令：不跑全量、不跑可能 OOM 的用例）。
+6. **窄测试**：`node --test test/outcap.test.js test/mcp.test.js` 全绿（owner 令：不跑全量、不跑可能 OOM 的用例）。
 
 **风险与对策**：
 

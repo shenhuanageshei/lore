@@ -905,6 +905,59 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 同现窗口太宽导致噪音 | 只在**同一段落**内匹配（验收 3） |
 | 地图变大 | 每篇 ≤20 条符号边；`modules` 只存 id |
 | 正文里的代码块造成假模块引用 | 复用 `docsExtractor` 的正文（含代码块）；**接受**——代码块里出现的 `lib/x.js` 该模块 id 也真实存在，且仍需真符号命中才成边 |
+### 7.8 t-34 输出预算与降级行设计（2026-12-08 自主推进；判读走会诊）
+
+**目标**：大仓不失控（工具输出有确定上限、截断必须报数）、失败不静默（数据坏了给降级行，工具仍返回可用结果）。账本 t-34 验收原文：「大仓输出不超预算且报截断数；解析失败有降级行且工具仍返回（fail-open）」。
+
+**现状事实（2026-12-08 实测）**：
+
+- `lore_map` 全图输出 ≈ **14,945 字符**（本仓 49 模块 / 135 边），已是 6000 预算的 2.5 倍；模块数与边数线性增长，大仓必然失控。
+- 数据坏了就走 `throw`：`loadMap` 对结构不合规的 `map.json` 直接抛错 → `tools/call` 返回 `isError:true`，调用方**只拿到一行报错、拿不到任何可用内容**（不是 fail-open）。
+- 现有 8 条 MCP 集成测试（`test/mcp.test.js`）覆盖「缺文件 → notice」，**没有**「文件坏 → 降级」用例。
+
+**设计**：
+
+1. **预算闸**（`lib/budget.js` 新，纯函数）
+   - 入口 `capPayload(payload, { limit = 6000, priority })`：对**序列化后的文本长度**计量（客户端看到的就是这个），超限时按优先级逐段丢弃，直到落回预算内或无处可丢。
+   - 丢弃优先级（先丢后留，高→低保留）：`notice/degradation` → 元信息（generated / counts）→ `modules` → `layers` / `tour` → `edges` → `unresolved` / `entryPoints`。**核心结构 modules 永远最后丢**。
+   - 每次丢弃都写进 `truncated: [{ field, dropped, total }]`，并附一句 `hint`（例：「传 module 查单个模块的上游/下游，或缩小 query 范围」）。
+   - **确定性**：同一输入 + 同一预算 → 逐字节相同输出（固定顺序丢弃，不做随机/采样）。
+2. **作用面**
+   - `lore_map`（全图）/ `lore_tour` / `lore_glossary` / `lore_ask` 一律过预算闸；
+   - `lore_page` 用**独立上限**（默认 20,000 字符）：页面正文本来就该能读，6000 太小；超限只截 `content` 并给 `truncated.content` + 指路 `section=` / `view=agent`。
+3. **降级行（fail-open）**：分三类，语义不许混
+   - 文件**缺失** → 沿用既有 `notice`（不变）；
+   - 文件**坏**（JSON 解析失败 / 结构不合规）→ 返回 `{ degradation: ['map.json 解析失败（<原因>）——已跳过该数据源；跑 lore map 重新生成'], <其余仍可用的段>, truncated }`，且 **`isError: false`**（工具仍返回，调用方能用别的段继续）；
+   - **输入错误**（未知模块 / 未知页 / 未知工具）→ 保持 `isError: true`（调用方用错了，不是数据坏了）。
+4. **可观测**：预算与降级都只体现在返回值里（MCP 无日志面），不写日志文件、不静默。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/budget.js`（新） | `capPayload` 纯函数 + 优先级表 + `truncated` 形状；可单测 |
+| `lib/mcp.js` | 四个聚合工具过预算闸；`lore_page` 独立上限；坏 JSON 走 `degradation` 而非 `throw`；`isError` 语义按上面三类分 |
+| `test/budget.test.js`（新） | 纯函数：超限丢序、truncated 计数、确定性 |
+| `test/mcp.test.js` | 集成：本仓真图 ≤6000、坏 map → 降级且 isError=false、未知模块仍 isError、page 超限截断 |
+| 规格 §7 / §6.5 | 交付后同步「输出预算与降级行」一节（保持单一真源） |
+
+**验收标准**：
+
+1. **夹具大图**：造 400 模块 / 1500 边 → `lore_map` 文本 ≤ 6000 字符，`truncated` 报出被丢边数与模块数（与造数总数对得上）。
+2. **本仓真图**（≈15k）：`lore_map` 输出 ≤ 6000 字符，`truncated` 里 edges 有丢弃计数，且 `modules` 仍在（核心结构不被丢）。
+3. **坏数据 fail-open**：把 map.json 截断成非法 JSON → `lore_map` / `lore_tour` 返回 `degradation` 行、`isError:false`、仍带可用段与 hint。
+4. **输入错误不被吞**：未知模块 / 未知页 → 仍 `isError:true`（回归）。
+5. **确定性**：同一输入连跑两次，输出逐字节相同。
+6. **窄测试**：`node --test test/budget.test.js test/mcp.test.js` 全绿（owner 令：不跑全量、不跑可能 OOM 的用例）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 砍掉 edges 让人看不出依赖关系 | hint 明确指路 `module=` 查单模块；modules 保留到最后一刻 |
+| 按字符不按 token 计量 | 字符是确定性的、无需分词器，且客户端看到的正是字符；token 估算会引入不确定 |
+| 客户端自己也截断，截断信息丢失 | 我们给**结构化** `truncated`（字段级计数），不依赖客户端展示 |
+| fail-open 让「坏了」看起来像「空的」 | `degradation` 行与 `notice` 分开两个字段，且文案写清「跳过该数据源」而不是「没有内容」 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -726,6 +726,9 @@ lore overview [--hubs N] [--json]
 | E | `extractSpawnPaths` 对所有源文件执行，只有测试文件的 `spawns` 被消费 | 非测试文件多一遍扫描 | 本仓量级可忽略（毫秒级）；等有性能实测再优化 |
 | F | `lib/docmap.js` 每篇按 (module, symbol) 排序取前 20 条：若模块 A 挤掉模块 B 的唯一一条，查 B 时该文档整体消失（截断数只留在 `truncated` 字段） | 极限情形；截断本身就是上限策略 | 已登记；如要更诚实，可在 `docsOf` 对 `truncated>0` 的文档补一句「该篇另有 N 条被上限丢弃，可能涉及本模块」 |
 | G | `lore docs` 的「命中 N 个符号」是 (文档 × 符号) 出现次数，不是去重后的符号种数 | 同一符号出现在两篇会显示 2 | 语义选择；若要改成去重计数，需同步 `test/docmap.test.js` 断言与 `--json` 形状 |
+| M | `lore_page` 的 hint 一律用 `HINT.manifest`：degradation 可能来自 map.json 或读态写失败，提示会指去「重建页面索引」 | 与 J 同类、同文件 | 已登记；修法同 J——按来源选 hint（读态失败给独立文案或不带 hint） |
+| N | `lib/migrate.js` 的 `appendMigration` 直接 `writeFileSync`，非原子；崩在写一半会让 `migrations.json` 读坏（多数资产另有存在性检测兜底） | 影响有限 | 已登记；改 tmp+rename |
+| O | `site/shell.mjs` 的 `NUMERIC_FM` 把 `stale` 当数字解析（`stale: true` → `Number('true')` = 0）；当前无人消费，属埋雷 | 潜伏 | 已登记；从 `NUMERIC_FM` 移除或按布尔单独解析 |
 | J | `lib/mcp.js` 的 `hintForSources` 按「degradation 非空」选整源文案：字段级/条目级降级也会说「数据源不可用、修坏掉的 JSON」，与事实不符 | 文案粒度问题 | 已登记；修法：区分 source-level 与 field/entry-level 文案（终审 #3） |
 | K | `lore_page` 的页面文件缺失分支绕过 `withDegradation`，把已收集的 manifest 降级行丢掉 | 少见的双故障叠加 | 已登记；两处 return 改为走 `withDegradation`（终审 #4） |
 | L | `truncateBlock` 的 `droppedChars` 在代码围栏回退时被高估（`src.length - keep`，但 `safeSlice` 可能回退切点） | 只是报数偏差 | 已登记；按实际保留长度算（终审 #5） |
@@ -983,7 +986,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 4b. **结构部分缺失不当空**：地图里删掉 `edges` 字段（其余完好）→ 返回 `degradation` 点名「edges 缺失」，**而不是**返回 `edges: []` 让调用方以为没有依赖。
 4c. **页面按节截断**：构造超 20k 的页 → 截断点落在节边界（结果里的 `truncated.content.droppedSections` 列出被丢的节标题），正文里不出现半截代码块。
 4d. **其它数据源同纪律**（评审 #2）：坏 `glossary.json` → `lore_glossary` 返回 `degradation` + `isError:false`；坏 `.manifest.json` → `lore_ask` / `lore_page` 同样走降级，**不许**只给 `notice` 或直接 `isError:true`。
-5. **确定性**：同一输入连跑两次，输出逐字节相同。
+5. **确定性**：同一输入连跑两次，输出逐字节相同。**适用范围限定**：指「预算/截断载荷」的确定性；`lore_page` 的整档读输出**受读态影响**（第二次读会少掉已读的 `relatedUnread`），不属此条（评审终审 #7）。
 6. **窄测试**：`node --test test/outcap.test.js test/mcp.test.js` 全绿（owner 令：不跑全量、不跑可能 OOM 的用例）。
 
 **风险与对策**：
@@ -1021,7 +1024,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 文件 | 改动 |
 |---|---|
 | `site/assets/illustrations/*.svg`（新，12 个） | 手绘风 SVG 独立文件；从现有内联定义抽出，坐标不变 |
-| `site/shell.mjs` | 删 `SPOT_SVG` 内联常量；渲染改 `<img src>`；`pickIllustration` 保持签名（只返回 name） |
+| `site/shell.mjs` | 删 `SPOT_SVG` 内联常量；渲染改 **fetch 取回 SVG 文本后 `innerHTML` 注入容器（不用 `<img>`）**；`pickIllustration` 保持签名（只返回 name） |
 | `lib/migrate.js` | 壳拷贝升级为「文件 + `assets/` 目录」递归拷贝 |
 | `test/shell.test.js` | 12 文件存在且合法、中文/英文命中、不命中返回 null、渲染无匹配时不含 `class="spot"` |
 | `test/migrate.test.js` | 迁移后 `.lore/site/assets/illustrations/` 与源同构（含 12 个 svg） |

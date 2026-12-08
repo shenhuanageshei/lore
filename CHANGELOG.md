@@ -83,6 +83,14 @@ All notable changes to **lore** are documented here. Format loosely follows
 
 - `lore_map` 的层摘要改用 `layerSummary(modules)`，不再为层信息白算整张图并多读一次 manifest。
 
+### 2026-12-09 — P5 收尾：插画库 / `lore_graph` / 被动提醒（t-35 / t-29 / t-32）
+
+**新增**
+
+- **类比插画库（t-35）**：`site/assets/illustrations/` 下 **12 张**手绘风 SVG（收银条 / 账本 / 地图 / 管道 / 漏斗 / 齿轮 / 传送带 / 邮局 / 门 / 桥 / 仓库 / 钟），按 `metaphor` 中英关键词匹配；壳用 `fetch` 取回 SVG 文本后 `innerHTML` 注入（**不用 `<img>`**——外部 SVG 经 `<img>` 加载不继承 `currentColor`，深色主题下会看不见）；**匹配不到就不放图**，不占位不报错。`migrate` 递归把 `assets/` 拷进 `.lore/site/`，外部仓拿得到。
+- **`lore_graph` 宿主只读工具（t-29）**：`lib/loregraph.js`（只读数据层，复用同一 map 与 6,000 字符预算闸、四类降级）+ `lib/hostadapter.js`（鸭子类型薄壳）。宿主面缺失时**恰好一行 warn、不阻断装配**；卸载幂等零残留。**真机安装属 owner 步骤**，接线指引见 `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md`。
+- **被动提醒注入（t-32）**：`lore_page` **整档读**（无 `section` 也无 `view`）后附带最多 3 条 `relatedUnread`（`{id,title,why}`，`id` 可直接回喂）；同一对关系**最多提醒 2 次**；带 `section`/`view` 的部分读不解除未读、不注入。读态存 `.lore/.state/reads.json`（gitignored，2,000 条 LRU，坏文件按空态降级、读页照常成功）。
+
 ### 2026-10-19 — 历史修复记录
 
 **三处静默故障 + 一处自我破坏循环**（2026-10-19 → 10-20 的排查与修复）

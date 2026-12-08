@@ -66,6 +66,23 @@ All notable changes to **lore** are documented here. Format loosely follows
 - 本仓 `doctor` 两条自指金丝雀仍红（未装 post-commit hook、capture-rate 2%）——环境事实，非代码回归。
 - 计划 §7.5 两条 deferred：`HOME.md` 的「页面数」语义（按模块数兜底 vs 实际 md 文件数）、自动档一轮里 `planSync` 算两遍。
 
+### 2026-12-09 — 输出预算与降级行（t-34）
+
+**新增**
+
+- **工具输出预算闸**（`lib/outcap.js`，纯函数）：聚合工具按序列化字符数封顶 6,000；先瘦身（`extracted=true`、`tourStep=null` 不输出），再字段级丢弃、再条目级截断（模块按扇入扇出、边按字典序、术语按出现页数、命中按分数）；每次丢弃写 `truncated: [{field, dropped, total}]` + `hint`，且说明本身参与长度判定。确定性：同输入同预算逐字节相同。
+- **降级行（fail-open）四分类**：数据源缺失 → 既有 `notice`；JSON 坏 / 结构不合规 → `degradation` + `isError:false`；其它 IO 错（EACCES/EISDIR/EBUSY）→ 同样 `degradation`；输入错误（未知模块/页/工具）→ 保持 `isError:true`。
+- **字段级契约**：`modules`/`edges`/`tour`/`entryPoints` 必须是数组；缺失或类型错 → 该字段记 `degradation`，**不再用 `?? []` 静默当成「没有依赖」**。
+- **`lore_page` 按节边界截断**：独立 20,000 上限（本仓各页最大 8,467，属预防性护栏）；超限只丢整节并列出被丢节标题，单节自身超限才字符截断且带显式标记。
+
+**变更（破坏性）**
+
+- **`lore_ask` 返回值由数组改为 `{ hits: [...] }`**（为过预算闸、并给截断计数留位置）。MCP 客户端若直接遍历返回值需改为读 `.hits`。
+
+**修复**
+
+- `lore_map` 的层摘要改用 `layerSummary(modules)`，不再为层信息白算整张图并多读一次 manifest。
+
 ### 2026-10-19 — 历史修复记录
 
 **三处静默故障 + 一处自我破坏循环**（2026-10-19 → 10-20 的排查与修复）

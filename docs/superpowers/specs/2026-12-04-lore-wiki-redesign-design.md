@@ -282,6 +282,7 @@ post-commit 只跑 `map` + `finalize --no-ai`，**永不跑 AI**——含首页 
 - **术语表页**：词 / 人话 / 出现在 / 来源；按来源筛选。
 - **设置页**：写手（mcode / dsh，另三个标未启用）、模型、思考强度、额外规则、测试连接、档位与预算、"什么时候花 AI 的钱"表。存 `.lore/.state/sync.json`，凭证不归 lore 管。
 - **MCP 五工具**：`lore_tour` · `lore_map` · `lore_glossary` · `lore_page` · `lore_ask`（`lore_neighbors` 被 `lore_map` 覆盖，删）。
+  - **输出预算与降级线（2026-12-09，t-34 交付）**：聚合工具（map/tour/glossary/ask）输出按**序列化字符数**封顶 **6,000**，超了按「先瘦身 → 字段级丢弃 → 条目级截断」收敛，并在 `truncated`（字段级 + 条目级计数）与 `hint` 里报出来；`lore_page` 用独立 **20,000** 上限、**按节边界**截断。数据源坏（JSON 坏 / 其它 IO 错）→ `degradation` 行 + **`isError:false`**（fail-open），而输入错误（未知模块/页/工具）仍是 `isError:true`；**字段缺失不许用 `?? []` 冒充「没有」**。注意 `lore_ask` 返回形状已由数组改为 `{ hits: [...] }`（破坏性）。**机制细节以计划 §7.8 为单一真源**。
 - **AGENTS.md 指引**：先 `lore_tour` + `lore_map` 建框架 → `lore_glossary` 统一词汇 → `lore_page` 下钻 → 决策史按需取。
 - **壳的其余部件（P4 交付）**：顶部搜索（**复用现有 manifest 检索，不新建全文索引**；`/` 聚焦）· 顶部 tab（从零开始 / 术语表 / 设置 为独立视图；地图、决策史 为首页锚点，不另开页）· 同步状态胶囊（读现有 `/api/sync/status`）。
 

@@ -110,7 +110,9 @@ AI 只写四段（`summary` / `analogy` / `thirtySeconds` / `pitfalls`），页�
 
 ### 3.6 插画决定（2026-12-04 owner 拍板）
 
-类比小插画 = **内置小图库**：预置 12–16 张手绘风格 SVG（账本 / 地图 / 管道 / 漏斗 / 齿轮 / 传送带 等通用比喻），assemble 按 `metaphor` 关键词匹配，匹配不到就不放图；零 AI 成本。落地在 P4 壳渲染前完成（P2 的 assemble 先渲染纯文字类比卡，不阻塞）。
+类比小插画 = **内置小图库**：预置 12–16 张手绘风格 SVG（账本 / 地图 / 管道 / 漏斗 / 齿轮 / 传送带 等通用比喻），按 `metaphor` 关键词匹配，匹配不到就不放图；
+
+> **2026-12-09 收口**：匹配与渲染**都在壳**（`site/shell.mjs` 的 `pickIllustration` + fetch 内联注入），**assemble 只输出纯文字类比卡**、MCP 取到的 md 页不含插画。细节以 §7.9 为单一真源。零 AI 成本。落地在 P4 壳渲染前完成（P2 的 assemble 先渲染纯文字类比卡，不阻塞）。
 
 ## 4. P3 闸门与术语表
 
@@ -920,7 +922,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **设计**：
 
 1. **预算闸**（`lib/outcap.js` 新，纯函数；**命名避开 `lib/cost.js` 的成本预算**，会诊 #1 指出撞名）
-   - **先瘦身再截断**（会诊 #1）：`extracted` 恒 true 时不输出该字段、`tourStep` 为 null 时不输出——实测模块段 5,102 → 3,725 字符（省 1,377），按本仓 8,229 字符 / 135 边 ≈ 61 字符/边折算，约等于**多留 23 条边**的预算（评审 #8 复核：初稿写「29 条」算错）。
+   - **先瘦身再截断**（会诊 #1）：`extracted` 恒 true 时不输出该字段、`tourStep` 为 null 时不输出——实测模块段 5,102 → 3,725 字符（省 1,377），按本仓 8,229 字符 / 135 边 ≈ 61 字符/边折算，约等于**多留 23 条边**的预算（评审 #8 复核：初稿写「29 条」算错）。**缺席语义写死**（评审 #10）：`extracted` 字段**缺席 = true**、`tourStep` 缺席 = 不在路线上；这两条要写进 `TOOLS` 描述与验收 2，避免「缺失 vs false」的新歧义。
    - 入口 `capPayload(payload, { limit = 6000, priority })`：对**序列化后的文本长度**计量（客户端看到的就是这个）。
    - **两级截断**（会诊 #1 采纳，原设计只有字段级、对大图不可能收敛）：
      - **字段级**：整段丢弃低价值字段；
@@ -932,10 +934,13 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
      - `lore_glossary`：`terms` 条目级截断（`truncated` 报 dropped/total）；
      - `lore_ask`：把**数组返回值改为 `{ hits: [...] }`** 后按条目级截断，保留 score 降序前缀——**这是破坏性契约变更**（会诊 #1 指出），必须同时写进 CHANGELOG 的「破坏性」小节，并在 `TOOLS` 描述里说明；
      - `lore_tour`：`steps` 条目级截断（路线前 N 步最有用）。
-   - 每次丢弃都写进 `truncated: [{ field, dropped, total }]`，并附一句 `hint`（例：「传 module 查单个模块的上游/下游，或缩小 query 范围」）。
+   - 每次丢弃都写进 `truncated`，并附一句 `hint`（例：「传 module 查单个模块的上游/下游，或缩小 query 范围」）。**形状按工具类型固定两种**（评审 #3：原文未区分，实现方会各解一套）：
+     - **聚合工具**（map / tour / glossary / ask）：`truncated: [{ field, dropped, total }]`（数组，字段级与条目级同形）；
+     - **`lore_page`**：`truncated: { content: { droppedSections: [...], droppedChars: n } }`（对象——页面截断天然带「被丢的节标题」这一额外信息，塞进数组会丢掉结构）。
+     - 两种形状都必须能被消费方稳定解析；`--json` 与 MCP 输出用同一形状。
    - **确定性**：同一输入 + 同一预算 → 逐字节相同输出（固定顺序丢弃，不做随机/采样）。
 2. **作用面**
-   - `lore_map`（全图）/ `lore_tour` / `lore_glossary` / `lore_ask` 一律过预算闸；
+   - `lore_map`（**全图与单模块两种模式都过闸、同一 6000 上限**，评审 #4）/ `lore_tour` / `lore_glossary` / `lore_ask` 一律过预算闸；
    - **实现落点**（评审 #5）：页面分节**复用 `lib/section.js` 既有能力**（`sliceSection` 已按 `## ` 标题切节），不另写分节器；`lore_ask` 的形状变更落在 `lib/mcp.js` 的 `toolAsk`（**不改** `lib/ask.js` 的 `searchPages`，那是 CLI 与 MCP 共用的检索核心）。
    - `lore_page` 用**独立上限**（默认 20,000 字符，本仓各页均未触达——预防性护栏）：超限时**按节边界截断**（绝不切在节中或代码块中），`truncated.content` 报出被丢弃的节标题，并指路 `section=` / `view=agent`（后者已省约 60%）。**单节自身超限的兜底**（会诊 #1：07 决策史在最大页里占 70%，`section=` 也救不了）：该节正文做字符截断，但**必须带显式标记**（`…[本节已截断 N 字符]`），不许假装完整。
 3. **降级行（fail-open）**：分**四**类，语义不许混（会诊 #1 补充 IO 类）
@@ -963,6 +968,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **验收标准**：
 
 1. **夹具大图**：造 400 模块 / 1500 边 → `lore_map` 文本 ≤ 6000 字符，`truncated` 报出被丢边数与模块数（与造数总数对得上）。
+1b. **单模块模式**（评审 #4 补）：造一个 `sources` 与上下游都极多的模块 → `lore_map(module)` 输出 ≤6000，`truncated` 报出被丢的条目数。
 2. **本仓真图（只记录，不当断言）**：17,433 字符 → `lore_map` 输出 ≤ 6000；`truncated` 同时报字段级与条目级计数；保留的 modules 是扇入扇出最高的那些。**不钉「modules 仍在」**——会诊 #1 指出模块均长 104 字符，约 58 个模块时 modules 自身就超 6000，真仓断言会随仓库长大而假红；核心行为由验收 1 的夹具负责。
 3. **坏数据 fail-open**（按评审 #1 改成可断言契约）：把 map.json 截断成非法 JSON → `lore_map` / `lore_tour` 返回 **`isError:false` + `degradation` 非空 + `hint` + 结构完整的最小骨架**（字段在、内容空或缺失标注）。**不再要求「仍带可用段」**——这两个工具的数据全部来自 map.json，整文件坏时没有可用段；「部分字段可用」由验收 4b 覆盖。
 4. **输入错误不被吞**：未知模块 / 未知页 → 仍 `isError:true`（回归）。
@@ -995,7 +1001,9 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **设计**：
 
 1. **文件真源**：新增 `site/assets/illustrations/<name>.svg` **12 个文件**，每个是独立 `<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">…</svg>`；`currentColor` 保证跟随主题色。
-2. **壳改为引用文件**：删掉 `SPOT_SVG` 内联常量（避免两份真源），`pickIllustration(metaphor)` 保留返回 `{ name }`；渲染改为 `<img class="spot" src="assets/illustrations/<name>.svg" alt="…插画" loading="lazy">`（相对 `/site/` 解析）。
+2. **壳改为引用文件 + fetch 内联注入**（评审 #1 修正）：删掉 `SPOT_SVG` 内联常量（避免两份真源），`pickIllustration(metaphor)` 保留返回 `{ name }`；渲染时 **`fetch('assets/illustrations/<name>.svg')` 取回后注入容器**（`innerHTML`），**不用 `<img>`**。
+   - 理由（评审 #1）：外部 SVG 经 `<img>` 加载是**独立文档**，不继承宿主页的 `currentColor`/CSS 变量，线条会解析成近黑色，在默认深色主题（`--paper: #0B0E13`）上几乎不可见——「跟随主题色」这个承诺在 `<img>` 下不成立。
+   - 降级：fetch 失败（404/网络错）→ **不渲染任何节点**，不占位、不报错（与「不命中不放图」同纪律）。
 3. **迁移拷贝目录**：`lib/migrate.js` 的壳拷贝从「单文件」升级为「`site/shell.mjs` + `site/index.html` + 递归 `site/assets/`」，落到 `.lore/site/` 同构路径；仍保持「引擎 `site/` 是期望源、`.lore/site/` 是引擎领地」的既有语义。
 4. **匹配与降级**：沿用现有 12 组中英关键词（收银条/账本/地图/管道/漏斗/齿轮/传送带/邮局/门/桥/仓库/钟及其英文）；`metaphor` 为空或不命中 → `pickIllustration` 返回 `null` → **渲染层不输出任何节点**（不放占位方块、不打日志、不报错）。
 5. **测试**：`test/shell.test.js` 加匹配与渲染用例；`test/migrate.test.js` 加目录拷贝用例。
@@ -1009,7 +1017,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | `lib/migrate.js` | 壳拷贝升级为「文件 + `assets/` 目录」递归拷贝 |
 | `test/shell.test.js` | 12 文件存在且合法、中文/英文命中、不命中返回 null、渲染无匹配时不含 `class="spot"` |
 | `test/migrate.test.js` | 迁移后 `.lore/site/assets/illustrations/` 与源同构（含 12 个 svg） |
-| 规格 §12.4 / §3.6 | 交付后把「内置小图库」的落点从「内联」更新为「`site/assets/illustrations` 文件」，保持单一真源 |
+| 规格 §12.4 与 §16.5 | 交付后把「内置小图库」的落点从「内联」更新为「`site/assets/illustrations` 文件 + 壳 fetch 内联注入」，保持单一真源（评审 #2：原写的「§3.6」不是规格节号，§3 是「约束」表） |
 
 **验收标准**：
 
@@ -1040,7 +1048,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **设计**：
 
 1. **数据层（纯函数）**：`lib/loregraph.js`
-   - `buildGraphPayload(loreDir)`：读 `.lore/map.json`，产出**只读**图查询载荷（模块 / 层 / 边 / 路线 / 未解析），复用既有 `takeMap` 式的字段级校验与 `lib/outcap.js` 的预算闸（6,000 字符）；
+   - `buildGraphPayload(loreDir, args)`：读 `.lore/map.json`，产出**只读**图查询载荷（评审 #8：签名统一带 `args`，模块过滤需要它）（模块 / 层 / 边 / 路线 / 未解析），复用既有 `takeMap` 式的字段级校验与 `lib/outcap.js` 的预算闸（6,000 字符）；
    - 查询参数与 MCP 的 `lore_map` 语义对齐（`{ module? }`），**不新增口径**；
    - 降级与 MCP 同纪律：数据源缺失 → `notice`；坏 / 其它 IO → `degradation` + 可用骨架；未知模块 → 明确错误（不是降级）。
 2. **适配层（薄壳，鸭子类型）**：`lib/hostadapter.js`
@@ -1048,6 +1056,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
      - 缺失 → **恰好一行 `warn`**（`console.warn` 一次）并返回 `{ registered: false, reason: 'host-surface-missing' }`，**不抛错、不阻断装配**；
      - 存在 → 调 `register({ name: 'lore_graph', description, inputSchema, handler })`，把返回值（若带 `dispose`/`unregister`）存下来；返回 `{ registered: true, dispose }`；
    - `unregisterLoreGraph(handle)`：调 `dispose()`（或 `host.unregister(name)`），**不写任何文件、不留残留**；重复卸载幂等。
+   - **宿主入口（评审 #5）**：`lib/hostadapter.js` 统一导出 `export function registerLoreGraph(host, opts)` 作为**唯一入口**；接线指引 `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md` 里给一段最小 manifest/装配片段（`import { registerLoreGraph } from 'lore/lib/hostadapter.js'`）。账本「装上后出现 lore_graph」这一项**标注为：契约已验证（fake host）、真机安装属 owner 步骤**——把缺口写成显式记录，不留悬空。
    - **只读承诺**：handler 只调 `buildGraphPayload`（纯读），适配层自身**零写盘**（测试用一个会记录写入的 fake fs 语境断言）。
 3. **失败面**：宿主返回的 register 抛错 → 捕获后一行 warn + `{ registered:false, reason:'register-threw' }`（同样不阻断装配）；契约不匹配（例如缺 `tools`）与「注册抛错」在返回的 `reason` 上分开，便于宿主排查。
 
@@ -1059,7 +1068,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | `lib/hostadapter.js`（新） | `registerLoreGraph` / `unregisterLoreGraph`；缺失恰一行 warn；幂等卸载 |
 | `test/loregraph.test.js`（新） | 载荷正确、预算闸生效、坏/缺数据降级、未知模块报错 |
 | `test/hostadapter.test.js`（新） | fake host：注册成功 / 面缺失恰一行 warn 且不抛 / register 抛错降级 / 卸载幂等且零写盘 |
-| `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md`（新） | 真机接线指引（owner 装上时才用），写清「不自动安装」的原因与回滚方式 |
+| `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md`（新） | 真机接线指引（owner 装上时才用），含最小装配片段、`TOOLS`/规格 §11 需同步的说明（评审 #7）、以及「不自动安装」的原因与回滚方式 |
 
 **验收标准**：
 
@@ -1097,13 +1106,13 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
      "pages": { "lib/hook.js": { "reads": 3, "lastReadAt": "2026-12-09T01:00:00Z" } },
      "reminders": { "lib/hook.js|lib/journal.js": 2 } }
    ```
-   - `pages` = 整档读过的页；`reminders` = **关系级**提醒计数，键 `<from>|<to>`；
+   - `pages` = 整档读过的页；`reminders` = **关系级**提醒计数，键 `<from>|<to>`；规模受地图边数天然约束（≤2×edges），且页被淘汰时其相关键一并回收（评审 #9）；
    - 原子写（tmp+rename）；条数上限 **2,000**，超出按 `lastReadAt` 最旧淘汰（LRU）。
 2. **「整档读」判据（写死，不给实现自由度）**：MCP `lore_page` 调用**既无 `section` 也无 `view`** → 整档读，**清除**该页未读态；
    - 带 `section` 或 `view=agent` → 部分读：不记整档读、不解除提醒；
    - CLI 侧带 `--offset` / `--limit` 的读同样算部分读（对应账本原话）。
 3. **注入形状**：整档读页 P 后附 `relatedUnread: [{ id, title, why }]`：
-   - 候选 = 地图里 P 的上下游邻居（同层优先），排除已整档读过的与 P 自己；
+   - 候选 = 地图里 P 的上下游邻居；**排序规则钉死**（评审 #6）：① 同层优先 ② 同层内按 hop 升序 ③ 同 hop 按模块 id 字典序；同层不足 3 条时用 hop 更大的邻居补足；排除已整档读过的与 P 自己；
    - 最多 **3 条**；`why` 用人话（「它 import 了当前页讲的模块」/「当前页 import 了它」）；
    - **无候选 → 不输出该字段**（不返回空数组，避免「有但空」的误读）。
 4. **防骚扰上限**：按关系级计数，同一对 `<from>|<to>` 最多提醒 **2 次**；到顶后即使对方仍未读也不再提。
@@ -1116,7 +1125,8 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 |---|---|
 | `lib/readstate.js`（新） | 读态读写 + 原子写 + LRU 淘汰 + 损坏降级（零网络） |
 | `lib/remind.js`（新） | 候选选择（邻居 → 未读 → 关系级计数 → 取 3）+ `why` 生成；纯函数 |
-| `lib/mcp.js` | `lore_page`：整档读写读态并注入 `relatedUnread`；部分读不写不注入 |
+| `lib/mcp.js` | `lore_page`：整档读写读态并注入 `relatedUnread`；部分读不写不注入；**`TOOLS` 描述同步补 `relatedUnread` 说明**（评审 #7） |
+| 规格 §11 消费端 | 交付后补「`lore_page` 会注入 `relatedUnread`（关联未读，最多 3 条、关系级上限 2 次）」摘要并指向 §7.11 |
 | `test/readstate.test.js`（新）/ `test/remind.test.js`（新）/ `test/mcp.test.js` | 生命周期、上限、损坏降级、注入形状、部分读不解除 |
 
 **验收标准**：

@@ -165,6 +165,21 @@ test('readstate: 降级文案用实际 readStatePath（自定义 loreDir / 临�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// remindersFor 是只读便捷函数：只回计数，**故意**丢弃 degradation（签名词典不扩）。
+// 纪律可见的判据：坏读态下它 fail-open 回 {}，同一份状态用 readState 能拿到降级行
+// （2026-12-09 评审 #8）。
+test('readstate: remindersFor 坏读态 fail-open 回 {}；降级由 readState 取（便捷函数不吞纪律）', () => {
+  const { root, lore } = tempLore();
+  try {
+    mkdirSync(join(lore, '.state'), { recursive: true });
+    writeFileSync(readStatePath(lore), '{"pages": {');
+    assert.deepEqual(remindersFor(lore, 'lib/a.js'), {}, '坏读态不抛错、按空态回空计数');
+    const state = readState(lore);
+    assert.ok(Array.isArray(state.degradation) && state.degradation.length > 0, '降级仍可从 readState 取到');
+    assert.match(state.degradation[0], /按空态处理/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('readstate: markReadWithReminders 一次写盘 = 已读 + 全部关系计数（去重 / 忽略空串），与逐个调用等价', () => {
   const a = tempLore();
   const b = tempLore();

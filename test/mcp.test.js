@@ -401,7 +401,7 @@ test('mcp t-32: 每路径最多 2 次——连续三次整档读 A，第 1/2 次
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('mcp t-32: 带 section / view 的部分读不写读态、不注入，也不解除 B 的未读', async () => {
+test('mcp t-32: 带 section / view=agent 的部分读不写读态、不注入，也不解除 B 的未读', async () => {
   const root = readStateRepo();
   try {
     const replies = await rpc(root, [
@@ -420,6 +420,21 @@ test('mcp t-32: 带 section / view 的部分读不写读态、不注入，也不
     assert.deepEqual(full.relatedUnread.map(item => item.id), ['page:component/lib/b.js'], '部分读不解除 B 的未读');
     const state = readStateFile(root);
     assert.deepEqual(Object.keys(state.pages), ['lib/a.js'], '部分读不记整档读');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-09 评审 #5：schema 里有 view:'full'，早先判据 !args.view 把它当部分读（不记读态、不注入），
+// 但它返回的正是整档正文——语义与行为矛盾。收口：view:'full' 与不传 view 完全等价。
+test('mcp t-32: view="full" 等价于整档读 —— 整档正文 + 记读态 + 注入未读邻居', async () => {
+  const root = readStateRepo();
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_page', { id: 'lib/a.js', view: 'full' })]))[0]);
+    assert.match(p.content, /## 01 一句话/);
+    assert.match(p.content, /## 07 决策史/, 'view=full 返回整档正文，不是 agent 骨架');
+    assert.deepEqual(p.relatedUnread.map(item => item.id), ['page:component/lib/b.js'], '整档读才注入关联未读');
+    const state = readStateFile(root);
+    assert.equal(state.pages['lib/a.js'].reads, 1, 'view=full 要记一次已读');
+    assert.equal(state.reminders['lib/a.js|lib/b.js'], 1, '注入的每对关系计数 +1');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

@@ -183,6 +183,68 @@ test('loregraph: 结构不合规（modules 不是数组）→ degradation + 完�
   }
 });
 
+// 条目级校验（2026-12-09 评审 #1）：字段是数组 ≠ 条目可用。下游直接取 m.id / e.from，
+// [null] 旧行为会抛 TypeError 被宿主报成 isError，违背「结构不合规 → degradation + 最小骨架、不抛错」。
+test('loregraph: modules:[null, 合法条目] → 跳过坏条目 + degradation，不抛错', () => {
+  const map = smallMap();
+  map.modules = [
+    null,
+    { id: 'lib/a.js', layer: 0, layerName: '入口层', fanIn: 0, fanOut: 1, upstream: [], downstream: ['lib/b.js'] },
+  ];
+  const dir = tmpLore(map);
+  try {
+    const payload = buildGraphPayload(dir);
+    assert.deepEqual(payload.modules.map(m => m.id), ['lib/a.js'], '合法条目照常输出');
+    assert.ok(
+      payload.degradation.some(line => line.includes('modules') && line.includes('条目结构不合规')),
+      '被跳过的条目要进 degradation：' + JSON.stringify(payload.degradation),
+    );
+    assert.deepEqual(payload.layers.map(l => l.name), ['入口层']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loregraph: edges:[null] / 混合条目 → 只保留 from+to 都是 string 的边并记 degradation', () => {
+  const map = smallMap();
+  map.edges = [null];
+  const bad = tmpLore(map);
+  try {
+    const payload = buildGraphPayload(bad);                    // 不抛错
+    assert.deepEqual(payload.edges, [], '坏条目被跳过（数组契约不破）');
+    assert.ok(payload.degradation.some(line => line.includes('edges') && line.includes('条目结构不合规')));
+  } finally {
+    rmSync(bad, { recursive: true, force: true });
+  }
+  map.edges = [null, { from: 'lib/a.js' }, { from: 'lib/a.js', to: 'lib/b.js', kind: 'import' }];
+  const mixed = tmpLore(map);
+  try {
+    const payload = buildGraphPayload(mixed);
+    assert.deepEqual(payload.edges, [{ from: 'lib/a.js', to: 'lib/b.js', kind: 'import' }], '缺 to 的条目也算不合规');
+    assert.ok(payload.degradation.some(line => /2 条 edges 条目结构不合规/.test(line)));
+  } finally {
+    rmSync(mixed, { recursive: true, force: true });
+  }
+});
+
+test('loregraph: 过滤后 modules 为空 → 整源不可用（最小骨架 + degradation，不抛错）', () => {
+  const map = smallMap();
+  map.modules = [null, { layer: 0 }, 'nope'];
+  const dir = tmpLore(map);
+  try {
+    const payload = buildGraphPayload(dir);
+    assert.equal(payload.generated, null);
+    for (const field of ['modules', 'layers', 'edges', 'tour', 'entryPoints', 'unresolved']) {
+      assert.ok(Array.isArray(payload[field]), field + ' 必须仍在骨架里（数组）');
+      assert.equal(payload[field].length, 0);
+    }
+    assert.ok(payload.degradation.some(line => line.includes('过滤后 modules 为空')));
+    assert.equal(typeof payload.hint, 'string');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('loregraph: 单字段缺失不当空 —— edges 缺失记 degradation 且不输出 edges: []', () => {
   const map = smallMap();
   delete map.edges;

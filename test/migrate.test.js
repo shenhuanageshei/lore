@@ -317,7 +317,10 @@ test('alignConfig: CRLF config 保持行尾风格，已有行不变', () => {
     const text = readFileSync(join(lore, 'config.yml'), 'utf8');
     assert.ok(text.startsWith(crlf.trimEnd()));
     assert.equal(text.split('\r\n').length > 10, true);                 // 新增行也是 CRLF
-    assert.doesNotMatch(text, /[^\r]\n  docs:/);                        // 无孤 LF 行
+    assert.doesNotMatch(text, /[^\r]\n  docs:/);                        // docs 块首行不是孤 LF
+    // 整档无孤 LF：axes 二级块的**每一行**（不止首行）都必须跟随仓库行尾——
+    // 早先 axes 分支漏了 .replace(/\n/g, eol)，模板的后续行会写成 LF（2026-12-09 评审 #6）。
+    assert.doesNotMatch(text, /[^\r]\n/, 'CRLF 仓库的整档不得出现孤 LF 行尾');
   } finally { rmSync(lore, { recursive: true, force: true }); }
 });
 

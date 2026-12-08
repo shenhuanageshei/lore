@@ -245,6 +245,54 @@ test('loregraph: 过滤后 modules 为空 → 整源不可用（最小骨架 + d
   }
 });
 
+// 2026-12-09 评审 #4：modules: [] 且没有任何条目被丢弃 = 仓库本来就没有可抽取模块
+// （lore map 的正常产出），不是坏源——不能按最小骨架 + 「重新生成」处置（重生成还是空图）。
+test('loregraph: modules: [] 且无条目被丢弃 → 合法空图（其余段照常 + note 点名「地图本身没有模块」）', () => {
+  const dir = tmpLore({
+    generated: { at: 'T', sha: 'empty' },
+    modules: [],
+    edges: [],
+    tour: [],
+    entryPoints: [],
+    unresolved: [{ file: 'lib/a.js', specifier: './nope', reason: 'not found' }],
+  });
+  try {
+    const payload = buildGraphPayload(dir);
+    assert.deepEqual(payload.modules, []);
+    assert.deepEqual(payload.layers, []);
+    assert.deepEqual(payload.generated, { at: 'T', sha: 'empty' }, '其余段照常（不是骨架里的 null）');
+    assert.equal(payload.unresolved.length, 1, '其它段照常返回');
+    assert.equal('degradation' in payload, false, '合法空图不是降级：不许往 degradation 里塞');
+    assert.equal('hint' in payload, false);
+    assert.equal('truncated' in payload, false);
+    assert.match(payload.note, /地图里没有模块/);
+    assert.match(payload.note, /合法空图/);
+    assert.doesNotMatch(payload.note, /过滤后/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 同一份「modules 空」的载荷，来源不同 → 处置不同：合法空图照常返回；条目被过滤光才是整源不可用。
+test('loregraph: 「过滤后为空」仍是整源不可用，文案与合法空图区分（不输出合法空图的 note）', () => {
+  const legal = tmpLore({ generated: { at: 'T' }, modules: [], edges: [], tour: [], entryPoints: [], unresolved: [] });
+  const filtered = tmpLore({ generated: { at: 'T' }, modules: [null, 'nope'], edges: [], tour: [], entryPoints: [], unresolved: [] });
+  try {
+    const ok = buildGraphPayload(legal);
+    const bad = buildGraphPayload(filtered);
+    assert.equal('degradation' in ok, false, '合法空图不降级');
+    assert.equal(bad.generated, null, '过滤后为空 → 最小骨架');
+    assert.deepEqual(bad.modules, []);
+    assert.ok(bad.degradation.some(line => line.includes('过滤后 modules 为空')), JSON.stringify(bad.degradation));
+    assert.match(bad.hint, /lore map/);
+    assert.equal('note' in bad, false, '过滤后为空不是合法空图，不输出「合法空图」的 note');
+    assert.ok(!bad.degradation.some(line => line.includes('合法空图')));
+  } finally {
+    rmSync(legal, { recursive: true, force: true });
+    rmSync(filtered, { recursive: true, force: true });
+  }
+});
+
 test('loregraph: 单字段缺失不当空 —— edges 缺失记 degradation 且不输出 edges: []', () => {
   const map = smallMap();
   delete map.edges;

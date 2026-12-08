@@ -155,6 +155,41 @@ test('mcp: lore_tour 返回路线（模块/层/why/页面键）+ 入口打分', 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 2026-12-09 评审 #2：hint 必须按 degradation 的**来源**选。lore_tour 的路线数据在 map.json、
+// 页面键在 .manifest.json；只按工具名给 HINT.manifest，会把「地图坏了」的人指去重建页面索引。
+test('mcp: lore_tour 的 hint 按降级来源选（map 侧 → lore map；manifest 侧 → sync finalize；都坏 → 两条都列）', async () => {
+  // (a) 地图字段级降级（tour 仍在 → 走成功分支），manifest 完好
+  const root = setupRepo();
+  try {
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    delete map.entryPoints;                        // 字段缺失 → degradation，路线本身仍可用
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const p = payload((await rpc(root, [call(1, 'lore_tour')]))[0]);
+    assert.ok(p.degradation.some(line => /entryPoints/.test(line)), '先要有 map 侧降级行');
+    assert.match(p.hint, /lore map/, 'map 侧的降级必须指到 lore map：' + p.hint);
+    assert.doesNotMatch(p.hint, /sync finalize/, 'map 坏了不该让人去重建页面索引');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+
+  // (b) manifest 坏了（地图完好）
+  const root2 = setupRepo();
+  try {
+    writeFileSync(join(root2, '.lore', 'wiki', '.manifest.json'), '{"axes": [');
+    const p = payload((await rpc(root2, [call(1, 'lore_tour')]))[0]);
+    assert.match(p.hint, /sync finalize/, 'manifest 侧的降级必须指到 sync finalize：' + p.hint);
+    assert.doesNotMatch(p.hint, /lore map/);
+  } finally { rmSync(root2, { recursive: true, force: true }); }
+
+  // (c) 两边都坏 → 混合文案，两条修复路径都列
+  const root3 = setupRepo();
+  try {
+    writeFileSync(join(root3, '.lore', 'map.json'), '{"modules": [');
+    writeFileSync(join(root3, '.lore', 'wiki', '.manifest.json'), '{"axes": [');
+    const p = payload((await rpc(root3, [call(1, 'lore_tour')]))[0]);
+    assert.match(p.hint, /lore map/);
+    assert.match(p.hint, /sync finalize/);
+  } finally { rmSync(root3, { recursive: true, force: true }); }
+});
+
 test('mcp: lore_map 全图（模块/层/边/未解析）；传 module 查上下游；未知模块 isError', async () => {
   const root = setupRepo();
   try {
@@ -643,6 +678,38 @@ test('mcp: 坏 .manifest.json → lore_ask / lore_page 走降级（不是 notice
     assert.match(page.degradation[0], /\.manifest\.json/);
     assert.equal('notice' in page, false);
     assert.equal(page.content, '');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-09 评审 #3：manifest 的 page 条目未校验 → pageItems / searchPages 取 page.id 时抛
+// TypeError，被 tools/call 报成 isError，把「索引坏了」说成「调用方用错」。条目级过滤 + 一行
+// degradation，工具仍 isError:false（t-34 的「坏 .manifest.json 走降级」）。
+test('mcp: manifest 的 pages:[null] → lore_page / lore_ask 降级且 isError:false', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'),
+      JSON.stringify({ generated: 'g', axes: [{ id: 'component', label: 'Component', pages: [null] }] }));
+    const replies = await rpc(root, [
+      call(1, 'lore_page', { id: 'lib/hook.js' }),
+      call(2, 'lore_ask', { query: 'hook' }),
+    ]);
+    const byId = new Map(replies.map(r => [r.id, r]));
+    for (const id of [1, 2]) {
+      assert.equal(byId.get(id).result.isError, undefined, 'id=' + id + ' 结构坏了不该报 isError（fail-open）');
+      const p = payload(byId.get(id));
+      assert.ok(Array.isArray(p.degradation) && p.degradation.length > 0, 'id=' + id + ' 要有降级行');
+      assert.ok(
+        p.degradation.some(line => /\.manifest\.json/.test(line) && /pages/.test(line)),
+        'id=' + id + ' 降级行必须点名 pages 条目：' + JSON.stringify(p.degradation),
+      );
+      assert.equal(typeof p.hint, 'string');
+      assert.ok(p.hint.length > 0);
+    }
+    const page = payload(byId.get(1));
+    assert.equal(page.content, '');
+    assert.equal(page.id, null);
+    assert.deepEqual(page.sections, []);
+    assert.deepEqual(payload(byId.get(2)).hits, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

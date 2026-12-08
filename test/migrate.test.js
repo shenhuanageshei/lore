@@ -207,6 +207,35 @@ test('alignResidentAssets: 首装 AGENTS.md + .mcp.json（都记 applied）；�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 2026-12-09 评审 #5（数据丢失级）：.mcp.json **存在但解析不了**时必须整段跳过。
+// mergeMcpConfig 内部是 `catch { cfg = {} }`——让它跑就会把整份文件重写成「只有 lore 条目」，
+// 用户其它 server 与注释全丢。「文件不存在」（可创建）与「存在但不可解析」（绝不动）必须分开。
+test('alignResidentAssets: 存在但不可解析的 .mcp.json → 零写盘（字节不变）+ report.managed 说明跳过原因', () => {
+  const root = tmp();
+  try {
+    const lore = join(root, '.lore');
+    mkdirSync(join(lore, '.state'), { recursive: true });
+    const broken = '{\n  // 用户注释：JSONC 不是 JSON\n  "mcpServers": { "other": { "command": "x" } }\n';
+    writeFileSync(join(root, '.mcp.json'), broken);
+    const applied = new Set();
+    const rec = id => applied.add(id);
+    const report = {};
+    const actions = alignResidentAssets(root, lore, join(root, 'lib', 'mcp.js'), applied, rec, { report });
+    assert.equal(readFileSync(join(root, '.mcp.json'), 'utf8'), broken, '不可解析的 .mcp.json 必须逐字节不变（绝不覆盖）');
+    assert.deepEqual(report.managed, { skipped: ['.mcp.json'], reason: 'unparsable' });
+    assert.ok(!actions.some(x => x.asset === 'mcp-json'), '没写盘就不该有 mcp-json 动作');
+    assert.equal(applied.has('resident:install:mcp-json'), false, '跳过不算「已覆盖」，不记 applied');
+
+    // 顶层不是对象（数组 / null / 标量）同样按不可解析处置：不是一份可合并的配置，
+    // 当成空配置去覆盖 = 同一种数据丢失。
+    writeFileSync(join(root, '.mcp.json'), '[]');
+    const report2 = {};
+    alignResidentAssets(root, lore, join(root, 'lib', 'mcp.js'), applied, rec, { report: report2 });
+    assert.equal(readFileSync(join(root, '.mcp.json'), 'utf8'), '[]');
+    assert.deepEqual(report2.managed, { skipped: ['.mcp.json'], reason: 'unparsable' });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('mcpJsArg: repo 内 → ./相对；repo 外 → 绝对（forward slash）', () => {
   const root = tmp();
   try {
@@ -408,6 +437,45 @@ test('alignGitattributes: 缺文件创建 / 已有追加 / 幂等 / 删行 appli
     writeFileSync(join(root, '.gitattributes'), '# emptied\n');
     assert.deepEqual(alignGitattributes(root, applied, rec), []);        // 不复活
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-09 评审 #8：appendLines 早先硬写 '\n'——CRLF 仓库里追加的行会变成孤 LF，
+// git 把那一行标成「混合行尾」。eol 必须跟随原文件（文件不存在时用 '\n'）。
+test('alignGitattributes: CRLF 的 .gitattributes 追加行也是 CRLF（不留孤 LF）', () => {
+  const root = tmp();
+  try {
+    writeFileSync(join(root, '.gitattributes'), '*.md text eol=lf\r\n');
+    const applied = new Set(); const rec = id => applied.add(id);
+    const a = alignGitattributes(root, applied, rec);
+    assert.deepEqual(a, [{ asset: 'gitattributes', action: 'appended' }]);
+    const txt = readFileSync(join(root, '.gitattributes'), 'utf8');
+    assert.ok(txt.includes('merge=union\r\n'), '追加行必须跟随原文件 CRLF');
+    assert.equal(/[^\r]\n/.test(txt), false, '整档不得出现孤 LF 行尾');
+    assert.deepEqual(alignGitattributes(root, applied, rec), []);            // 幂等
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-09 评审 #7：{ asset, action:'error' } 不带原因 = 诊断信息全丢，只剩「坏了」。
+test('alignAssets: 单个资产失败 → error 动作带 reason（优先错误码，已 clip 截断）', () => {
+  const root = tmp();
+  const eng = tmp();
+  try {
+    const lore = join(root, '.lore');
+    mkdirSync(lore, { recursive: true });
+    writeFileSync(join(lore, 'config.yml'), 'axes:\n  component:\n    code_roots: [lib]\n');
+    writeFileSync(join(eng, 'index.html'), '<html/>');
+    // .lore/site 被一个**文件**占着 → alignShell 的 mkdirSync 必然失败（EEXIST / ENOTDIR）
+    writeFileSync(join(lore, 'site'), 'not a directory');
+    const actions = alignAssets(root, lore, {
+      engineSiteDir: eng, hookJsPath: 'D:/e/hook.js', mcpJsPath: join(root, 'lib', 'mcp.js'),
+    });
+    const err = actions.find(x => x.asset === 'shell' && x.action === 'error');
+    assert.ok(err, 'alignShell 失败必须被 guard 记成 error 动作：' + JSON.stringify(actions));
+    assert.equal(typeof err.reason, 'string');
+    assert.ok(err.reason.length > 0, 'error 动作必须带原因（诊断信息不能被吞）');
+    assert.ok(err.reason.length <= 161, '原因用 clip 截断（≤160 + 省略号）：' + err.reason);
+    assert.match(err.reason, /EEXIST|ENOTDIR|EPERM|EACCES/, '原因优先取错误码：' + err.reason);
+  } finally { rmSync(root, { recursive: true, force: true }); rmSync(eng, { recursive: true, force: true }); }
 });
 
 test('alignAssets 集成: 全新 git repo 一把对齐全部资产；再跑零动作', () => {

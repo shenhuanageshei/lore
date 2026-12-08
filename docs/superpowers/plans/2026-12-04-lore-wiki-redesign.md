@@ -982,6 +982,51 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | fail-open 让「坏了」看起来像「空的」 | `degradation` 行与 `notice` 分开两个字段，且文案写清「跳过该数据源」而不是「没有内容」；另配字段级契约（缺字段不 `?? []`） |
 | 按字符计量对中文重的仓低估 token（本仓 map 载荷 CJK 仅 7–17%，影响小） | 记为**已知偏差**；不引入定权计数，避免为不确定收益增加复杂度 |
 | 预算问题一半来自编码冗余（edges 8,229 vs 邻接表折算 2,629，约 3.1x） | 本版先用「两级截断」达标；邻接表压缩登记 §7.5 待办，作为后续降体积选项 |
+### 7.9 t-35 插画库设计（2026-12-09 自主推进；机械抽取型，不另行会诊）
+
+**目标**：账本 t-35 验收——`assets/illustrations` 下 ≥12 张 SVG；assemble/壳按 metaphor 关键词匹配并能渲染；匹配不到时不放图（不占位、不报错）；相关用例绿。
+
+**现状事实（2026-12-09 实测）**：
+
+- `site/shell.mjs` **已实现**：`SPOT_SVG` 内联 12 张手绘 SVG（receipt / ledger / map / pipe / funnel / gear / conveyor / mail / door / bridge / warehouse / clock）+ `ILLUSTRATION_KEYWORDS` 中英关键词表 + `export function pickIllustration(metaphor)`（规格 §3.6 认可的匹配方向）。
+- **缺三样**：① 独立 SVG 文件（验收要求 `assets/illustrations` 目录，现在只有内联）；② 插画相关测试**零条**（`test/` 里 grep `SPOT_SVG|spotFor|illustration` = 0）；③ 「匹配不到不放图」的渲染路径没有被测试锁住。
+- `lib/migrate.js` 只拷壳文件（`copyFileSync`），**不拷目录**——所以外部仓的 `.lore/site/` 里不会有 `assets/`。
+
+**设计**：
+
+1. **文件真源**：新增 `site/assets/illustrations/<name>.svg` **12 个文件**，每个是独立 `<svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">…</svg>`；`currentColor` 保证跟随主题色。
+2. **壳改为引用文件**：删掉 `SPOT_SVG` 内联常量（避免两份真源），`pickIllustration(metaphor)` 保留返回 `{ name }`；渲染改为 `<img class="spot" src="assets/illustrations/<name>.svg" alt="…插画" loading="lazy">`（相对 `/site/` 解析）。
+3. **迁移拷贝目录**：`lib/migrate.js` 的壳拷贝从「单文件」升级为「`site/shell.mjs` + `site/index.html` + 递归 `site/assets/`」，落到 `.lore/site/` 同构路径；仍保持「引擎 `site/` 是期望源、`.lore/site/` 是引擎领地」的既有语义。
+4. **匹配与降级**：沿用现有 12 组中英关键词（收银条/账本/地图/管道/漏斗/齿轮/传送带/邮局/门/桥/仓库/钟及其英文）；`metaphor` 为空或不命中 → `pickIllustration` 返回 `null` → **渲染层不输出任何节点**（不放占位方块、不打日志、不报错）。
+5. **测试**：`test/shell.test.js` 加匹配与渲染用例；`test/migrate.test.js` 加目录拷贝用例。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `site/assets/illustrations/*.svg`（新，12 个） | 手绘风 SVG 独立文件；从现有内联定义抽出，坐标不变 |
+| `site/shell.mjs` | 删 `SPOT_SVG` 内联常量；渲染改 `<img src>`；`pickIllustration` 保持签名（只返回 name） |
+| `lib/migrate.js` | 壳拷贝升级为「文件 + `assets/` 目录」递归拷贝 |
+| `test/shell.test.js` | 12 文件存在且合法、中文/英文命中、不命中返回 null、渲染无匹配时不含 `class="spot"` |
+| `test/migrate.test.js` | 迁移后 `.lore/site/assets/illustrations/` 与源同构（含 12 个 svg） |
+| 规格 §12.4 / §3.6 | 交付后把「内置小图库」的落点从「内联」更新为「`site/assets/illustrations` 文件」，保持单一真源 |
+
+**验收标准**：
+
+1. `site/assets/illustrations/` 下**恰好 12 个** `.svg`，每个含 `<svg`、`viewBox="0 0 120 120"`、`stroke="currentColor"`。
+2. **中文命中**：`pickIllustration('像账本一样记账')` → `ledger`；**英文命中**：`pickIllustration('a pipeline of steps')` → `pipe`。
+3. **不命中**：`pickIllustration('随便写写')` 与 `pickIllustration('')` → `null`；渲染输出里**不含** `class="spot"`（不放占位、不报错）。
+4. **迁移**：`migrate` 跑完后 `.lore/site/assets/illustrations/` 有同样 12 个文件（外部仓拿得到，不靠仓库根 `site/` 兜底）。
+5. **窄测试**：`node --test test/shell.test.js test/migrate.test.js` 全绿（owner 令：不跑全量）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 改 `<img>` 后路径错 → 白图 | 验收 4 锁住迁移路径；相对路径基于 `/site/`，与壳同源 |
+| 内联与文件双份真源漂移 | 交付即删内联常量，`site/assets/` 成唯一真源 |
+| 12 张图风格不统一 | 统一 viewBox / stroke 宽度 / currentColor；只做线条不填色 |
+| 插画影响 Markdown 页（MCP 取到的 md） | 插画只存在于壳的 HTML 渲染，md 页保持不变（MCP 消费不受影响） |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -410,7 +410,9 @@ function fakeSpot(name) {
     parentElement: parent,
     firstElementChild: null,
     getAttribute: key => (key === 'data-illustration' ? name : null),
-    remove() { node.removed = true; },
+    // 按 DOM 语义：remove() 之后 parentElement 就是 null。假节点清了它，才能让
+    // 「先 remove 再读 parentElement」这类取值错误在测试里红，而不是被绿测藏住（评审 #2）。
+    remove() { node.removed = true; node.parentElement = null; },
   };
   return node;
 }
@@ -440,12 +442,14 @@ test('插画渲染: fetch 失败（404 / 网络错 / 返回的不是 SVG）→ �
   ];
   for (const fetchImpl of cases) {
     const node = fakeSpot('ledger');
+    const parent = node.parentElement;                             // remove() 之后 parentElement 会变 null，先留住
     let ok = null;
     await assert.doesNotReject(async () => { ok = await injectIllustration(node, { fetchImpl }); });
     assert.equal(ok, false);
     assert.equal(node.innerHTML, '');
     assert.equal(node.removed, true);                              // 节点被摘掉（不占位）
-    assert.equal(node.parentElement.classes.has('no-art'), true);  // 那一栏收起
+    assert.equal(node.parentElement, null, '假节点按 DOM 语义：remove() 之后 parentElement 是 null');
+    assert.equal(parent.classes.has('no-art'), true, 'fetch 失败后父级必须带 no-art（否则留下 136px 空白栏）');
   }
   // 名字非法 → 连请求都不发
   const calls = [];

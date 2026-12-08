@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  REMIND_LIMIT, REMIND_MAX_PER_RELATION, WHY_DOWNSTREAM, WHY_UPSTREAM, pickRelatedUnread,
+  REMIND_LIMIT, REMIND_MAX_HOP, REMIND_MAX_PER_RELATION, WHY_DOWNSTREAM, WHY_UPSTREAM,
+  pickRelatedUnread, whyIndirect,
 } from '../lib/remind.js';
 
 // a（层 1）的邻居：同层 b / d（它们 import a），跨层 c（层 0，a import 它）、e（层 2，a import 它）。
@@ -76,4 +77,46 @@ test('remind: 模块自带 title 优先；形参不合法时按默认值处理',
   };
   const picked = pickRelatedUnread({ map: titled, readKeys: null, reminders: null, pageKey: 'lib/a.js' });
   assert.deepEqual(picked, [{ id: 'lib/b.js', title: '模块 B', why: WHY_UPSTREAM }]);
+});
+
+// 同层邻居不足 3 条的页：候选池必须放宽到多跳，并带上真实 hop（设计 §7.11-3 后半句）。
+// p（层 0）的 1 跳邻居只有 a2（同层）与 z9（层 2，跨层）；b1 / b2 是 2 跳、c0 是 3 跳，全在同层。
+const MULTI_HOP = {
+  modules: [
+    { id: 'lib/p.js', layer: 0, layerName: '入口层', upstream: [], downstream: ['lib/a2.js', 'lib/z9.js'] },
+    { id: 'lib/a2.js', layer: 0, layerName: '入口层', upstream: ['lib/p.js'], downstream: ['lib/b1.js', 'lib/b2.js'] },
+    { id: 'lib/b1.js', layer: 0, layerName: '入口层', upstream: ['lib/a2.js'], downstream: ['lib/c0.js'] },
+    { id: 'lib/b2.js', layer: 0, layerName: '入口层', upstream: ['lib/a2.js'], downstream: [] },
+    { id: 'lib/c0.js', layer: 0, layerName: '入口层', upstream: ['lib/b1.js'], downstream: [] },
+    { id: 'lib/z9.js', layer: 2, layerName: '基础层', upstream: ['lib/p.js'], downstream: [] },
+  ],
+  edges: [],
+};
+
+test('remind: 同层不足 3 条时补入 2 跳候选；排序严格按「同层 → hop → id」三键', () => {
+  assert.equal(REMIND_MAX_HOP, 3);
+  const picked = pickRelatedUnread({ map: MULTI_HOP, readKeys: [], reminders: {}, pageKey: 'lib/p.js' });
+  // 同层只有 a2 是 1 跳（不足 3 条）→ 补 2 跳的 b1 / b2（同 hop 按 id 字典序）；
+  // 跨层的 z9 即使只有 1 跳也排在所有同层候选之后。
+  assert.deepEqual(picked.map(item => item.id), ['lib/a2.js', 'lib/b1.js', 'lib/b2.js']);
+  assert.equal(picked[0].why, WHY_DOWNSTREAM, '1 跳仍是原来的直接文案');
+  assert.equal(picked[1].why, whyIndirect(2), '2 跳必须说成间接相关');
+  assert.equal(picked[1].why, '间接相关（相隔 2 跳）');
+  assert.equal(picked[2].why, '间接相关（相隔 2 跳）');
+
+  // 放宽 limit 后看到完整补足次序：同层的 3 跳 c0 仍先于跨层的 1 跳 z9。
+  const all = pickRelatedUnread({ map: MULTI_HOP, readKeys: [], reminders: {}, pageKey: 'lib/p.js', limit: 5 });
+  assert.deepEqual(all.map(item => item.id), ['lib/a2.js', 'lib/b1.js', 'lib/b2.js', 'lib/c0.js', 'lib/z9.js']);
+  assert.equal(all[3].why, '间接相关（相隔 3 跳）');
+  assert.equal(all[4].why, WHY_DOWNSTREAM, '跨层的 1 跳仍是直接文案（它确实直接 import）');
+
+  // 多跳候选同样受排除规则约束：读过 b1 → 不再出现。
+  const skipRead = pickRelatedUnread({ map: MULTI_HOP, readKeys: ['lib/b1.js'], reminders: {}, pageKey: 'lib/p.js' });
+  assert.deepEqual(skipRead.map(item => item.id), ['lib/a2.js', 'lib/b2.js', 'lib/c0.js']);
+
+  // 1 跳的间接方向也能产生多跳候选：从 c0 反向能两跳到 p（上游），why 同样是间接档。
+  const upstreamPicked = pickRelatedUnread({ map: MULTI_HOP, readKeys: [], reminders: {}, pageKey: 'lib/c0.js', limit: 2 });
+  assert.deepEqual(upstreamPicked.map(item => item.id), ['lib/b1.js', 'lib/a2.js']);
+  assert.equal(upstreamPicked[0].why, WHY_UPSTREAM);
+  assert.equal(upstreamPicked[1].why, '间接相关（相隔 2 跳）');
 });

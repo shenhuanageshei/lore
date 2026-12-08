@@ -75,6 +75,39 @@ test('alignShell: site/assets/ 递归同构拷到 .lore/site/assets/（内置插
   } finally { rmSync(eng, { recursive: true, force: true }); rmSync(lore, { recursive: true, force: true }); }
 });
 
+test('alignShell: 源端删掉的目录资产在 .lore/site/assets/ 里同步删除（记 removed，清空目录），不留残留', () => {
+  const eng = tmp(); const lore = tmp();
+  try {
+    writeFileSync(join(eng, 'index.html'), '<html/>');
+    writeFileSync(join(eng, 'shell.mjs'), 'export const v = 2;');
+    const illDir = join(eng, 'assets', 'illustrations');
+    const notesDir = join(eng, 'assets', 'notes');
+    mkdirSync(illDir, { recursive: true });
+    mkdirSync(notesDir, { recursive: true });
+    writeFileSync(join(illDir, 'ledger.svg'), '<svg id="ledger"></svg>\n');
+    writeFileSync(join(illDir, 'pipe.svg'), '<svg id="pipe"></svg>\n');
+    writeFileSync(join(notesDir, 'keep.txt'), 'keep\n');
+    alignShell(eng, lore);
+    assert.equal(existsSync(join(lore, 'site', 'assets', 'illustrations', 'pipe.svg')), true);
+
+    // 源端删掉一张图 → 目标端同步删除（收敛型：只增不减等于永远留着引擎已删除的资产）
+    rmSync(join(illDir, 'pipe.svg'));
+    const removed = alignShell(eng, lore);
+    assert.deepEqual(removed, [{ asset: 'shell:assets/illustrations/pipe.svg', action: 'removed' }]);
+    assert.equal(existsSync(join(lore, 'site', 'assets', 'illustrations', 'pipe.svg')), false);
+    assert.equal(existsSync(join(lore, 'site', 'assets', 'illustrations', 'ledger.svg')), true, '没被删的文件原样留着');
+    assert.equal(existsSync(join(lore, 'site', 'assets', 'notes', 'keep.txt')), true);
+    assert.deepEqual(alignShell(eng, lore), []);                       // 幂等：删完即零动作
+
+    // 源端整个删掉 illustrations/ → 目标端连文件带空目录一起收拾，别留空壳
+    rmSync(illDir, { recursive: true, force: true });
+    const gone = alignShell(eng, lore);
+    assert.deepEqual(gone, [{ asset: 'shell:assets/illustrations/ledger.svg', action: 'removed' }]);
+    assert.equal(existsSync(join(lore, 'site', 'assets', 'illustrations')), false, '空目录也要清掉');
+    assert.equal(existsSync(join(lore, 'site', 'assets', 'notes', 'keep.txt')), true, '无关子树不碰');
+  } finally { rmSync(eng, { recursive: true, force: true }); rmSync(lore, { recursive: true, force: true }); }
+});
+
 test('alignShell: 引擎没有 assets 目录 → 跳过不报错（兼容测试夹具 / 旧引擎）', () => {
   const eng = tmp(); const lore = tmp();
   try {
@@ -311,6 +344,27 @@ test('alignGitignore: 补缺行（含 cache / per-human 边界）+ 已有行保�
     // 用户删 cache 行 → applied → 不复活
     writeFileSync(join(root, '.gitignore'), txt.split('\n').filter(l => l !== '.lore/cache/').join('\n'));
     assert.deepEqual(alignGitignore(root, applied, rec), []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('alignGitignore: CRLF 的 .gitignore 删行 / 补行都保持 CRLF（不把整档改写成 LF）', () => {
+  const root = tmp();
+  try {
+    const crlf = 'node_modules/\r\n.lore/wiki/\r\n.lore/.state/\r\n';
+    writeFileSync(join(root, '.gitignore'), crlf);
+    const applied = new Set(); const rec = id => applied.add(id);
+    const a1 = alignGitignore(root, applied, rec);
+    assert.ok(a1.some(x => x.asset === 'gitignore:.lore/wiki/' && x.action === 'removed'));
+    assert.ok(a1.some(x => x.asset === 'gitignore:.lore/cache/' && x.action === 'appended'));
+    const txt = readFileSync(join(root, '.gitignore'), 'utf8');
+    assert.doesNotMatch(txt, /^\.lore\/wiki\/$/m);                    // 旧行删掉
+    assert.match(txt, /^node_modules\/\r$/m);                          // 已有行仍是 CRLF
+    for (const l of GITIGNORE_LINES) {
+      assert.ok(txt.split('\r\n').includes(l), l + ' 必须是 CRLF 行');
+      assert.ok(txt.split('\r\n').some(line => line === l));
+    }
+    assert.equal(/[^\r]\n/.test(txt), false, '整档不得出现孤 LF 行尾（否则 git 把每行都算改动）');
+    assert.deepEqual(alignGitignore(root, applied, rec), []);           // 幂等
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

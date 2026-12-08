@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  MAX_PAGES, READSTATE_FILE, bumpReminder, markRead, readState, readStatePath, remindersFor,
+  MAX_PAGES, READSTATE_FILE, bumpReminder, markRead, markReadWithReminders, readState, readStatePath, remindersFor,
 } from '../lib/readstate.js';
 
 function tempLore() {
@@ -144,4 +144,52 @@ test('readstate: 到 2,000 条整不淘汰（上限是「不超过」）', () =>
     assert.deepEqual(marked.evicted, []);
     assert.equal(Object.keys(readState(lore).pages).length, MAX_PAGES);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('readstate: 降级文案用实际 readStatePath（自定义 loreDir / 临时目录才可诊断）', () => {
+  const { root, lore } = tempLore();
+  try {
+    mkdirSync(join(lore, '.state'), { recursive: true });
+    writeFileSync(readStatePath(lore), '{"pages": {');
+    const broken = readState(lore);
+    assert.ok(broken.degradation[0].includes(readStatePath(lore)), '必须写出实际路径：' + broken.degradation[0]);
+    assert.equal(broken.degradation[0].includes('.lore/.state/reads.json'), false, '不得写死默认路径');
+
+    // 写盘失败同样用实际路径（否则自定义 loreDir 的人照着提示找不到文件）
+    const other = join(root, 'other-lore');
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, '.state'), 'not a directory');   // .state 被普通文件占位 → 无法落盘
+    const failed = markRead(other, 'lib/a.js', iso(0));
+    assert.ok(Array.isArray(failed.degradation) && failed.degradation.length > 0);
+    assert.ok(failed.degradation.some(line => line.includes(readStatePath(other))), failed.degradation.join(' | '));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('readstate: markReadWithReminders 一次写盘 = 已读 + 全部关系计数（去重 / 忽略空串），与逐个调用等价', () => {
+  const a = tempLore();
+  const b = tempLore();
+  try {
+    const viaBatch = markReadWithReminders(a.lore, 'lib/a.js', ['lib/b.js', 'lib/b.js', '', 'lib/c.js'], iso(0));
+    assert.equal(viaBatch.reads, 1);
+    assert.deepEqual(viaBatch.counts, { 'lib/a.js|lib/b.js': 1, 'lib/a.js|lib/c.js': 1 });
+    assert.deepEqual(viaBatch.degradation, []);
+    const batchState = readState(a.lore);
+    assert.deepEqual(batchState.pages['lib/a.js'], { reads: 1, lastReadAt: iso(0) });
+    assert.deepEqual(batchState.reminders, { 'lib/a.js|lib/b.js': 1, 'lib/a.js|lib/c.js': 1 });
+
+    markRead(b.lore, 'lib/a.js', iso(0));
+    bumpReminder(b.lore, 'lib/a.js', 'lib/b.js');
+    bumpReminder(b.lore, 'lib/a.js', 'lib/c.js');
+    assert.deepEqual(readState(b.lore), batchState, '批量写与逐个调用结果等价（只是少了几次 RMW）');
+
+    const second = markReadWithReminders(a.lore, 'lib/a.js', ['lib/b.js'], iso(1));
+    assert.equal(second.reads, 2);
+    assert.deepEqual(second.counts, { 'lib/a.js|lib/b.js': 2 });
+    assert.equal(readState(a.lore).pages['lib/a.js'].lastReadAt, iso(1));
+    assert.throws(() => markReadWithReminders(a.lore, '  '), /non-empty pageKey/);
+    assert.throws(() => markReadWithReminders(a.lore, 'lib/x.js', [], new Date('nope')), /invalid now/);
+  } finally {
+    rmSync(a.root, { recursive: true, force: true });
+    rmSync(b.root, { recursive: true, force: true });
+  }
 });

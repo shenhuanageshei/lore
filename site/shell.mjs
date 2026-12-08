@@ -4,8 +4,10 @@
 // 实施计划 §5.2 任务 1；视觉参考 docs/superpowers/notes/2026-12-03-lore-wiki-redesign/。
 //
 // 纪律：
-//   · 纯函数：输入（manifest / map.json / glossary / gates / 页面 markdown）→ 输出（模型 / HTML 片段）；
-//     取数（fetch）与 DOM 交互只在 site/index.html 里。
+//   · 渲染仍是纯函数：输入（manifest / map.json / glossary / gates / 页面 markdown）→ 输出（模型 / HTML 片段）；
+//     没有取数、没有 DOM 交互。
+//   · **唯一例外**：lore-spot 自定义元素的取图水合（injectIllustration：fetch SVG 文本 → innerHTML 注入，
+//     仅浏览器；Node 里没有 HTMLElement 时整块跳过）。除此之外，取数与 DOM 交互仍只在 site/index.html 里。
 //   · 零依赖：只用标准 JS，无框架、无 CDN、无外部字体。
 //   · 不撒谎：取不到的值显示「—」/「未知」，绝不输出 undefined / [object Object] / null。
 //   · 页面结构固定：8 个编号节，缺哪节就显式显示空态文案，不伪造内容。
@@ -442,8 +444,11 @@ function fitInjectedSvg(node) {
 // 不占位、不报错、不打日志（与「不命中不放图」同纪律）。options.fetchImpl / options.base 供单测注入。
 export async function injectIllustration(node, options = {}) {
   const drop = () => {
-    if (typeof node?.remove === 'function') node.remove();
+    // 父级必须在 remove() **之前**取：按 DOM 语义，remove() 之后 node.parentElement 就是 null，
+    // 先删后取会让 parent.classList.add('no-art') 永不执行——降级路径在真实浏览器里等于没有，
+    // 页面上留下 136px 空白栏（2026-12-09 代码评审 #2）。
     const parent = node?.parentElement ?? null;
+    if (typeof node?.remove === 'function') node.remove();
     if (parent && typeof parent.classList?.add === 'function') parent.classList.add('no-art');
     return false;
   };

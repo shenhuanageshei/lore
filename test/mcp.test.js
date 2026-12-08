@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -341,6 +341,14 @@ function readStateRepo() {
       { id: 'lib/lonely.js', module: 'lib/lonely.js', title: 'lib/lonely.js', summary: '孤页', path: 'component/lib__lonely.js.md', layer: 2, sections: [{ heading: '01 一句话' }] },
     ] }],
   }));
+  // 没有 module 的页（索引 / 别的轴）：读态不得记它（pages 只收地图模块 id，见评审 #7）。
+  const manifest = JSON.parse(readFileSync(join(wiki, '.manifest.json'), 'utf8'));
+  manifest.axes.push({ id: 'docs', label: 'Docs', pages: [
+    { id: 'guide', title: '指南', summary: '没有 module 的页', path: 'guide/guide.md', sections: [{ heading: '01 一句话' }] },
+  ] });
+  writeFileSync(join(wiki, '.manifest.json'), JSON.stringify(manifest));
+  mkdirSync(join(wiki, 'guide'), { recursive: true });
+  writeFileSync(join(wiki, 'guide', 'guide.md'), rsPage('guide', '这页不对应任何模块。'));
   writeFileSync(join(wiki, 'component', 'lib__a.js.md'), rsPage('lib/a.js', 'A 讲的是入口。'));
   writeFileSync(join(wiki, 'component', 'lib__b.js.md'), rsPage('lib/b.js', 'B 讲的是存储。'));
   writeFileSync(join(wiki, 'component', 'lib__lonely.js.md'), rsPage('lib/lonely.js', '没有邻居的孤页。'));
@@ -429,6 +437,62 @@ test('mcp t-32: 坏 reads.json → 读页仍成功 + 一行 degradation（按空
     assert.match(p.degradation[0], /按空态处理/);
     assert.deepEqual(p.relatedUnread.map(item => item.id), ['page:component/lib/b.js'], '按空态处理 → B 仍未读');
     assert.equal(readStateFile(root).pages['lib/a.js'].reads, 1, '降级后读态自愈成干净文件');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp t-32: 没有 module 的页（索引页）不写读态、不注入——pages 只收地图模块 id', async () => {
+  const root = readStateRepo();
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_page', { id: 'guide' })]))[0]);
+    assert.equal(p.module, null);
+    assert.equal('relatedUnread' in p, false);
+    assert.equal(existsSync(READS_PATH(root)), false, '没有 module 的页不该写 reads.json（不污染 2,000 条 LRU）');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 两个未读邻居的页：整档读一次要写「1 条已读 + 2 条关系计数」——必须落在同一次写盘里
+// （markReadWithReminders），结果是同一份快照，不留 tmp 残留。
+function multiNeighborRepo() {
+  const root = mkdtempSync(join(tmpdir(), 'lore-mcpreads2-'));
+  const lore = join(root, '.lore');
+  const wiki = join(lore, 'wiki');
+  mkdirSync(join(wiki, 'component'), { recursive: true });
+  const map = {
+    version: 1,
+    generated: { at: '2026-12-09T00:00:00Z' },
+    modules: [
+      { id: 'lib/a.js', layer: 0, layerName: '入口层', upstream: [], downstream: ['lib/b.js', 'lib/c.js'], sources: ['lib/a.js'] },
+      { id: 'lib/b.js', layer: 0, layerName: '入口层', upstream: ['lib/a.js'], downstream: [], sources: ['lib/b.js'] },
+      { id: 'lib/c.js', layer: 0, layerName: '入口层', upstream: ['lib/a.js'], downstream: [], sources: ['lib/c.js'] },
+    ],
+    edges: [{ from: 'lib/a.js', to: 'lib/b.js', kind: 'import' }, { from: 'lib/a.js', to: 'lib/c.js', kind: 'import' }],
+    entryPoints: [], tour: [], unresolved: [],
+  };
+  writeFileSync(join(lore, 'map.json'), JSON.stringify(map));
+  const pages = ['a', 'b', 'c'].map(name => ({
+    id: 'lib/' + name + '.js', module: 'lib/' + name + '.js', title: 'lib/' + name + '.js',
+    summary: name + ' 页', path: 'component/lib__' + name + '.js.md', layer: 0,
+    sections: [{ heading: '01 一句话' }],
+  }));
+  writeFileSync(join(wiki, '.manifest.json'), JSON.stringify({ generated: 'g', axes: [{ id: 'component', label: 'Component', pages }] }));
+  for (const name of ['a', 'b', 'c']) {
+    writeFileSync(join(wiki, 'component', 'lib__' + name + '.js.md'), rsPage('lib/' + name + '.js', name + ' 页正文。'));
+  }
+  return root;
+}
+
+test('mcp t-32: 一次整档读的「已读 + N 条关系计数」落在同一份读态快照里（不留 tmp 残留）', async () => {
+  const root = multiNeighborRepo();
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_page', { id: 'lib/a.js' })]))[0]);
+    assert.deepEqual(p.relatedUnread.map(item => item.id), ['page:component/lib/b.js', 'page:component/lib/c.js']);
+    const state = readStateFile(root);
+    assert.deepEqual(Object.keys(state.pages), ['lib/a.js']);
+    assert.equal(state.pages['lib/a.js'].reads, 1);
+    assert.deepEqual(state.reminders, { 'lib/a.js|lib/b.js': 1, 'lib/a.js|lib/c.js': 1 },
+      '两条关系计数与已读同行落盘（同一次读-改-写的结果）');
+    const tmpLeft = readdirSync(join(root, '.lore', '.state')).filter(name => name.includes('.tmp-'));
+    assert.deepEqual(tmpLeft, [], '原子写不留临时文件');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

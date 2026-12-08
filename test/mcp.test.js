@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -258,7 +258,10 @@ test('mcp: lore_ask 对新 8 节页返回 module/layer/tourStep（或旧页 pare
       call(2, 'lore_ask', { query: '决策史' }),
     ]);
     const byId = new Map(replies.map(r => [r.id, r]));
-    const hits = payload(byId.get(1));
+    const first = payload(byId.get(1));
+    assert.ok(Array.isArray(first.hits), 'lore_ask 返回 { hits: [...] }（对象形状，不再是裸数组）');
+    assert.equal('truncated' in first, false);        // 小仓不超预算 → 不加截断说明
+    const hits = first.hits;
     const hook = hits.find(h => h.id === 'page:component/lib/hook.js');
     assert.ok(hook, '新页应被检索到');
     assert.equal(hook.module, 'lib/hook.js');       // 等价于 parent：这页描述哪个模块
@@ -266,7 +269,7 @@ test('mcp: lore_ask 对新 8 节页返回 module/layer/tourStep（或旧页 pare
     assert.equal(hook.tourStep, 2);                 // 路线第几步
     assert.equal(hook.title, 'lib/hook.js');
 
-    const sectionHit = payload(byId.get(2)).find(h => h.id === 'page:component/lib/hook.js');
+    const sectionHit = payload(byId.get(2)).hits.find(h => h.id === 'page:component/lib/hook.js');
     assert.equal(sectionHit.section, '07 决策史');
     assert.match(sectionHit.slice, /事故复盘/);       // 切片直接带回
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -296,5 +299,176 @@ test('mcp: lore_neighbors 已删除 → 未知工具 isError；坏行被忽略�
     assert.equal(byId.get(1).result.isError, true);
     assert.match(byId.get(1).result.content[0].text, /unknown tool/);
     assert.equal(byId.get(2).error.code, -32601);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+// ---------------------------------------------------------------------------
+// t-34（计划 §7.8）：输出预算闸 + 降级行（fail-open）。
+// ---------------------------------------------------------------------------
+
+function bigPageRepo() {
+  const root = mkdtempSync(join(tmpdir(), 'lore-mcpbig-'));
+  const lore = join(root, '.lore');
+  const wiki = join(lore, 'wiki');
+  mkdirSync(join(wiki, 'component'), { recursive: true });
+  const F = BT.repeat(3);
+  const filler = '这是一段用来撑长度的正文，反复出现以越过两万字符的页面预算。'.repeat(400);   // 约 12.8k 字符
+  const sections = [
+    { heading: '01 一句话', body: '一句话。' },
+    { heading: '03 30 秒看懂', body: filler },
+    { heading: '07 决策史', body: filler },
+    { heading: '08 本页用到的词', body: '- hook —— 提交后自动跑的脚本。' },
+  ];
+  const big = ['---', 'title: lib/big.js', 'summary: 大页。', 'module: lib/big.js', '---', '# lib/big.js', '',
+    ...sections.flatMap(s => ['## ' + s.heading, '', s.body, ''])].join('\n');
+  // 单节自身就超 20k（且切点落在一个代码围栏的中间）：必须做字符截断 + 显式标记，且不留下半截代码块
+  const hugeBody = 'a'.repeat(19900) + '\n' + F + '\n' + 'b'.repeat(2000) + '\n' + F + '\n' + 'c'.repeat(1000);
+  const huge = ['---', 'title: lib/huge.js', 'summary: 单节超限。', 'module: lib/huge.js', '---', '# lib/huge.js', '',
+    '## 01 一句话', '', hugeBody, ''].join('\n');
+  writeFileSync(join(lore, 'map.json'), JSON.stringify(MAP));
+  writeFileSync(join(lore, 'glossary.json'), JSON.stringify(GLOSSARY));
+  writeFileSync(join(wiki, '.manifest.json'), JSON.stringify({
+    generated: 'g',
+    axes: [{ id: 'component', label: 'Component', pages: [
+      { id: 'lib/big.js', module: 'lib/big.js', title: 'lib/big.js', summary: '大页。', path: 'component/big.md', sections: sections.map(s => ({ heading: s.heading })) },
+      { id: 'lib/huge.js', module: 'lib/huge.js', title: 'lib/huge.js', summary: '单节超限。', path: 'component/huge.md', sections: [{ heading: '01 一句话' }] },
+    ] }],
+  }));
+  writeFileSync(join(wiki, 'component', 'big.md'), big);
+  writeFileSync(join(wiki, 'component', 'huge.md'), huge);
+  return root;
+}
+
+const okPayload = (reply) => {
+  assert.equal(reply.result.isError, undefined, '数据源坏了不该报 isError（fail-open）');
+  return payload(reply);
+};
+
+test('mcp: 本仓真图过预算闸 —— 四个聚合工具输出 ≤6000；lore_map 的 truncated 同时有字段级与条目级计数', async (t) => {
+  const mapPath = join(process.cwd(), '.lore', 'map.json');
+  if (!existsSync(mapPath)) { t.skip('本仓还没有 .lore/map.json'); return; }
+  const replies = await rpc(process.cwd(), [
+    call(1, 'lore_map'),
+    call(2, 'lore_glossary'),
+    call(3, 'lore_tour'),
+    call(4, 'lore_ask', { query: '决策史' }),
+  ]);
+  const byId = new Map(replies.map(r => [r.id, r]));
+  for (const id of [1, 2, 3, 4]) {
+    const text = byId.get(id).result.content[0].text;
+    assert.ok(text.length <= 6000, 'id=' + id + ' 输出 ' + text.length + ' 字符，超 6000 预算');
+  }
+  const map = payload(byId.get(1));
+  assert.ok(Array.isArray(map.truncated) && map.truncated.length > 0, '真图必超预算 → 必须有 truncated');
+  assert.ok(map.truncated.some(x => x.dropped === x.total), '要有字段级整段丢弃的计数');
+  assert.ok(map.truncated.some(x => x.dropped > 0 && x.dropped < x.total), '要有条目级截断的计数');
+  assert.equal(typeof map.hint, 'string');
+  assert.ok(map.hint.length > 0);
+  assert.ok(Array.isArray(map.modules));
+  assert.ok(Array.isArray(payload(byId.get(4)).hits));
+});
+
+test('mcp: 坏 map.json → isError:false + degradation + hint + 结构完整最小骨架（fail-open）', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'map.json'), '{"modules": [');
+    const replies = await rpc(root, [call(1, 'lore_map'), call(2, 'lore_tour')]);
+    const byId = new Map(replies.map(r => [r.id, r]));
+    for (const id of [1, 2]) {
+      const p = okPayload(byId.get(id));
+      assert.ok(Array.isArray(p.degradation) && p.degradation.length > 0, 'id=' + id + ' 要有降级行');
+      assert.match(p.degradation[0], /map\.json 解析失败/);
+      assert.match(p.degradation[0], /lore map/);
+      assert.equal(typeof p.hint, 'string');
+      assert.ok(p.hint.length > 0);
+    }
+    const map = payload(byId.get(1));
+    assert.deepEqual(map.modules, []);           // 结构完整的最小骨架：字段在、内容空
+    assert.deepEqual(map.edges, []);
+    assert.deepEqual(map.tour, []);
+    assert.deepEqual(map.layers, []);
+    assert.deepEqual(map.entryPoints, []);
+    assert.deepEqual(map.unresolved, []);
+    assert.deepEqual(payload(byId.get(2)).steps, []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp: 坏 glossary.json → lore_glossary 降级且 isError:false（不是崩、也不是「没有术语」）', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'glossary.json'), '{oops');
+    const p = okPayload((await rpc(root, [call(1, 'lore_glossary')]))[0]);
+    assert.ok(p.degradation.length > 0);
+    assert.match(p.degradation[0], /glossary\.json 解析失败/);
+    assert.match(p.degradation[0], /lore glossary/);
+    assert.equal(typeof p.hint, 'string');
+    assert.deepEqual(p.terms, []);
+    assert.equal(p.count, 0);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp: 坏 .manifest.json → lore_ask / lore_page 走降级（不是 notice、也不是 isError）', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'not json at all');
+    const replies = await rpc(root, [call(1, 'lore_ask', { query: 'hook' }), call(2, 'lore_page', { id: 'lib/hook.js' })]);
+    const byId = new Map(replies.map(r => [r.id, r]));
+    const ask = okPayload(byId.get(1));
+    assert.ok(ask.degradation.length > 0);
+    assert.match(ask.degradation[0], /\.manifest\.json 解析失败/);
+    assert.equal('notice' in ask, false);          // 不是「还没生成」
+    assert.equal(typeof ask.hint, 'string');
+    assert.deepEqual(ask.hits, []);
+    const page = okPayload(byId.get(2));
+    assert.ok(page.degradation.length > 0);
+    assert.match(page.degradation[0], /\.manifest\.json/);
+    assert.equal('notice' in page, false);
+    assert.equal(page.content, '');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp: 地图删掉 edges 字段 → degradation 点名缺字段，绝不返回 edges: []', async () => {
+  const root = setupRepo();
+  try {
+    const map = { ...MAP };
+    delete map.edges;
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const p = okPayload((await rpc(root, [call(1, 'lore_map')]))[0]);
+    assert.equal('edges' in p, false, '不许用 [] 把「不知道」说成「没有依赖」');
+    assert.ok(p.degradation.some(line => /map\.json/.test(line) && /edges/.test(line) && /缺失/.test(line)));
+    assert.match(p.degradation[0], /lore map/);
+    assert.equal(p.modules.length, 3);              // 其余段照常可用
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp: 输入错误仍是 isError:true（未知模块 / 未知页 / 未知工具）', async () => {
+  const root = setupRepo();
+  try {
+    const replies = await rpc(root, [
+      call(1, 'lore_map', { module: 'lib/ghost.js' }),
+      call(2, 'lore_page', { id: 'lib/ghost.js' }),
+      call(3, 'lore_bogus'),
+    ]);
+    for (const reply of replies) assert.equal(reply.result.isError, true, 'id=' + reply.id);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp: 超 20k 的页按节边界截断并列出被丢节标题；单节超限做字符截断并显式标记', async () => {
+  const root = bigPageRepo();
+  try {
+    const replies = await rpc(root, [call(1, 'lore_page', { id: 'lib/big.js' }), call(2, 'lore_page', { id: 'lib/huge.js' })]);
+    const byId = new Map(replies.map(r => [r.id, r]));
+    const big = payload(byId.get(1));
+    assert.ok(big.content.length <= 20000, '内容 ' + big.content.length + ' 字符，超 20,000 上限');
+    assert.deepEqual(big.truncated.content.droppedSections, ['07 决策史', '08 本页用到的词']);
+    assert.ok(big.truncated.content.droppedChars > 0);
+    assert.match(big.content, /## 03 30 秒看懂/);       // 放得下的节整段保留
+    assert.doesNotMatch(big.content, /## 07 决策史/);   // 被丢的节不出现半截
+    assert.equal((big.content.split(BT.repeat(3)).length - 1) % 2, 0, '正文里不出现半截代码块');
+    assert.match(big.hint, /section=/);
+    const huge = payload(byId.get(2));
+    assert.ok(huge.content.length <= 20000);
+    assert.match(huge.content, /本节已截断 \d+ 字符/);   // 单节自身超限 → 显式标记，不许假装完整
+    assert.equal((huge.content.split(BT.repeat(3)).length - 1) % 2, 0, '字符截断也不留半截代码块');
+    assert.deepEqual(huge.truncated.content.droppedSections, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

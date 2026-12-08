@@ -726,6 +726,9 @@ lore overview [--hubs N] [--json]
 | E | `extractSpawnPaths` 对所有源文件执行，只有测试文件的 `spawns` 被消费 | 非测试文件多一遍扫描 | 本仓量级可忽略（毫秒级）；等有性能实测再优化 |
 | F | `lib/docmap.js` 每篇按 (module, symbol) 排序取前 20 条：若模块 A 挤掉模块 B 的唯一一条，查 B 时该文档整体消失（截断数只留在 `truncated` 字段） | 极限情形；截断本身就是上限策略 | 已登记；如要更诚实，可在 `docsOf` 对 `truncated>0` 的文档补一句「该篇另有 N 条被上限丢弃，可能涉及本模块」 |
 | G | `lore docs` 的「命中 N 个符号」是 (文档 × 符号) 出现次数，不是去重后的符号种数 | 同一符号出现在两篇会显示 2 | 语义选择；若要改成去重计数，需同步 `test/docmap.test.js` 断言与 `--json` 形状 |
+| J | `lib/mcp.js` 的 `hintForSources` 按「degradation 非空」选整源文案：字段级/条目级降级也会说「数据源不可用、修坏掉的 JSON」，与事实不符 | 文案粒度问题 | 已登记；修法：区分 source-level 与 field/entry-level 文案（终审 #3） |
+| K | `lore_page` 的页面文件缺失分支绕过 `withDegradation`，把已收集的 manifest 降级行丢掉 | 少见的双故障叠加 | 已登记；两处 return 改为走 `withDegradation`（终审 #4） |
+| L | `truncateBlock` 的 `droppedChars` 在代码围栏回退时被高估（`src.length - keep`，但 `safeSlice` 可能回退切点） | 只是报数偏差 | 已登记；按实际保留长度算（终审 #5） |
 | I | `lib/remind.js` 每次整档读最多调 `closureOf` 6 次（2 方向 × depth 1..3），每次重建整张 adjacency | 大仓（数千模块）读一页 = 6 遍全图 BFS | 纯为还原 hop；建议在 `impact.js` 导出一个带 hop 的 `reachHops` 供其复用。本仓量级可忽略，登记待优化 |
 | H | 地图读取与降级规则在 `lib/mcp.js` 与 `lib/loregraph.js` **各有一份实现**（`takeMap` / `readJsonSource` / 降级文案） | t-29 交付评审时由实现方提出；口径一致但**两处维护** | 抽公共模块（如 `lib/mapload.js`）会改 `lib/mcp.js`，超出 t-29 允许范围；等下一次动 `mcp.js` 时一并收口。代码评审二轮 #3 再次提出（已具备合并条件），仍按此排期 |
 

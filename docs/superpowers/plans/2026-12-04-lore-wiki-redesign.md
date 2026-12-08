@@ -1027,6 +1027,58 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 内联与文件双份真源漂移 | 交付即删内联常量，`site/assets/` 成唯一真源 |
 | 12 张图风格不统一 | 统一 viewBox / stroke 宽度 / currentColor；只做线条不填色 |
 | 插画影响 Markdown 页（MCP 取到的 md） | 插画只存在于壳的 HTML 渲染，md 页保持不变（MCP 消费不受影响） |
+### 7.10 t-29 DSH 最小适配层 `lore_graph` 设计（2026-12-09 自主推进）
+
+**目标**：给宿主一个**只读**的原生工具面 `lore_graph`（图查询），MCP 之外的第二条入口。账本 t-29 验收原文：「装上后出现 lore_graph 工具且只读；卸载零残留；宿主面缺失时恰一行 warn 不阻断装配；node --test 全绿」。
+
+**现状事实（2026-12-09 实测）**：
+
+- `lib/` 里**没有**宿主适配模块（v1.0.0 移除了旧 `lib/host.js`）；现有对外入口只有 MCP server（`lib/mcp.js`）与 CLI。
+- 宿主插件源码在打包的 `app.asar` 里，**本仓进程读不到**（`rg` 直接报 path not found）。⇒ 适配层**不许猜宿主内部 API 的具体形状**，只能对一个**窄的、鸭子类型的约定面**编程，并把「对不上」当成可降级情形。
+- 真机安装（把插件装进用户的 DSH 部署）属于**生产环境变更**，按 owner 授权边界**不由本批自动执行**；本批交付的是「可装、可测、可卸」的适配层与其契约测试。
+
+**设计**：
+
+1. **数据层（纯函数）**：`lib/loregraph.js`
+   - `buildGraphPayload(loreDir)`：读 `.lore/map.json`，产出**只读**图查询载荷（模块 / 层 / 边 / 路线 / 未解析），复用既有 `takeMap` 式的字段级校验与 `lib/outcap.js` 的预算闸（6,000 字符）；
+   - 查询参数与 MCP 的 `lore_map` 语义对齐（`{ module? }`），**不新增口径**；
+   - 降级与 MCP 同纪律：数据源缺失 → `notice`；坏 / 其它 IO → `degradation` + 可用骨架；未知模块 → 明确错误（不是降级）。
+2. **适配层（薄壳，鸭子类型）**：`lib/hostadapter.js`
+   - `registerLoreGraph(host, { loreDir })`：探测 `host?.tools?.register` 是否是可调用函数；
+     - 缺失 → **恰好一行 `warn`**（`console.warn` 一次）并返回 `{ registered: false, reason: 'host-surface-missing' }`，**不抛错、不阻断装配**；
+     - 存在 → 调 `register({ name: 'lore_graph', description, inputSchema, handler })`，把返回值（若带 `dispose`/`unregister`）存下来；返回 `{ registered: true, dispose }`；
+   - `unregisterLoreGraph(handle)`：调 `dispose()`（或 `host.unregister(name)`），**不写任何文件、不留残留**；重复卸载幂等。
+   - **只读承诺**：handler 只调 `buildGraphPayload`（纯读），适配层自身**零写盘**（测试用一个会记录写入的 fake fs 语境断言）。
+3. **失败面**：宿主返回的 register 抛错 → 捕获后一行 warn + `{ registered:false, reason:'register-threw' }`（同样不阻断装配）；契约不匹配（例如缺 `tools`）与「注册抛错」在返回的 `reason` 上分开，便于宿主排查。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/loregraph.js`（新） | `buildGraphPayload(loreDir, args)` 纯读 + 预算闸 + 降级四分类（与 MCP 同纪律） |
+| `lib/hostadapter.js`（新） | `registerLoreGraph` / `unregisterLoreGraph`；缺失恰一行 warn；幂等卸载 |
+| `test/loregraph.test.js`（新） | 载荷正确、预算闸生效、坏/缺数据降级、未知模块报错 |
+| `test/hostadapter.test.js`（新） | fake host：注册成功 / 面缺失恰一行 warn 且不抛 / register 抛错降级 / 卸载幂等且零写盘 |
+| `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md`（新） | 真机接线指引（owner 装上时才用），写清「不自动安装」的原因与回滚方式 |
+
+**验收标准**：
+
+1. **只读**：fake host 注册后，`buildGraphPayload` 全程零写盘（测试注入的写盘探针零调用）；载荷与 `lore_map` 同语义。
+2. **装上出现工具**：fake host 的 `tools.register` 收到 `name === 'lore_graph'` 且 `inputSchema` 含可选 `module`。
+3. **卸载零残留**：`unregisterLoreGraph` 后 fake host 的工具表回到注册前状态；重复卸载两次不报错。
+4. **宿主面缺失**：传 `{}` / `null` → **恰好一行** warn、`registered:false`、**不抛错**（装配不阻断）。
+5. **注册抛错**：`register` 抛异常 → 一行 warn + `reason:'register-threw'`，不抛到调用方。
+6. **窄测试**：`node --test test/loregraph.test.js test/hostadapter.test.js` 全绿（owner 令：不跑全量）。
+7. **不碰生产**：本批**不**把插件装进用户 DSH；安装属 owner 决定（记录在接线指引里）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 猜错宿主 API 形状 | 只对窄约定面编程 + 面缺失/抛错都降级为一行 warn；真机接线留指引，失败不阻断装配 |
+| 「只读」只是口头承诺 | 用写盘探针测试断言（零调用），不靠自觉 |
+| 与 MCP 口径漂移（两套图查询） | 数据层复用同一 `map.json` 与 `outcap` 预算闸；参数语义与 `lore_map` 对齐，不新增第二套口径 |
+| 真机安装变成隐蔽的生产变更 | 明确写成 owner 决定项，本批交付物是「可装可测可卸」而非「已安装」 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

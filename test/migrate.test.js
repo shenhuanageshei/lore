@@ -1,9 +1,10 @@
 // test/migrate.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { readMigrations, appendMigration, alignShell, SHELL_FILES, alignHookStub, renderHookStub, HOOK_MARKER, alignResidentAssets, mcpJsArg, alignConfig, CONFIG_BLOCKS, alignGitignore, alignGitattributes, GITIGNORE_LINES, STALE_GITIGNORE_LINES, alignAssets } from '../lib/migrate.js';
 import { renderConfigYaml, init } from '../lib/init.js';
@@ -46,6 +47,57 @@ test('alignShell: 目标缺 → installed；内容同 → 零动作；stale → 
     assert.deepEqual(a2, [{ asset: 'shell:shell.mjs', action: 'refreshed' }]);
     assert.equal(readFileSync(join(lore, 'site', 'shell.mjs'), 'utf8'), 'export const v = 2;');
   } finally { rmSync(eng, { recursive: true, force: true }); rmSync(lore, { recursive: true, force: true }); }
+});
+
+test('alignShell: site/assets/ 递归同构拷到 .lore/site/assets/（内置插画库随壳一起迁移）', () => {
+  const eng = tmp(); const lore = tmp();
+  try {
+    writeFileSync(join(eng, 'index.html'), '<html/>');
+    writeFileSync(join(eng, 'shell.mjs'), 'export const v = 2;');
+    const srcDir = join(eng, 'assets', 'illustrations');
+    mkdirSync(srcDir, { recursive: true });
+    const names = ['ledger', 'pipe', 'clock'];
+    for (const n of names) writeFileSync(join(srcDir, n + '.svg'), '<svg viewBox="0 0 120 120" stroke="currentColor"></svg>\n');
+    const a1 = alignShell(eng, lore);
+    assert.deepEqual(a1.map(x => x.asset), [
+      'shell:index.html', 'shell:shell.mjs',
+      'shell:assets/illustrations/clock.svg', 'shell:assets/illustrations/ledger.svg', 'shell:assets/illustrations/pipe.svg',
+    ]);
+    for (const n of names) {
+      const dst = join(lore, 'site', 'assets', 'illustrations', n + '.svg');
+      assert.equal(existsSync(dst), true, n + ' 必须落到 .lore/site/assets/illustrations/（同构路径）');
+      assert.equal(readFileSync(dst, 'utf8'), readFileSync(join(srcDir, n + '.svg'), 'utf8'));
+    }
+    assert.deepEqual(alignShell(eng, lore), []);                       // 幂等：内容一致 → 零动作
+    writeFileSync(join(srcDir, 'ledger.svg'), '<svg v="2"></svg>\n');  // 单张改 → 只刷那一张
+    assert.deepEqual(alignShell(eng, lore), [{ asset: 'shell:assets/illustrations/ledger.svg', action: 'refreshed' }]);
+    assert.equal(readFileSync(join(lore, 'site', 'assets', 'illustrations', 'ledger.svg'), 'utf8'), '<svg v="2"></svg>\n');
+  } finally { rmSync(eng, { recursive: true, force: true }); rmSync(lore, { recursive: true, force: true }); }
+});
+
+test('alignShell: 引擎没有 assets 目录 → 跳过不报错（兼容测试夹具 / 旧引擎）', () => {
+  const eng = tmp(); const lore = tmp();
+  try {
+    writeFileSync(join(eng, 'index.html'), '<html/>');
+    assert.deepEqual(alignShell(eng, lore), [{ asset: 'shell:index.html', action: 'installed' }]);
+    assert.equal(existsSync(join(lore, 'site', 'assets')), false);
+  } finally { rmSync(eng, { recursive: true, force: true }); rmSync(lore, { recursive: true, force: true }); }
+});
+
+test('alignShell: 本仓真跑 —— 迁移后 .lore/site/assets/illustrations/ 下 12 个 svg 与源逐字节一致', () => {
+  const repoSite = fileURLToPath(new URL('../site/', import.meta.url));
+  const lore = tmp();
+  try {
+    alignShell(repoSite, lore);
+    const srcDir = join(repoSite, 'assets', 'illustrations');
+    const names = readdirSync(srcDir).filter(f => f.endsWith('.svg')).sort();
+    assert.equal(names.length, 12);
+    for (const f of names) {
+      const dst = join(lore, 'site', 'assets', 'illustrations', f);
+      assert.equal(existsSync(dst), true, f + ' 必须随迁移落到 .lore/site/assets/illustrations/（外部仓拿得到）');
+      assert.equal(readFileSync(dst, 'utf8'), readFileSync(join(srcDir, f), 'utf8'), f + ' 内容与源一致');
+    }
+  } finally { rmSync(lore, { recursive: true, force: true }); }
 });
 
 test('alignHookStub: absent → installed；老内容含 MARKER → refreshed；一致 → present；foreign → foreign 不碰', () => {

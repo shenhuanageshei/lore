@@ -3,12 +3,13 @@
 // 设计稿：docs/superpowers/notes/2026-12-03-lore-wiki-redesign/（home/page/glossary/config + atlas.css）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   DEFAULT_PREFS, THEMES, ACCENTS, resolvePrefs, normalizePrefs, serializePrefs, parseStoredPrefs,
   LAYOUT, layoutFor, PREFS_STORAGE_KEY,
   PAGE_SECTION_TITLES, PAGE_SECTION_ORDER, parseSectionHeading, parseSections, parseDecisionEntries,
   parseTerms, parsePitfalls, splitPitfall, pickIllustration,
+  illustrationSlot, illustrationUrl, injectIllustration, ILLUSTRATION_BASE, ILLUSTRATION_HOST,
   stripFrontmatter, parseFrontmatter, renderMarkdown, escapeHtml,
   buildHomeModel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
   layerRoleText, layerDepthLabel, layerWording, buildWhere,
@@ -338,19 +339,123 @@ test('parseTerms / parsePitfalls / splitPitfall: 真实生成格式', () => {
   assert.deepEqual(splitPitfall('没有锚点的一行'), { text: '没有锚点的一行', anchor: null });
 });
 
-test('pickIllustration: 按比喻关键词匹配内置小图库；匹配不到返回 null（不放坏图）', () => {
+test('pickIllustration: 只返回 { name }——SVG 本体在 site/assets/illustrations/ 文件里，壳不留第二份真源', () => {
   const receipt = pickIllustration('超市收银条：出门自动打一张小票');
-  assert.equal(receipt.name, 'receipt');
-  assert.match(receipt.svg, /^<svg class="spot"/);
+  assert.deepEqual(receipt, { name: 'receipt' });
+  assert.equal('svg' in receipt, false, '壳不许再内联 SVG（唯一真源 = 文件）');
   assert.equal(pickIllustration('一条不断追加的账本').name, 'ledger');
   assert.equal(pickIllustration('管道').name, 'pipe');
 });
 
-test('pickIllustration: 中文/英文关键词都能命中，未知比喻一律 null', () => {
-  assert.equal(pickIllustration('地铁闸门').name, 'door');
-  assert.equal(pickIllustration('a conveyor belt').name, 'conveyor');
-  assert.equal(pickIllustration('完全不认识的东西'), null);
+test('pickIllustration: 中文命中（像账本一样记账 → ledger）与英文命中（a pipeline of steps → pipe）', () => {
+  assert.deepEqual(pickIllustration('像账本一样记账'), { name: 'ledger' });
+  assert.deepEqual(pickIllustration('a pipeline of steps'), { name: 'pipe' });
+  assert.deepEqual(pickIllustration('地铁闸门'), { name: 'door' });
+  assert.deepEqual(pickIllustration('a conveyor belt'), { name: 'conveyor' });
+});
+
+test('pickIllustration: 不命中 → null（随便写写 / 空串 / 未知比喻），渲染层不输出节点', () => {
+  assert.equal(pickIllustration('随便写写'), null);
   assert.equal(pickIllustration(''), null);
+  assert.equal(pickIllustration(null), null);
+  assert.equal(pickIllustration('完全不认识的东西'), null);
+  assert.equal(illustrationSlot('随便写写'), '');
+});
+
+// ---------------------------------------------------------------------------
+// 插画库（计划 §7.9 / 账本 t-35）：12 个独立 SVG 是唯一真源；壳 fetch + innerHTML 注入；
+// 不命中与 fetch 失败都不输出节点（不占位、不报错）。
+// ---------------------------------------------------------------------------
+const ILLUSTRATION_DIR = new URL('../site/assets/illustrations/', import.meta.url);
+const ILLUSTRATION_NAMES = ['receipt', 'ledger', 'map', 'pipe', 'funnel', 'gear', 'conveyor', 'mail', 'door', 'bridge', 'warehouse', 'clock'];
+
+test('插画库: 恰好 12 个独立 SVG 文件，风格统一（<svg / viewBox 120 / currentColor / 只线条）', () => {
+  const files = readdirSync(ILLUSTRATION_DIR).filter(f => f.endsWith('.svg')).sort();
+  assert.deepEqual(files, ILLUSTRATION_NAMES.slice().sort().map(n => n + '.svg'));
+  for (const name of ILLUSTRATION_NAMES) {
+    const text = readFileSync(new URL(name + '.svg', ILLUSTRATION_DIR), 'utf8');
+    assert.match(text, /^<svg /, name + ': 必须以 <svg 开头');
+    assert.match(text, /viewBox="0 0 120 120"/, name);
+    assert.match(text, /stroke="currentColor"/, name);
+    assert.match(text, /fill="none"/, name);
+    assert.match(text, /role="img"/, name);
+    assert.match(text, /aria-label="[^"]*插画"/, name);
+    assert.doesNotMatch(text, /<text|<image|<use|<style/i, name + ': 不许文字 / 位图 / 外部引用');
+    assert.doesNotMatch(text, /href=|xlink:|url\(/i, name + ': 不许外部引用');
+    assert.equal(/fill="(?!none")/.test(text), false, name + ': 只许 fill="none"（纯线条，无填充）');
+  }
+});
+
+test('插画渲染: 有匹配 → 类比卡给注入容器（不是内联 SVG）；无匹配 → 页面里不出现 class="spot"', () => {
+  // 有匹配：容器带 data-illustration，SVG 已不在 HTML 里（要 fetch 才拿得到）
+  const matched = renderPageBody(pageModel());
+  assert.match(matched, /data-illustration="receipt"/);
+  assert.doesNotMatch(matched, /<svg class="spot"/);
+  assert.match(illustrationSlot('账本'), new RegExp('data-illustration="ledger"'));
+  assert.equal(illustrationSlot('账本').includes('<svg'), false);
+
+  // 无匹配：一个节点都不输出（连占位都没有），类比卡收起右侧那一栏
+  const noMatch = pageMd.replace('**超市收银条。** 你买完东西出门，机器自动打一张小票。', '**随便写写。** 这个比方里没有任何图库关键词。');
+  const body = renderPageBody(pageModel({ markdown: noMatch }));
+  assert.equal(body.includes('class="spot"'), false);
+  assert.equal(body.includes('data-illustration'), false);
+  assert.match(body, /class="analogy no-art"/);
+});
+
+function fakeSpot(name) {
+  const parent = { classes: new Set(), classList: { add(c) { parent.classes.add(c); } } };
+  const node = {
+    innerHTML: '',
+    removed: false,
+    parentElement: parent,
+    firstElementChild: null,
+    getAttribute: key => (key === 'data-illustration' ? name : null),
+    remove() { node.removed = true; },
+  };
+  return node;
+}
+
+test('插画渲染: 有匹配 → fetch assets/illustrations/<name>.svg，取回的 SVG 文本 innerHTML 注入容器', async () => {
+  const svg = readFileSync(new URL('ledger.svg', ILLUSTRATION_DIR), 'utf8');
+  const calls = [];
+  const node = fakeSpot('ledger');
+  const ok = await injectIllustration(node, {
+    fetchImpl: async url => { calls.push(url); return { ok: true, status: 200, text: async () => svg }; },
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(calls, ['assets/illustrations/ledger.svg']);   // 请求路径 = 壳同源的相对路径
+  assert.equal(node.innerHTML, svg);
+  assert.equal(node.removed, false);
+  assert.equal(ILLUSTRATION_BASE, 'assets/illustrations/');
+  assert.equal(ILLUSTRATION_HOST, 'lore-spot');
+  assert.equal(illustrationUrl('ledger'), 'assets/illustrations/ledger.svg');
+  assert.equal(illustrationUrl('../x'), null);                    // 名字白名单：拼不出越界路径
+});
+
+test('插画渲染: fetch 失败（404 / 网络错 / 返回的不是 SVG）→ 无节点、不占位、不抛异常', async () => {
+  const cases = [
+    async () => { throw new Error('network down'); },
+    async () => ({ ok: false, status: 404, text: async () => 'not found' }),
+    async () => ({ ok: true, status: 200, text: async () => '<html><body>oops</body></html>' }),
+  ];
+  for (const fetchImpl of cases) {
+    const node = fakeSpot('ledger');
+    let ok = null;
+    await assert.doesNotReject(async () => { ok = await injectIllustration(node, { fetchImpl }); });
+    assert.equal(ok, false);
+    assert.equal(node.innerHTML, '');
+    assert.equal(node.removed, true);                              // 节点被摘掉（不占位）
+    assert.equal(node.parentElement.classes.has('no-art'), true);  // 那一栏收起
+  }
+  // 名字非法 → 连请求都不发
+  const calls = [];
+  const node = fakeSpot('../../etc/passwd');
+  const ok = await injectIllustration(node, {
+    fetchImpl: async url => { calls.push(url); return { ok: true, text: async () => '<svg/>' }; },
+  });
+  assert.equal(ok, false);
+  assert.deepEqual(calls, []);
+  assert.equal(node.removed, true);
 });
 
 // ---------------------------------------------------------------------------

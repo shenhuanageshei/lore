@@ -370,21 +370,21 @@ export function parsePitfalls(md) {
 
 // ---------------------------------------------------------------------------
 // 类比小插画（规格 §3.6 / §12.4：内置小图库，按 metaphor 关键词匹配；匹配不到就不放图）
+//
+// 唯一真源 = site/assets/illustrations/<name>.svg（12 个独立文件，只线条、currentColor）。
+// 壳里**不再内联 SVG**（内联 + 文件两份真源必漂移）：渲染只输出一个注入容器，由 fetch 取回
+// SVG 文本后 innerHTML 注进容器。
+// **绝不用 <img>**：外部 SVG 经 <img> 加载是独立文档，不继承宿主页的 currentColor / CSS 变量，
+// 线条会解析成近黑色，在默认深色主题（--paper #0B0E13）上几乎看不见（设计评审 #1）。
+// 降级：fetch 失败（404 / 网络错 / 取回的不是 SVG）→ 连容器一起摘掉，不占位、不报错、不打日志。
+// 迁移：lib/migrate.js 的 alignShell 递归拷 site/assets/ → .lore/site/assets/（同构路径）。
 // ---------------------------------------------------------------------------
-const SPOT_SVG = {
-  receipt: '<path d="M34 14h52v80l-9-6-9 6-9-6-9 6-8-6-8 6z"/><path d="M44 32h32M44 45h32M44 58h18"/><path d="M44 76h8"/><path d="M60 76l6 6 12-14" stroke-width="2.6"/>',
-  ledger: '<rect x="24" y="18" width="72" height="84" rx="5"/><path d="M40 18v84M48 36h34M48 50h34M48 64h22"/><path d="M32 30v10M32 52v10M32 74v10"/>',
-  map: '<path d="M22 32l26-12 26 12 26-12v68l-26 12-26-12-26 12z"/><path d="M48 20v68M74 32v68"/><circle cx="82" cy="52" r="6"/><path d="M82 58v14" stroke-dasharray="3 5"/>',
-  pipe: '<path d="M14 42h30v36h26V42h36"/><path d="M14 34v16M106 34v16"/><path d="M50 62l6-6 6 6 6-6 6 6"/>',
-  funnel: '<path d="M20 22h80L72 62v42l-24 8V62z"/><path d="M32 36h56M40 48h40"/>',
-  gear: '<circle cx="60" cy="60" r="26"/><circle cx="60" cy="60" r="10"/><path d="M60 22v12M60 86v12M22 60h12M86 60h12M33 33l9 9M78 78l9 9M87 33l-9 9M42 78l-9 9"/>',
-  conveyor: '<path d="M16 76h88"/><circle cx="30" cy="88" r="8"/><circle cx="90" cy="88" r="8"/><rect x="36" y="44" width="20" height="20" rx="2"/><rect x="62" y="36" width="20" height="28" rx="2"/>',
-  mail: '<rect x="22" y="34" width="76" height="54" rx="4"/><path d="M22 40l38 28 38-28"/><path d="M46 98h28" stroke-dasharray="3 5"/>',
-  door: '<path d="M34 104V22h52v82"/><path d="M44 104V32h32v72"/><circle cx="70" cy="70" r="3"/><path d="M14 104h92"/>',
-  bridge: '<path d="M14 78h92"/><path d="M24 78V46M96 78V46"/><path d="M24 46c20 26 52 26 72 0"/><path d="M40 64v14M60 72v6M80 64v14"/>',
-  warehouse: '<path d="M18 46L60 22l42 24v58H18z"/><rect x="44" y="66" width="32" height="38"/><path d="M44 78h32"/>',
-  clock: '<circle cx="60" cy="60" r="38"/><path d="M60 34v28l20 12"/><path d="M60 14v8M60 98v8M14 60h8M98 60h8"/>',
-};
+export const ILLUSTRATION_BASE = 'assets/illustrations/';
+// 容器用自定义元素：index.html 是「拼一整段 HTML 再 innerHTML」的渲染法，只有「挂上 DOM 就自己取图」
+// 的元素才能在**不动 index.html** 的前提下完成 fetch + innerHTML 注入。Node（测试）里没有
+// HTMLElement，整块跳过——纯函数与 injectIllustration 仍可直接单测。
+export const ILLUSTRATION_HOST = 'lore-spot';
+const ILLUSTRATION_NAME_RE = /^[a-z][a-z0-9-]*$/;
 const ILLUSTRATION_KEYWORDS = [
   ['receipt', ['收银条', '小票', '收据', 'receipt', 'invoice']],
   ['ledger', ['账本', '记账', '台账', 'ledger', 'journal', '笔记本', '本子']],
@@ -400,23 +400,77 @@ const ILLUSTRATION_KEYWORDS = [
   ['clock', ['钟', '时钟', '时间线', 'clock', 'timeline', '秒表']],
 ];
 
+// 匹配 → { name }（只给名字；SVG 本体在 site/assets/illustrations/<name>.svg，壳里没有第二份）。
+// 匹配不到 → null：渲染层一个节点都不输出（不放占位方块、不打日志、不报错）。
 export function pickIllustration(metaphor) {
   const hay = String(metaphor ?? '').toLowerCase();
   if (!hay) return null;
   for (const pair of ILLUSTRATION_KEYWORDS) {
     const name = pair[0];
     for (const word of pair[1]) {
-      if (hay.includes(String(word).toLowerCase())) {
-        return {
-          name,
-          svg: '<svg class="spot" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="2" '
-            + 'stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="' + escapeHtml(name) + ' 插画">'
-            + SPOT_SVG[name] + '</svg>',
-        };
-      }
+      if (hay.includes(String(word).toLowerCase())) return { name };
     }
   }
   return null;
+}
+
+// 名字 → 请求路径。只认白名单形态的短名（名字是内置表里的字面量，绝不把外来串拼进 URL）。
+export function illustrationUrl(name, base = ILLUSTRATION_BASE) {
+  const key = String(name ?? '').trim();
+  if (!ILLUSTRATION_NAME_RE.test(key)) return null;
+  return String(base ?? ILLUSTRATION_BASE) + key + '.svg';
+}
+
+// 类比卡里的插画位：有匹配才输出注入容器；无匹配输出空串（页面里不出现 class="spot"）。
+export function illustrationSlot(metaphor) {
+  const picked = pickIllustration(metaphor);
+  if (!picked) return '';
+  return '<' + ILLUSTRATION_HOST + ' class="spot" style="display:block" data-illustration="'
+    + escapeHtml(picked.name) + '"></' + ILLUSTRATION_HOST + '>';
+}
+
+// 注入后把 SVG 根节点撑满 .spot 的 136×136（SVG 文件本身不带 width/height，保持纯线条可复用）。
+function fitInjectedSvg(node) {
+  const svg = node?.firstElementChild ?? null;
+  if (!svg || typeof svg.setAttribute !== 'function') return;
+  svg.setAttribute('width', '136');
+  svg.setAttribute('height', '136');
+}
+
+// 唯一渲染路径：fetch 取回 SVG 文本 → innerHTML 注入容器。
+// 失败（名字非法 / 没有 fetch / 404 / 网络错 / 取回的不是 SVG）→ 摘掉容器 + 父级补 no-art（收起那一栏），
+// 不占位、不报错、不打日志（与「不命中不放图」同纪律）。options.fetchImpl / options.base 供单测注入。
+export async function injectIllustration(node, options = {}) {
+  const drop = () => {
+    if (typeof node?.remove === 'function') node.remove();
+    const parent = node?.parentElement ?? null;
+    if (parent && typeof parent.classList?.add === 'function') parent.classList.add('no-art');
+    return false;
+  };
+  const name = typeof node?.getAttribute === 'function' ? node.getAttribute('data-illustration') : null;
+  const url = illustrationUrl(name, options.base);
+  if (!url) return drop();
+  const fetchImpl = options.fetchImpl ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+  if (!fetchImpl) return drop();
+  let res = null;
+  try { res = await fetchImpl(url); } catch { return drop(); }
+  if (!res || res.ok === false) return drop();
+  let text = '';
+  try { text = String(await res.text()); } catch { return drop(); }
+  if (!/<svg[\s>]/i.test(text)) return drop();        // 取回的不是 SVG：当失败，绝不把别的内容塞进页面
+  node.innerHTML = text;
+  fitInjectedSvg(node);
+  return true;
+}
+
+// 浏览器侧水合：容器一挂上 DOM 就自己取图注入（index.html 不需要懂插画这件事）。
+if (typeof HTMLElement !== 'undefined' && typeof customElements !== 'undefined'
+  && typeof customElements.get === 'function' && typeof customElements.define === 'function'
+  && !customElements.get(ILLUSTRATION_HOST)) {
+  class LoreSpot extends HTMLElement {
+    connectedCallback() { injectIllustration(this); }
+  }
+  customElements.define(ILLUSTRATION_HOST, LoreSpot);
 }
 
 // ---------------------------------------------------------------------------
@@ -842,8 +896,7 @@ function renderAnalogy(body) {
   metaphor = metaphor.replace(/^\*\*|\*\*$/g, '').trim();
   let breaks = lines.join(' ').trim();
   breaks = breaks.replace(/^这个比方在哪里不成立[:：]\s*/, '');
-  const illustration = pickIllustration(metaphor);
-  const spot = illustration ? illustration.svg : '';
+  const spot = illustrationSlot(metaphor);
   return '<div class="analogy' + (spot ? '' : ' no-art') + '"><div>'
     + '<p class="metaphor">' + renderInline(metaphor) + '</p>'
     + '<div class="breaks"><b>这个比方在哪里不成立：</b>' + renderInline(breaks) + '</div>'

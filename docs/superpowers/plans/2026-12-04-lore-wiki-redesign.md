@@ -911,24 +911,37 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 **现状事实（2026-12-08 实测）**：
 
-- `lore_map` 全图输出 ≈ **14,945 字符**（本仓 49 模块 / 135 边），已是 6000 预算的 2.5 倍；模块数与边数线性增长，大仓必然失控。
+- `lore_map` 全图输出 **17,433 字符**（2026-12-09 实测，本仓 49 模块 / 135 边）：其中 `edges` 8,229、`modules` 5,102、`entryPoints` 2,888、`tour` 1,011——已是 6000 预算的 **2.9 倍**，且**光 modules 一段就占预算 85%**（字段级丢弃解决不了，必须有条目级截断）。
+- `lore_glossary` 的 `terms` 单段 **8,751 字符**（35 条术语）——同样超预算，优先级表必须覆盖它；`lore_ask` 返回的是**数组**，也必须有对应形状。
+- `lore_page` 本仓 47 页实测：最大 8,467 / 中位 2,595 字符，**没有一页超 20k**——20k 是给大仓的**预防性**上限，不是当前需求。
 - 数据坏了就走 `throw`：`loadMap` 对结构不合规的 `map.json` 直接抛错 → `tools/call` 返回 `isError:true`，调用方**只拿到一行报错、拿不到任何可用内容**（不是 fail-open）。
 - 现有 8 条 MCP 集成测试（`test/mcp.test.js`）覆盖「缺文件 → notice」，**没有**「文件坏 → 降级」用例。
 
 **设计**：
 
 1. **预算闸**（`lib/budget.js` 新，纯函数）
-   - 入口 `capPayload(payload, { limit = 6000, priority })`：对**序列化后的文本长度**计量（客户端看到的就是这个），超限时按优先级逐段丢弃，直到落回预算内或无处可丢。
-   - 丢弃优先级（先丢后留，高→低保留）：`notice/degradation` → 元信息（generated / counts）→ `modules` → `layers` / `tour` → `edges` → `unresolved` / `entryPoints`。**核心结构 modules 永远最后丢**。
+   - 入口 `capPayload(payload, { limit = 6000, priority })`：对**序列化后的文本长度**计量（客户端看到的就是这个）。
+   - **两级截断**（会诊 #1 采纳，原设计只有字段级、对大图不可能收敛）：
+     - **字段级**：整段丢弃低价值字段；
+     - **条目级**：对仍超预算的数组按**重要性排序后留前 N 条**（`modules` 按 `fanIn+fanOut` 降序、同分按 id 升序；`edges` 按 `from`/`to` 字典序；`terms` 按词频后再按 term），并报 `dropped/total`。
+   - **无处可丢时**（所有字段都已到条目级最小值仍超）→ 保留元信息与 `truncated`，返回最小骨架，绝不返回超预算文本、也不抛错。
+   - 丢弃优先级（先丢后留，高→低保留），**按工具形状分别定义**：
+     - `lore_map` 全图：`unresolved` → `entryPoints` → `edges` → `tour` → `layers` → `modules`（条目级截断）；元信息与 `degradation` 只增不丢；
+     - `lore_map(module)`：`sources` / 外部包 → 远端上下游 → 近端上下游；
+     - `lore_glossary`：`terms` 条目级截断（`truncated` 报 dropped/total）；
+     - `lore_ask`：把数组包成 `{ hits: [...] }` 后按条目级截断，保留 score 降序前缀；
+     - `lore_tour`：`steps` 条目级截断（路线前 N 步最有用）。
    - 每次丢弃都写进 `truncated: [{ field, dropped, total }]`，并附一句 `hint`（例：「传 module 查单个模块的上游/下游，或缩小 query 范围」）。
    - **确定性**：同一输入 + 同一预算 → 逐字节相同输出（固定顺序丢弃，不做随机/采样）。
 2. **作用面**
    - `lore_map`（全图）/ `lore_tour` / `lore_glossary` / `lore_ask` 一律过预算闸；
-   - `lore_page` 用**独立上限**（默认 20,000 字符）：页面正文本来就该能读，6000 太小；超限只截 `content` 并给 `truncated.content` + 指路 `section=` / `view=agent`。
-3. **降级行（fail-open）**：分三类，语义不许混
-   - 文件**缺失** → 沿用既有 `notice`（不变）；
-   - 文件**坏**（JSON 解析失败 / 结构不合规）→ 返回 `{ degradation: ['map.json 解析失败（<原因>）——已跳过该数据源；跑 lore map 重新生成'], <其余仍可用的段>, truncated }`，且 **`isError: false`**（工具仍返回，调用方能用别的段继续）；
-   - **输入错误**（未知模块 / 未知页 / 未知工具）→ 保持 `isError: true`（调用方用错了，不是数据坏了）。
+   - `lore_page` 用**独立上限**（默认 20,000 字符，本仓各页均未触达——这是预防性护栏）：超限时**按节边界截断**（绝不切在节中或代码块中），`truncated.content` 报出被丢弃的节标题，并指路 `section=` / `view=agent`（后者已省约 60%）。
+3. **降级行（fail-open）**：分**四**类，语义不许混（会诊 #1 补充 IO 类）
+   - 文件**缺失**（ENOENT）→ 沿用既有 `notice`（不变）；
+   - 文件**坏**（JSON 解析失败 / 结构不合规）→ 返回 `{ degradation: ['map.json 解析失败（<原因>）——已跳过该数据源；跑 lore map 重新生成'], <其余仍可用的段>, truncated }`，且 **`isError: false`**；
+   - **其他 IO 失败**（EACCES / EISDIR / 文件被锁等）→ 同样走 `degradation`（数据源不可用，不是调用方用错）；
+   - **输入错误**（未知模块 / 未知页 / 未知工具）→ 保持 `isError: true`。
+   - **字段级契约**（会诊 #1 关键补充）：拿到 JSON 后逐字段校验最小形状（`modules` / `edges` / `tour` / `entryPoints` 必须是数组）。**字段缺失或类型错 → 该字段记 `degradation`，绝不用 `?? []` 静默变成「没有依赖」**——那是把「不知道」说成「空」，正是本设计要防的。
 4. **可观测**：预算与降级都只体现在返回值里（MCP 无日志面），不写日志文件、不静默。
 
 **影响文件**：
@@ -944,9 +957,11 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **验收标准**：
 
 1. **夹具大图**：造 400 模块 / 1500 边 → `lore_map` 文本 ≤ 6000 字符，`truncated` 报出被丢边数与模块数（与造数总数对得上）。
-2. **本仓真图**（≈15k）：`lore_map` 输出 ≤ 6000 字符，`truncated` 里 edges 有丢弃计数，且 `modules` 仍在（核心结构不被丢）。
+2. **本仓真图**（17,433 字符）：`lore_map` 输出 ≤ 6000 字符；`truncated` 同时报**字段级**（edges 被丢）与**条目级**（modules 保留前 N 条 / 共 49 条）；保留的 modules 必须是扇入扇出最高的那些（可断言首位 = `lib/cli.js` 这类枢纽）。
 3. **坏数据 fail-open**：把 map.json 截断成非法 JSON → `lore_map` / `lore_tour` 返回 `degradation` 行、`isError:false`、仍带可用段与 hint。
 4. **输入错误不被吞**：未知模块 / 未知页 → 仍 `isError:true`（回归）。
+4b. **结构部分缺失不当空**：地图里删掉 `edges` 字段（其余完好）→ 返回 `degradation` 点名「edges 缺失」，**而不是**返回 `edges: []` 让调用方以为没有依赖。
+4c. **页面按节截断**：构造超 20k 的页 → 截断点落在节边界（结果里的 `truncated.content.droppedSections` 列出被丢的节标题），正文里不出现半截代码块。
 5. **确定性**：同一输入连跑两次，输出逐字节相同。
 6. **窄测试**：`node --test test/budget.test.js test/mcp.test.js` 全绿（owner 令：不跑全量、不跑可能 OOM 的用例）。
 
@@ -957,7 +972,9 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 砍掉 edges 让人看不出依赖关系 | hint 明确指路 `module=` 查单模块；modules 保留到最后一刻 |
 | 按字符不按 token 计量 | 字符是确定性的、无需分词器，且客户端看到的正是字符；token 估算会引入不确定 |
 | 客户端自己也截断，截断信息丢失 | 我们给**结构化** `truncated`（字段级计数），不依赖客户端展示 |
-| fail-open 让「坏了」看起来像「空的」 | `degradation` 行与 `notice` 分开两个字段，且文案写清「跳过该数据源」而不是「没有内容」 |
+| fail-open 让「坏了」看起来像「空的」 | `degradation` 行与 `notice` 分开两个字段，且文案写清「跳过该数据源」而不是「没有内容」；另配字段级契约（缺字段不 `?? []`） |
+| 按字符计量对中文重的仓低估 token（本仓 map 载荷 CJK 仅 7–17%，影响小） | 记为**已知偏差**；不引入定权计数，避免为不确定收益增加复杂度 |
+| 预算问题一半来自编码冗余（edges 8,229 vs 邻接表折算 2,629，约 3.1x） | 本版先用「两级截断」达标；邻接表压缩登记 §7.5 待办，作为后续降体积选项 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

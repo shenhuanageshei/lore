@@ -1079,6 +1079,65 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 「只读」只是口头承诺 | 用写盘探针测试断言（零调用），不靠自觉 |
 | 与 MCP 口径漂移（两套图查询） | 数据层复用同一 `map.json` 与 `outcap` 预算闸；参数语义与 `lore_map` 对齐，不新增第二套口径 |
 | 真机安装变成隐蔽的生产变更 | 明确写成 owner 决定项，本批交付物是「可装可测可卸」而非「已安装」 |
+### 7.11 t-32 被动提醒注入 + read-state 设计（2026-12-09 自主推进）
+
+**目标**：agent 读完一页后**顺带**看到「关联但还没读」的页；读过就不再提醒；提醒有上限，不能变成骚扰。账本 t-32 验收原文：「整档读后注入关联未读清单；再整档读该档后不再提醒；每路径最多 2 次；带 offset/limit 的读不解除」。
+
+**现状事实（2026-12-09 实测）**：
+
+- 已有人类阅读痕迹 `.lore/human/*.jsonl`（`lore visit` / `lore read`），但那是**人类**在壳里看的痕迹，与 agent 经 MCP 读页是两条线，**不许混**；
+- MCP `lore_page` 目前**无读态、无注入**：每次读都是无状态返回；
+- `.lore/.state/` 已列在 `migrate.js` 的 `GITIGNORE_LINES` 内（不污染 git）。
+
+**设计**：
+
+1. **读态文件**：`.lore/.state/reads.json`（与人类痕迹分开）
+   ```jsonc
+   { "version": 1,
+     "pages": { "lib/hook.js": { "reads": 3, "lastReadAt": "2026-12-09T01:00:00Z" } },
+     "reminders": { "lib/hook.js|lib/journal.js": 2 } }
+   ```
+   - `pages` = 整档读过的页；`reminders` = **关系级**提醒计数，键 `<from>|<to>`；
+   - 原子写（tmp+rename）；条数上限 **2,000**，超出按 `lastReadAt` 最旧淘汰（LRU）。
+2. **「整档读」判据（写死，不给实现自由度）**：MCP `lore_page` 调用**既无 `section` 也无 `view`** → 整档读，**清除**该页未读态；
+   - 带 `section` 或 `view=agent` → 部分读：不记整档读、不解除提醒；
+   - CLI 侧带 `--offset` / `--limit` 的读同样算部分读（对应账本原话）。
+3. **注入形状**：整档读页 P 后附 `relatedUnread: [{ id, title, why }]`：
+   - 候选 = 地图里 P 的上下游邻居（同层优先），排除已整档读过的与 P 自己；
+   - 最多 **3 条**；`why` 用人话（「它 import 了当前页讲的模块」/「当前页 import 了它」）；
+   - **无候选 → 不输出该字段**（不返回空数组，避免「有但空」的误读）。
+4. **防骚扰上限**：按关系级计数，同一对 `<from>|<to>` 最多提醒 **2 次**；到顶后即使对方仍未读也不再提。
+5. **失败面（与 t-34 同纪律）**：`reads.json` 缺失 → 视为空态（静默）；**损坏** → 一行 `degradation`（说明按空态处理），**读页本身仍成功**；写盘失败 → 一行 `degradation`，不影响返回内容。
+6. **只读边界**：只写 `.lore/.state/reads.json`（已 gitignore）；不动 wiki 页、不动 journal、不动人类痕迹。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/readstate.js`（新） | 读态读写 + 原子写 + LRU 淘汰 + 损坏降级（零网络） |
+| `lib/remind.js`（新） | 候选选择（邻居 → 未读 → 关系级计数 → 取 3）+ `why` 生成；纯函数 |
+| `lib/mcp.js` | `lore_page`：整档读写读态并注入 `relatedUnread`；部分读不写不注入 |
+| `test/readstate.test.js`（新）/ `test/remind.test.js`（新）/ `test/mcp.test.js` | 生命周期、上限、损坏降级、注入形状、部分读不解除 |
+
+**验收标准**：
+
+1. **整档读后注入**：读 A（无 section/view）→ 响应含 `relatedUnread`，其中有未读邻居 B，`why` 非空。
+2. **读过不再提醒**：随后整档读 B → B 不再出现在 A 后续注入的候选里。
+3. **每路径最多 2 次**：连续三次整档读 A（B 始终未读）→ 第 1、2 次含 B，**第 3 次不含**。
+4. **部分读不解除**：带 `section` 或 `view=agent` 读 B → B 仍是未读（在未达上限前仍会被提醒）。
+5. **坏读态 fail-open**：`reads.json` 写成非法 JSON → 读页成功 + 一行 `degradation`，不抛错。
+6. **无候选不输出字段**：孤页（无邻居）→ 响应里**没有** `relatedUnread` 键。
+7. **上限淘汰**：造 2,001 条 → 落盘后 ≤2,000 条，最旧优先淘汰。
+8. **窄测试**：`node --test test/readstate.test.js test/remind.test.js test/mcp.test.js` 全绿（owner 令：不跑全量）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 注入变骚扰 | 关系级上限 2 次 + 每次 ≤3 条 + 读过即消失 |
+| 与人类痕迹混成一团 | 独立文件 `.lore/.state/reads.json`，不改 `.lore/human/*.jsonl` |
+| 「整档读」口径含糊误清 | 判据写死：无 `section` 且无 `view`（验收 4 锁住反向） |
+| 读态无限长大 | 2,000 条 LRU + 原子写 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -727,6 +727,45 @@ test('mcp: 地图删掉 edges 字段 → degradation 点名缺字段，绝不返
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 计划 §7.12（本轮修的真缺陷）：条目级校验收敛到 lib/mapload.js 后，mcp 侧也做条目级过滤——
+// modules:[null] 不再让下游 map.modules.map(m => m.id) 抛 TypeError 被报成 isError。
+test('mcp: map.json 的 modules:[null, 合法条目] → 跳过坏条目 + 降级文案逐字，isError:false', async () => {
+  const root = setupRepo();
+  try {
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    map.modules = [null, { id: 'lib/a.js', layer: 0, layerName: '入口层', fanIn: 0, fanOut: 0, upstream: [], downstream: [] }];
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const reply = (await rpc(root, [call(1, 'lore_map')]))[0];
+    assert.equal(reply.result.isError, undefined, '坏条目是数据源问题，不是调用方用错（不许报 isError）');
+    const p = payload(reply);
+    assert.ok(
+      p.degradation.includes('map.json 有 1 条 modules 条目结构不合规，已跳过；跑 "lore map" 重新生成地图。'),
+      '降级文案必须逐字一致：' + JSON.stringify(p.degradation),
+    );
+    assert.deepEqual(p.modules.map(m => m.id), ['lib/a.js'], '合法条目照常输出');
+    assert.equal(typeof p.hint, 'string');
+    assert.match(p.hint, /lore map/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp: map.json 的 entryPoints:[null] → 跳过坏条目 + 降级文案逐字，isError:false', async () => {
+  const root = setupRepo();
+  try {
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    map.entryPoints = [null];
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const reply = (await rpc(root, [call(1, 'lore_map')]))[0];
+    assert.equal(reply.result.isError, undefined, '坏条目是数据源问题，不是调用方用错');
+    const p = payload(reply);
+    assert.ok(
+      p.degradation.includes('map.json 有 1 条 entryPoints 条目结构不合规，已跳过；跑 "lore map" 重新生成地图。'),
+      JSON.stringify(p.degradation),
+    );
+    assert.deepEqual(p.entryPoints, [], '坏条目被跳过，数组契约不破');
+    assert.equal(p.modules.length, 3, '其余段照常可用');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('mcp: 输入错误仍是 isError:true（未知模块 / 未知页 / 未知工具）', async () => {
   const root = setupRepo();
   try {

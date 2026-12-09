@@ -227,6 +227,30 @@ test('loregraph: edges:[null] / 混合条目 → 只保留 from+to 都是 string
   }
 });
 
+// 计划 §7.12：tour / entryPoints 与 modules / edges 同属「下游直接取成员」的风险面，
+// 条目级过滤现在也覆盖它们（与 lib/mcp.js 共用 lib/mapload.js 的同一份实现）。
+test('loregraph: tour:[null] / entryPoints:[null] → 条目级过滤 + degradation，不抛错', () => {
+  const map = smallMap();
+  map.tour = [null, { step: 1, module: 'lib/a.js', why: '从这里读' }];
+  map.entryPoints = [{ score: 4 }];
+  const dir = tmpLore(map);
+  try {
+    const payload = buildGraphPayload(dir);
+    assert.deepEqual(payload.tour, [{ step: 1, module: 'lib/a.js', why: '从这里读' }], '合法路线步照常保留');
+    assert.deepEqual(payload.entryPoints, [], '缺 string module 的入口条目被跳过');
+    assert.ok(
+      payload.degradation.includes('map.json 有 1 条 tour 条目结构不合规，已跳过；跑 "lore map" 重新生成地图。'),
+      JSON.stringify(payload.degradation),
+    );
+    assert.ok(
+      payload.degradation.includes('map.json 有 1 条 entryPoints 条目结构不合规，已跳过；跑 "lore map" 重新生成地图。'),
+      JSON.stringify(payload.degradation),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('loregraph: 过滤后 modules 为空 → 整源不可用（最小骨架 + degradation，不抛错）', () => {
   const map = smallMap();
   map.modules = [null, { layer: 0 }, 'nope'];

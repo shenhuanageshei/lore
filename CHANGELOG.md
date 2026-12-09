@@ -91,6 +91,17 @@ All notable changes to **lore** are documented here. Format loosely follows
 - **`lore_graph` 宿主只读工具（t-29）**：`lib/loregraph.js`（只读数据层，复用同一 map 与 6,000 字符预算闸、四类降级）+ `lib/hostadapter.js`（鸭子类型薄壳）。宿主面缺失时**恰好一行 warn、不阻断装配**；卸载幂等零残留。**真机安装属 owner 步骤**，接线指引见 `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md`。
 - **被动提醒注入（t-32）**：`lore_page` **整档读**（无 `section` 也无 `view`）后附带最多 3 条 `relatedUnread`（`{id,title,why}`，`id` 可直接回喂）；同一对关系**最多提醒 2 次**；带 `section`/`view` 的部分读不解除未读、不注入。读态存 `.lore/.state/reads.json`（gitignored，2,000 条 LRU，坏文件按空态降级、读页照常成功）。
 
+### 2026-12-09 — 地图读取收敛到 `lib/mapload.js`（H）
+
+**变更**
+
+- 地图数据的「读取 / 字段级校验 / 条目级校验 / 降级文案 / 最小骨架」从 `lib/mcp.js` 与 `lib/loregraph.js` 各自的副本**收敛成一份实现**（`lib/mapload.js`），两个消费端只 import，不再各自维护文案与规则。
+
+**修复**
+
+- `lore_map` / `lore_tour` 遇到条目结构不合规（如 `modules: [null]`、`entryPoints: [null]`）时**由抛 TypeError（`isError:true`）改为降级**（`isError:false` + `degradation` 文案点名被跳过的条数）——此前只有宿主侧的 `lore_graph` 做了条目级校验，MCP 侧漏了。
+- 合法空图（`modules: []` 且一条没丢）与「条目被过滤光」分开处置：前者正常返回空图并给 note，后者按数据源不可用降级。
+
 ### 2026-10-19 — 历史修复记录
 
 **三处静默故障 + 一处自我破坏循环**（2026-10-19 → 10-20 的排查与修复）

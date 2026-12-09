@@ -715,7 +715,7 @@ lore overview [--hubs N] [--json]
 
 ### 7.5 首页 v2 代码评审余项（2026-12-07，均非阻断）
 
-第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（截至 2026-12-09 共 **A–H 八条**）：
+第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（截至 2026-12-09 共 **A–L 十二条**；其中 **H 已完成**，见下表）：
 
 | # | 项 | 现状 | 为什么现在不做 |
 |---|---|---|---|
@@ -733,7 +733,7 @@ lore overview [--hubs N] [--json]
 | K | `lore_page` 的页面文件缺失分支绕过 `withDegradation`，把已收集的 manifest 降级行丢掉 | 少见的双故障叠加 | 已登记；两处 return 改为走 `withDegradation`（终审 #4） |
 | L | `truncateBlock` 的 `droppedChars` 在代码围栏回退时被高估（`src.length - keep`，但 `safeSlice` 可能回退切点） | 只是报数偏差 | 已登记；按实际保留长度算（终审 #5） |
 | I | `lib/remind.js` 每次整档读最多调 `closureOf` 6 次（2 方向 × depth 1..3），每次重建整张 adjacency | 大仓（数千模块）读一页 = 6 遍全图 BFS | 纯为还原 hop；建议在 `impact.js` 导出一个带 hop 的 `reachHops` 供其复用。本仓量级可忽略，登记待优化 |
-| H | 地图读取与降级规则在 `lib/mcp.js` 与 `lib/loregraph.js` **各有一份实现**（`takeMap` / `readJsonSource` / 降级文案） | t-29 交付评审时由实现方提出；口径一致但**两处维护** | 抽公共模块（如 `lib/mapload.js`）会改 `lib/mcp.js`，超出 t-29 允许范围；等下一次动 `mcp.js` 时一并收口。代码评审二轮 #3 再次提出（已具备合并条件），仍按此排期 |
+| H ✅ | 地图读取与降级规则在 `lib/mcp.js` 与 `lib/loregraph.js` **各有一份实现**（`takeMap` / `readJsonSource` / 降级文案） | t-29 交付评审时由实现方提出；口径一致但**两处维护** | **已完成 2026-12-09**（提交 `ec88e37` + `f91ce33`）：抽出 `lib/mapload.js` 成唯一实现，mcp/loregraph 均 import；顺带修掉 MCP 侧条目级校验缺失（`modules:[null]` 由抛错改降级）。见 §7.12 |
 
 本轮已修：🟡 顶栏「地图」tab 的 `#home-map` 锚点不存在（点击退化成回顶部）+ 🔵 同步胶囊映射在 `site/index.html` 与 `site/shell.mjs` 各写一份。
 

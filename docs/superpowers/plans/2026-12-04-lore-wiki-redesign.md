@@ -971,7 +971,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | `lib/mcp.js` 的 `TOOLS` 描述（模型可见契约） | `lore_ask` 形状变更、预算/降级行为写进描述——**描述面与实现必须一致**（文档卫生第 5 条） |
 | `AGENTS.md` | resident 注入里的工具用法若受影响需同步（本次仅 `lore_ask` 返回形状，评估后决定是否改） |
 | `CHANGELOG.md` | 新增「破坏性：`lore_ask` 返回 `{hits:[]}`」条目 |
-| `lib/mcp.js` | 四个聚合工具过预算闸；`lore_page` 独立上限；坏 JSON 走 `degradation` 而非 `throw`；`isError` 语义按上面三类分 |
+| `lib/mcp.js` | 四个聚合工具过预算闸；`lore_page` 独立上限；坏 JSON 走 `degradation` 而非 `throw`；`isError` 语义按上面三类分。**（2026-12-09 补注：本节所述降级辅助函数已迁至 `lib/mapload.js`，以 §7.12 为准）** |
 | `test/outcap.test.js`（新） | 纯函数：超限丢序、truncated 计数、确定性（**随模块改名 `outcap`**，避免与 `test/cost.test.js` 的成本预算相邻混淆——评审 #3） |
 | `test/mcp.test.js` | 集成：本仓真图 ≤6000、坏 map → 降级且 isError=false、未知模块仍 isError、page 超限截断 |
 | 规格 §11 消费端 | 交付后在该节补「输出预算与降级行」摘要并指向计划 §7.8（会诊 #1：原写的「§7 / §6.5」不可解析——§7 是术语表、无 §6.5） |
@@ -1175,8 +1175,14 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
    - `FIX`（`跑 "lore map" 重新生成地图`）与 `MAP_ARRAY_FIELDS`；
    - `readJsonSource(path)` → `{ kind: 'ok'|'missing'|'bad'|'io', data?, reason? }`（与现状逐字一致）；
    - `sourceDegradation` / `fieldDegradation` / `entryDegradation` / `withDegradation`（文案与现状逐字一致）；
-   - `isModuleEntry` / `isEdgeEntry` / `isTourEntry` / `takeEntries`；
-   - `takeMap(raw)` → `{ map, degradation }`：**字段级 + 条目级一起做**（取 `loregraph.js` 的较严版本）：`modules` 校验 string `id`、`edges` 校验 string `from`/`to`、`tour` 校验 string `module`；被滤掉的条数进 degradation；**「过滤后 modules 为空」判据必须是 `dropped > 0`**（合法空图 `modules: []` 一条没丢 → 照常返回）；
+   - `isModuleEntry` / `isEdgeEntry` / `isTourEntry` / `isEntryPointEntry` / `takeEntries`；
+   - **文案基准**（评审 #1）：以 `lib/loregraph.js` 的**现状文案为唯一基准**（与校验基准同源），迁入后逐字不变；各类降级的最终文案：
+     - 字段级：`map.json 的 <field> <缺失|不是数组>——已跳过该字段；跑 "lore map" 重新生成地图。`
+     - 条目级：`map.json 有 N 条 <field> 条目结构不合规，已跳过；跑 "lore map" 重新生成地图。`
+     - 整源不可用：`map.json 结构不合规（顶层不是对象）——已跳过该数据源；跑 "lore map" 重新生成地图。`
+     - 过滤后为空：`map.json 过滤后 modules 为空——N 条模块条目结构不合规被跳过，没有可查询的模块，已按最小骨架返回；跑 "lore map" 重新生成地图。`
+   - `takeMap(raw)` → `{ map, degradation }`：**字段级 + 条目级一起做**（取 `loregraph.js` 的较严版本）：`modules` 校验 string `id`、`edges` 校验 string `from`/`to`、`tour` 校验 string `module`、`entryPoints` 校验 string `module`（评审 #2：`entryPoints:[null]` 与另三个同属「下游直接取成员会 TypeError」的风险）；被滤掉的条数进 degradation；
+   - **本批不做的部分（写成决定而非遗漏，评审 #2）**：`docs[]` / `tests[]` / `unresolved[]` 不做条目级校验——前两者是地图 v4/v5 新增、当前无工具直接 `.map(m => m.id)` 解引用；`unresolved` 原样透传。若将来有消费方直接取成员，再补。**「过滤后 modules 为空」判据必须是 `dropped > 0`**（合法空图 `modules: []` 一条没丢 → 照常返回）；
    - `mapSkeleton()`。
 2. **`lib/mcp.js` 改为引用**：删掉上述本地函数，只 import；保留工具专属内容（`HINT` / `HINT_BOTH` / `hintForSources` / `PAGE_HINT` / `loadManifestView` / `pageItems` / 各 tool 函数）。**行为变化**：`lore_map`/`lore_tour` 现在也做条目级过滤（坏条目降级而非抛错）——这是本次要修的缺陷，不是回归。
 3. **`lib/loregraph.js` 改为引用**：删掉本地副本，`buildGraphPayload` 业务逻辑不变。
@@ -1192,11 +1198,12 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | `test/mapload.test.js`（新） | 纯函数：字段级/条目级/合法空图/过滤后为空/坏 JSON/IO 各自的返回形状与文案 |
 | `test/mcp.test.js` | 补 `modules:[null]` → degradation + isError=false（不抛 TypeError）；回归既有用例 |
 | `test/loregraph.test.js` | 回归（行为不变） |
+| `CHANGELOG.md` | 补一行「修复：`lore_map` / `lore_tour` 遇条目结构不合规由抛错改为降级（`isError:false`）」 |
 
 **验收标准**：
 
-1. **单一份实现**：`grep -c "function takeMap" lib/*.js` 只有 `lib/mapload.js` 命中；`lib/mcp.js` 与 `lib/loregraph.js` 都 `import ... from './mapload.js'`；
-2. **修掉真缺陷**：`map.json` 含 `modules: [null, {"id":"lib/a.js"}]` → `lore_map` 返回 `isError:false` + `degradation` 文案含「有 1 条 modules 条目结构不合规」，且**不抛 TypeError**；
+1. **单一份实现**（评审 #5 扩）：`readJsonSource` / `sourceDegradation` / `fieldDegradation` / `entryDegradation` / `withDegradation` / `takeMap` / `mapSkeleton` **七个符号在 `lib/*.js` 里各只被 `lib/mapload.js` 定义一次**，且 `lib/mcp.js` 与 `lib/loregraph.js` 各有 `import ... from './mapload.js'`；可用一条脚本断言（`grep -c "function <name>"` 全仓为 1）；
+2. **修掉真缺陷**：`map.json` 含 `modules: [null, {"id":"lib/a.js"}]` → `lore_map` 返回 `isError:false` + `degradation`，其文案**逐字等于**「map.json 有 1 条 modules 条目结构不合规，已跳过；跑 "lore map" 重新生成地图。」，且**不抛 TypeError**；
 3. **合法空图不误报**：`modules: []`（一条没丢）→ 正常空图（`modules: []` + note），**不**给 degradation；
 4. **过滤后为空**：`modules: [null]` → 最小骨架 + degradation（整源不可用）；
 5. **四类降级不回退**：缺失 → notice；坏 JSON → degradation + 骨架 + `isError:false`；其它 IO → degradation；未知模块 → `isError:true`；

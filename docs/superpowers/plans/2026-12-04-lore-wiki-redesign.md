@@ -1159,6 +1159,57 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 与人类痕迹混成一团 | 独立文件 `.lore/.state/reads.json`，不改 `.lore/human/*.jsonl` |
 | 「整档读」口径含糊误清 | 判据写死：无 `section` 且 `view` 不是 `agent`（`full` 与缺省等价；验收 4 锁住反向） |
 | 读态无限长大 | 2,000 条 LRU + 原子写 |
+### 7.12 H 抽公共 `lib/mapload.js`（2026-12-09 自主推进）
+
+**目标**：把「读地图 → 字段级校验 → 条目级校验 → 降级行 → 最小骨架」收敛成**一份实现**，让 `lib/mcp.js`（MCP 工具面）与 `lib/loregraph.js`（宿主面）共用。计划 §7.5-H 登记，代码评审两轮点名（二轮 #3、终审 #1）。
+
+**现状事实（2026-12-09 实测）**：
+
+- `lib/mcp.js`：`readJsonSource` / `sourceDegradation` / `fieldDegradation` / `withDegradation` / `MAP_ARRAY_FIELDS` / `takeMap` / `mapSkeleton` 各一份，**只有字段级校验**（`modules:[null]` 会在下游 `map.modules.map(m => m.id)` 抛 TypeError → 被报成 `isError`，违背「结构不合规 → 降级、不抛错」）；
+- `lib/loregraph.js`：同一套规则**又一份**，且已经**多做了条目级校验**（`isModuleEntry` / `isEdgeEntry` / `takeEntries` + 「过滤后为空才算整源不可用」），并自行声明「mcp 侧尚未补」；
+- 两份的注释都写着「与另一边口径一致」——这正是漂移的征兆（一边修了另一边没修）。
+
+**设计**：
+
+1. **新模块 `lib/mapload.js`**（零副作用：只 import `node:fs` / `node:path`，**import 时不挂任何监听、不写盘**）导出：
+   - `FIX`（`跑 "lore map" 重新生成地图`）与 `MAP_ARRAY_FIELDS`；
+   - `readJsonSource(path)` → `{ kind: 'ok'|'missing'|'bad'|'io', data?, reason? }`（与现状逐字一致）；
+   - `sourceDegradation` / `fieldDegradation` / `entryDegradation` / `withDegradation`（文案与现状逐字一致）；
+   - `isModuleEntry` / `isEdgeEntry` / `isTourEntry` / `takeEntries`；
+   - `takeMap(raw)` → `{ map, degradation }`：**字段级 + 条目级一起做**（取 `loregraph.js` 的较严版本）：`modules` 校验 string `id`、`edges` 校验 string `from`/`to`、`tour` 校验 string `module`；被滤掉的条数进 degradation；**「过滤后 modules 为空」判据必须是 `dropped > 0`**（合法空图 `modules: []` 一条没丢 → 照常返回）；
+   - `mapSkeleton()`。
+2. **`lib/mcp.js` 改为引用**：删掉上述本地函数，只 import；保留工具专属内容（`HINT` / `HINT_BOTH` / `hintForSources` / `PAGE_HINT` / `loadManifestView` / `pageItems` / 各 tool 函数）。**行为变化**：`lore_map`/`lore_tour` 现在也做条目级过滤（坏条目降级而非抛错）——这是本次要修的缺陷，不是回归。
+3. **`lib/loregraph.js` 改为引用**：删掉本地副本，`buildGraphPayload` 业务逻辑不变。
+4. **不引入循环依赖**：`mapload.js` 不 import `mcp.js`（mcp 是 stdio 服务端，import 即挂 readline）；已有测试锁住这一点。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/mapload.js`（新） | 共享实现（约 120 行），零副作用 |
+| `lib/mcp.js` | 删除 5 个本地函数与常量，改 import；工具行为不变（除条目级过滤这条修复） |
+| `lib/loregraph.js` | 删除本地副本，改 import；`buildGraphPayload` 逻辑不动 |
+| `test/mapload.test.js`（新） | 纯函数：字段级/条目级/合法空图/过滤后为空/坏 JSON/IO 各自的返回形状与文案 |
+| `test/mcp.test.js` | 补 `modules:[null]` → degradation + isError=false（不抛 TypeError）；回归既有用例 |
+| `test/loregraph.test.js` | 回归（行为不变） |
+
+**验收标准**：
+
+1. **单一份实现**：`grep -c "function takeMap" lib/*.js` 只有 `lib/mapload.js` 命中；`lib/mcp.js` 与 `lib/loregraph.js` 都 `import ... from './mapload.js'`；
+2. **修掉真缺陷**：`map.json` 含 `modules: [null, {"id":"lib/a.js"}]` → `lore_map` 返回 `isError:false` + `degradation` 文案含「有 1 条 modules 条目结构不合规」，且**不抛 TypeError**；
+3. **合法空图不误报**：`modules: []`（一条没丢）→ 正常空图（`modules: []` + note），**不**给 degradation；
+4. **过滤后为空**：`modules: [null]` → 最小骨架 + degradation（整源不可用）；
+5. **四类降级不回退**：缺失 → notice；坏 JSON → degradation + 骨架 + `isError:false`；其它 IO → degradation；未知模块 → `isError:true`；
+6. **零副作用**：`import('./lib/mapload.js')` 不挂监听、不写盘（测试用写盘探针）；
+7. **窄测试**：`node --test test/mapload.test.js test/mcp.test.js test/loregraph.test.js` 全绿（owner 令：不跑全量）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 抽公共后 mcp 行为变严，既有用例假红 | 条目级过滤是本批要修的缺陷；若有用例钉了旧行为，按新契约更新并在提交说明里写清 |
+| 循环依赖（mcp ↔ mapload） | mapload 不 import mcp；测试里断言 import 无副作用 |
+| 文案漂移（两边用户看到的降级语不同） | 文案统一在 mapload，mcp 与 loregraph 不得覆盖 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -6,6 +6,8 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_LIMIT } from '../lib/outcap.js';
+import { EMPTY_GRAPH_NOTE, MAP_HINT } from '../lib/mapload.js';
 
 const BT = String.fromCharCode(96);
 
@@ -598,9 +600,14 @@ const okPayload = (reply) => {
   return payload(reply);
 };
 
-test('mcp: 本仓真图过预算闸 —— 四个聚合工具输出 ≤6000；lore_map 的 truncated 同时有字段级与条目级计数', async (t) => {
+// 计划 §7.8 验收 2：本仓真图**只记录、不当断言**——地图缩到预算内就 skip，不在真仓上钉「必有截断」
+// （会诊 #1：模块均长约 104 字符，真仓断言会随仓库长大/缩小而假红）。字段级 / 条目级的硬断言
+// 留在 outcap / loregraph 的造数夹具（验收 1 / 1b），这里只验「不超预算 + truncated 形状合法」。
+test('mcp: 本仓真图过预算闸（仅当地图超预算时断言；truncated 形状合法）', async (t) => {
   const mapPath = join(process.cwd(), '.lore', 'map.json');
   if (!existsSync(mapPath)) { t.skip('本仓还没有 .lore/map.json'); return; }
+  const mapSize = JSON.stringify(JSON.parse(readFileSync(mapPath, 'utf8'))).length;
+  if (mapSize <= DEFAULT_LIMIT) { t.skip('本仓地图未超预算（' + mapSize + ' ≤ ' + DEFAULT_LIMIT + '）'); return; }
   const replies = await rpc(process.cwd(), [
     call(1, 'lore_map'),
     call(2, 'lore_glossary'),
@@ -610,12 +617,16 @@ test('mcp: 本仓真图过预算闸 —— 四个聚合工具输出 ≤6000；lo
   const byId = new Map(replies.map(r => [r.id, r]));
   for (const id of [1, 2, 3, 4]) {
     const text = byId.get(id).result.content[0].text;
-    assert.ok(text.length <= 6000, 'id=' + id + ' 输出 ' + text.length + ' 字符，超 6000 预算');
+    assert.ok(text.length <= DEFAULT_LIMIT, 'id=' + id + ' 输出 ' + text.length + ' 字符，超 ' + DEFAULT_LIMIT + ' 预算');
   }
   const map = payload(byId.get(1));
-  assert.ok(Array.isArray(map.truncated) && map.truncated.length > 0, '真图必超预算 → 必须有 truncated');
-  assert.ok(map.truncated.some(x => x.dropped === x.total), '要有字段级整段丢弃的计数');
-  assert.ok(map.truncated.some(x => x.dropped > 0 && x.dropped < x.total), '要有条目级截断的计数');
+  assert.ok(Array.isArray(map.truncated) && map.truncated.length > 0, '地图尺寸超预算 → 输出必须报 truncated');
+  for (const entry of map.truncated) {
+    assert.equal(typeof entry.field, 'string', 'truncated 条目形状应为 { field, dropped, total }：' + JSON.stringify(entry));
+    assert.ok(Number.isInteger(entry.dropped) && entry.dropped >= 0, 'dropped 必须是非负整数');
+    assert.ok(Number.isInteger(entry.total) && entry.total >= 0, 'total 必须是非负整数');
+    assert.ok(entry.dropped <= entry.total, entry.field + ': dropped 不能大于 total');
+  }
   assert.equal(typeof map.hint, 'string');
   assert.ok(map.hint.length > 0);
   assert.ok(Array.isArray(map.modules));
@@ -635,6 +646,8 @@ test('mcp: 坏 map.json → isError:false + degradation + hint + 结构完整最
       assert.match(p.degradation[0], /lore map/);
       assert.equal(typeof p.hint, 'string');
       assert.ok(p.hint.length > 0);
+      // 代码评审 🔵 #4：地图侧 hint 出自 lib/mapload.js 的 MAP_HINT（mcp 不再自写字面量）。
+      assert.equal(p.hint, MAP_HINT);
     }
     const map = payload(byId.get(1));
     assert.deepEqual(map.modules, []);           // 结构完整的最小骨架：字段在、内容空
@@ -763,6 +776,47 @@ test('mcp: map.json 的 entryPoints:[null] → 跳过坏条目 + 降级文案逐
     );
     assert.deepEqual(p.entryPoints, [], '坏条目被跳过，数组契约不破');
     assert.equal(p.modules.length, 3, '其余段照常可用');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 代码评审 🟡 #3：modules: []（一条没丢）是**合法空图**，与「地图坏了 / 过滤后为空」必须能区分。
+// loregraph 一直带 note，MCP 的 toolMap 什么都不给——用户分不清「仓库本来没模块」与「地图坏了」。
+test('mcp: modules: [] 合法空图 → lore_map 带共享 note（不再只剩空数组），且不是降级', async () => {
+  const root = setupRepo();
+  try {
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    map.modules = [];
+    map.edges = [];
+    map.tour = [];
+    map.entryPoints = [];
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const reply = (await rpc(root, [call(1, 'lore_map')]))[0];
+    assert.equal(reply.result.isError, undefined);
+    const p = payload(reply);
+    assert.deepEqual(p.modules, [], '合法空图照常返回空数组');
+    assert.deepEqual(p.layers, []);
+    assert.equal(p.note, EMPTY_GRAPH_NOTE, '必须与 loregraph 共用 EMPTY_GRAPH_NOTE：' + JSON.stringify(p));
+    assert.match(p.note, /合法空图/);
+    assert.doesNotMatch(p.note, /过滤后/);
+    assert.equal('degradation' in p, false, '合法空图不是降级（不许往 degradation 里塞）');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 代码评审 🔵 #7：toolAsk 的 catch 曾把 safePageAbs 的越界错误吞成「切片读不到」的降级行；
+// lib/mcp.js 头部的契约是越界属**输入错误 → isError**。这里在 manifest 里塞一个越界 path 的页面。
+test('mcp: lore_ask 命中越界 path → isError（越界是输入错误，不吞成切片降级）', async () => {
+  const root = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages.push({
+      id: 'lib/evil.js', module: 'lib/evil.js', title: 'lib/evil.js', summary: '越界页',
+      path: '../../evil.md', sections: [{ heading: '07 决策史', number: '07' }],
+    });
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    // query "07" 走节命中 → 该页带 section → toolAsk 去读切片 → safePageAbs 发现越界。
+    const reply = (await rpc(root, [call(1, 'lore_ask', { query: '07' })]))[0];
+    assert.equal(reply.result.isError, true, '越界 path 必须报 isError，不能降级成「切片读不到」');
+    assert.match(reply.result.content[0].text, /escapes the wiki directory/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

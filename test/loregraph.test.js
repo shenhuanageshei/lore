@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildGraphPayload } from '../lib/loregraph.js';
 import { DEFAULT_LIMIT } from '../lib/outcap.js';
+import { MAP_HINT } from '../lib/mapload.js';
 
 const size = v => JSON.stringify(v).length;
 
@@ -163,6 +164,8 @@ test('loregraph: 坏 JSON → degradation + 结构完整最小骨架（不抛错
     assert.deepEqual(payload.entryPoints, []);
     assert.deepEqual(payload.unresolved, []);
     assert.equal(typeof payload.hint, 'string');
+    // 代码评审 🔵 #4：地图侧 hint 只允许出自 lib/mapload.js 的共享常量，不在本模块写第二份字面量。
+    assert.equal(payload.hint, MAP_HINT);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

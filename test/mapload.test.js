@@ -1,16 +1,15 @@
 // test/mapload.test.js —— lib/mapload.js 的纯函数契约（计划 §7.12 S1）。
 // 覆盖：ok/missing/bad/io 四种读结果；字段级（缺失 / 非数组）；四类条目级过滤各自计数；
-//       合法空图（modules: [] 一条没丢）vs 过滤后为空；降级文案逐字；
-//       import 零副作用（写盘探针零调用、不挂监听）。
+//       合法空图（modules: [] 一条没丢）vs 过滤后为空；降级文案逐字；kind 入口校验；
+//       七符号唯一性（七个共享符号在 lib/*.js 各只定义一次）；import 静态断言（只读、无写盘 API）。
 // 纪律：库只读，夹具全在系统临时目录（mkdtempSync）里，跑完即删。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';                       // default 导出是 CJS 对象：零副作用探针要改写它
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  FIX, MAP_ARRAY_FIELDS,
+  EMPTY_GRAPH_NOTE, FIX, MAP_ARRAY_FIELDS, MAP_HINT,
   readJsonSource, sourceDegradation, fieldDegradation, entryDegradation, withDegradation,
   isModuleEntry, isEdgeEntry, isTourEntry, isEntryPointEntry,
   takeEntries, takeMap, mapSkeleton,
@@ -26,6 +25,47 @@ function tmpDir() {
 test('常量：FIX 与 MAP_ARRAY_FIELDS 是对外契约（五个数组字段，顺序固定）', () => {
   assert.equal(FIX, FIXED);
   assert.deepEqual(MAP_ARRAY_FIELDS, ['modules', 'edges', 'tour', 'entryPoints', 'unresolved']);
+});
+
+// 共享文案（代码评审 🟡 #3 / 🔵 #4）：地图侧 hint 与「合法空图」说明由本模块提供唯一真源，
+// lib/mcp.js 与 lib/loregraph.js 只引用、不再各写一份字面量。
+test('常量：MAP_HINT / EMPTY_GRAPH_NOTE 是共享文案（地图 hint 与合法空图 note）', () => {
+  assert.equal(typeof MAP_HINT, 'string');
+  assert.ok(MAP_HINT.includes(FIX), '地图 hint 必须带修复指引：' + MAP_HINT);
+  assert.equal(typeof EMPTY_GRAPH_NOTE, 'string');
+  assert.match(EMPTY_GRAPH_NOTE, /合法空图/);
+  assert.match(EMPTY_GRAPH_NOTE, /不是数据源损坏/);
+});
+
+// 计划 §7.12 验收 1（代码评审 🔴 #1 后的回归锁）：这七个符号是 mcp 与 loregraph 的共享实现，
+// 必须在 lib/*.js 里各只定义一次，且都在 lib/mapload.js——别的模块里出现同名局部实现即算漂移。
+// 直接读源码断言（不依赖 grep / shell），定义形态覆盖 function 声明与 const/let/var 赋值。
+const SHARED_SYMBOLS = [
+  'readJsonSource', 'sourceDegradation', 'fieldDegradation', 'entryDegradation',
+  'withDegradation', 'takeMap', 'mapSkeleton',
+];
+
+test('七符号唯一性：lib/*.js 里各只定义一次，且只允许 lib/mapload.js 定义', () => {
+  const libDir = new URL('../lib/', import.meta.url);
+  const files = readdirSync(libDir).filter(name => name.endsWith('.js'));
+  assert.ok(files.includes('mapload.js'), '至少要找得到 lib/mapload.js');
+  const hits = new Map(SHARED_SYMBOLS.map(name => [name, []]));
+  for (const file of files) {
+    const source = readFileSync(new URL(file, libDir), 'utf8');
+    for (const name of SHARED_SYMBOLS) {
+      const pattern = new RegExp(
+        '(?:export\\s+)?function\\s+' + name + '\\s*\\(|(?:const|let|var)\\s+' + name + '\\s*=',
+        'g',
+      );
+      const count = [...source.matchAll(pattern)].length;
+      if (count) hits.get(name).push({ file, count });
+    }
+  }
+  for (const [name, found] of hits) {
+    const total = found.reduce((sum, item) => sum + item.count, 0);
+    assert.equal(total, 1, name + ' 必须恰好定义一次，实际：' + JSON.stringify(found));
+    assert.deepEqual(found.map(item => item.file), ['mapload.js'], name + ' 只能由 lib/mapload.js 定义');
+  }
 });
 
 // 四类读结果（计划 §7.8）：缺失 → notice；坏 JSON / 其它 IO → degradation；成功 → data。
@@ -101,6 +141,16 @@ test('降级文案逐字：sourceDegradation / fieldDegradation / entryDegradati
     entryDegradation('map.json', 'modules', 2, FIX),
     'map.json 有 2 条 modules 条目结构不合规，已跳过；' + FIXED + '。',
   );
+});
+
+// 代码评审 🔵 #6：入口不校验 kind 时，误传 { kind: 'missing' } 会输出「解析失败（undefined）」，
+// 把「还没生成」说成「文件坏了」。只接受 bad / io；missing 与未知 kind 都是调用方 bug → 抛错。
+test('sourceDegradation: 只接受 bad / io —— missing 抛错（调用方应先按 notice 处理），未知 kind 抛错', () => {
+  assert.throws(() => sourceDegradation('map.json', { kind: 'missing' }, FIX), /kind "missing"/);
+  assert.throws(() => sourceDegradation('map.json', { kind: 'ok', data: {} }, FIX), /unknown src\.kind/);
+  assert.throws(() => sourceDegradation('map.json', { kind: 'weird', reason: 'x' }, FIX), /unknown src\.kind/);
+  assert.throws(() => sourceDegradation('map.json', undefined, FIX), /unknown src\.kind/);
+  assert.throws(() => sourceDegradation('map.json', null, FIX), /unknown src\.kind/);
 });
 
 test('withDegradation: degradation / hint 排最前；没有降级行时原样返回；不自造空 degradation', () => {
@@ -276,29 +326,52 @@ test('mapSkeleton: 字段都在、内容为空；每次返回新对象（互不�
   assert.notEqual(a.modules, b.modules);
 });
 
-// 计划 §7.12 验收 6：import 零副作用。写盘函数改成探针后动态（缓存破坏）重新求值模块，
-// 断言一次都没调用；同时确认没有额外挂全局监听（不 import mcp.js → 不挂 readline）。
-test('import 零副作用：写盘探针零调用、不挂监听（动态重求值模块体）', async () => {
-  const writes = [];
-  const patched = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'unlinkSync', 'rmSync', 'writeFile', 'createWriteStream'];
-  const saved = new Map();
-  for (const name of patched) {
-    if (typeof fs[name] !== 'function') continue;
-    saved.set(name, fs[name]);
-    fs[name] = (...args) => { writes.push(name + '(' + String(args[0]) + ')'); return undefined; };
+// 计划 §7.12 验收 6：import 零副作用。**源码静态断言**（代码评审 🔵 #5）：
+// 旧探针只补丁 writeFileSync，而本模块只 import 了 readFileSync——将来引入写 API 也抓不到。
+// 现在直接读 import 声明：只允许 node:fs / node:path，node:fs 的绑定必须在只读白名单内，
+// 且全文件不得出现任何写盘 API 名；同时锁住「不 import mcp.js / node:readline（import 即挂监听）」。
+const FS_READONLY = new Set([
+  'readFileSync', 'readdirSync', 'existsSync', 'statSync', 'lstatSync', 'realpathSync', 'accessSync',
+]);
+const WRITE_APIS = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'unlinkSync', 'rmSync'];
+const ALLOWED_MODULES = new Set(['node:fs', 'node:path']);
+const FORBIDDEN_MODULES = new Set(['./mcp.js', 'node:readline']);
+
+// 从 import 子句里取绑定名：{ a, b as c } / * as ns / defaultName（够本仓用，不写完整解析器）。
+function importBindings(clause) {
+  const names = [];
+  const braced = clause.match(/\{([\s\S]*)\}/);
+  if (braced) {
+    for (const part of braced[1].split(',')) {
+      const name = part.trim().split(/\s+as\s+/)[0].trim();
+      if (name) names.push(name);
+    }
   }
-  const listenersBefore = process.eventNames().map(name => [name, process.listenerCount(name)]);
-  try {
-    const mod = await import('../lib/mapload.js?probe=no-side-effects');
-    assert.equal(typeof mod.takeMap, 'function', '模块照常可用');
-    assert.equal(typeof mod.readJsonSource, 'function');
-  } finally {
-    for (const [name, fn] of saved) fs[name] = fn;
+  const rest = clause.replace(/\{[\s\S]*\}/, ' ').trim();
+  if (/^\*\s+as\s+[A-Za-z_$][\w$]*/.test(rest)) names.push(rest.split(/\s+/).pop());
+  else {
+    const def = rest.split(',')[0].trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(def)) names.push(def);
   }
-  assert.deepEqual(writes, [], 'import 期间不得写盘');
-  assert.deepEqual(
-    process.eventNames().map(name => [name, process.listenerCount(name)]),
-    listenersBefore,
-    'import 期间不得挂监听（不 import readline / 不挂 stdin）',
-  );
+  return names;
+}
+
+test('import 静态断言：lib/mapload.js 只从 node:fs / node:path 引入只读符号，且不含任何写盘 API', () => {
+  const source = readFileSync(new URL('../lib/mapload.js', import.meta.url), 'utf8');
+  const specifiers = [...source.matchAll(/^\s*import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/gm)];
+  assert.ok(specifiers.length > 0, '至少要解析出一条 import（断言不能空转）');
+
+  const importedFs = [];
+  for (const [, clause, specifier] of specifiers) {
+    assert.equal(ALLOWED_MODULES.has(specifier), true, '只允许 node:fs / node:path import，实际：' + specifier);
+    assert.equal(FORBIDDEN_MODULES.has(specifier), false, '不得 import ' + specifier + '（import 即挂监听 / 违反零副作用）');
+    if (specifier === 'node:fs') importedFs.push(...importBindings(clause));
+  }
+  assert.ok(importedFs.length > 0, 'lib/mapload.js 必须从 node:fs 引入至少一个只读符号');
+  for (const name of importedFs) {
+    assert.equal(FS_READONLY.has(name), true, 'node:fs 只允许只读符号（白名单），实际引入：' + name);
+  }
+  for (const name of WRITE_APIS) {
+    assert.equal(new RegExp('\\b' + name + '\\b').test(source), false, '源码里不得出现写盘 API：' + name);
+  }
 });

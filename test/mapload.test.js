@@ -167,6 +167,19 @@ test('withDegradation: degradation / hint 排最前；没有降级行时原样�
   assert.equal(withDegradation({ hint: 'OWN' }, ['a'], 'HINT').hint, 'OWN', 'payload 自带 hint 不被覆盖');
 });
 
+// 计划 §7.13 验收 5（评审 #3）：mcp 的「页面文件缺失」分支改走 withDegradation 后，承载 notice 的
+// 载荷必须**原样保留 notice**（只补 hint）。这条前提单独立锁——否则「notice 与 degradation 同时保留」
+// 会随实现演进静默失效（例如有人给 withDegradation 加一条覆盖规则）。
+test('withDegradation: 带 notice 的载荷保留 notice 原文（只补 hint，不覆盖、不吞）', () => {
+  const notice = '页面文件不存在：wiki/component/x.md（manifest 里有记录但文件不在）——跑 "lore sync finalize" 重建页面索引。';
+  const lines = ['wiki/.manifest.json 的轴 component 有 1 条 pages 条目结构不合规（缺字符串 id）——已跳过；跑 "lore sync finalize" 重建页面索引。'];
+  const out = withDegradation({ id: 'page:component/x', content: '', notice }, lines, 'HINT');
+  assert.equal(out.notice, notice, 'notice 原文必须保留（不得被 hint 或降级逻辑覆盖）');
+  assert.deepEqual(out.degradation, lines);
+  assert.equal(out.hint, 'HINT', 'payload 没自带 hint → 补上调用方给的 hint');
+  assert.equal(out.content, '');
+});
+
 test('条目判定：modules 要 string id / edges 要 string from+to / tour 与 entryPoints 要 string module', () => {
   assert.equal(isModuleEntry({ id: 'lib/a.js' }), true);
   assert.equal(isModuleEntry({ id: 1 }), false);

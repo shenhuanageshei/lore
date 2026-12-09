@@ -726,6 +726,46 @@ test('mcp: manifest 的 pages:[null] → lore_page / lore_ask 降级且 isError:
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 计划 §7.13（K / §7.5-K）：页面文件缺失的两个 return 曾绕过 withDegradation，把**已经收集到的**
+// manifest 降级行整段丢掉。触发条件是双故障叠加：索引有被丢的 pages 条目 **且** 目标页文件不在——
+// 此时用户只看到「页面文件不存在」，不知道索引本身也有问题（违背「失败不静默」）。
+test('mcp: 双故障（manifest 有被丢的 pages 条目 + 页面文件缺失）→ notice 与 degradation 同时在，isError:false', async () => {
+  const root = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages = [null, { id: 'x', path: 'wiki/component/x.md' }];
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const reply = (await rpc(root, [call(1, 'lore_page', { id: 'x' })]))[0];
+    assert.equal(reply.result.isError, undefined, '双故障是数据源问题，不是调用方用错（不许报 isError）');
+    const p = payload(reply);
+    assert.match(p.notice, /页面文件不存在/, '页面缺失仍要以 notice 说出来');
+    // 文案真源 = loadManifestView（不在 lib/mapload.js 里）；本批沿用既有文案不改，按现状逐字断言
+    // （计划 §7.13 验收 2 / 6）。
+    assert.ok(
+      p.degradation.includes('wiki/.manifest.json 的轴 component 有 1 条 pages 条目结构不合规（缺字符串 id）——已跳过；跑 "lore sync finalize" 重建页面索引。'),
+      'manifest 的降级行不能被页面缺失分支吞掉：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.content, '');
+    assert.equal(p.hint, '页面索引不可用：跑 "lore sync finalize" 重建页面索引后再查；损坏的 JSON 不会自动修复。');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 计划 §7.13 验收 2（评审 #1）：单故障不许凭空多出空 degradation 字段（withDegradation 对空行集原样返回）。
+test('mcp: 单故障（manifest 完好 + 页面文件缺失）→ 只有 notice，不含 degradation 键', async () => {
+  const root = setupRepo();
+  try {
+    rmSync(join(root, '.lore', 'wiki', 'component', 'lib__hook.js.md'));
+    const reply = (await rpc(root, [call(1, 'lore_page', { id: 'lib/hook.js' })]))[0];
+    assert.equal(reply.result.isError, undefined, '页面缺失是数据源问题，不是调用方用错');
+    const p = payload(reply);
+    assert.match(p.notice, /页面文件不存在/);
+    assert.equal('degradation' in p, false, '没有降级行时不许输出空 degradation 数组');
+    assert.equal('hint' in p, false, '没有降级行时也不补 hint');
+    assert.equal(p.content, '');
+    assert.equal(p.id, 'page:component/lib/hook.js');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('mcp: 地图删掉 edges 字段 → degradation 点名缺字段，绝不返回 edges: []', async () => {
   const root = setupRepo();
   try {

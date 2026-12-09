@@ -1217,6 +1217,48 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 抽公共后 mcp 行为变严，既有用例假红 | 条目级过滤是本批要修的缺陷；若有用例钉了旧行为，按新契约更新并在提交说明里写清 |
 | 循环依赖（mcp ↔ mapload） | mapload 不 import mcp；测试里断言 import 无副作用 |
 | 文案漂移（两边用户看到的降级语不同） | 文案统一在 mapload，mcp 与 loregraph 不得覆盖 |
+### 7.13 K 修 `lore_page` 页面缺失分支丢降级行（2026-12-09 自主推进）
+
+**目标**：`lore_page` 在「页面文件缺失」时**不要丢掉已经收集到的 manifest 降级行**。计划 §7.5-K 登记；代码评审终审 #4 提出。
+
+**现状事实（2026-12-09 实测）**：
+
+- `lib/mcp.js:476`：`if (!existsSync(abs)) return { ...base, content: '', notice: missingLine };`
+- `lib/mcp.js:481`：`catch (e)` 里 ENOENT 分支同样 `return { ...base, content: '', notice: missingLine };`
+- 两处都**绕过 `withDegradation`**，因此 `degradation`（例如「manifest 有 N 条 pages 条目结构不合规，已跳过」）被整段丢弃。
+- 触发条件是**双故障叠加**：索引有坏条目（被跳过）**且**目标页文件不在。此时用户只看到「页面文件不存在」，不知道索引本身也有问题——违背「失败不静默」纪律。
+
+**设计**：
+
+1. 在 `toolPage` 内抽一个局部助手：
+   ```js
+   const pageUnavailable = (line) => withDegradation(
+     { ...base, content: '', notice: line }, degradation, HINT.manifest);
+   ```
+   - 关键点：`notice` 与 `degradation` **同时保留**；`withDegradation` 只在 payload 没有 `hint` 时补 hint，不会覆盖 `notice`。
+2. 两处 return 改为 `return pageUnavailable(missingLine);`（`existsSync` 判空分支与 ENOENT catch 分支**共用同一助手**，避免再次分叉）。
+3. **不改**其它分支语义：越界路径仍 `isError`；索引完好时未知页仍 `isError`；索引有丢条目时仍按降级返回；`EISDIR` 等其它 IO 仍走原有 IO 降级。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/mcp.js` | 抽 `pageUnavailable` 助手；两处 `return` 改用它（净增约 3 行） |
+| `test/mcp.test.js` | 新增：`pages:[null]` 的 manifest + 目标页文件缺失 → 响应**同时**含 `notice` 与 `degradation`，`isError:false`；回归：正常读页、未知页 `isError` |
+
+**验收标准**：
+
+1. **双故障可见**：manifest 含 `pages:[null, {id:'x', path:'wiki/component/x.md'}]` 且 `wiki/component/x.md` 不存在 → `lore_page x` 返回 `isError:false`，`notice` 含「页面文件不存在」，`degradation` 含「有 1 条 pages 条目结构不合规」；
+2. **正常路径不变**：普通整页/按节/`view=agent`/超 20k 截断的既有用例全绿；
+3. **输入错误不变**：索引完好时未知页仍 `isError:true`；越界 path 仍 `isError:true`；
+4. **窄测试**：`node --test test/mcp.test.js` 全绿（owner 令：不跑全量）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| `withDegradation` 覆盖 `notice` | 它只在 payload 缺 `hint` 时补 hint，`notice` 原样保留；验收 1 同时断言两者 |
+| ENOENT catch 分支难以在集成测试里触发 | 两分支共用同一助手，集成覆盖 `existsSync` 分支即可；ENOENT 分支由代码结构保证等价（评审可查） |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

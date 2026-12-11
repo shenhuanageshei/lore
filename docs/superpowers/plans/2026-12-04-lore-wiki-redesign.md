@@ -1338,7 +1338,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
    | field | **新增** `HINT_FIELD.map`：「地图有部分字段/条目不合规——跑 `lore map` 重新生成可补齐；当前结果只是不全，不是损坏。」 | **新增** `HINT_FIELD.manifest`：「页面索引有部分条目不合规——跑 `lore sync finalize` 重建可补齐；当前结果只是不全，不是损坏。」 |
    | 页面文件 IO（EISDIR/EACCES） | — | 沿用 `HINT.manifest`（该页拿不到内容，属页面级不可用；若索引本身是 field 级则用 `HINT_FIELD.manifest`） |
    | glossary.json | **本期不覆盖**（`lore_glossary` 继续用 `HINT.glossary`）；条目级降级行与字段级 hint 由 **t-45** 一并做，设计见届时 §7.5-R。写明是为了让实现方知道这是**决定**不是遗漏 | — |
-   - 两侧都有：source+source → `HINT_BOTH`（不变）；field+field → **新增** `HINT_FIELD.both`；混合（一侧 source 一侧 field）→ 整源文案 + 半句「另外另一侧也有部分不合规，重跑对应命令可补齐」；
+   - 两侧都有时**一律按上面第 0 条的拼接规则**处理（两段完整出现、`' 另外，'` 连接）：**不另设** `HINT_FIELD.both`，也**不再使用**「半句补充」的说法；`HINT_BOTH` 自本节起**废弃**（实现里如仍存在，标注 deprecated 或删除，评审 #5）；
    - **`pageUnavailable` 也要按 level 选 hint**（🔴 评审 #1：这是必须改、却原设计漏掉的代码路径）：它现在把 `HINT.manifest` 硬编码进助手，改为按 `view.level` 选——`source` → `HINT.manifest`（现行文案），`field` → `HINT_FIELD.manifest`；**本条取代** §7.13 第 4 点「本处 hint 用 `HINT.manifest` 属准确用法」的结论，也取代 §7.14 代码片段里的硬编码 `HINT.manifest`；
    - **`readStateAfterFullRead` 里混入的 map 行归属**（复审 #6）：该函数内部会读 `map.json` 并把其降级行并入同一数组；**`readstateFailed` 只代表读态模块自身产生的行**（读/写 `reads.json` 失败），来自 map 的行必须计入 `mapLevel`——实现上让该函数返回 `{ items, degradation, mapDegradation }` 三件，调用方把 `mapDegradation` 计入地图侧、`degradation` 计入读态侧；
    - **读态降级单独成类**（M）：`lore_page` 里来自读态的降级行用 **新增** `HINT.readstate`：「读态记录（`.lore/.state/reads.json`）读写有问题——删掉该文件可重置；页面内容不受影响。」；若同时还有索引降级，则两条 hint 都要出现（用「；另外」连接），不许只留一条。

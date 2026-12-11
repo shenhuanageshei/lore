@@ -1696,6 +1696,33 @@ plugin/dsh/
 8. **只读**（评审 #9）：两个载荷构建在夹具上运行时**写盘探针零调用**（读 `wiki/<rel>` 是否存在只读，不得建目录）；
 9. **夹具来源（评审 #10）**：`test/payloads.test.js` 用 `test/fixtures/` 下的同一份地图夹具工厂（与插件测试共用形状），不各自漂移；
 10. 不跑全量（owner 令）——第 6 条列出的就是本条的窄测试清单。
+### 7.23 收尾两条小项：t-53 插件可诊断性 + t-58 backend 两处解析口径（2026-12-11 自主推进）
+
+#### 7.23.1 t-53 插件两处打磨
+
+**① `loreRoot` 形参语义（评审 #1 遗留）**：现在 `makeLoreTools({ loreRoot })` 的 `loreRoot` 只在「显式 repo 缺省 + 宿主 cwd 缺失」时兜底，而这大概率指向**另一个项目**。本期**明确不启用**：
+- 签名保留 `loreRoot = null`，但**传入非空值时注册期打一行 warn**「本期忽略 loreRoot（工作区只认宿主会话 cwd 或显式 repo；自动发现留待接入）」并**不使用**它；
+- 注释与 §7.19.3 口径一致；生产调用 `makeLoreTools({})` 行为不变。
+
+**② `asText` 错误可诊断性（评审 #4）**：
+- 错误文本加**工具名前缀**：`lore_page: 没找到页面 …`（输入错误与意外异常都带）；
+- 对**意外异常**（非 `Error`，或 `Error` 但明显不是业务输入错误——判据：错误消息不以已知业务前缀开头）额外 `console.warn` 一行留痕（含工具名与错误类型），**仍然不抛给宿主**。
+
+**验收**：① 假 ctx + `loreRoot` 非空 → 一行 warn 且不切换工作区（用 cwd 的仓仍然生效）；② `lore_page` 未知页 → 文本以 `lore_page: ` 开头；③ 意外异常（注入一个抛 `TypeError` 的依赖）→ 返回文本带头 + `console.warn` 恰一行；④ 插件测试全绿。
+
+#### 7.23.2 t-58 backend 两处解析口径
+
+**① dsh 文本兜底切点（评审 #9）**：现在用首个 `{` 作 JSON 切点；reasoning/日志里先出现 `{` 会从半截推理开始切 → `schema-invalid`（structural 首次即停）。
+- 改为：**优先**按块标记 `=== summary`（以及既有分节标记）定位正文；**只有在完全没有块标记时**才退回首个 `{`。
+
+**② `modelReplacement` 对象形态（评审 #10）**：对象形态时 `actualModel` 退回 `json.model`，可能取到非替换值。
+- 改为：`replacement.modelId ?? replacement.to ?? replacement`（对象本身若都不是字符串则回退旧逻辑），与 `lib/write.js` 的 `modelIdentity` 口径对齐。
+
+**验收**：① 造一段「reasoning 里先有 `{`、正文块标记更靠后」的 dsh stdout → 解析出的四段正确（现有实现会红的用例）；② 无块标记时退回 `{` 的行为不变（既有用例保住）；③ `modelReplacement` 为对象（`{modelId:'x'}` / `{to:'y'}`）时 `actualModel` 为对应值；④ `test/backend.test.js` 全绿。
+
+**影响文件**：`plugin/dsh/lib/tools.mjs`、`plugin/dsh/lib/index.mjs`（warn）、`plugin/dsh/test/*.test.mjs`、`lib/backend.js`、`test/backend.test.js`。**文档**：§7.19.3 一格（loreRoot 口径）+ CHANGELOG 一行。
+
+**统一约束**：owner 令不跑全量；既有行为除本节明确处逐字不变；两条各自有用例。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

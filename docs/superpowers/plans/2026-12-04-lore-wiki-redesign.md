@@ -1782,6 +1782,38 @@ plugin/dsh/
 4. 既有只读工具行为不变（不因本条改动而写盘/起进程）。
 
 **风险**：插件会 spawn 进程——对策：只允许注册表内的仓、引擎根写死来自插件位置、单飞 + 10s 超时、绝不 kill、失败不写注册表。
+### 7.26 t-65 看板体验三项：外观不丢、默认进主页、写手下拉（2026-12-12 owner 实测反馈）
+
+**owner 原话**：①「每次重新点进去 Lore，就重置了外观配置，这个不能固定保留吗？」②「不能每次默认进主页么（不同项目的导览页）」③「选 mcode 和 dsh，写模型应该可以下拉选中以及下拉选 effort，不需要人手动填」。
+
+**根因（实测定位）**：
+- **外观丢**：DSH GUI 端口每次重启都变（本会话实测 `52856 → 63525 → 60401`）。Chromium 的**第三方存储分区**按顶层站点切分，iframe（lore 的源）在 DSH 页面里是第三方上下文；顶层端口一变 → 分区键变 → localStorage 里的 `lore-atlas-prefs` 读不到 → 主题回默认。**只固定 lore 端口不能解决**。
+- **端口还会漂**：`servers.json` 里同一仓存在**两条记录**（`.lore` 与 `G:\Code\lore\.lore`），`serve.js` 的 `findPort` 每次挑新端口；这加剧了上面的问题，也会起重复服务。
+- **进主页**：壳支持 hash 路由（`currentHash()` 默认 `home`），但面板 iframe 只给 `/site/`，落到哪由壳内部状态决定。
+- **下拉数据源已具备**：`mcode provider list --json` 实测返回 `providers[].models[{modelId,displayName}]`（本机 5 个模型），`--effort` 是自由值。
+
+**设计**：
+
+1. **外观持久化到服务端（主修复）**：
+   - 新增 `GET /api/prefs` / `PUT /api/prefs`：写 `<lore>/.state/prefs.json`（`{theme, accent, updatedAt}`；**不进 git**）；只接受白名单键与白名单值（theme: dark/light/sepia；accent: 既有枚举），非法值 400；
+   - 壳启动顺序改为 **URL 参数 > 服务端 prefs > localStorage > 默认**，且用户改主题时**同时写 localStorage 与 `PUT /api/prefs`**（失败静默，不挡交互）。
+2. **端口稳定 + 登记去重**：
+   - `serve.js` 起服务时读 `<lore>/.state/serve.port`：能绑就复用（origin 稳定），被占则顺延并把新端口写回；
+   - 注册表写入前按 `resolve(loreDir)` 去重（清掉历史相对路径重复条目），同一仓只留一条。
+3. **面板默认进主页 + 记住所选仓**：iframe `src = <url>#home`；面板把「上次选的仓」存**DSH 侧 localStorage**（顶层同源，不受分区影响），下次打开直接选中它。
+4. **写手下拉（设置页）**：
+   - 新增 `GET /api/writer/options`：执行白名单命令 `mcode provider list --json`（5s 超时、失败降级空列表、结果缓存 60s），返回 `{models:[{value:'<providerId>/<modelId>', label:'<displayName>'}], efforts:['off','low','medium','high','max'], source:'mcode'}`；**不接任何用户输入**；
+   - 壳把「模型」「思考强度」从文本框改为 `<select>`：模型选项来自上面端点 + 末尾「自定义…」（选中后显示输入框）；effort 同样；**保存仍写 `sync.json` 的同名字段**，不新增配置键；
+   - 端点不可用（mcode 缺失/超时）→ 保持现有文本框行为（降级不报错）。
+
+**影响文件**：`lib/serve.js`、`lib/registry.js`、`server.js`、`site/shell.mjs`、`site/index.html`（启动顺序）、`plugin/dsh/lib/client.js`（`#home` + 记住仓）+ 对应测试。
+
+**验收**：
+1. 外观：改主题 → `PUT /api/prefs` 落地 `.state/prefs.json` → **重建 iframe（换端口/换顶层站点）后仍是该主题**（服务端读回，不依赖 localStorage）；
+2. 端口：连续两次 `serve start` 复用同一端口；`servers.json` 同一仓只剩一条；
+3. 主页：面板打开即 `#home`（URL 断言）；切换仓后仍 `#home`；
+4. 下拉：`GET /api/writer/options` 实测返回本机 5 个模型（`providerId/modelId`）；设置页模型/effort 是 `<select>`，选「自定义…」仍可手填；端点失败时回退文本框；
+5. 既有测试全绿（shell/serve/server 相关窄测试）；不跑全量。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -62,12 +62,39 @@ test('宿主契约：八个工具的 execute 声明为 async（调用返回 Prom
   }
 });
 
-test('宿主面缺失：ctx.tools.register 不是函数 → 恰一行 warn、不抛错', () => {
-  for (const ctx of [{}, { tools: {} }, { tools: { register: 'nope' } }, null, undefined]) {
+// t-63（🔵，真 bug）：旧实现 tools 缺失时**提前 return**，于是看板两个端点（/dsh-lore/repos、
+// /dsh-lore/start）也一起消失——与文件头「八个工具与另一个端点都不受牵连」矛盾；而且早退不写
+// APPLIED，重复 apply 会重复 warn。下面三条锁住修复后的语义。
+test('宿主工具面缺失：一行 tools warn，看板端点**照常注册**（端点不依赖 tools）', () => {
+  for (const tools of [undefined, {}, { register: 'nope' }]) {
+    const routes = [];
+    const ctx = { webServer: { register(options) { routes.push(options); return () => {}; } } };
+    if (tools !== undefined) ctx.tools = tools;
     const warns = captureWarn(() => apply(ctx));
-    assert.equal(warns.length, 1, '每次 apply 恰好一行 warn');
+    assert.equal(warns.length, 1, '这里只该有「工具面缺失」那一行（webServer 在，不该多一行）');
     assert.match(warns[0], /dsh-lore/);
+    assert.match(warns[0], /工具面缺失/);
+    assert.equal(routes.length, 2, 't-63：tools 缺失时看板两个端点仍必须注册');
   }
+});
+
+test('两条装配线各自缺服务：各一行 warn，互不阻断（null / undefined ctx 同样两条）', () => {
+  for (const ctx of [null, undefined, {}]) {
+    const warns = captureWarn(() => apply(ctx));
+    assert.equal(warns.length, 2, '缺 tools 一行 + 缺 webServer 一行（各自点名，互不吞）');
+    assert.match(warns[0], /工具面缺失/);
+    assert.match(warns[1], /webServer/);
+  }
+});
+
+test('幂等：tools 缺失时同一 ctx 重复 apply 只告警一次（早退路径也写 APPLIED）', () => {
+  const routes = [];
+  const ctx = { webServer: { register(options) { routes.push(options); return () => {}; } } };
+  const first = captureWarn(() => apply(ctx));
+  assert.equal(first.length, 1, '第一次 apply：一行 tools warn');
+  const second = captureWarn(() => apply(ctx));
+  assert.deepEqual(second, [], '第二次 apply 必须幂等命中，不得再 warn（旧 bug：重复 warn）');
+  assert.equal(routes.length, 2, '幂等命中不得再次注册端点');
 });
 
 test('单个注册抛错：捕获 + 一行 warn，其余七个继续注册', () => {

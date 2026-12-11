@@ -93,12 +93,16 @@ window.__ModuleLoader__.load({
 
     // POST /dsh-lore/start（计划 §7.25）。服务端成功后回 { running:true, port, url }；
     // 失败回 200 + { running:false, error }（不用 5xx）；400 是「仓没登记 / 请求体坏」。
+    //
+    // **请求体同时带 repo 与 loreDir**（t-63 修的真 bug）：缺 name 的仓在 /dsh-lore/repos 里由服务端
+    // 用 loreDir 兜底成显示名，所以这里 repo 会等于 loreDir 文本——只按仓名精确匹配必然 400。
+    // 带上 loreDir 后，服务端**先按名字、匹配不到再按 resolve(loreDir) 二次匹配**（仍只认注册表内条目）。
     // 这里把非 2xx 与 error 都收敛成 throw，调用方只处理成功/失败两条路。
-    function postStart(name) {
+    function postStart(repo) {
       return fetch(START_ENDPOINT, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ repo: name }),
+        body: JSON.stringify({ repo: repo.name, loreDir: repo.loreDir }),
       }).then(function readStartResponse(response) {
         return response.text().then(function parseStartBody(text) {
           var data = null
@@ -233,7 +237,7 @@ window.__ModuleLoader__.load({
         var target = active
         var cancelled = false
         setStartState({ loreDir: target.loreDir, phase: 'starting', error: '' })
-        postStart(target.name)
+        postStart(target)
           .then(function onStarted(result) {
             if (cancelled) return
             if (result && result.running === true && result.url) {

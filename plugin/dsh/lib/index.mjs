@@ -13,9 +13,13 @@
 //     lib/tools.mjs → ../../../lib/payloads.js、../../../lib/loregraph.js
 //   若将来发包到 npm 单独分发，需把 lore 的 lib/ 一并打包或改为显式 loreRoot 配置——本期不做。
 //
-// 注册失败面（计划 §7.19.3）：
-//   · ctx.tools?.register 不是函数 → **恰一行** console.warn 后返回，不抛错、不阻断宿主装配；
+// 注册失败面（计划 §7.19.3 + t-63 收口）：
+//   · ctx.tools?.register 不是函数 → **恰一行** console.warn，**不早退**（t-63 修掉的真 bug：早退会把看板
+//     两个端点一起带走，与下面「八个工具与另一个端点都不受牵连」自相矛盾）；其余流程照常走完，
+//     APPLIED 条目照常写——同一 ctx 重复 apply 只告警一次；
 //   · 单个工具注册抛错 → 捕获 + 一行 warn，其余工具继续注册（一个坏名字不许带走另外五个）。
+//   · **两条装配线互相独立**：tools 缺失只缺八个工具、webServer 缺失只缺两个端点；各自缺服务时
+//     各自打自己的一行 warn，互不阻断、互不吞。
 //
 // 看板端点（计划 §7.21 + §7.25）：
 //   · inject 追加 'webServer'；注册**两个**路由（纯函数在 panel-route.mjs）：
@@ -53,7 +57,8 @@ function ignoredConfigKeys(config) {
 }
 
 // 挂看板端点：返回 disposer 数组（webServer.register 的返回值；不可用 / 抛错时为空数组）。
-// 服务缺失只 warn 一行——八个工具不依赖 webServer，绝不能被它拖下水。
+// 服务缺失只 warn 一行——八个工具不依赖 webServer，绝不能被它拖下水；反过来本函数**无条件被调用**，
+// tools 面缺失时它照常注册两个端点（t-63：端点注册独立于 tools）。
 //
 // 两个端点（计划 §7.21 + §7.25）：
 //   · GET  /dsh-lore/repos —— 已登记仓与运行状态（prefix：容忍 query string 与子路径 404）；
@@ -101,6 +106,8 @@ function registerPanelRoutes(ctx) {
 // apply(ctx, config)：不读取也不写任何文件；工具执行时按宿主会话 cwd / 显式 repo 解析项目根。
 export function apply(ctx, config = {}) {
   // 幂等：同一个 ctx 重复 apply 直接返回既有 disposer（不重复注册工具/路由）。
+  // **这条守卫现在也覆盖「什么都没注册成」的路径**（t-63）：工具面 / webServer 缺失时也会写到
+  // APPLIED（见函数尾部），所以「同一 ctx 只告警一次」的旧语义在缺服务时同样成立。
   if (ctx && typeof ctx === 'object' && APPLIED.has(ctx)) {
     return APPLIED.get(ctx);
   }
@@ -118,20 +125,23 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  // 工具面与看板端点是**两条独立的装配线**（t-63 收口）：工具面缺失只缺八个工具——这里**不再早退**，
+  // 免得把两个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
   const register = ctx?.tools?.register;
   if (typeof register !== 'function') {
     console.warn('[dsh-lore] 宿主工具面缺失（ctx.tools.register 不是函数）：八个 lore 只读工具未注册');
-    return;
-  }
-  const tools = makeLoreTools({});
-  for (const tool of tools) {
-    try {
-      register.call(ctx.tools, tool);
-    } catch (e) {
-      console.warn('[dsh-lore] 注册工具 ' + tool.name + ' 失败（其余工具继续注册）：' + String(e?.message ?? e));
+  } else {
+    const tools = makeLoreTools({});
+    for (const tool of tools) {
+      try {
+        register.call(ctx.tools, tool);
+      } catch (e) {
+        console.warn('[dsh-lore] 注册工具 ' + tool.name + ' 失败（其余工具继续注册）：' + String(e?.message ?? e));
+      }
     }
   }
 
+  // **无条件**挂看板端点（不依赖 tools 面是否可用）；它自己缺 webServer 时只打自己那一行 warn。
   const routeDisposers = registerPanelRoutes(ctx);
 
   let disposed = false;

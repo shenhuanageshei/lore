@@ -3,9 +3,10 @@
 // 只回答两件事：「本机登记了哪些 lore 仓、哪个在跑、它的 wiki 地址是什么」（GET /dsh-lore/repos），
 // 以及「把这个仓的 wiki 启动起来」（POST /dsh-lore/start）。
 //   GET  /dsh-lore/repos → 200 { repos: [{ name, loreDir, running, port, url }], note? }
-//   POST /dsh-lore/start → 200 { running: true, port, url }
+//   POST /dsh-lore/start  请求体 { repo: <仓名>, loreDir?: <绝对路径> }（t-63：缺 name 的仓靠 loreDir 兜底）
+//                        → 200 { running: true, port, url }
 //                        | 200 { running: false, error }（启动失败/超时；**不用 5xx**，面板据 error 显示）
-//                        | 400 { error }（请求体坏 / 缺 repo / 仓名未登记）
+//                        | 400 { error }（请求体坏 / 缺 repo / 仓不在注册表：仓名与 loreDir 都匹配不上）
 //                        | 405 { error, allow: 'POST' }（非 POST）
 //
 // 设计约束（计划 §7.21，评审 #1 修订后）：
@@ -71,12 +72,16 @@ function loreKey(loreDir) {
   }
 }
 
-// 端口归一（口径写死，别再分叉）：**JSON 数字与数字字符串都接受**——统一 Number(port) 后校验
-// Number.isSafeInteger(port) && port > 0；布尔 / null / 小数 / 非数字串 / 空串一律 → NaN（不算端口）。
-function normalizePort(raw) {
+// 端口归一（口径写死，别再分叉）：**JSON 数字与数字字符串都接受**——统一 Number(port) 后**在本函数内**
+// 判 Number.isSafeInteger：布尔 / null / 小数（1.5）/ 越界（1e999 → Infinity）/ 非数字串 / 空串一律 → NaN。
+// t-63 收口：判定住在这里，注释与实现一致（旧实现的注释说「小数 → NaN」却把 1.5 原样返回，靠调用方
+// 的 isSafeInteger 兜住——两处口径分叉，改一处就漏）。调用方只需再判 port > 0（0 / 负数是安全整数，
+// 但不是可用端口）。
+export function normalizePort(raw) {
   if (typeof raw !== 'number' && typeof raw !== 'string') return NaN;
   if (typeof raw === 'string' && raw.trim() === '') return NaN;
-  return Number(raw);
+  const port = Number(raw);
+  return Number.isSafeInteger(port) ? port : NaN;
 }
 
 // buildReposView({ repos, servers, isAlive }) → [{ name, loreDir, running, port, url }]
@@ -89,7 +94,8 @@ function normalizePort(raw) {
 //   · 以 repos 的顺序输出（这是用户登记的顺序）；servers 里没有对应仓的条目**不输出**
 //     （没有仓名就无法展示，属注册表噪音）；
 //   · 关联 = resolve(loreDir) 相等；同一 loreDir 有多条 server 条目时取**第一条**（deterministic）；
-//   · running = isAlive(pid) && 端口是**正安全整数**（口径写死，见 normalizePort）；
+//   · running = isAlive(pid) && 端口可用——normalizePort **已经**把非安全整数归一成 NaN（单一判定点），
+//     这里只再要求 port > 0（0 / 负数是安全整数，但不是可用端口）；
 //   · url = running ? 'http://127.0.0.1:<port>/site/' : null；
 //   · 坏条目（缺 loreDir 字符串）跳过，不编造。
 export function buildReposView({ repos, servers, isAlive } = {}) {
@@ -112,7 +118,8 @@ export function buildReposView({ repos, servers, isAlive } = {}) {
     const key = loreKey(repo.loreDir);
     const server = key === null ? undefined : byLoreDir.get(key);
     const port = server ? normalizePort(server.port) : NaN;
-    const portOk = Number.isSafeInteger(port) && port > 0;
+    // normalizePort 是唯一判定点（非安全整数已经是 NaN）；这里只判正数。
+    const portOk = port > 0;
 
     let running = false;
     if (server && portOk) {
@@ -124,6 +131,8 @@ export function buildReposView({ repos, servers, isAlive } = {}) {
     }
 
     view.push({
+      // 缺 name 时用 loreDir 兜底成**显示名**（不编造）：客户端因此会把这段文本当仓名发给
+      // POST /dsh-lore/start，所以那边必须同时带 loreDir 才能被 resolveRequestedRepo 二次匹配到（t-63）。
       name: typeof repo.name === 'string' && repo.name.trim() !== '' ? repo.name : repo.loreDir,
       loreDir: repo.loreDir,
       running,
@@ -224,8 +233,10 @@ export function handleReposRoute(req, res, options = {}) {
 //
 // 面板打开/切仓时若该仓 wiki 没在跑，**插件自己把它启动起来**（owner 原话：「为什么不能 dsh 里
 // 可以默认启动啊？」）。安全边界（计划 §7.25 风险表，逐条写死）：
-//   · 入参只有仓名 { repo }，必须**精确命中** ~/.lore/repos.json 的仓名——**不接任意路径**，
-//     否则等于给面板开一个「spawn 任意脚本指向任意目录」的洞；
+//   · 入参只有 { repo, loreDir? }，且必须命中 ~/.lore/repos.json 里的一条记录——**不接任意路径**，
+//     否则等于给面板开一个「spawn 任意脚本指向任意目录」的洞。命中顺序写死（t-63）：**先按仓名精确
+//     匹配**（缺 name 的条目匹配不到），再按请求里的 loreDir 做 resolve 相等的**二次匹配**；
+//     两次都只返回注册表里的条目，因此 spawn 的 --lore 永远取自注册表，请求里的 loreDir 只用于选中；
 //   · spawn 的脚本路径**只从插件自身文件位置推**（import.meta.url → ../../../lib/serve.js），
 //     **绝不来自入参**；
 //   · 单飞：同一仓的并发启动请求合并成一个（Map<repo, Promise>），完成即清除；
@@ -241,7 +252,7 @@ export const START_ROUTE_PATH = '/dsh-lore/start';
 export const START_TIMEOUT_MS = 10000;
 export const START_POLL_MS = 200;
 
-// 请求体上限：这个端点只收 {"repo":"..."}，给 64 KiB 已经是极大方了。
+// 请求体上限：这个端点只收 {"repo":"...","loreDir":"..."}，给 64 KiB 已经是极大方了。
 const MAX_START_BODY_BYTES = 64 * 1024;
 
 // 引擎根：**只从插件自身位置推**——plugin/dsh/lib/panel-route.mjs 往上三级就是 lore 引擎仓库根，
@@ -299,8 +310,10 @@ async function readStartBody(req, limit = MAX_START_BODY_BYTES) {
 }
 
 // 仓名 → 注册表条目。**精确相等**（不 trim、不模糊、不按 loreDir 猜）——计划 §7.25 写死
-// 「必须精确命中 repos.json 的仓名」。缺 loreDir 的坏条目不算命中（与 buildReposView 的过滤同口径：
-// 拿不到 loreDir 就没法起服务，把它当「登记过」只会 spawn 一个 --lore undefined）。
+// 「必须精确命中 repos.json 的仓名」。这是**第一步**：名字匹配不到时由 resolveRequestedRepo 用
+// 请求里的 loreDir 兜底（t-63，缺 name 的条目），本函数语义不变。
+// 缺 loreDir 的坏条目不算命中（与 buildReposView 的过滤同口径：拿不到 loreDir 就没法起服务，
+// 把它当「登记过」只会 spawn 一个 --lore undefined）。
 export function findRepoByName(repos, name) {
   if (typeof name !== 'string' || name === '') return null;
   for (const repo of Array.isArray(repos) ? repos : []) {
@@ -309,6 +322,29 @@ export function findRepoByName(repos, name) {
     return repo;
   }
   return null;
+}
+
+// 按 loreDir 匹配注册表条目（resolve 相等；t-63：缺 name 的仓只能靠这一条路被启动）。
+// **仍只允许注册表内条目**：返回的是注册表里的那条记录，spawn 的 --lore 永远取它的 loreDir，
+// 请求里的 loreDir 只用来**选中**条目，绝不会被当成路径直接用（白名单性质不变）。
+export function findRepoByLoreDir(repos, loreDir) {
+  if (typeof loreDir !== 'string' || loreDir.trim() === '') return null;
+  const key = loreKey(loreDir);
+  if (key === null) return null;
+  for (const repo of Array.isArray(repos) ? repos : []) {
+    if (!repo || typeof repo.loreDir !== 'string' || repo.loreDir.trim() === '') continue;
+    if (loreKey(repo.loreDir) === key) return repo;
+  }
+  return null;
+}
+
+// 请求 → 注册表条目（t-63 写死两步，顺序不可换）：
+//   ① **优先按仓名精确匹配**（现状语义逐字不变）；
+//   ② 名字匹配不到时，再用请求里的 loreDir 按 resolve 相等匹配一次。
+// 为什么需要第②步：buildReposView 对缺 name 的条目用 loreDir 兜底成显示名，客户端因此会把 loreDir
+// 当仓名发过来——只按 name 匹配会让这类仓**必然 400**（旧 bug）。两步都只认注册表内条目。
+export function resolveRequestedRepo(repos, name, loreDir) {
+  return findRepoByName(repos, name) ?? findRepoByLoreDir(repos, loreDir);
 }
 
 // servers 注册表里与 loreDir 关联（resolve 相等）的第一条条目。
@@ -327,7 +363,7 @@ async function runningStateOf({ loreDir, servers, isAlive, probe }) {
   const server = findServer(loreDir, servers);
   if (!server) return null;
   const port = normalizePort(server.port);
-  if (!(Number.isSafeInteger(port) && port > 0)) return null;
+  if (!(port > 0)) return null;
   let alive = false;
   try { alive = Boolean(isAlive(server.pid)); } catch { alive = false; }
   if (!alive) return null;
@@ -342,16 +378,16 @@ function waitHuman(timeoutMs) {
   return timeoutMs >= 1000 ? (timeoutMs / 1000) + ' 秒' : timeoutMs + ' 毫秒';
 }
 
-// 超时文案：说清「等什么 / 常见原因 / 下一步」，且不谎报手段——面板的「刷新状态」只重读注册表
-// （不会自动再起一次，避免点一下就多 spawn 一个），真正能再来一次的是「重试」。
+// 超时文案（t-63 收口）：说清「等什么 / 下一步」，且**不谎报诊断手段**——子进程以 stdio:'ignore' 起，
+// 根本拿不到 stderr，所以这里只说「手动跑这条命令看输出」，不暗示有 stderr 尾巴。命令里的 loreDir
+// 来自注册表（不是 HTTP 入参）。
 function startTimeoutError({ loreDir, timeoutMs }) {
   return '启动超时：' + waitHuman(timeoutMs) + '内没有等到 wiki 服务就绪（~/.lore/servers.json 里还没有该仓的'
-    + '存活端口）。常见原因：该仓还没跑过 map/sync——lib/serve.js start 要求 .lore/map.json 或 '
-    + '.lore/wiki/.manifest.json 至少存在一个，否则直接退出；或端口起不来。'
-    + '可点「重试」再试一次，或在 lore 引擎目录执行 node lib/serve.js start --lore ' + loreDir + ' 看具体报错。';
+    + '存活端口）。请手动跑 node lib/serve.js start --lore ' + loreDir + ' 看输出'
+    + '（该命令要求 .lore/map.json 或 .lore/wiki/.manifest.json 至少存在一个，否则会直接退出）。';
 }
 
-// startRepo({ repo, ...注入项 }) → { running:true, port, url } | { running:false, error, stderrTail? }
+// startRepo({ repo, ...注入项 }) → { running:true, port, url } | { running:false, error }
 //
 // 注入项（测试用假实现，生产用缺省）：
 //   readFile   (path, 'utf8') => string        注册表读取
@@ -390,10 +426,9 @@ export async function startRepo({
     windowsHide: true,
   });
   try { child?.unref?.(); } catch { /* 假 spawn / 已被回收 */ }
-  // stdio:'ignore' 不捕获 stderr（计划原文如此）；只有注入的 spawn 提供了尾巴才带出（形状上可选）。
-  const stderrTail = child && typeof child.stderrTail === 'string' && child.stderrTail !== ''
-    ? child.stderrTail
-    : null;
+  // 子进程以 stdio:'ignore' 起——**拿不到 stderr**（t-63：旧实现留了个永远为 null 的 stderrTail
+  // 死代码，超时文案却暗示「看 stderr 尾巴」，那是假称有诊断信息）。要看输出只能手动跑超时文案里
+  // 那条命令。
 
   // 3) 有界等待：轮询注册表 + 端口可连。
   const deadline = Date.now() + timeoutMs;
@@ -404,9 +439,8 @@ export async function startRepo({
     await sleep(pollMs);
   }
 
-  const result = { running: false, error: startTimeoutError({ loreDir, timeoutMs }) };
-  if (stderrTail !== null) result.stderrTail = stderrTail;
-  return result;
+  // 超时 → 人话 error（**不含 stderr**：stdio:'ignore' 下根本没有它；面板据 error 显示「重试」）。
+  return { running: false, error: startTimeoutError({ loreDir, timeoutMs }) };
 }
 
 // 单飞表：同一仓的并发启动请求合并成一个 Promise（完成即清除）。进程级共享——两次点击/两个面板
@@ -422,7 +456,7 @@ const START_FLIGHTS = new Map();
 //
 // 返回面（**不抛错、不 500**）：
 //   · 启动成功 / 已在跑   → 200 { running:true, port, url }
-//   · 超时 / 启动失败     → 200 { running:false, error[, stderrTail] }（面板据 error 显示）
+//   · 超时 / 启动失败     → 200 { running:false, error }（面板据 error 显示；不含 stderr，见 t-63）
 //   · 路径不是本端点      → 404 { error: 'not found' }
 //   · 非 POST             → 405 { error, allow: 'POST' }
 //   · 请求体坏 / 缺 repo  → 400 { error }
@@ -467,11 +501,16 @@ export async function handleStartRoute(req, res, options = {}) {
     const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
     const reposPath = options.reposPath ?? defaultReposPath();
     const serversPath = options.serversPath ?? defaultServersPath();
-    const repo = findRepoByName(readRegistry(reposPath, readFile).data, repoName);
+    // t-63：请求可带 loreDir（客户端对缺 name 的仓会把 loreDir 当显示名发过来）。
+    // 匹配顺序写死：**先按仓名**，名字匹配不到再按 resolve(loreDir)。两步都只认注册表内条目
+    // ——spawn 的 --lore 始终取注册表条目的 loreDir，请求里的 loreDir 从不直接当路径用。
+    const requestedLoreDir = body && typeof body.loreDir === 'string' ? body.loreDir : '';
+    const repo = resolveRequestedRepo(readRegistry(reposPath, readFile).data, repoName, requestedLoreDir);
     if (!repo) {
       // 白名单：只允许 repos.json 里登记过的仓。**零 spawn**，也不去猜路径。
       sendJson(res, 400, {
-        error: '未登记的仓：' + repoName + '（只允许 ~/.lore/repos.json 里登记过的仓；先在项目里跑一次 init）',
+        error: '未登记的仓：' + repoName + '（只允许 ~/.lore/repos.json 里登记过的仓：先按仓名精确匹配，'
+          + '匹配不到再按 loreDir 的绝对路径匹配；都没有就先去项目里跑一次 init）',
       });
       return;
     }

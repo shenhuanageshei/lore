@@ -16,7 +16,8 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ENGINE_ROOT, START_ROUTE_PATH, findRepoByName, handleStartRoute, serveScriptPath,
+  ENGINE_ROOT, START_ROUTE_PATH, findRepoByName, findRepoByLoreDir, handleStartRoute, resolveRequestedRepo,
+  serveScriptPath,
 } from '../lib/panel-route.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -169,6 +170,61 @@ test('仓名必须精确命中：大小写 / 多余空格 / 路径形态都不�
   assert.equal(calls.length, 0, '任何非精确命中都零 spawn');
 });
 
+// t-63（🔵）：缺 name 的仓（repos.json 里只有 loreDir）在 /dsh-lore/repos 里由服务端用 loreDir 兜底成
+// 显示名，客户端因此把 loreDir 当仓名发。旧实现只按名字精确匹配 → 这类仓**必然 400**。现在：
+// 名字匹配不到时按 resolve(loreDir) 二次匹配（仍只认注册表内条目）。
+test('缺 name 的仓也能启动：name 匹配不到 → 按 resolve(loreDir) 二次匹配（含 .. 绕路写法）', async () => {
+  const nameless = { loreDir: LORE_DIR };
+  const reg = registry({ repos: [nameless] });
+  const { calls, spawnFn } = spawnRecorder(() => {
+    reg.state.servers = [{ loreDir: LORE_DIR, pid: 4001, port: 7122 }];
+  });
+
+  const res = await callStart(
+    baseOptions(reg, spawnFn),
+    JSON.stringify({ repo: LORE_DIR, loreDir: LORE_DIR + '/nested/..' }),
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { running: true, port: 7122, url: 'http://127.0.0.1:7122/site/' });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args.slice(1), ['start', '--lore', LORE_DIR],
+    'spawn 的 --lore 取**注册表条目**的 loreDir，不取请求里的绕路写法');
+});
+
+test('loreDir 只在注册表内匹配：未登记的 loreDir → 400 且零 spawn（白名单不变）', async () => {
+  const elsewhere = join(process.cwd(), 'not-registered', '.lore');
+  const reg = registry({ repos: [{ name: 'demo', loreDir: LORE_DIR }] });
+  const { calls, spawnFn } = spawnRecorder();
+
+  const res = await callStart(
+    baseOptions(reg, spawnFn),
+    JSON.stringify({ repo: elsewhere, loreDir: elsewhere }),
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().error, /未登记的仓/);
+  assert.equal(calls.length, 0, '不在注册表的 loreDir 绝不能被 spawn');
+});
+
+test('name 优先于 loreDir：名字命中时即使 loreDir 指向另一条登记记录，也按名字那一条启动', async () => {
+  const otherLore = join(process.cwd(), 'other-repo', '.lore');
+  const reg = registry({ repos: [{ name: 'demo', loreDir: LORE_DIR }, { loreDir: otherLore }] });
+  const { calls, spawnFn } = spawnRecorder(() => {
+    reg.state.servers = [{ loreDir: LORE_DIR, pid: 4001, port: 7122 }];
+  });
+
+  const res = await callStart(
+    baseOptions(reg, spawnFn),
+    JSON.stringify({ repo: 'demo', loreDir: otherLore }),
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args.slice(1), ['start', '--lore', LORE_DIR],
+    '匹配顺序写死：先按仓名，命中即用该条目（不因 loreDir 改选另一条）');
+});
+
 test('超时 → 200 + 人话 error，不抛、不用 5xx、绝不 kill', async () => {
   const reg = registry();
   const { calls, spawnFn } = spawnRecorder(); // 服务永远不起来
@@ -183,6 +239,11 @@ test('超时 → 200 + 人话 error，不抛、不用 5xx、绝不 kill', async 
     assert.equal(body.running, false);
     assert.match(body.error, /启动超时/);
     assert.match(body.error, new RegExp('serve\\.js start --lore'), '错误文本给出可执行的手动命令');
+    // t-63：stdio:'ignore' 拿不到 stderr——文案不许假称有它，也不许带 stderrTail 字段（旧死代码已删）。
+    assert.match(body.error, /请手动跑/);
+    assert.match(body.error, /看输出/);
+    assert.doesNotMatch(body.error, /stderr|看 \.lore\/\.state 日志/);
+    assert.equal('stderrTail' in body, false, '响应不得再带 stderrTail（死代码已删）');
     assert.equal(calls.length, 1);
     assert.equal(killCalls.length, 0, '绝不 kill 任何进程');
     assert.deepEqual(reg.state.servers, [], '失败不改注册表');
@@ -325,4 +386,32 @@ test('findRepoByName 只做精确相等', () => {
     '缺 loreDir 的坏条目不算命中（否则会 spawn 一个 --lore undefined）',
   );
   assert.equal(findRepoByName([{ name: 'blank', loreDir: '   ' }], 'blank'), null);
+});
+
+// t-63：缺 name 条目的兜底匹配（纯函数层单测，与上面的路由用例互补）。
+test('findRepoByLoreDir 按 resolve 相等匹配；resolveRequestedRepo 先 name 后 loreDir', () => {
+  const otherLore = join(process.cwd(), 'demo2', '.lore');
+  const repos = [{ loreDir: LORE_DIR }, { name: 'demo', loreDir: otherLore }];
+
+  assert.equal(findRepoByLoreDir(repos, LORE_DIR), repos[0]);
+  assert.equal(findRepoByLoreDir(repos, LORE_DIR + '/nested/..'), repos[0], '绕路写法 resolve 归一后相等');
+  assert.equal(findRepoByLoreDir(repos, join(process.cwd(), 'nope', '.lore')), null);
+  assert.equal(findRepoByLoreDir(repos, ''), null);
+  assert.equal(findRepoByLoreDir(repos, null), null);
+  assert.equal(findRepoByLoreDir(null, LORE_DIR), null);
+  assert.equal(findRepoByLoreDir([{ loreDir: '   ' }], '   '), null, '空白 loreDir 的坏条目不算命中');
+
+  assert.equal(resolveRequestedRepo(repos, 'demo', LORE_DIR), repos[1], '名字命中优先于 loreDir');
+  assert.equal(resolveRequestedRepo(repos, 'demo', ''), repos[1], '没带 loreDir 时名字照常命中');
+  assert.equal(resolveRequestedRepo(repos, LORE_DIR, LORE_DIR), repos[0], '名字匹配不到 → 按 loreDir 兜底');
+  assert.equal(resolveRequestedRepo([{ name: 'demo', loreDir: LORE_DIR }], 'demo', otherLore)?.loreDir, LORE_DIR,
+    '名字命中时忽略不匹配的 loreDir（名字优先）');
+});
+
+test('resolveRequestedRepo：名字与 loreDir 都不命中时明确返回 null（不猜）', () => {
+  const repos = [{ name: 'demo', loreDir: LORE_DIR }];
+  assert.equal(resolveRequestedRepo(repos, 'nope', ''), null);
+  assert.equal(resolveRequestedRepo(repos, '', join(process.cwd(), 'nope', '.lore')), null,
+    '空仓名 + 不匹配的 loreDir 都不算命中（路由层更早一步就挡 400 缺 repo）');
+  assert.equal(resolveRequestedRepo([], 'demo', LORE_DIR), null);
 });

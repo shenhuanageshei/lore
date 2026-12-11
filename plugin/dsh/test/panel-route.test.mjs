@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  buildReposView, handleReposRoute, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH, START_ROUTE_PATH,
+  buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
+  START_ROUTE_PATH,
 } from '../lib/panel-route.mjs';
 import { apply } from '../lib/index.mjs';
 
@@ -116,6 +117,21 @@ test('buildReposView：端口接受数字字符串（Number 归一后校验正�
     assert.equal(bad[0].running, false, 'port=' + JSON.stringify(port) + ' 不算在跑');
     assert.equal(bad[0].url, null);
     assert.equal(bad[0].port, null);
+  }
+});
+
+// t-63：端口校验的**单一判定点**在 normalizePort 里（注释与实现一致：小数 → NaN，不再由调用方兜）。
+// 直接断言它，避免「删掉函数内的 isSafeInteger、只留调用方的兜底」这种改法蒙混过关。
+test('normalizePort：JSON 数字与数字字符串收；小数 / 越界 / 布尔 / 空串 / 非数字串一律 NaN', () => {
+  assert.equal(normalizePort(7122), 7122);
+  assert.equal(normalizePort('7122'), 7122);
+  assert.equal(normalizePort(' 7122 '), 7122, '首尾空白由 Number 归一接受');
+  assert.equal(normalizePort(0), 0, '0 是安全整数，本函数不判正负（可用性由调用方判 port > 0）');
+  assert.equal(normalizePort(-5), -5);
+
+  for (const raw of [1.5, '7122.5', '7122abc', true, false, null, undefined, '', '   ', {}, [],
+    Number.MAX_SAFE_INTEGER + 1, 1e999]) {
+    assert.equal(Number.isNaN(normalizePort(raw)), true, 'raw=' + String(raw) + ' 必须归一成 NaN');
   }
 });
 
@@ -617,7 +633,8 @@ test('面板：未运行的仓 → 自动 POST /dsh-lore/start，成功后 ifram
   const startCalls = calls.filter((call) => call.url === '/dsh-lore/start');
   assert.equal(startCalls.length, 1, '自动启动必须恰好发一次 POST（不重复点发起两次）');
   assert.equal(startCalls[0].init.method, 'POST');
-  assert.deepEqual(JSON.parse(startCalls[0].init.body), { repo: 'demo' });
+  // t-63：请求体必须**同时**带 repo 与 loreDir——缺 name 的仓能被启动的前提（服务端据此二次匹配）。
+  assert.deepEqual(JSON.parse(startCalls[0].init.body), { repo: 'demo', loreDir: repo.loreDir });
   assert.equal(calls.filter((call) => call.url === '/dsh-lore/repos').length >= 2, true,
     '成功启动后必须重读仓库列表（拿服务端登记的 port/url）');
 
@@ -626,6 +643,41 @@ test('面板：未运行的仓 → 自动 POST /dsh-lore/start，成功后 ifram
   assert.equal(frames[0].props.src, 'http://127.0.0.1:7122/site/', 'iframe src = 服务端返回的 url');
   const texts = nodeTexts(tree).join('\n');
   assert.doesNotMatch(texts, /正在启动 wiki/, '启动完成后不该还停在启动中');
+});
+
+// t-63（🔵）：缺 name 的条目在 /dsh-lore/repos 里由服务端用 loreDir 兜底成显示名，客户端因此会把
+// loreDir 当**仓名**发出去；旧实现只发 { repo } → 服务端按名字精确匹配必然 400 → 这类仓永远起不来。
+// 现在请求体带 loreDir，服务端可二次匹配。这里锁住客户端那一半（真值 = 请求体两个字段都在）。
+test('面板：缺 name 的仓（显示名回退成 loreDir）→ 启动请求仍带 loreDir，且能正常进 iframe', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime);
+  const loreDir = join(process.cwd(), 'nameless', '.lore');
+  const repo = { name: loreDir, loreDir, running: false, url: null };
+  const bodies = [];
+  const { fetchFn, calls } = fakeEndpoints({
+    list: [repo],
+    startPayload: { running: true, port: 7124, url: 'http://127.0.0.1:7124/site/' },
+    onStart(body) {
+      bodies.push(body);
+      repo.running = true;
+      repo.url = 'http://127.0.0.1:7124/site/';
+    },
+  });
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => { tree = await runtime.settle(); });
+  } finally {
+    runtime.unmount();
+  }
+
+  assert.equal(calls.filter((call) => call.url === '/dsh-lore/start').length, 1);
+  assert.equal(bodies.length, 1);
+  assert.deepEqual(bodies[0], { repo: loreDir, loreDir },
+    '缺 name 时 repo 是回退后的显示名，loreDir 必须是真路径（服务端二次匹配只认它）');
+  const frames = nodesOf(tree, 'iframe');
+  assert.equal(frames.length, 1, '二次匹配成功后必须真的进 iframe');
+  assert.equal(frames[0].props.src, 'http://127.0.0.1:7124/site/');
 });
 
 test('面板：启动中显示「正在启动 wiki…」且按钮 disabled', async () => {

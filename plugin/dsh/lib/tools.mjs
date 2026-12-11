@@ -36,6 +36,8 @@ import { DEFAULT_IMPACT_DEPTH, DEFAULT_IMPACT_LIMIT } from '../../../lib/impact.
 import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
+// 这三条常量是**文案本体**（不带前缀）：runTool 返回时统一加 `<工具名>: ` 前缀，
+// 与载荷错误（asText）同一口径——用户看到的每条工具错误都能直接看出是哪个工具。
 export const REPO_MISSING_MESSAGE = '无法确定当前项目目录：请传 repo=<项目根>';
 
 // 非法 repo 参数（非 null/undefined 但**不是字符串**，如数字 / 对象）的**可识别**提示。
@@ -81,7 +83,7 @@ function errorKindOf(e) {
   return e === null ? 'null' : typeof e;
 }
 
-// 统一返回面：载荷 → JSON 文本；调用错误 → **带工具名前缀**的错误文本（不抛给宿主）。
+// 统一返回面：载荷 → JSON 文本；调用错误（含 repo 守卫的三条固定提示）→ **带工具名前缀**的文本（不抛给宿主）。
 // 分类靠结构化标签（计划 §7.23.1）：
 //   · 输入错误（isInputError：未知模块 / 页 / 节、越界路径、非法 depth / limit）→ 纯错误文本，**不 warn**
 //     （调用方用错不是插件故障，warn 会变成噪音）；
@@ -129,12 +131,13 @@ export function makeLoreTools({ loreRoot = null } = {}) {
     return { error: 'repo-missing' };
   };
 
-  // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；工具名只用于错误文本前缀与 warn。
+  // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；工具名用于错误文本前缀与 warn。
+  // 守卫文案也带前缀：三条常量本身逐字不变，前缀只在本渲染层加（与载荷错误同一口径）。
   const runTool = (name, args, exec, build) => {
     const resolved = loreDirOf(args, exec);
-    if (resolved.error === 'repo-invalid') return REPO_INVALID_MESSAGE;
-    if (resolved.error === 'repo-unresolved') return REPO_UNRESOLVED_MESSAGE;
-    if (resolved.error === 'repo-missing') return REPO_MISSING_MESSAGE;
+    if (resolved.error === 'repo-invalid') return name + ': ' + REPO_INVALID_MESSAGE;
+    if (resolved.error === 'repo-unresolved') return name + ': ' + REPO_UNRESOLVED_MESSAGE;
+    if (resolved.error === 'repo-missing') return name + ': ' + REPO_MISSING_MESSAGE;
     return asText(name, () => build(resolved.loreDir, args ?? {}));
   };
 

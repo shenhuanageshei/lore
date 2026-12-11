@@ -215,7 +215,7 @@ test('codexBackend: --output-last-message 文件存在时优先于 stdout，且�
 // mcode（默认写手，规格 §8.2）
 // ---------------------------------------------------------------------------
 import { mcodeBackend, DEFAULT_ENABLED, parseMcodeOutput, staleDiagnosticDirs, DIAG_KEEP } from '../lib/backend.js';
-import { SEGMENT_SCHEMA, parseSegments } from '../lib/write.js';
+import { SEGMENT_SCHEMA, parseSegments, sameModelIdentity } from '../lib/write.js';
 
 const SEGMENTS = {
   summary: '一句话', analogy: { metaphor: '像收银条', breaksAt: '不汇总' },
@@ -469,6 +469,23 @@ test('parseMcodeOutput: modelReplacement 对象取 modelId / to；{} 与 {foo:1}
   // 旧逻辑保底顺序不变：actualModel 字段优先于替换值
   assert.equal(out({ modelReplacement: { modelId: 'x' }, actualModel: 'explicit' }).actualModel, 'explicit');
   assert.equal(out({ modelReplacement: 'plain-string' }).actualModel, 'plain-string', '字符串形态行为不变');
+});
+
+// t-58 收口（确认评审 #3）：空串 / 纯空白串**不是**替换模型名——落回旧逻辑（json.model / null）。
+// 旧实现把 '' 当字符串替换名：actualModel 得 '' 且不回退 json.model；lib/write.js 的 replaced
+// 分支只认 `replacement.trim()` 非空，两处口径必须一致（空串不算「显式替换」）。
+test('parseMcodeOutput: modelReplacement 空串/纯空白不算替换模型名（回退 json.model，不记为替换）', () => {
+  const out = (extra) => parseMcodeOutput(JSON.stringify({ output: 'body', ...extra }));
+  assert.equal(out({ modelReplacement: '', model: 'm-old' }).actualModel, 'm-old', '空串必须回退 json.model');
+  assert.equal(out({ modelReplacement: '' }).actualModel, null, '既无替换名也无 model → null（不冒充）');
+  assert.equal(out({ modelReplacement: '   ', model: 'm-old' }).actualModel, 'm-old', '纯空白同样不是模型名');
+  assert.equal(out({ modelReplacement: '   ' }).actualModel, null);
+  // 原始回报原样保留（可见），只是不再被当成模型名。
+  assert.equal(out({ modelReplacement: '' }).modelReplacement, '');
+  // 与 lib/write.js 的 replaced 判定同口径：requested 与回退后的 actual 身份相同 → 不记为 replaced。
+  const same = out({ requestedModel: 'm', modelReplacement: '', model: 'm' });
+  assert.equal(same.actualModel, 'm');
+  assert.equal(sameModelIdentity(same.requestedModel, same.actualModel), true, '身份相同 → replaced=false');
 });
 
 test('dshBackend: rewriteSegments 走同一 stdin 契约（文本兜底，无 schema 能力）', async () => {

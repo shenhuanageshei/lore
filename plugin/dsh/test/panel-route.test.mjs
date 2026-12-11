@@ -348,6 +348,28 @@ test('apply：返回的 disposer 释放路由一次（幂等）', () => {
   assert.equal(state.disposed, 1);
 });
 
+// 热重载（t-58 收口）：dispose 必须摘掉 WeakMap 条目，否则同一 ctx 上「释放后重新 apply」会拿到
+// 已释放的 disposer 直接返回——工具与路由都不重建（插件看起来还在，实际已死）。
+test('apply：释放后同一 ctx 重新 apply → 工具与路由重新注册（未释放时仍幂等）', () => {
+  const { ctx, tools, routes, state } = fakeApplyCtx();
+  const first = apply(ctx);
+  assert.equal(tools.length, 8);
+  assert.equal(routes.length, 1);
+  // 未释放：重复 apply 仍幂等（既有断言语义不变）
+  assert.equal(apply(ctx), first);
+  assert.equal(tools.length, 8, '未释放时重复 apply 不得出现十六个工具');
+  assert.equal(routes.length, 1, '未释放时重复 apply 不得出现两条路由');
+
+  first();
+  assert.equal(state.disposed, 1, '释放时路由 disposer 被调用');
+
+  const second = apply(ctx);
+  assert.notEqual(second, first, '释放后必须产生新的 disposer');
+  assert.equal(tools.length, 16, '释放后重新 apply 必须重新注册八个工具');
+  assert.equal(routes.length, 2, '释放后重新 apply 必须重新挂载路由');
+  assert.equal(state.effects, 2, '两次装配各注册一次清理器');
+});
+
 // —— S2 客户端 bundle：wrapper 形状 / 两个槽位 / 内联 SVG 图标 ——
 
 test('client bundle：wrapper 形状照抄本机插件，注册 sidebar.panellist + main', () => {

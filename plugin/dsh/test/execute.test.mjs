@@ -128,7 +128,7 @@ test('非法 repo（数字 / 对象）→ 「repo 必须是字符串路径」提
       for (const repo of [123, {}]) {
         const text = await tool.execute({ repo, id: MODULE, query: MODULE, module: MODULE }, exec);
         assert.equal(typeof text, 'string', tool.name + ' 必须返回字符串');
-        assert.equal(text, REPO_INVALID_MESSAGE, tool.name + ' 必须返回可识别的非法参数提示');
+        assert.equal(text, tool.name + ': ' + REPO_INVALID_MESSAGE, tool.name + ' 必须返回可识别的非法参数提示（带工具名前缀）');
         assert.match(text, /repo 必须是字符串路径/);
         assert.doesNotMatch(text, /lib\/a\.js/, tool.name + ' 不得回落到 cwd 的数据');
       }
@@ -142,9 +142,9 @@ test('缺 cwd（且没有 repo）→ 一句人话提示，不抛错', async () =
   const tools = makeLoreTools({});
   for (const tool of tools) {
     const text = await tool.execute({}, {});
-    assert.equal(text, REPO_MISSING_MESSAGE, tool.name + ' 必须返回固定提示');
+    assert.equal(text, tool.name + ': ' + REPO_MISSING_MESSAGE, tool.name + ' 必须返回固定提示（带工具名前缀）');
     assert.match(text, /repo=<项目根>/);
-    assert.equal(await tool.execute({}, undefined), REPO_MISSING_MESSAGE);
+    assert.equal(await tool.execute({}, undefined), tool.name + ': ' + REPO_MISSING_MESSAGE);
   }
 });
 
@@ -164,7 +164,7 @@ test('makeLoreTools({loreRoot}) 本期忽略：恰一行 warn，仍用宿主会�
     const map = JSON.parse(await t.lore_map.execute({}, execIn(cwded.root)));
     assert.deepEqual(map.modules.map(m => m.id), ['lib/cwded.js'], '工作区只认宿主会话 cwd，不切到 loreRoot 的仓');
     const text = await t.lore_map.execute({}, {});
-    assert.equal(text, REPO_MISSING_MESSAGE, 'loreRoot 本期不得作为「无 cwd」时的兜底');
+    assert.equal(text, 'lore_map: ' + REPO_MISSING_MESSAGE, 'loreRoot 本期不得作为「无 cwd」时的兜底');
 
     const cleanWarns = await captureWarn(async () => { makeLoreTools({}); });
     assert.deepEqual(cleanWarns, [], '不传 loreRoot 不该有 warn（生产调用 makeLoreTools({}) 行为不变）');
@@ -186,7 +186,7 @@ test('显式相对 repo + 无 cwd → 可区分提示（不静默换成别的项
       );
       assert.equal(
         text,
-        REPO_UNRESOLVED_MESSAGE,
+        tool.name + ': ' + REPO_UNRESOLVED_MESSAGE,
         tool.name + ' 必须返回「相对路径 + 无 cwd」的可区分提示（不得静默换项目）',
       );
       assert.match(text, /相对路径/);

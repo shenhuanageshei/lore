@@ -22,6 +22,8 @@
 //   · webServer 服务缺失 / register 抛错 → **一行 warn 跳过**，六个工具照常注册（不阻断装配）；
 //   · disposer 交给 ctx.effect（宿主有该面时）并同时作为 apply 的返回值，重复 apply 幂等：
 //     同一个 ctx 只注册一次（WeakMap 守卫），不会出现「两份路由 / 十二个工具」。
+//   · 释放（disposer 被调用）时摘掉 WeakMap 条目：热重载后在同一 ctx 上重新 apply 会**重新**注册
+//     工具与路由；未释放时仍幂等（既有行为不变）。
 //
 // apply 的 config 参数（本次确认评审 🔵 收口）：签名与插件契约一致（apply(ctx, config = {})），
 //   但**本期不使用** config——受支持字段集为空。**loreRoot 本期明确不启用**（计划 §7.23.1）：
@@ -37,8 +39,8 @@ export const inject = ['tools', 'webServer'];
 // 本期受支持的 config 字段：一个都没有（config 参数只为契约预留；loreRoot 本期不启用，见 §7.23.1）。
 const SUPPORTED_CONFIG_KEYS = new Set();
 
-// 重复 apply 守卫：同一个 ctx 只装配一次。值是 apply 的幂等 disposer。
-// WeakMap 不阻碍 ctx 回收；不同 ctx（真机重载 / 测试各例）互不影响。
+// 重复 apply 守卫：同一个 ctx 只装配一次（值是 apply 的幂等 disposer）；该 disposer 被调用后
+// 条目即被摘掉，允许同一 ctx 重新装配（热重载）。WeakMap 不阻碍 ctx 回收；不同 ctx 互不影响。
 const APPLIED = new WeakMap();
 
 // 返回 config 里本期不支持的字段名（只认普通对象的自有键；null / 数组 / 非对象都算「没提供」）。
@@ -113,6 +115,10 @@ export function apply(ctx, config = {}) {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    // 热重载：释放后必须把 APPLIED 条目摘掉，否则同一 ctx 上「释放后重新 apply」会拿到
+    // 已释放的 disposer 直接返回，工具与路由都不重建（同一 ctx 只认**活着**的那一份装配）。
+    // 用身份比较而不是无条件 delete：别的装配若已覆盖该条目，不得被这一份的释放误删。
+    if (ctx && typeof ctx === 'object' && APPLIED.get(ctx) === dispose) APPLIED.delete(ctx);
     if (typeof routeDispose === 'function') {
       try { routeDispose(); } catch { /* 已经释放 */ }
     }

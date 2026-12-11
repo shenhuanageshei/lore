@@ -1,9 +1,9 @@
 // test/backend.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, resolveBackendChain, BackendError, needsShell } from '../lib/backend.js';
 import { EventEmitter } from 'node:events';
 
@@ -214,7 +214,7 @@ test('codexBackend: --output-last-message 文件存在时优先于 stdout，且�
 // ---------------------------------------------------------------------------
 // mcode（默认写手，规格 §8.2）
 // ---------------------------------------------------------------------------
-import { mcodeBackend, DEFAULT_ENABLED, parseMcodeOutput } from '../lib/backend.js';
+import { mcodeBackend, DEFAULT_ENABLED, parseMcodeOutput, staleDiagnosticDirs, DIAG_KEEP } from '../lib/backend.js';
 import { SEGMENT_SCHEMA } from '../lib/write.js';
 
 const SEGMENTS = {
@@ -437,7 +437,7 @@ test('detectAvailableBackends: mcode 是 .cmd 时探测也过 shell；execFile �
     exec: (cmd, args, opts, cb) => { exeCalls.push({ cmd, args, opts }); cb(null, '0.8.2', ''); },
     order: ['mcode'], mcodeBin: 'C:/tools/mcode.exe', platform: 'win32',
   });
-  assert.notEqual(exeCalls[0].opts.shell, true);
+  assert.equal(exeCalls[0].opts.shell, false);
   // execFile 对 .cmd + shell:false 是**同步抛**（不是回调错误）→ 探测永不抛，只跳过该后端
   const throwing = () => { const e = new Error('spawn EINVAL'); e.code = 'EINVAL'; throw e; };
   assert.deepEqual(
@@ -474,3 +474,166 @@ test('DEFAULT_ENABLED: 默认只有 mcode / dsh；三个旧后端保留代码但
   });
   assert.deepEqual(chain.map(x => x.name), ['mcode', 'dsh']);
 });
+
+// ---------------------------------------------------------------------------
+// 修复轮（2026-12-11）：超时判 timeout / shell 缺命令判不可用 / 探活 dshBin /
+// 诊断目录无界增长。每条都能在旧实现上变红。
+// ---------------------------------------------------------------------------
+
+// fake spawn：模拟 runSpawn 的定时器路径——kill() 之后 close 的 code 是 null、signal 是 SIGTERM。
+function fakeKilledSpawn({ signal = 'SIGTERM', killedState = true } = {}) {
+  const seen = {};
+  const fn = (cmd, args, opts) => {
+    Object.assign(seen, { cmd, args, opts });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.killed = false;
+    child.kill = () => { child.killed = true; };
+    child.stdin = { end: (payload) => {
+      seen.prompt = payload;
+      setImmediate(() => {
+        child.killed = killedState;
+        child.emit('close', null, signal);
+      });
+    } };
+    return child;
+  };
+  fn.seen = seen;
+  return fn;
+}
+
+test('mcodeBackend: 定时器 kill 后 close(null) 判 timeout（不是 backend-exit）；SIGTERM 单独也够', async () => {
+  // close 的 code=null 时旧实现 new Error('exit null') 不带 killed → 归 backend-exit（transient，
+  // 1h/6h 重试）。规格 §2.1 / §7.4：超时 = structural，第一次就停。
+  for (const spawnFn of [fakeKilledSpawn(), fakeKilledSpawn({ killedState: false, signal: 'SIGTERM' })]) {
+    await assert.rejects(
+      mcodeBackend({ spawnFn, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
+      e => e instanceof BackendError && e.reasonKind === 'timeout' && e.unavailable !== true,
+    );
+  }
+});
+
+test('dshBackend: 定时器 kill 后 close(null) 判 timeout（dsh 侧同款）', async () => {
+  await assert.rejects(
+    dshBackend({ spawnFn: fakeKilledSpawn(), env: {} }).rewritePage({ page: { path: 'x' }, repoRoot: '/r' }),
+    e => e instanceof BackendError && e.reasonKind === 'timeout' && e.unavailable !== true,
+  );
+});
+
+test('mcodeBackend: mcode 自身 --timeout 先到（固定措辞）也判 timeout', async () => {
+  const spawnFn = fakeMcSpawn({ code: 1, stderr: 'mcode exec timeout: The run timed out.' });
+  await assert.rejects(
+    mcodeBackend({ spawnFn, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
+    e => e instanceof BackendError && e.reasonKind === 'timeout' && e.unavailable !== true,
+  );
+});
+
+test('mcodeBackend: shell 模式缺命令（cmd 未识别 / sh command not found / 9009）判不可用', async () => {
+  const stderrs = [
+    "'mcode' is not recognized as an internal or external command,\r\noperable program or batch file.",
+    'sh: 1: mcode: command not found',
+    'cmd.exe exited with errorlevel 9009',
+  ];
+  for (const stderr of stderrs) {
+    const spawnFn = fakeMcSpawn({ code: 1, stderr });
+    await assert.rejects(
+      mcodeBackend({ spawnFn, env: {} }).rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p', schema: SEGMENT_SCHEMA }),
+      e => e instanceof BackendError && e.unavailable === true && e.reasonKind === 'backend-unavailable',
+    );
+  }
+});
+
+test('staleDiagnosticDirs: 只删最老的 run-* 目录（纯函数，按 mtime 判新旧）', () => {
+  const entries = Array.from({ length: 25 }, (_, i) => ({ name: 'run-' + String(i).padStart(6, '0'), mtimeMs: i * 1000 }));
+  assert.equal(DIAG_KEEP, 20);
+  assert.deepEqual(staleDiagnosticDirs(entries, DIAG_KEEP), [
+    'run-000000', 'run-000001', 'run-000002', 'run-000003', 'run-000004',
+  ]);
+  assert.deepEqual(staleDiagnosticDirs(entries.slice(0, DIAG_KEEP), DIAG_KEEP), []);
+  // 非 run- 条目（schema 临时目录之类）不归它管。
+  const mixed = staleDiagnosticDirs([{ name: 'keep.json', mtimeMs: 1 }, ...entries], DIAG_KEEP);
+  assert.equal(mixed.length, 5);
+  assert.ok(!mixed.includes('keep.json'));
+  assert.deepEqual(staleDiagnosticDirs([], DIAG_KEEP), []);
+});
+
+test('mcodeBackend: 诊断目录只留最近 DIAG_KEEP 个（超出的老目录被清，调用不受影响）', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lore-mc-prune-'));
+  try {
+    const base = join(root, '.lore', '.state', 'mcode-diagnostics');
+    mkdirSync(base, { recursive: true });
+    for (let i = 0; i < 21; i += 1) {
+      const dir = join(base, 'run-old-' + String(i).padStart(2, '0'));
+      mkdirSync(dir);
+      const old = new Date(1000 + i * 1000);
+      utimesSync(dir, old, old);
+    }
+    const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
+    await mcodeBackend({ spawnFn, env: {} }).rewriteSegments({ page: {}, repoRoot: root, prompt: 'p', schema: SEGMENT_SCHEMA });
+    const dirs = readdirSync(base).filter(n => n.startsWith('run-'));
+    assert.equal(dirs.length, DIAG_KEEP);                       // 21 老 + 1 新 → 留 20
+    assert.ok(!dirs.includes('run-old-00'));
+    assert.ok(!dirs.includes('run-old-01'));
+    const diag = spawnFn.seen.args[spawnFn.seen.args.indexOf('--diagnostics-dir') + 1];
+    assert.ok(dirs.includes(basename(diag)), '本次新建的诊断目录必须保留');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('detectAvailableBackends: dsh 探活用 dshBin（不再写死 dsh）', async () => {
+  const calls = [];
+  const exec = (cmd, args, opts, cb) => { calls.push({ cmd, args, opts }); cb(null, '0.2.1', ''); };
+  assert.deepEqual(await detectAvailableBackends({ exec, order: ['dsh'], dshBin: 'C:/tools/dsh.cmd' }), ['dsh']);
+  assert.equal(calls[0].cmd, 'C:/tools/dsh.cmd');
+  assert.equal(calls[0].opts.shell, true);
+});
+
+test('resolveBackendChain: platform / dshBin 透传给探活（win32 裸名 mcode 过 shell）', async () => {
+  const calls = [];
+  const exec = (cmd, args, opts, cb) => {
+    calls.push({ cmd, args, shell: opts.shell });
+    if (cmd === 'mcode') return cb(null, 'v1', '');
+    return cb(new Error('nope'), '', '');
+  };
+  const chain = await resolveBackendChain('auto', { exec, platform: 'win32', mcodeBin: 'mcode', dshBin: 'dsh' });
+  assert.deepEqual(chain.map(b => b.name), ['mcode']);
+  assert.equal(calls[0].cmd, 'mcode');
+  assert.equal(calls[0].shell, true);
+  // dshBin 同样透传：enabled 只留 dsh 时探活命令必须是传入的那个。
+  const dshCalls = [];
+  const dshExec = (cmd, args, opts, cb) => { dshCalls.push(cmd); cb(null, 'v1', ''); };
+  const dshChain = await resolveBackendChain('auto', { exec: dshExec, enabled: ['dsh'], dshBin: '/opt/dsh' });
+  assert.deepEqual(dshChain.map(b => b.name), ['dsh']);
+  assert.equal(dshCalls[0], '/opt/dsh');
+});
+
+test('POST /api/backend/probe: backend=auto 等价 enabled 全档（不再 400）；未知值仍 400', async () => {
+  // 服务器端断言放在 backend 测试里：本轮允许改的测试文件只有 test/backend.test.js。
+  const { createServer } = await import('../server.js');
+  const calls = [];
+  const server = createServer('/nonexistent-lore-root', {
+    probeFn: async ({ order }) => { calls.push(order); return ['mcode', 'dsh']; },
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const { port } = server.address();
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/api/backend/probe', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ backend: 'auto' }),
+    });
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.deepEqual(calls[0], ['mcode', 'dsh']);               // 不是 ['auto']
+    assert.deepEqual(body.available, ['mcode', 'dsh']);
+    const unknown = await fetch('http://127.0.0.1:' + port + '/api/backend/probe', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ backend: 'ghost' }),
+    });
+    assert.equal(unknown.status, 400);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+

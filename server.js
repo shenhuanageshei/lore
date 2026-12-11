@@ -576,7 +576,10 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     let body;
     try { body = await readJson(req); }
     catch { return sendJson(res, 400, { error: 'bad json' }); }
-    const requested = body?.backend == null ? null : String(body.backend);
+    // 'auto' 是合法档位（sync.json 的 backend 允许 auto）：它不等于某个具体写手，而是
+    // 「enabled 全档」——等价于不传 backend。其余未知值仍是 400（配置漂移必须可见）。
+    const raw = body?.backend == null ? null : String(body.backend);
+    const requested = raw === 'auto' ? null : raw;
     if (requested !== null && !ALL_WRITERS.includes(requested)) {
       return sendJson(res, 400, { error: 'unknown backend: ' + requested });
     }

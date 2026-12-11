@@ -781,15 +781,18 @@ test('mcp: 双故障（manifest 有被丢条目 + 页面路径是目录 EISDIR�
     assert.equal(reply.result.isError, undefined, '双故障是数据源问题，不是调用方用错（不许报 isError）');
     const p = payload(reply);
     assert.match(p.notice, /页面文件不可读/, 'notice 说「不可读」');
+    assert.doesNotMatch(p.notice, /已跳过该页内容/, 'notice 只留短句，不与 degradation 重复同一句话');
     assert.ok(
       p.degradation.some(line => /\.manifest\.json/.test(line) && /pages/.test(line)
         && line.includes('有 1 条 pages 条目结构不合规（缺字符串 id 或 path）')),
       'manifest 的降级行不能被不可读分支吞掉：' + JSON.stringify(p.degradation),
     );
-    assert.ok(
-      p.degradation.some(line => /页面文件不可读（EISDIR）/.test(line)),
-      'IO 行也要在 degradation 里：' + JSON.stringify(p.degradation),
-    );
+    // 错误码按平台放宽（不写死 EISDIR）；degradation 里的 IO 行必须是**完整句**
+    // （含「已跳过该页内容」与重建索引命令），notice 用短句。
+    const ioLine = p.degradation.find(line => /页面文件不可读（[A-Z]+）/.test(line));
+    assert.ok(ioLine, 'IO 行也要在 degradation 里：' + JSON.stringify(p.degradation));
+    assert.ok(ioLine.includes('——已跳过该页内容'), 'degradation 的 IO 行要是完整句：' + ioLine);
+    assert.ok(ioLine.includes('lore sync finalize'), 'IO 行要带重建索引的修复命令：' + ioLine);
     assert.equal(p.content, '');
     assert.match(p.hint, /sync finalize/);
   } finally { rmSync(root, { recursive: true, force: true }); }

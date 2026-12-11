@@ -1603,7 +1603,9 @@ plugin/dsh/
 **影响文件**：`lib/backend.js`、`test/backend.test.js`（或既有 backend 测试文件）、**规格「后端 / 失败分类」节**（交付后补两句：「win32 裸名命令过 shell 解析」与「shell 模式下命令不存在 = 不可用」，保持单一真源；评审 #8）。
 ### 7.21 DSH 工作台看板：把 wiki 嵌进宿主主区（t-55，2026-12-11 自主推进）
 
-**需求（owner 弹窗确认 A）**：「lore wiki 的看板，侧栏列一项 + 主区整页嵌入」——像现有「歸藏设计」那样：左栏多一个 Lore 入口，点开主区就是 wiki 页面；**只读浏览**，设置类操作仍在浏览器里做。
+**需求（owner 弹窗确认 A）**：「lore wiki 的看板，侧栏列一项 + 主区整页嵌入」——像现有「歸藏设计」那样：左栏多一个 Lore 入口，点开主区就是 wiki 页面。
+
+> **口径修订（评审 N3）**：弹窗原话是「只读浏览、设置类操作仍在浏览器里做」；但直连 iframe 方案下拦截写操作只能靠代理，而代理会让整个 wiki 坏掉（见下方方案修订）。因此本期**嵌入态 = 与浏览器完全一致**（刷新/重试/保存都能点，打的是 lore 自己的源）；若将来确实要「只读嵌入」，那属于 Plan B（同源代理 + 路径重写）的一部分，另立票。
 
 **机制事实（读真实插件源码取证，非推测）**：
 
@@ -1621,7 +1623,7 @@ plugin/dsh/
 1. **宿主侧（`plugin/dsh/lib/panel-route.mjs`，新）**：`inject` 增加 `webServer`；只注册**一个**端点：
    - `GET /dsh-lore/repos` → 合并 `~/.lore/repos.json`（`[{name, loreDir}]`）与 `~/.lore/servers.json`（`[{loreDir, pid, port, started}]`），按 **`resolve(loreDir)` 相等**关联，返回 `[{name, loreDir, running, port, url}]`；`url = http://127.0.0.1:<port>/site/`；
    - **不注册任何内容代理**（修订后不需要）；非 GET → 405；注册表读不到 → 空数组 + 一句提示字段；
-   - `GET /dsh-lore/repos` → 合并 `repos.json`（`[{name,loreDir}]`）与 `servers.json`（`[{loreDir,pid,port,started}]`，按 `resolve(loreDir)` 相等关联），返回 `[{name, loreDir, running, port, url}]`；`url = http://127.0.0.1:<port>/site/`；
+
 
 
    - 未运行的仓 → `running:false, url:null`，客户端显示人话提示：「这个仓的 wiki 没在跑：`node lib/serve.js start --lore <repo>/.lore`」（该命令形态已核对 README 快速上手）；
@@ -1630,7 +1632,7 @@ plugin/dsh/
    - **运行中掉线**（评审 #5）：iframe 加载失败/超时（8s 未 load）→ 面板覆盖人话提示 + 「重试」按钮；服务端不参与该判定（避免假阳性）。
 2. **客户端侧（`plugin/dsh/lib/client.js`，新）**：手写 CJS bundle，`inject = ['slots', 'connection']`；
    - `sidebar.panellist` 注册 `{id:'lore', order: 7, label: () => 'Lore'}`（图标用内联 SVG，不用 emoji）；
-   - `main` 注册 `{name:'main', key:'lore'}` 组件：顶部一行「仓库：<select>」+「在浏览器打开」链接；主体 `<iframe src={该仓的 url} />`（**直连 lore 自己的源**，跨源但功能完整；见上方方案修订）*，无 CORS/CSP 问题），`sandbox` 不收紧到断功能，但 `referrerpolicy=no-referrer`；
+   - `main` 注册 `{name:'main', key:'lore'}` 组件：顶部一行「仓库：<select>」+「在浏览器打开」链接；主体 `<iframe src={该仓的 url} referrerpolicy="no-referrer" />`（**直连 lore 自己的源**；**无 CORS 需求**——iframe 不需要 CORS；CSP `frame-src` 是否放行见验收 7）；
    - 仓库列表来自 `/dsh-lore/repos`；默认选第一个 running 的仓；空列表显示提示。
 3. **`package.json`**：加 `dsh.client = { inject: ['@deepseek-ai/dsh-client-ui-slots','@deepseek-ai/dsh-client-connection'], platform: 'web' }`，`exports` 增加 `./client`。
 

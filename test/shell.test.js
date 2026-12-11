@@ -1037,3 +1037,17 @@ test('frontmatter 两侧数值字段一致：layer / tour_step 都解析为数�
   assert.equal(parseFrontmatter('---\nlayer: "abc"\n---\n').data.layer, 0);
   assert.equal(parseManifestFrontmatter('---\nlayer: "abc"\n---\n').data.layer, 0);
 });
+
+// t-48 评审 #2：数值判定两侧都用 isFinite（manifest 曾是 isNaN）——1e999 / Infinity
+// 经 Number() 得 Infinity，isNaN 会放行并 JSON 序列化成 null，而壳得到 0；这条锁死「同值」。
+test('frontmatter 数值字段两侧一致：layer: 1e999 / Infinity 两侧都降级为 0（不是 Infinity / null）', () => {
+  for (const raw of ['1e999', 'Infinity']) {
+    const md = '---\nlayer: ' + raw + '\n---\nbody';
+    const shell = parseFrontmatter(md).data;
+    const manifest = parseManifestFrontmatter(md).data;
+    assert.equal(shell.layer, 0, '壳：' + raw);
+    assert.equal(manifest.layer, 0, 'manifest：' + raw);
+    assert.equal(JSON.stringify({ layer: manifest.layer }), '{"layer":0}', 'manifest 序列化不是 null：' + raw);
+    assert.equal(JSON.stringify({ layer: shell.layer }), '{"layer":0}', '壳序列化不是 null：' + raw);
+  }
+});

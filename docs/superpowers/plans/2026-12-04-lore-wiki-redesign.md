@@ -1297,7 +1297,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **验收标准**：
 
 1. **双故障可见**：manifest 有被丢条目 + 目标页路径是目录（EISDIR）→ 响应的 `degradation` **同时**含 manifest 行与「页面文件不可读（EISDIR）」，且 **`isError:false`**（评审 #1：与 §7.13 验收 1 统一口径——工具层允许「键缺失」，测试按 `!!reply.result.isError === false` 断言，两种写法等价但措辞统一为 `isError:false`）；
-2. **缺 path 在索引层点名**：`pages:[{id:'x'}]` → 过滤时计入 `pageEntryDropped`，降级文案**逐字**为「manifest 的 pages 有 1 条条目结构不合规（缺字符串 id 或 path）——已跳过；跑 `lore sync finalize` 重建页面索引。」（评审 #2：真源仍是 `loadManifestView`，`mapload.js` 不产此文案；交付时以实测输出为准钉死，若现有工具文案不同则**沿用现状**并在测试里逐字断言）；`lore_page x` 不抛「页面不可读」，走既有索引降级返回；
+2. **缺 path 在索引层点名**：`pages:[{id:'x'}]` → 过滤时计入 `pageEntryDropped`，降级文案沿用 `loadManifestView` **现状句式**（真源在那里，`mapload.js` 不产此文案）：「`wiki/.manifest.json 的轴 <axis.id> 有 N 条 pages 条目结构不合规（缺字符串 id 或 path）——已跳过；跑 "lore sync finalize" 重建页面索引。`」——**唯一改动是把括号里的「缺字符串 id」扩成「缺字符串 id 或 path」**（因为条目契约新增了 path 必填，原文案会与实际判定不符）。测试按**含这段子串**断言并同时断言 N 值，不做整句逐字锁（评审 N1：整句锁定会随轴 id 变化假红）；`lore_page x` 不抛「页面不可读」，走既有索引降级返回；
 3. **不回退**：K 的两个缺失分支仍 `notice` + 已收集 `degradation`；单故障不多出空 `degradation`；未知页/越界仍 `isError`；
 4. **窄测试**：`node --test test/mcp.test.js` 全绿（owner 令：不跑全量）。
 

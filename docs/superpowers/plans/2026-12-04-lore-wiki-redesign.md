@@ -243,7 +243,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P5d t-35 | 已交付 | 插画库：12 张 SVG 独立文件成唯一真源；壳改 fetch + innerHTML 注入（`<img>` 不继承 `currentColor`，深色主题下会看不见——评审 #1 挡下）；migrate 递归拷 `assets/` | 提交 `10999f7`；`test/shell.test.js` + `test/migrate.test.js` 81/81；实测 12 文件含 `viewBox`/`currentColor`、无 `<text>`，壳内联常量已删 |
 | P5e t-29 | 已交付（契约层） | `lore_graph` 最小适配层：只读数据层（复用 outcap 预算闸 + 四类降级）+ 鸭子类型薄壳（面缺失恰一行 warn、卸载幂等） | 提交 `9169971`；`test/loregraph.test.js` + `test/hostadapter.test.js` 17/17；grep 确认两模块零写盘。**真机安装属 owner 步骤**，接线指引见 notes/2026-12-09-lore-graph-host-wiring.md |
 | P5f t-32 | 已交付 | 被动提醒注入 + read-state：整档读注入 `relatedUnread`（关系级上限 2 次），部分读不解除，坏读态 fail-open，2,000 条 LRU | 提交 `a0dee09`；`test/readstate+remind+mcp` 32/32；真仓手验读 `lib/hook.js` 注入 3 条邻居（带 why），取 `section` 不注入 |
-| P6 t-51 | 已交付 + 已安装 | DSH 原生插件 `plugin/dsh`（`@dsh-external/dsh-lore`）：六个只读工具，`lib/payloads.js` 抽出宿主无关层（MCP 与插件共用）；只读、不写盘、工作区取 `session.header.cwd` | 提交 `9f20daa` / `aef6a7f`；S1 `test/mcp+mapload` 82/82 且测试未改；插件单测 21/21；真机已安装进 desktop profile（备份 `package.json.bak-lore-20261211-230931`），冒烟注册 6 工具、本仓 `lore_map` 5943 字符含 `truncated` |
+| P6 t-51 | 已交付 + 已安装 | DSH 原生插件 `plugin/dsh`（`@dsh-external/dsh-lore`）：六个只读工具，`lib/payloads.js` 抽出宿主无关层（MCP 与插件共用）；只读、不写盘、工作区取 `session.header.cwd` | 提交 `9f20daa` → `aef6a7f` → `979bfa2`；S1 `test/mcp+mapload` 82/82 且测试未改；插件单测 **25/25**；**三轮代码评审全部 `VERDICT: PASS`**；真机已装入 desktop profile（备份 `package.json.bak-lore-20261211-230931`），冒烟注册 6 工具、本仓 `lore_map` 5943 字符含 `truncated` |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -1560,7 +1560,7 @@ plugin/dsh/
 | `lib/payloads.js`（新） | 从 `mcp.js` 迁出五个载荷 + 视图加载；import `lib/mapload.js` |
 | `lib/mcp.js` | 变薄：只留 stdio/JSON-RPC/TOOLS/isError 映射 |
 | `plugin/dsh/**`（新） | 插件包：`package.json`、`lib/index.mjs`、`lib/tools.mjs`、`lib/resolve.mjs`、`test/*.test.mjs` |
-| `package.json`（lore 根） | `files` 是否纳入 `plugin/`（若发布用）；补充 `bin` 说明不改 |
+| `package.json`（lore 根） | **本期不动**：插件只以 `link:` 方式安装，**不发布 npm**；将来真要发包时再把 `plugin/` 纳入 `files`（评审 #7 把未决项拍死） |
 | `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md` | DSH 装配片段改为「指向 §7.19」，真机改为 Cordis 插件 |
 | `README.md` | 新增「在 DSH 里装 lore 插件」三行安装说明 |
 | `CHANGELOG.md` | 新增条目：六个只读工具 + payloads 抽取 + 安装/回滚 |
@@ -1591,14 +1591,14 @@ plugin/dsh/
 - 扩展名是 `.cmd` / `.bat`；**或**
 - **没有扩展名**（裸命令名——它可能解析到 `.exe` 也可能解析到 `.cmd`，过 cmd.exe 两者都能起；`.exe` 走 shell 也无害）。
 - 显式 `.exe` / 绝对路径带扩展名：保持直 spawn（现状不变）。
-探测路径与执行路径**必须同一判定**（`probe()` 已复用 `needsShell`，核对即可）。
+探测路径与执行路径**必须同一判定**：`probe()` 复用 `needsShell`；并用**假 spawn** 断言两条——裸名在 `win32` 下以 `shell:true` 调用、`mcode.exe` 以 `shell:false` 调用（评审 #5：把「核对」换成可红测试）。
 
 **验收**：
 1. 单测：`needsShell('mcode','win32') === true`、`needsShell('mcode.exe','win32') === false`、`needsShell('mcode.cmd','win32') === true`、`needsShell('mcode','linux') === false`；
 2. **真机**：`resolveBackendChain('auto')` 在本机返回 `['mcode']`（不再是空链）；
 3. 回归：既有 backend/probe 用例全绿；不跑全量。
 
-**影响文件**：`lib/backend.js`、`test/backend.test.js`（或既有 backend 测试文件）。
+**影响文件**：`lib/backend.js`、`test/backend.test.js`（或既有 backend 测试文件）、**规格「后端 / 失败分类」节**（交付后补两句：「win32 裸名命令过 shell 解析」与「shell 模式下命令不存在 = 不可用」，保持单一真源；评审 #8）。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

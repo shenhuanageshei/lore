@@ -1285,7 +1285,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
    - 缺失分支：`pageUnavailable(missingLine)`（与 K 行为一致，`notice` 保留）；
    - 不可读分支：`pageUnavailable(unreadableLine, [ioLine])`——`notice` 说「不可读」，`degradation` 同时含 manifest 行与 IO 行。
 2. **manifest 条目契约补 `path`**：`loadManifestView` 的条目过滤加 `typeof p.path === 'string' && p.path.trim() !== ''`；不合格条目仍按**现有** `pageEntryDropped` 机制计一条（**沿用既有降级文案，不改字面**）。
-3. **不改**其它语义：未知页报错、`pageEntryDropped > 0` 时的降级返回、越界路径 `isError`、K 已修的两处缺失分支、读态注入与预算闸全部不动。
+3. **不改**其它语义：越界路径 `isError`、K 已修的两处缺失分支、读态注入与预算闸全部不动。**未知页的判定路径写死**（评审 #4）：`pageEntryDropped > 0` → 未知页走**降级返回**（`isError:false`）；`pageEntryDropped === 0` → 未知页 `isError:true`（这是「索引完好」与「索引有丢条目」的分界，不许实现方猜）。
 
 **影响文件**：
 
@@ -1296,8 +1296,8 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 **验收标准**：
 
-1. **双故障可见**：manifest 有被丢条目 + 目标页路径是目录（EISDIR）→ 响应的 `degradation` **同时**含 manifest 行与「页面文件不可读（EISDIR）」，`isError` 缺失；
-2. **缺 path 在索引层点名**：`pages:[{id:'x'}]` → 过滤时计入 `pageEntryDropped`，降级文案含「条 pages 条目结构不合规」；`lore_page x` 不抛「页面不可读」，走既有索引降级返回；
+1. **双故障可见**：manifest 有被丢条目 + 目标页路径是目录（EISDIR）→ 响应的 `degradation` **同时**含 manifest 行与「页面文件不可读（EISDIR）」，且 **`isError:false`**（评审 #1：与 §7.13 验收 1 统一口径——工具层允许「键缺失」，测试按 `!!reply.result.isError === false` 断言，两种写法等价但措辞统一为 `isError:false`）；
+2. **缺 path 在索引层点名**：`pages:[{id:'x'}]` → 过滤时计入 `pageEntryDropped`，降级文案**逐字**为「manifest 的 pages 有 1 条条目结构不合规（缺字符串 id 或 path）——已跳过；跑 `lore sync finalize` 重建页面索引。」（评审 #2：真源仍是 `loadManifestView`，`mapload.js` 不产此文案；交付时以实测输出为准钉死，若现有工具文案不同则**沿用现状**并在测试里逐字断言）；`lore_page x` 不抛「页面不可读」，走既有索引降级返回；
 3. **不回退**：K 的两个缺失分支仍 `notice` + 已收集 `degradation`；单故障不多出空 `degradation`；未知页/越界仍 `isError`；
 4. **窄测试**：`node --test test/mcp.test.js` 全绿（owner 令：不跑全量）。
 
@@ -1305,7 +1305,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 | 风险 | 对策 |
 |---|---|
-| 改条目过滤会否让既有 manifest 意外失配 | 只加 `path` 必填；本仓页面条目都带 path（实测），若有夹具缺 path 正是要修的用例 |
+| 改条目过滤会否让既有 manifest 意外失配 | 只加 `path` 必填；本仓页面条目都带 path（实测）。**评审 #3 补充**：这是全局收紧，除 `test/mcp.test.js` 外需自查其它构造 manifest 的夹具（`test/server.test.js`、读态/提醒相关用例、`test/shell.test.js` 若经 API）；窄测试令下**只跑 `test/mcp.test.js`**，其余文件由宿主在实现后读一遍夹具确认是否带 path，不带则在报告中列名 |
 | `EISDIR` 难构造 | 用「目录路径当页面文件」构造（`mkdirSync` 一个与 path 同名的目录）；测试里已可复现 |
 ## 8. 风险与回滚
 

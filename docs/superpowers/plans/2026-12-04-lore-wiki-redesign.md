@@ -1525,6 +1525,8 @@ plugin/dsh/
 
 > **范围决定（评审 #2，写成决定而非遗漏）**：本期（t-51）**六个**工具；`lore_context` / `lore_impact` 已于 t-52（§7.22）补齐；`lore_symbol` / `lore_tests` / `lore_docs` 仍**不在本期**——它们属「影响面 / 上下文包 / 符号反查」，与「查图」不同层，且 CLI 已可用（`context` / `impact` / `symbol` / `tests` / `docs`）；另立 **t-52** 排期。owner 若想把 `lore_context` 提到本期，一句话即可改。
 
+**`loreRoot` 口径（§7.23.1）**：本期**不启用**——`makeLoreTools({ loreRoot })` 传入非空值只在注册期一行 warn，工作区**只认**宿主会话 `cwd` 或显式 `repo`；自动发现登记为台账 t-60。
+
 **工具面（全部只读）**：本批六个 —— `lore_graph`（图查询，走 `lib/loregraph.js`）、`lore_map`、`lore_tour`、`lore_page`、`lore_ask`、`lore_glossary`（后五个走 `lib/payloads.js`）；**t-52 起总数为八个**（+`lore_context` / `lore_impact`，见 §7.22）。
 
 **模块解析（评审 #3，写死）**：插件用**相对 import** 回仓根：`plugin/dsh/lib/index.mjs` → `../../../lib/payloads.js`、`../../../lib/loregraph.js`。**前置条件**：插件必须从 lore 仓库**以 `link:` 方式安装**（`node_modules/@dsh-external/dsh-lore` 指向 `G:/Code/lore/plugin/dsh`，Node 会 realpath 回来，相对路径才成立）；若将来发包到 npm 单独分发，需把 `lib/` 一并打包或改为显式 `loreRoot` 配置——**本期不做**，`G:/Code/lore` 是本机示例路径、安装时按实际路径替换。

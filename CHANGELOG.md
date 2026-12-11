@@ -102,6 +102,12 @@ All notable changes to **lore** are documented here. Format loosely follows
 - `lore_map` / `lore_tour` 遇到条目结构不合规（如 `modules: [null]`、`entryPoints: [null]`）时**由抛 TypeError（`isError:true`）改为降级**（`isError:false` + `degradation` 文案点名被跳过的条数）——此前只有宿主侧的 `lore_graph` 做了条目级校验，MCP 侧漏了。
 - 合法空图（`modules: []` 且一条没丢）与「条目被过滤光」分开处置：前者正常返回空图并给 note，后者按数据源不可用降级。
 
+### 2026-12-11 — 插件/后端收尾（可诊断性与解析口径）
+
+- `lib/payloads.js`：输入错误统一打结构标签 `err.code='lore-input'`（导出 `isInputError`），**分类靠字段不靠文案嗅探**，与 §7.15 的纪律一致；错误文案逐字不变。
+- 插件：错误文本带工具名前缀（`lore_page: …`）；输入错误不告警、意外异常恰一行 `console.warn`；`loreRoot` 本期**显式不启用**（非空只告警，自动发现见台账 t-60）；`dispose` 后清掉幂等表条目（热重载可重建工具与路由）。
+- `lib/backend.js`：dsh 文本兜底**优先按 `=== summary` 标记切**（无标记才退回首个 `{`；有标记但解析失败不再回退，避免用半截推理掩盖问题）；`modelReplacement` 显式 typeof 链（对象取 `modelId`/`to`，空串与无字符串键一律走旧逻辑）。
+
 ### 2026-12-11 — DSH 工作台看板（wiki 嵌入）
 
 **新增**

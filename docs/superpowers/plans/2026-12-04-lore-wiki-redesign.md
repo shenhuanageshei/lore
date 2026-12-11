@@ -726,14 +726,14 @@ lore overview [--hubs N] [--json]
 | E | `extractSpawnPaths` 对所有源文件执行，只有测试文件的 `spawns` 被消费 | 非测试文件多一遍扫描 | 本仓量级可忽略（毫秒级）；等有性能实测再优化 |
 | F | `lib/docmap.js` 每篇按 (module, symbol) 排序取前 20 条：若模块 A 挤掉模块 B 的唯一一条，查 B 时该文档整体消失（截断数只留在 `truncated` 字段） | 极限情形；截断本身就是上限策略 | 已登记；如要更诚实，可在 `docsOf` 对 `truncated>0` 的文档补一句「该篇另有 N 条被上限丢弃，可能涉及本模块」 |
 | G | `lore docs` 的「命中 N 个符号」是 (文档 × 符号) 出现次数，不是去重后的符号种数 | 同一符号出现在两篇会显示 2 | 语义选择；若要改成去重计数，需同步 `test/docmap.test.js` 断言与 `--json` 形状 |
-| M（台账 **t-39**，与 J 合并）| `lore_page` 的 hint 一律用 `HINT.manifest`：degradation 可能来自 `loadManifestView`（页面索引）或 `readStateAfterFullRead`（读态读写失败），提示会指去「重建页面索引」 | 与 J 同类、同文件 | 已登记；修法同 J——按来源选 hint（读态失败给独立文案或不带 hint） |
+| M ✅（台账 **t-39**，已完成；与 J 合并）| `lore_page` 的 hint 一律用 `HINT.manifest`：degradation 可能来自 `loadManifestView`（页面索引）或 `readStateAfterFullRead`（读态读写失败），提示会指去「重建页面索引」 | 与 J 同类、同文件 | 已登记；修法同 J——按来源选 hint（读态失败给独立文案或不带 hint） |
 | N（台账 **t-41**）| `lib/migrate.js` 的 `appendMigration` 直接 `writeFileSync`，非原子；崩在写一半会让 `migrations.json` 读坏（多数资产另有存在性检测兜底） | 影响有限 | 已登记；改 tmp+rename |
 | P ✅（台账 **t-43**，已完成）| `lore_page` 页面**不可读**分支（EISDIR/EACCES）仍丢掉已收集的 manifest 降级行；`pages:[{id}]` 缺 `path` 时被报成「页面不可读（EISDIR）」而非「索引条目缺 path」 | 与 K 同类残留；归因误导 | 已登记；两件一起改（不可读分支走同一助手 + 条目级校验补 `path`），K 代码评审 #1/#4 |
 | S（台账 **t-46**）| `lore_map` 的未知模块分支直接 `throw`，把 `takeMap` 刚收集的降级行吞掉（数据源已降级时用户只看到一行 `unknown module`）；`pageItems` 在轴缺 `id` 时生成 `page:undefined/<id>` 键 | P 同类残留（模块侧）+ 键回退 | 已登记；降级存在时走降级返回、只在数据源完好时 throw；轴键用 `AXIS_NO_ID` 回退；双故障用例同步改子串断言 |
 | Q（台账 **t-44**）| `lore_ask` 先 `hits.slice(0, 8)` 再进预算闸：命中 >8 且文本 <6,000 时第 9 条起**静默丢弃**，既不进 `truncated` 也无 `total`，与工具描述承诺矛盾 | 可观测性缺口 | 已登记；保留真实总命中数并在 `truncated` 报 dropped/total，K 代码评审 #2 |
 | R（台账 **t-45**）| `lore_glossary` 的条目级过滤是静默的（坏词条直接 `.filter` 掉，无降级行），与 manifest 侧口径不一致 | 坏数据显示为「变少」而非「坏了」 | 已登记；照 manifest 模式补一条降级行 + dropped 计数，K 代码评审 #3 |
 | O（台账 **t-42**）| `site/shell.mjs` 的 `NUMERIC_FM` 把 `stale` 当数字解析（`stale: true` → `Number('true')` = 0）；当前无人消费，属埋雷 | 潜伏 | 已登记；从 `NUMERIC_FM` 移除或按布尔单独解析 |
-| J（台账 **t-39**，与 M 合并）| `lib/mcp.js` 的 `hintForSources` 按「degradation 非空」选整源文案：字段级/条目级降级也会说「数据源不可用、修坏掉的 JSON」，与事实不符 | 文案粒度问题 | 已登记；修法：区分 source-level 与 field/entry-level 文案（终审 #3） |
+| J ✅（台账 **t-39**，已完成；与 M 合并）| `lib/mcp.js` 的 `hintForSources` 按「degradation 非空」选整源文案：字段级/条目级降级也会说「数据源不可用、修坏掉的 JSON」，与事实不符 | 文案粒度问题 | **已完成 2026-12-11**（提交 `eba3a8f` + `b658cca`）：降级带 `level`（source/field），hint 按来源×粒度拼接（新增 `HINT_FIELD.*` / `HINT.readstate`），旧整源文案逐字不变；窄测试 67/67 |
 | K ✅（台账 **t-37**，已完成）| `lore_page` 的页面文件缺失分支绕过 `withDegradation`，把已收集的 manifest 降级行丢掉 | 少见的双故障叠加 | **已完成 2026-12-09**（提交 `b988814`）：抽 `pageUnavailable` 助手，两处 return 共用；双故障时 `notice` 与 `degradation` 同留，单故障不多出空字段。同类残留（`EISDIR` 分支 + manifest 缺 path 校验）已登记 **t-43** |
 | L（台账 **t-40**）| `truncateBlock` 的 `droppedChars` 在代码围栏回退时被高估（2026-12-11 补充：`capPageContent` 汇总时把截断标记文本也算进「保留长度」，方向相反、同属报数偏差；两条一起按「实际保留正文长度」统一计）（`src.length - keep`，但 `safeSlice` 可能回退切点） | 只是报数偏差 | 已登记；按实际保留长度算（终审 #5） |
 | I（台账 **t-38**）| `lib/remind.js` 每次整档读最多调 `closureOf` 6 次（2 方向 × depth 1..3），每次重建整张 adjacency | 大仓（数千模块）读一页 = 6 遍全图 BFS | 纯为还原 hop；建议在 `impact.js` 导出一个带 hop 的 `reachHops` 供其复用。本仓量级可忽略，登记待优化 |

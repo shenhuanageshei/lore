@@ -246,6 +246,9 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P6 t-51 | 已交付 + 已安装 | DSH 原生插件 `plugin/dsh`（`@dsh-external/dsh-lore`）：六个只读工具，`lib/payloads.js` 抽出宿主无关层（MCP 与插件共用）；只读、不写盘、工作区取 `session.header.cwd` | 提交 `9f20daa` → `aef6a7f` → `979bfa2`；S1 `test/mcp+mapload` 82/82 且测试未改；插件单测 **25/25**；**三轮代码评审全部 `VERDICT: PASS`**；真机已装入 desktop profile（备份 `package.json.bak-lore-20261211-230931`），冒烟注册 6 工具、本仓 `lore_map` 5943 字符含 `truncated` |
 | P6c t-55 | 已交付（待重启验证） | DSH 工作台看板：侧栏「Lore」+ 主区 iframe **直连** lore 服务器；宿主 `GET /dsh-lore/repos` 合并两份注册表（非 GET 405、坏注册表降级） | 提交 `8152130`；插件单测 41/41；真机 `buildReposView` 输出 lore 仓 `running:true port:7122`；面板需重启 DSH 后肉眼确认 |
 | P7 t-52 | 已交付 | `lore_context` / `lore_impact` 原生化：payloads 增两载荷（复用 `impactOf`/`contextOf`）、outcap 增 `impact`/`context` 形状、插件共八工具 | 提交 `5efa27d`；窄测试 129/129（outcap+payloads+mcp+plugin）；`lore_ask` 轴缺 id 回退与 `takeMapFor` 统一见收口轮 |
+| P10 t-65 | 已交付（待重启验证） | 外观持久化 `/api/prefs`（服务端为准，换端口/顶层站点不丢）、端口稳定+注册去重、面板 `#home` 与记住仓、写手模型/effort 下拉 `/api/writer/options` | 提交 `d5f28a2`；shell+server+serve **153/153** |
+| P10 t-66 | 已交付（待重启验证） | 自检端点 `/dsh-lore/selfcheck`（apply 次数、逐工具 ok/error、toolsService 形态、warn 环形缓冲） | 提交 `d5f28a2`；插件 **90/90** |
+| P10 t-67 | 已交付（待重启验证） | 自报名对齐 patch id（`dsh-lore` → `lore`）+ 防漂移测试 | 提交见下一行；插件 **91/91** |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -1838,6 +1841,8 @@ plugin/dsh/
 **为什么这会导致工具缺失**：Cordis 以 patch 里的 `id` 作为插件实例身份；模块自报 `name` 与实例 id 不一致时，宿主按 id 记录的装配结果与模块自我标识对不上——工具/listener 归属到 id `lore`，而模块声称自己叫 `dsh-lore`，宿主侧「按插件名聚合工具」的那一步就查不到。面板与路由不受影响（它们注册在宿主服务上、不按插件名聚合），与真机现象（**面板在、工具无**）完全吻合。
 
 **设计**：把 `export const name` 改为 **`'lore'`**（与 patch id 一致），并加一条测试：解析 `cordis.patch.yml` 的 `id`，断言 `name === id`（防止再次漂移）。
+
+> **状态（2026-12-12）**：已修 —— `export const name = 'lore'`，新增防漂移断言，插件单测 91/91。上面引用的 `'dsh-lore'` 是修复前状态，保留作为证据。
 
 **验收**：① 单测断言 `name === patch id`（能红：改回 `dsh-lore` 即失败）；② 重启后 `/dsh-lore/selfcheck` 的 `tools` 全 `ok:true`；③ 新会话出现八个 `lore_*` 工具。
 ## 8. 风险与回滚

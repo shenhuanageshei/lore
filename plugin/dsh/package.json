@@ -1,0 +1,14 @@
+{
+  "name": "@dsh-external/dsh-lore",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.mjs",
+  "exports": {
+    ".": "./lib/index.mjs"
+  },
+  "description": "DSH 原生插件：把 lore 的六个只读检索工具（lore_graph / lore_map / lore_tour / lore_page / lore_ask / lore_glossary）装进宿主",
+  "scripts": {
+    "test": "node --test test"
+  }
+}

@@ -1,0 +1,68 @@
+// plugin/dsh/test/register.test.mjs —— 插件注册面（假 ctx）。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { apply, inject, name } from '../lib/index.mjs';
+
+const SIX = ['lore_ask', 'lore_glossary', 'lore_graph', 'lore_map', 'lore_page', 'lore_tour'];
+
+function fakeCtx({ throwOn = null } = {}) {
+  const registered = [];
+  return {
+    registered,
+    ctx: {
+      tools: {
+        register(tool) {
+          if (throwOn && tool.name === throwOn) throw new Error('name collision: ' + tool.name);
+          registered.push(tool);
+        },
+      },
+    },
+  };
+}
+
+function captureWarn(fn) {
+  const original = console.warn;
+  const lines = [];
+  console.warn = (...args) => { lines.push(args.map(String).join(' ')); };
+  try { fn(); } finally { console.warn = original; }
+  return lines;
+}
+
+test('插件契约：name / inject=[tools] / apply(ctx)', () => {
+  assert.equal(typeof name, 'string');
+  assert.ok(name.length > 0);
+  assert.deepEqual(inject, ['tools']);
+  assert.equal(typeof apply, 'function');
+});
+
+test('假 ctx：注册出**恰好六个**工具，名字与描述齐全', () => {
+  const { ctx, registered } = fakeCtx();
+  const warns = captureWarn(() => apply(ctx));
+  assert.deepEqual(warns, [], '正常注册不该有 warn');
+  assert.equal(registered.length, 6);
+  assert.deepEqual(registered.map(t => t.name).sort(), SIX);
+  for (const tool of registered) {
+    assert.equal(typeof tool.description, 'string');
+    assert.ok(tool.description.length > 0, tool.name + ' 缺描述');
+    assert.equal(typeof tool.parameters, 'object');
+    assert.equal(tool.parameters.type, 'object');
+    assert.equal(typeof tool.execute, 'function');
+  }
+});
+
+test('宿主面缺失：ctx.tools.register 不是函数 → 恰一行 warn、不抛错', () => {
+  for (const ctx of [{}, { tools: {} }, { tools: { register: 'nope' } }, null, undefined]) {
+    const warns = captureWarn(() => apply(ctx));
+    assert.equal(warns.length, 1, '每次 apply 恰好一行 warn');
+    assert.match(warns[0], /dsh-lore/);
+  }
+});
+
+test('单个注册抛错：捕获 + 一行 warn，其余五个继续注册', () => {
+  const { ctx, registered } = fakeCtx({ throwOn: 'lore_map' });
+  const warns = captureWarn(() => apply(ctx));
+  assert.equal(warns.length, 1);
+  assert.match(warns[0], /lore_map/);
+  assert.equal(registered.length, 5);
+  assert.equal(registered.some(t => t.name === 'lore_map'), false);
+});

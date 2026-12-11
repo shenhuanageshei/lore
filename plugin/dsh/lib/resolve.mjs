@@ -1,0 +1,28 @@
+// plugin/dsh/lib/resolve.mjs —— 工作区根解析（纯函数，零 I/O、零副作用）。
+//
+// 依据：计划 §7.19.3「每个工具的执行序」第 1 步。
+//   显式参数 repo（可选，绝对路径或相对宿主会话 cwd 的路径）
+//   → 否则 exec.agent.session.header.cwd
+//   → 都拿不到 → null（调用方返回一句人话提示）
+//
+// **绝不回落 process.cwd()**：DSH 自己的进程工作目录不是用户的项目，静默回落到它会把
+//   「找不到项目」伪装成「项目里没有索引」，也会让插件读到错误仓库（计划 §7.19.6 风险表）。
+//
+// 纯函数边界：只做路径归一，不 stat、不读盘——「这个目录是否存在」由调用方按数据源缺失处理。
+import { isAbsolute, normalize, resolve } from 'node:path';
+
+// resolveRepoRoot({ repoArg, agentCwd }) → 绝对路径字符串 | null
+//   repoArg  非空字符串：绝对 → 归一化；相对 → 相对 agentCwd 解析（无 agentCwd 则 null）
+//   agentCwd 非空字符串：归一化为绝对路径
+//   两个都拿不到 → null（**不**回落 process.cwd()）
+export function resolveRepoRoot({ repoArg, agentCwd } = {}) {
+  const repo = typeof repoArg === 'string' ? repoArg.trim() : '';
+  const cwd = typeof agentCwd === 'string' ? agentCwd.trim() : '';
+  if (repo) {
+    if (isAbsolute(repo)) return normalize(repo);
+    if (cwd) return resolve(cwd, repo);
+    return null;
+  }
+  if (cwd) return resolve(cwd);
+  return null;
+}

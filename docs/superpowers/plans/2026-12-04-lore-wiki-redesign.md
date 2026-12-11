@@ -1369,6 +1369,57 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | 靠文案前缀猜粒度会漂 | 粒度作为**结构化字段**（`level`）传递，不解析字符串 |
 | 新文案与旧行为冲突 | 旧的整源文案逐字保留；只新增字段级/读态文案；验收 2 逐字锁旧行为 |
 | `level` 影响 `capPayload` 形状 | `level` 只在模块内部使用，**不进**对外载荷（验收里断言输出无 `level` 键） |
+### 7.16 P5 收尾批次（t-40 / t-41 / t-42 / t-44 / t-45 / t-46 / t-47，2026-12-11 自主推进）
+
+一条设计、七条独立验收、一次实现（分阶段）。每条都对应台账里已有的一条，**不新增范围**。
+
+#### 7.16.1 t-44（Q）`lore_ask` 命中数截断要报出来
+
+- **现状**：`lib/mcp.js` 的 `toolAsk` 用 `hits.slice(0, ASK_MAX=8)`，当命中 >8 且输出仍 <6,000 字符时，第 9 条起**静默丢弃**：既不写 `truncated`、也没有 `total`，与工具描述「超了在 `truncated` 里报被丢条数」矛盾。
+- **做法**：
+  1. `lib/outcap.js` 的 `capPayload` 增加选项 `extraTruncated`（`[{field,dropped,total}]`）：把它**预先并入**内部 `truncated` 列表；**关键**：即使总长度未超预算，只要 `extraTruncated` 非空也必须输出（现在的早退分支 `if (size() <= limit) return base;` 会把它们丢掉——实现时必须让 extras 参与输出判定）；
+  2. `toolAsk`：`const total = hits.length; const shown = entries.length;`，`total > shown` 时传 `extraTruncated: [{ field: 'hits', dropped: total - shown, total }]`；
+  3. hint：命中被截断时追加「另有 N 条命中未列出——缩小 query 可看到更精确的结果」，用 `' 另外，'` 与索引侧 hint 连接（沿用 §7.15 的拼接规则）。
+- **验收**：① 12 条命中且总长 <6,000 → `truncated` 恰含 `{field:'hits',dropped:4,total:12}`，hint 含「另外」与「缩小 query」；② ≤8 条命中 → 无 `hits` 条目、无该 hint；③ 12 条命中 + 长切片（预算也截断）→ `truncated` 里 `hits` 条目与预算条目**并存**；④ 命中被 `ASK_MAX` 截断但内容未超预算（最容易漏的边界）→ extras 仍出现。
+
+#### 7.16.2 t-47 补 §7.15 两条边角用例（只加测试）
+
+- `axes: [null, …]` → 降级行 + 索引不可信（走「未知页降级返回」而不是 `isError`）；
+- 「索引完好 + 单页 EISDIR」→ `hint === HINT.manifest`、`notice` 为短句（不含「已跳过该页内容」）。
+
+#### 7.16.3 t-40（L）`droppedChars` 按「实际保留的正文字符数」计
+
+- **现状**：`truncateBlock` 在代码围栏回退时用 `src.length - keep`（高估丢弃数）；`capPageContent` 汇总时用 `src.length - one.content.length`，而 `content` 里**含截断标记文本**（少报丢弃数）。方向相反、同属报数偏差。
+- **做法**：`truncateBlock` 额外返回 `keptChars`（`safeSlice` 后正文长度），`droppedChars = src.length - keptChars`；`capPageContent` 汇总用各节 `keptChars` 之和；**标记文本不计入保留长度**。
+- **验收**：围栏回退用例里 `droppedChars === src.length - 实际保留正文长度`（用测试内可算的期望值断言）；多节页汇总数字等于各节 `droppedChars` 之和；既有截断行为（哪些节被丢、marker 文本）不变。
+
+#### 7.16.4 t-42（O）`NUMERIC_FM` 不再把 `stale` 当数字
+
+- **现状**：`site/shell.mjs` 的 `NUMERIC_FM` 含 `stale`，`stale: true` 被 `Number('true')` 解析成 `0`；当前无人消费，属埋雷。
+- **做法**：从 `NUMERIC_FM` 移除 `stale`；若 `parseFrontmatter` 有布尔解析分支则按布尔解析（`'true'`/`'false'` → `true`/`false`），没有就保持原样解析成字符串并加一行注释说明「保留原文」。
+- **验收**：`stale: true` 解析结果 **不是** `0`（`true` 或 `'true'` 均可，取实现所选并断言）；其它数值字段（`layer` / `tour_step` / `atoms` / `commits`）解析行为不变。
+
+#### 7.16.5 t-41（N）`appendMigration` 改原子写
+
+- **现状**：`lib/migrate.js` 的 `appendMigration` 直接 `writeFileSync`；崩在写一半 → `migrations.json` 读坏 → 已记录迁移全部遗忘（多数资产另有存在性检测兜底）。
+- **做法**：改 `tmp + rename` 原子写（复用 `lib/readstate.js` 同款写法：同目录 tmp 文件 `writeFileSync` 后 `renameSync`）。
+- **验收**：写入后内容正确、目录内**无残留 tmp 文件**；连续两次追加幂等（同 id 不重复）；读坏时既有 `applied` 兜底行为不变。
+
+#### 7.16.6 t-45（R）`lore_glossary` 坏词条不再静默
+
+- **现状**：`toolGlossary` 用 `.filter(t => t && typeof t.term === 'string')` 静默丢弃坏词条，无降级行、无计数，与 manifest 侧口径不一致。
+- **做法**：过滤时统计 `dropped`，非零时追加一条降级行「glossary.json 有 N 条 terms 条目结构不合规（缺字符串 term）——已跳过；跑 `lore glossary` 重新生成。」；并按 §7.15 的粒度规则给 **字段级 hint**（新增 `HINT_FIELD.glossary`）。
+- **验收**：`terms: [null, {term:'x',…}]` → `lore_glossary` 返回合法词条 + 降级行点名 1 条 + hint 为字段级文案（含「部分」不含「损坏的 JSON」）；全部合规 → 无降级行、hint 为整源/无（与现状一致）。
+
+#### 7.16.7 t-46（S）`lore_map` 未知模块分支别吞降级行 + 轴缺 id 的键回退
+
+- **现状**：① `toolMap` 的未知模块分支直接 `throw`，把 `takeMap` 刚收集的降级行吞掉（数据源已降级时用户只看到 `unknown module`）；② `pageItems` 在轴缺 `id` 时生成 `page:undefined/<id>` 键。
+- **做法**：① `degradation.length > 0` 时不再 throw，改走降级返回（`mapSkeleton` + 该折降级行 + `HINT.map`/`HINT_FIELD.map` 按 `takeMap.level`）；数据源完好（`level === null`）时才 throw；② `pageItems` 生成键时轴缺 id 用 `AXIS_NO_ID` 回退（并已在 §7.14 交付该常量）。
+- **验收**：① `map.json` 有坏条目（降级行非空）且 `module` 未知 → `isError` 不出现、`degradation` 保留、hint 为地图侧；`map.json` 完好且模块未知 → 仍 `isError:true`；② 轴缺 `id` 且该轴有正常页 → 返回的 `id` 不含 `undefined`（用回退文案）。
+
+**影响文件（汇总）**：`lib/outcap.js`、`lib/mcp.js`、`lib/migrate.js`、`site/shell.mjs` + 对应测试（`test/outcap` / `test/mcp` / `test/migrate` / `test/shell`）。
+
+**统一约束**：① 既有降级/hint 文案**逐字不变**（除本节明确新增的）；② 每条都要有能变红的测试；③ owner 令：**不跑全量**，只跑受影响的那几个测试文件。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

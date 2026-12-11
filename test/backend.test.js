@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, resolveBackendChain, BackendError } from '../lib/backend.js';
+import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, resolveBackendChain, BackendError, needsShell } from '../lib/backend.js';
 import { EventEmitter } from 'node:events';
 
 const okExec = (stdout = 'v1.0.0') => (cmd, args, opts, cb) => cb(null, stdout, '');
@@ -343,7 +343,24 @@ test('mcodeBackend: 缺 CLI → unavailable（可 failover），普通失败 →
   );
 });
 
-test('mcodeBackend: win32 下 .cmd/.bat 走 shell:true，.exe / 裸命令 / 非 Windows 保持直 spawn', async () => {
+test('needsShell: win32 下 .cmd/.bat 与裸名过 shell，显式 .exe / 非 Windows 直 spawn', () => {
+  // 本机现场（2026-12-11）：只有 mcode.cmd + mcode.ps1，裸名 `mcode` + shell:false → ENOENT；
+  // 过 cmd.exe → `mcode --version` = 0.8.2。裸名必须与 .cmd 同一判定。
+  assert.equal(needsShell('mcode', 'win32'), true);
+  assert.equal(needsShell('mcode.cmd', 'win32'), true);
+  assert.equal(needsShell('mcode.exe', 'win32'), false);
+  assert.equal(needsShell('mcode', 'linux'), false);
+  // 边界：大小写 / 绝对路径（带目录点号不影响）/ 其他显式扩展名 / 空值
+  assert.equal(needsShell('mcode.CMD', 'win32'), true);
+  assert.equal(needsShell('C:/Program Files/mcode', 'win32'), true);
+  assert.equal(needsShell('C:\\tools\\mcode.bat', 'win32'), true);
+  assert.equal(needsShell('C:/tools/mcode.exe', 'win32'), false);
+  assert.equal(needsShell('C:/tools/mcode.ps1', 'win32'), false);
+  assert.equal(needsShell('', 'win32'), false);
+  assert.equal(needsShell(undefined, 'win32'), false);
+});
+
+test('mcodeBackend: win32 下 .cmd/.bat 与裸名走 shell:true，.exe / 非 Windows 保持直 spawn', async () => {
   const runWith = async (mcodeBin, platform) => {
     const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
     const b = mcodeBackend({ spawnFn, mcodeBin, platform, env: {} });
@@ -353,9 +370,12 @@ test('mcodeBackend: win32 下 .cmd/.bat 走 shell:true，.exe / 裸命令 / 非 
   // Windows 上 .cmd/.bat 垫片不能用 shell:false 直接 spawn（Node 抛 EINVAL）→ 必须过 cmd.exe
   assert.equal((await runWith('C:/tools/mcode.cmd', 'win32')).opts.shell, true);
   assert.equal((await runWith('C:/tools/mcode.bat', 'win32')).opts.shell, true);
-  // .exe / 裸命令 / 非 Windows：现状不变（直 spawn）
+  // 裸命令名同 `.cmd` 判定：CreateProcess 不按 PATHEXT 解析 .cmd 垫片，裸名可能解析到 .cmd
+  // （本机 mcode 就是 mcode.cmd 垫片）→ 必须过 cmd.exe；可能会解析到 .exe，过 shell 也无害。
+  assert.equal((await runWith('mcode', 'win32')).opts.shell, true);
+  assert.equal((await runWith('mcode', 'win32')).cmd, 'mcode');   // 无空格的裸名不需要引号
+  // 显式 .exe / 非 Windows：保持直 spawn
   assert.equal((await runWith('C:/tools/mcode.exe', 'win32')).opts.shell, false);
-  assert.equal((await runWith('mcode', 'win32')).opts.shell, false);
   assert.equal((await runWith('/opt/mcode.cmd', 'linux')).opts.shell, false);
   // shell:true 下 Node 只拼空格、不替参数加引号 → 含空格的 bin / 路径必须自己补
   const spawnFn = fakeMcSpawn({ stdout: JSON.stringify({ output: JSON.stringify(SEGMENTS) }) });
@@ -363,6 +383,25 @@ test('mcodeBackend: win32 下 .cmd/.bat 走 shell:true，.exe / 裸命令 / 非 
     .rewriteSegments({ page: {}, repoRoot: 'C:/my repo', prompt: 'p', schema: SEGMENT_SCHEMA });
   assert.equal(spawnFn.seen.cmd, '"C:/Program Files/mcode.cmd"');
   assert.equal(spawnFn.seen.args[spawnFn.seen.args.indexOf('--cwd') + 1], '"C:/my repo"');
+});
+
+test('detectAvailableBackends: 裸名 mcode 在 win32 以 shell:true 探测，.exe 以 shell:false（与执行同一判定）', async () => {
+  const bareCalls = [];
+  const bareExec = (cmd, args, opts, cb) => { bareCalls.push({ cmd, args, opts }); cb(null, '0.8.2', ''); };
+  assert.deepEqual(
+    await detectAvailableBackends({ exec: bareExec, order: ['mcode'], mcodeBin: 'mcode', platform: 'win32' }),
+    ['mcode'],
+  );
+  assert.equal(bareCalls[0].cmd, 'mcode');
+  assert.equal(bareCalls[0].opts.shell, true);
+  const exeCalls = [];
+  const exeExec = (cmd, args, opts, cb) => { exeCalls.push({ cmd, args, opts }); cb(null, '0.8.2', ''); };
+  assert.deepEqual(
+    await detectAvailableBackends({ exec: exeExec, order: ['mcode'], mcodeBin: 'C:/tools/mcode.exe', platform: 'win32' }),
+    ['mcode'],
+  );
+  assert.equal(exeCalls[0].cmd, 'C:/tools/mcode.exe');
+  assert.equal(exeCalls[0].opts.shell, false);
 });
 
 test('mcodeBackend: spawn EINVAL 判为 unavailable（sync.js 据此 failover 到 dsh）', async () => {

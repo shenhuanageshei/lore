@@ -1266,6 +1266,47 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 |---|---|
 | `withDegradation` 覆盖 `notice` | 它只在 payload 缺 `hint` 时补 hint，`notice` 原样保留；验收 1 同时断言两者 |
 | ENOENT catch 分支难以在集成测试里触发 | 两分支共用同一助手，集成覆盖 `existsSync` 分支即可；ENOENT 分支由代码结构保证等价（评审可查） |
+### 7.14 P 修 `lore_page` 不可读分支丢降级行 + manifest 条目缺 path 误归因（2026-12-11 自主推进）
+
+**目标**：把 K 的同类残留收干净，并让「索引条目缺 path」在索引层就被点名，而不是落到 `EISDIR` 被说成「页面不可读」。台账 **t-43**；来源：K 代码评审 #1 + #4（计划 §7.5-P）。
+
+**现状事实（2026-12-11 实测）**：
+
+- `lib/mcp.js` 的页面**不可读**分支（`EISDIR` / `EACCES` 等）返回 `withDegradation({ ...base, content: '' }, ['页面文件不可读（<code>）——已跳过该页内容；…'], HINT.manifest)`——降级行是**新建的单元素数组**，把 `loadManifestView` 已收集的 manifest 降级行整段丢掉（与 K 修的两个分支同一缺陷）。
+- `lib/mcp.js` 的 manifest 条目过滤只校验 `typeof p.id === 'string'`，**不校验 `path`**；`pages:[{id:'x'}]` 能通过过滤，`safePageAbs(undefined)` 把路径解析成 `wikiDir` 本身 → `readFileSync` 抛 `EISDIR` → 用户看到「页面文件不可读（EISDIR）」而不是「索引条目缺 path」。
+
+**设计**：
+
+1. **不可读分支带上已收集降级行**：把该分支改为在既有 `degradation` 末尾追加 IO 行再交给 `withDegradation`（复用 K 的 `pageUnavailable` 思路，允许它接受附加行）：
+   ```js
+   const pageUnavailable = (line, extra = []) => withDegradation(
+     { ...base, content: '', notice: line }, degradation.concat(extra), HINT.manifest);
+   ```
+   - 缺失分支：`pageUnavailable(missingLine)`（与 K 行为一致，`notice` 保留）；
+   - 不可读分支：`pageUnavailable(unreadableLine, [ioLine])`——`notice` 说「不可读」，`degradation` 同时含 manifest 行与 IO 行。
+2. **manifest 条目契约补 `path`**：`loadManifestView` 的条目过滤加 `typeof p.path === 'string' && p.path.trim() !== ''`；不合格条目仍按**现有** `pageEntryDropped` 机制计一条（**沿用既有降级文案，不改字面**）。
+3. **不改**其它语义：未知页报错、`pageEntryDropped > 0` 时的降级返回、越界路径 `isError`、K 已修的两处缺失分支、读态注入与预算闸全部不动。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/mcp.js` | `pageUnavailable` 接受附加行；不可读分支改用它；manifest 条目过滤补 `path` 校验 |
+| `test/mcp.test.js` | ① 双故障（索引有被丢条目 + 页面路径不可读，用「目录当文件」构造 EISDIR）→ `degradation` 同时含 manifest 行与 IO 行，`isError` 不出现；② `pages:[{id:'x'}]` 缺 path → 该条目被计入丢弃且 `lore_page` 走索引降级（`isError:false`），文案含「pages 条目结构不合规」 |
+
+**验收标准**：
+
+1. **双故障可见**：manifest 有被丢条目 + 目标页路径是目录（EISDIR）→ 响应的 `degradation` **同时**含 manifest 行与「页面文件不可读（EISDIR）」，`isError` 缺失；
+2. **缺 path 在索引层点名**：`pages:[{id:'x'}]` → 过滤时计入 `pageEntryDropped`，降级文案含「条 pages 条目结构不合规」；`lore_page x` 不抛「页面不可读」，走既有索引降级返回；
+3. **不回退**：K 的两个缺失分支仍 `notice` + 已收集 `degradation`；单故障不多出空 `degradation`；未知页/越界仍 `isError`；
+4. **窄测试**：`node --test test/mcp.test.js` 全绿（owner 令：不跑全量）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 改条目过滤会否让既有 manifest 意外失配 | 只加 `path` 必填；本仓页面条目都带 path（实测），若有夹具缺 path 正是要修的用例 |
+| `EISDIR` 难构造 | 用「目录路径当页面文件」构造（`mkdirSync` 一个与 path 同名的目录）；测试里已可复现 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

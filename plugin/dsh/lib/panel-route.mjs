@@ -6,7 +6,8 @@
 //   POST /dsh-lore/start  请求体 { repo: <仓名>, loreDir?: <绝对路径> }（t-63：缺 name 的仓靠 loreDir 兜底）
 //                        → 200 { running: true, port, url }
 //                        | 200 { running: false, error }（启动失败/超时；**不用 5xx**，面板据 error 显示）
-//                        | 400 { error }（请求体坏 / 缺 repo / 仓不在注册表：仓名与 loreDir 都匹配不上）
+//                        | 400 { error }（请求体坏 / 缺 repo / 仓不在注册表：仓名与 loreDir 都匹配不上
+//                                        / content-type 不是 application/json / Origin 不是宿主自身源）
 //                        | 405 { error, allow: 'POST' }（非 POST）
 //
 // 设计约束（计划 §7.21，评审 #1 修订后）：
@@ -309,6 +310,80 @@ async function readStartBody(req, limit = MAX_START_BODY_BYTES) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+// ——— 请求闸（t-63 确认评审 ②🔵）：本端点会 spawn 子进程，只该由宿主页面自己点 ———
+//
+// 不设闸的话，**本机上任意网页**都能用「简单请求」（CORS 预检之外的形态）把它打一遍——影响面被
+// 「必须是已登记仓」的注册表白名单压小，但仍能触发一次启动。两道闸：
+//   ① content-type 必须是 application/json：浏览器对 text/plain / 表单这些「简单请求」不预检，而
+//      application/json 会先发预检（宿主未放行跨源时连预检都过不去）；这条同时挡住表单 / 图片式提交；
+//   ② Origin 必须是**宿主自身源**（与请求的 host 头同权威）。**拿不到就不校验**（计划口径：能拿到就
+//      校验，拿不到就只做 content-type）——没有 Origin 头的调用方（curl / 宿主内部调用 / 旧代理剥头）
+//      与拿不到 host 头的请求按「只做 ①」降级，绝不把非浏览器调用方误杀成 400。
+//
+// 两道闸都在**读请求体、读注册表、spawn 之前**判定（400 = 零 spawn）。
+const JSON_CONTENT_TYPE = 'application/json';
+
+// 头取值：Node 的 IncomingMessage 头键已小写；这里兼容 Headers 风格对象（headers.get）与数组值，
+// 测试注入普通对象时也照常工作。取不到 → null（「没有这个头」与「空串头」在下面分别判定）。
+export function headerValue(req, name) {
+  const headers = req?.headers;
+  if (!headers || typeof headers !== 'object') return null;
+  if (typeof headers.get === 'function') {
+    const viaGet = headers.get(name);
+    return typeof viaGet === 'string' ? viaGet : null;
+  }
+  const wanted = String(name).toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() !== wanted) continue;
+    const value = headers[key];
+    if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : null;
+    return typeof value === 'string' ? value : null;
+  }
+  return null;
+}
+
+// media type 本身是否 application/json（容忍参数：'application/json; charset=utf-8' 照收）。
+// **不做前缀比较**：'application/jsonp' 不是 JSON，按「以 application/json 开头」的字面前缀匹配会把它放过去，
+// 所以判定落在 media type 相等上（media type 之后合法的只有 ';' 参数）。
+export function isJsonContentType(raw) {
+  if (typeof raw !== 'string') return false;
+  const mediaType = raw.split(';')[0].trim().toLowerCase();
+  return mediaType === JSON_CONTENT_TYPE;
+}
+
+// 同源判定（②）。返回 false 的三类：Origin 解析不出来 / Origin 是 'null'（file:// 与沙箱 iframe，
+// 解析会抛）/ Origin 的权威（hostname:port）与请求的 host 头不相等。
+// 返回 true 的三类：没有 Origin 头（非浏览器调用方）／host 头拿不到（自身权威不可知）／权威相等。
+// 只比权威、不比协议：本端点绑 127.0.0.1，挡的是「别的源」，不是协议降级。
+export function isSameOriginRequest(req) {
+  const origin = headerValue(req, 'origin');
+  if (origin === null || origin.trim() === '') return true;
+  const ownHost = headerValue(req, 'host');
+  if (ownHost === null || ownHost.trim() === '') return true;
+  let parsed = null;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  return parsed.host.toLowerCase() === ownHost.trim().toLowerCase();
+}
+
+// 两道闸的合并判定：null = 放行；否则是**人话**错误文本（调用方直接 400 回出去）。逐字固定，测试按此断言。
+export function startRequestGuardError(req) {
+  const contentType = headerValue(req, 'content-type');
+  if (!isJsonContentType(contentType)) {
+    return 'content-type 必须是 application/json（收到：'
+      + (contentType === null ? '（缺失）' : contentType) + '）——本端点只接受宿主页面自己的 JSON 请求';
+  }
+  if (!isSameOriginRequest(req)) {
+    const origin = headerValue(req, 'origin');
+    return 'Origin 不是宿主自身源（收到：' + (origin === null ? '（缺失）' : origin)
+      + '）——本端点只接受宿主页面自己的请求';
+  }
+  return null;
+}
+
 // 仓名 → 注册表条目。**精确相等**（不 trim、不模糊、不按 loreDir 猜）——计划 §7.25 写死
 // 「必须精确命中 repos.json 的仓名」。这是**第一步**：名字匹配不到时由 resolveRequestedRepo 用
 // 请求里的 loreDir 兜底（t-63，缺 name 的条目），本函数语义不变。
@@ -425,6 +500,10 @@ export async function startRepo({
     stdio: 'ignore',
     windowsHide: true,
   });
+  // 起不来（serve.js 缺失 / 不可执行 / EMFILE…）是**异步 'error' 事件**，不在 spawn 的返回值里：
+  // 没有监听器时 Node 会把它当未捕获异常抛到进程上——宿主直接崩，而本端点的契约是「不抛错、不 500」。
+  // 挂一个空监听器把失败收敛成「子进程没起来」：下面的有界等待照常超时，返回既有的人话超时错误。
+  if (typeof child?.once === 'function') child.once('error', () => {});
   try { child?.unref?.(); } catch { /* 假 spawn / 已被回收 */ }
   // 子进程以 stdio:'ignore' 起——**拿不到 stderr**（t-63：旧实现留了个永远为 null 的 stderrTail
   // 死代码，超时文案却暗示「看 stderr 尾巴」，那是假称有诊断信息）。要看输出只能手动跑超时文案里
@@ -459,6 +538,7 @@ const START_FLIGHTS = new Map();
 //   · 超时 / 启动失败     → 200 { running:false, error }（面板据 error 显示；不含 stderr，见 t-63）
 //   · 路径不是本端点      → 404 { error: 'not found' }
 //   · 非 POST             → 405 { error, allow: 'POST' }
+//   · content-type 不是 JSON / Origin 不是宿主自身源 → 400 { error }，**零 spawn、不读注册表**
 //   · 请求体坏 / 缺 repo  → 400 { error }
 //   · 仓名不在 repos.json → 400 { error: '未登记的仓：…' }，**零 spawn**
 export async function handleStartRoute(req, res, options = {}) {
@@ -471,6 +551,13 @@ export async function handleStartRoute(req, res, options = {}) {
   if (method !== 'POST') {
     if (typeof res?.setHeader === 'function') res.setHeader('allow', 'POST');
     sendJson(res, 405, { error: 'method not allowed', allow: 'POST' });
+    return;
+  }
+
+  // 请求闸（t-63 确认评审 ②🔵）：判定在**读请求体、读注册表、spawn 之前**——400 就是零 spawn。
+  const guardError = startRequestGuardError(req);
+  if (guardError !== null) {
+    sendJson(res, 400, { error: guardError });
     return;
   }
 
@@ -505,7 +592,17 @@ export async function handleStartRoute(req, res, options = {}) {
     // 匹配顺序写死：**先按仓名**，名字匹配不到再按 resolve(loreDir)。两步都只认注册表内条目
     // ——spawn 的 --lore 始终取注册表条目的 loreDir，请求里的 loreDir 从不直接当路径用。
     const requestedLoreDir = body && typeof body.loreDir === 'string' ? body.loreDir : '';
-    const repo = resolveRequestedRepo(readRegistry(reposPath, readFile).data, repoName, requestedLoreDir);
+    // 「注册表坏了」≠「仓没登记」（失败不误归因）：repos.json 存在但读不懂时，说成「未登记的仓」会把
+    // 用户指去重新 init（修错了地方）。GET /dsh-lore/repos 已用 REGISTRY_UNREADABLE_NOTES 区分，这里同口径。
+    const reposRegistry = readRegistry(reposPath, readFile);
+    if (reposRegistry.state === 'bad') {
+      sendJson(res, 400, {
+        error: 'repos 注册表读不到（~/.lore/repos.json 存在但解析失败 / 结构不合规 / 其它 IO 失败）'
+          + '——修好它（或重新登记这个仓）后再试',
+      });
+      return;
+    }
+    const repo = resolveRequestedRepo(reposRegistry.data, repoName, requestedLoreDir);
     if (!repo) {
       // 白名单：只允许 repos.json 里登记过的仓。**零 spawn**，也不去猜路径。
       sendJson(res, 400, {
@@ -531,18 +628,22 @@ export async function handleStartRoute(req, res, options = {}) {
       pollMs: Number.isSafeInteger(options.pollMs) && options.pollMs > 0 ? options.pollMs : START_POLL_MS,
     };
 
-    // 单飞：同一仓并发合并。startRepo 自己的错误在下面统一转成人话（**绝不 rejected**）。
+    // 单飞：同一仓并发合并。键用**解析后的注册表条目**（resolve(loreDir)），不用请求里的字符串：
+    // 同一仓可能以「仓名」或「loreDir 兜底显示名」两种写法先后打进来（t-63 的二次匹配让两者等价），
+    // 按请求字符串分键会让它们各起一个 serve.js——计划 §7.25「同一仓并发合并」就破了。
+    // startRepo 自己的错误在下面统一转成人话（**绝不 rejected**）。
     const flights = options.flights instanceof Map ? options.flights : START_FLIGHTS;
-    let flight = flights.get(repoName);
+    const flightKey = loreKey(repo.loreDir) ?? repoName;
+    let flight = flights.get(flightKey);
     if (!flight) {
       flight = startRepo(startOptions).then(
         (ok) => ok,
         (e) => ({ running: false, error: '启动失败：' + String(e?.message ?? e) }),
       );
-      flights.set(repoName, flight);
+      flights.set(flightKey, flight);
     }
     const result = await flight;
-    if (flights.get(repoName) === flight) flights.delete(repoName);
+    if (flights.get(flightKey) === flight) flights.delete(flightKey);
 
     sendJson(res, 200, result);
   } catch (e) {

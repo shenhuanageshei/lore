@@ -10,11 +10,14 @@
 //     主体是**直连**该仓 lore 服务器的 iframe（src = http://127.0.0.1:<port>/site/，
 //     referrerPolicy=no-referrer）。**没有同源代理**：壳是根绝对路径 SPA，代理会让 fetch('/api/*')
 //     打到宿主自己 → 404 → 面板只剩空骨架（计划 §7.21 评审 #1 的方案修订）。
-//   · 仓库列表来自宿主端点 GET /dsh-lore/repos（与 lib/panel-route.mjs 同一路径）；
+//   · 仓库列表来自宿主端点 GET /dsh-lore/repos（与 lib/panel-route.mjs 同一路径），**自带 10 秒超时**
+//     （挂住就落进「读取失败 + 重试」分支，不永久停在读取中）；
 //     默认选第一个 running 的仓（已有选择时保持不动——「刷新状态」不该把人踢到别的仓）；
 //   · **自动启动**（计划 §7.25 / t-63）：选中的仓 running:false → 自动 POST /dsh-lore/start，
 //     期间显示「正在启动 wiki…」且按钮 disabled；成功后重读列表（拿到服务端登记的 port/url）并重设
 //     iframe src；失败显示服务端 error 文本 + 「重试」。**不会自己 kill 任何进程**（服务端也没有 kill 面）。
+//   · **启动请求自带超时**（t-63 确认评审 ①）：默认 15 秒，略大于服务端 ≤10 秒的有界等待。宿主迟迟
+//     不回应（路由卡住 / 连接半开）也按失败态收场——人话原因 + 可点的「重试」，绝不永久停在启动中。
 //   · iframe 加载失败 / 8 秒未 load → 覆盖提示（「启动可能失败」）+ 「重试」。
 //
 // 样式只用内联 style（不引入构建、不读主题 token）：颜色用 currentColor / 半透明灰，
@@ -36,6 +39,20 @@ window.__ModuleLoader__.load({
     var PANEL_ID = 'lore'
     // 计划 §7.21 评审 #5：iframe 8 秒没 load 就覆盖提示 + 重试；判定只在客户端（服务端不参与，避免假阳性）。
     var LOAD_TIMEOUT_MS = 8000
+
+    // 启动请求**自身**的超时（t-63 确认评审 ①）。服务端的有界等待 ≤10s，客户端比它略长（15s）：
+    // 宿主路由若迟迟不回应（路由卡住 / 连接半开 / 宿主正在重启），没有自身超时的话面板会**永久**停在
+    // 「正在启动 wiki…」且按钮 disabled——没有任何逃生口。到点按失败态显示人话并放开「重试」。
+    var START_REQUEST_TIMEOUT_MS = 15000
+    // 仓库列表请求的超时（同一类问题：GET /dsh-lore/repos 挂住时，面板会永久停在「正在读取仓库列表…」，
+    // 而 loading 态把「刷新状态」也禁用了——没有逃生口）。10 秒足够本地回环，超时后落进既有的 error 分支
+    // （带可点的「重试」）。
+    var LIST_REQUEST_TIMEOUT_MS = 10000
+    // 可注入（apply 的第二个参数）：单测传小值，不真等 15 秒 / 10 秒；生产永远走缺省。
+    var panelConfig = {
+      startRequestTimeoutMs: START_REQUEST_TIMEOUT_MS,
+      listRequestTimeoutMs: LIST_REQUEST_TIMEOUT_MS,
+    }
 
     var BLOCK = { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, color: 'inherit', fontFamily: 'inherit' }
     var TOOLBAR = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '8px 12px', borderBottom: '1px solid rgba(127,127,127,.28)', fontSize: '13px' }
@@ -91,30 +108,76 @@ window.__ModuleLoader__.load({
       return 'node lib/serve.js start --lore ' + repo.loreDir
     }
 
+    // 毫秒 → 人话（15000 → 「15 秒」，800 → 「800 毫秒」）。
+    function waitText(ms) {
+      return ms >= 1000 ? (ms / 1000) + ' 秒' : ms + ' 毫秒'
+    }
+
+    // 自身超时的失败文案（t-63 确认评审 ①）。说清「等什么 / 为什么可能有这回事 / 下一步」，
+    // 不谎报有服务端诊断（拿不到就是拿不到）：
+    var START_REQUEST_TIMEOUT_HINT = '可能是宿主路由卡住或连接中断——点「重试」再来一次，或按下面的命令手动起服务。'
+
+    // 「服务端自己的等待是 10 秒」= lib/panel-route.mjs 的 START_TIMEOUT_MS（10000）——两个 bundle 无法
+    // 共享模块，改那边这个值必须同步这句（与 REPOS_ENDPOINT 的同步标记同款）。
+    function startTimeoutMessage(ms) {
+      return '启动请求超时：' + waitText(ms) + '内没有等到宿主回应（服务端自己的等待是 10 秒，'
+        + '这里给它的回包留了余量）。' + START_REQUEST_TIMEOUT_HINT
+    }
+
+    // 自带判定失败的 fetch 包装：计时器到点即判失败，同时用 AbortController 让挂住的请求真的收尾
+    // （不 abort 的话它在浏览器里会一直占着连接）。成功/失败/超时三条路都清计时器。
+    function withStartTimeout(request, ms, onTimeout) {
+      return new Promise(function raceRequest(resolveRequest, rejectRequest) {
+        var timer = setTimeout(function onTimeoutTick() {
+          rejectRequest(onTimeout())
+        }, ms)
+        request.then(function onRequestOk(value) {
+          clearTimeout(timer)
+          resolveRequest(value)
+        }, function onRequestFail(error) {
+          clearTimeout(timer)
+          rejectRequest(error)
+        })
+      })
+    }
+
+    // 服务端回包 → 数据；非 2xx 与 error 都收敛成 throw（调用方只处理成功/失败两条路）。
+    function readStartResponse(response) {
+      return response.text().then(function parseStartBody(text) {
+        var data = null
+        try { data = text ? JSON.parse(text) : null } catch (e) { data = null }
+        if (!response.ok) {
+          var message = data && typeof data.error === 'string' && data.error
+            ? data.error
+            : 'HTTP ' + response.status
+          throw new Error(message)
+        }
+        return data
+      })
+    }
+
     // POST /dsh-lore/start（计划 §7.25）。服务端成功后回 { running:true, port, url }；
-    // 失败回 200 + { running:false, error }（不用 5xx）；400 是「仓没登记 / 请求体坏」。
+    // 失败回 200 + { running:false, error }（不用 5xx）；400 是「请求闸没过 / 仓没登记 / 请求体坏」。
+    // **自身超时**（t-63 确认评审 ①）：默认 15 秒，见上面的 START_REQUEST_TIMEOUT_MS。
     //
     // **请求体同时带 repo 与 loreDir**（t-63 修的真 bug）：缺 name 的仓在 /dsh-lore/repos 里由服务端
     // 用 loreDir 兜底成显示名，所以这里 repo 会等于 loreDir 文本——只按仓名精确匹配必然 400。
     // 带上 loreDir 后，服务端**先按名字、匹配不到再按 resolve(loreDir) 二次匹配**（仍只认注册表内条目）。
-    // 这里把非 2xx 与 error 都收敛成 throw，调用方只处理成功/失败两条路。
+    // content-type 必须是 application/json（服务端请求闸之一，这里如实带上）。
     function postStart(repo) {
-      return fetch(START_ENDPOINT, {
+      var timeoutMs = panelConfig.startRequestTimeoutMs
+      var controller = typeof AbortController === 'function' ? new AbortController() : null
+      var init = {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ repo: repo.name, loreDir: repo.loreDir }),
-      }).then(function readStartResponse(response) {
-        return response.text().then(function parseStartBody(text) {
-          var data = null
-          try { data = text ? JSON.parse(text) : null } catch (e) { data = null }
-          if (!response.ok) {
-            var message = data && typeof data.error === 'string' && data.error
-              ? data.error
-              : 'HTTP ' + response.status
-            throw new Error(message)
-          }
-          return data
-        })
+      }
+      if (controller) init.signal = controller.signal
+      var request = fetch(START_ENDPOINT, init).then(readStartResponse)
+      return withStartTimeout(request, timeoutMs, function onTimeout() {
+        // 先定失败（人话），再 abort 收尾；abort 产生的 AbortError 已被 race 忽略（不覆盖人话）。
+        try { if (controller) controller.abort() } catch (e) { /* 已结束 */ }
+        return new Error(startTimeoutMessage(timeoutMs))
       })
     }
 
@@ -171,11 +234,17 @@ window.__ModuleLoader__.load({
       }, [repos, selected])
 
       // 拉仓库列表：没有选择时默认选第一个 running 的仓（没有 running 就选第一个，好让自动启动面板可见）。
+      // **自带超时**（LIST_REQUEST_TIMEOUT_MS）：宿主路由挂住时落进下面既有的 error 分支（带可点的
+      // 「重试」），不会永久停在「正在读取仓库列表…」而 loading 态又把「刷新状态」禁用（没有逃生口）。
       React.useEffect(function loadRepos() {
         var cancelled = false
+        var timeoutMs = panelConfig.listRequestTimeoutMs
+        var controller = typeof AbortController === 'function' ? new AbortController() : null
         setListPhase('loading')
         setListError('')
-        fetch(REPOS_ENDPOINT, { headers: { accept: 'application/json' } })
+        var init = { headers: { accept: 'application/json' } }
+        if (controller) init.signal = controller.signal
+        var request = fetch(REPOS_ENDPOINT, init)
           .then(function (response) {
             if (!response.ok) throw new Error('HTTP ' + response.status)
             return response.json()
@@ -198,6 +267,11 @@ window.__ModuleLoader__.load({
             })
             setListPhase('ready')
           })
+        withStartTimeout(request, timeoutMs, function onListTimeout() {
+          try { if (controller) controller.abort() } catch (e) { /* 已结束 */ }
+          return new Error('读取仓库列表超时：' + waitText(timeoutMs)
+            + '内没有等到宿主回应——点「重试」再来一次。')
+        })
           .catch(function (error) {
             if (cancelled) return
             setListError(String((error && error.message) || error))
@@ -376,7 +450,20 @@ window.__ModuleLoader__.load({
         body)
     }
 
-    function apply(ctx) {
+    // apply(ctx, config)：config 只有两个可注入超时——startRequestTimeoutMs（启动请求自身，默认
+    // 15000ms）与 listRequestTimeoutMs（仓库列表请求，默认 10000ms）。它们主要为**可测性**存在：
+    // 单测传小值（如 200ms），不真等 10/15 秒；生产宿主不传，走缺省。
+    function apply(ctx, config) {
+      var injected = config && typeof config === 'object' ? config : {}
+      var validTimeout = function validTimeout(value) {
+        return typeof value === 'number' && isFinite(value) && value > 0
+      }
+      panelConfig.startRequestTimeoutMs = validTimeout(injected.startRequestTimeoutMs)
+        ? injected.startRequestTimeoutMs
+        : START_REQUEST_TIMEOUT_MS
+      panelConfig.listRequestTimeoutMs = validTimeout(injected.listRequestTimeoutMs)
+        ? injected.listRequestTimeoutMs
+        : LIST_REQUEST_TIMEOUT_MS
       ctx.slots.inject('sidebar.panellist', function registerSidebar() {
         return ctx.slots.register({
           name: 'sidebar.panellist',

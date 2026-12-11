@@ -5,7 +5,10 @@
 //   · buildReposView：关联命中 / running 判活 / 未运行 url=null / 注册表空 / 坏输入不抛；
 //   · handleReposRoute：GET 200 / POST 405 / 文件缺失按空表无 note / 坏注册表 200+逐注册表 note /
 //     非本路径 404；
-//   · apply：inject 含 webServer、注册一次前缀路由、服务缺失只 warn 不阻断、重复 apply 幂等。
+//   · apply：inject 含 webServer、注册一次前缀路由、服务缺失只 warn 不阻断、重复 apply 幂等；
+//   · 面板自动启动（计划 §7.25 / t-63）：未运行 → 自动 POST、启动中 disabled、失败可重试、
+//     请求体带 loreDir、**启动请求自身超时**（t-63 确认评审 ①：挂住 → 失败态 + 可点「重试」）、
+//     **仓库列表请求自身超时**（同类缺陷：否则 loading 态永久无逃生口）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -581,8 +584,9 @@ function fakeEndpoints({ list, startPayload, onStart }) {
   return { fetchFn, calls };
 }
 
-// 取出 LorePanel：走 bundle 真实的 apply(ctx)（槽位注册），不 import 组件内部。
-function mountPanel(runtime) {
+// 取出 LorePanel：走 bundle 真实的 apply(ctx, config)（槽位注册），不 import 组件内部。
+// config 只有一个可注入值 startRequestTimeoutMs（启动请求自身超时；单测传小值，不真等 15 秒）。
+function mountPanel(runtime, config) {
   const bundle = loadClientBundle();
   const mod = bundle.factory((name) => {
     assert.equal(name, 'react', 'bundle 只允许 require("react")');
@@ -594,7 +598,7 @@ function mountPanel(runtime) {
       inject(name, register) { register(); },
       register(slot, component) { registrations.push({ slot, component }); return () => {}; },
     },
-  });
+  }, config);
   assert.equal(registrations.length, 2);
   assert.equal(registrations[1].slot.key, 'lore');
   runtime.mount(registrations[1].component);
@@ -609,6 +613,18 @@ async function withFetch(fetchFn, run) {
   } finally {
     globalThis.fetch = originalFetch;
   }
+}
+
+// 等「某个状态出现」的确定性驱动：反复 settle + 小睡，直到谓词为真（默认最多 ~3s）。
+// 比「睡一个固定时长再断言」稳——机器忙时只是多等几轮，不会因为某个超时**先于**首次渲染落地而假红。
+async function settleUntil(runtime, predicate, { attempts = 60, waitMs = 50 } = {}) {
+  let tree = await runtime.settle();
+  for (let n = 0; n < attempts; n++) {
+    if (predicate(tree)) return tree;
+    await new Promise((done) => setTimeout(done, waitMs));
+    tree = await runtime.settle();
+  }
+  return tree;
 }
 
 test('面板：未运行的仓 → 自动 POST /dsh-lore/start，成功后 iframe 指向服务端给的 url', async () => {
@@ -736,6 +752,93 @@ test('面板：启动失败 → 显示服务端 error 文本 + 可点的「重�
     const after = calls.filter((call) => call.url === '/dsh-lore/start').length;
     assert.equal(after, before, '无关渲染不得触发新的启动请求');
     assert.match(nodeTexts(tree).join('\n'), /启动超时/);
+  } finally {
+    runtime.unmount();
+  }
+});
+
+// t-63 确认评审 ①🔵：面板给 POST /dsh-lore/start 的 fetch **自带超时**（默认 15s，略大于服务端 ≤10s
+// 等待）。没有它时，宿主迟迟不回应会让面板永久停在「正在启动 wiki…」+ 按钮 disabled——没有逃生口。
+// 单测把超时注入成 30ms（不真等 15 秒）：到点必须按失败态显示人话 + 放开「重试」，且挂住的请求被
+// AbortController abort 收尾。
+test('面板：启动请求悬挂 → 自身超时判失败态（人话原因 + 可点「重试」），不再永久 disabled', async () => {
+  const runtime = hookRuntime();
+  // 200ms 而不是 30ms：给「挂载 + 首次渲染」留足余量，避免机器忙时超时**先于**首次渲染落地，
+  // 让「超时之前仍显示启动中」这条断言假红（真值仍是「注入的小值远小于 15s 缺省」）。
+  mountPanel(runtime, { startRequestTimeoutMs: 200 });
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: false, url: null };
+  const starts = [];
+  const hung = new Promise(() => {}); // 宿主路由卡住：请求永远不 settle
+  const fetchFn = async (url, init = {}) => {
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
+    }
+    if (url === '/dsh-lore/start') {
+      starts.push(init);
+      await hung;
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => { tree = await runtime.settle(); });
+    assert.equal(starts.length, 1, '自动启动恰好发一次');
+    assert.match(nodeTexts(tree).join('\n'), /正在启动 wiki/, '超时之前仍显示启动中');
+    assert.ok(starts[0].signal, '请求必须挂 AbortController 的 signal（超时要能真的收尾）');
+    assert.equal(starts[0].signal.aborted, false);
+
+    // 注入的 200ms 到点 → 面板按失败态收场（有界轮询，不靠「睡固定时长」）。
+    tree = await settleUntil(runtime, (frame) => /启动请求超时/.test(nodeTexts(frame).join('\n')));
+
+    const texts = nodeTexts(tree).join('\n');
+    assert.match(texts, /启动请求超时/, '到点必须给出人话失败原因');
+    assert.doesNotMatch(texts, /正在启动 wiki/, '不能永久停在「正在启动 wiki…」');
+    const retry = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '重试');
+    assert.equal(retry.length >= 1, true, '失败态必须有「重试」');
+    assert.equal(retry[0].props.disabled, undefined, '超时后「重试」必须可点');
+    assert.equal(starts[0].signal.aborted, true, '挂住的请求要被 abort 收尾');
+    assert.equal(starts.length, 1, '超时是失败态，不得自动重发启动请求');
+  } finally {
+    runtime.unmount();
+  }
+});
+
+// 仓库列表请求属于同一类缺陷：GET /dsh-lore/repos 挂住时，loading 态把「刷新状态」禁用、正文只有
+// 「正在读取仓库列表…」——没有逃生口。列表请求自身超时后必须落进既有 error 分支（带可点「重试」）。
+test('面板：仓库列表请求悬挂 → 列表请求自身超时，落进可重试的失败态', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime, { listRequestTimeoutMs: 200 });
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
+  const listed = [];
+  const hung = new Promise(() => {}); // 宿主路由卡住：列表请求永远不 settle
+  const fetchFn = async (url, init = {}) => {
+    if (url === '/dsh-lore/repos') {
+      listed.push(init);
+      await hung;
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => { tree = await runtime.settle(); });
+    assert.match(nodeTexts(tree).join('\n'), /正在读取仓库列表/, '超时之前仍显示读取中');
+    assert.equal(listed.length, 1);
+    assert.ok(listed[0].signal, '列表请求也要挂 AbortController 的 signal');
+    assert.equal(listed[0].signal.aborted, false);
+
+    tree = await settleUntil(runtime, (frame) => /读取仓库列表超时/.test(nodeTexts(frame).join('\n')));
+
+    const texts = nodeTexts(tree).join('\n');
+    assert.match(texts, /读取仓库列表超时/, '必须给出人话失败原因（不是永远「正在读取」）');
+    assert.doesNotMatch(texts, /正在读取仓库列表/, '不能永久停在读取中');
+    const retry = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '重试');
+    assert.equal(retry.length >= 1, true, '列表失败态必须有可点的「重试」');
+    assert.equal(retry[0].props.disabled, undefined);
+    assert.equal(listed[0].signal.aborted, true, '挂住的列表请求要被 abort 收尾');
+    assert.equal(listed.length, 1, '超时是失败态，不得自动重发列表请求');
+    assert.equal(nodesOf(tree, 'iframe').length, 0, '列表没读到就不该渲染仓的 iframe');
   } finally {
     runtime.unmount();
   }

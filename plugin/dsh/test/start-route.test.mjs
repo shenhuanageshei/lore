@@ -8,16 +8,19 @@
 //   ④ 仓名不在 repos.json → 400 且零 spawn（白名单，不猜路径）；
 //   ⑤ 超时 → 200 + 人话 error（不抛、不用 5xx、绝不 kill）；
 //   ⑥ 引擎根来自插件自身位置（= plugin/dsh 之外三级的 lib/serve.js），绝不来自入参。
-// 另附：pid 活着但端口不可连 → 视为未运行（必须 spawn）；非 POST → 405；非本路径 → 404。
+// 另附：pid 活着但端口不可连 → 视为未运行（必须 spawn）；非 POST → 405；非本路径 → 404；
+// 请求闸（t-63 确认评审 ②）：content-type 必须是 application/json、Origin 必须是宿主自身源——
+// 不满足 400 **零 spawn**（判定在读请求体 / 读注册表之前），拿不到 Origin / host 头时只做 content-type。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ENGINE_ROOT, START_ROUTE_PATH, findRepoByName, findRepoByLoreDir, handleStartRoute, resolveRequestedRepo,
-  serveScriptPath,
+  ENGINE_ROOT, START_ROUTE_PATH, findRepoByName, findRepoByLoreDir, handleStartRoute, headerValue,
+  isJsonContentType, isSameOriginRequest, resolveRequestedRepo, serveScriptPath, startRequestGuardError,
 } from '../lib/panel-route.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -60,7 +63,11 @@ function spawnRecorder(onSpawn) {
   return { calls, spawnFn };
 }
 
-async function callStart(options, body = JSON.stringify({ repo: 'demo' }), req = {}) {
+// 请求闸（t-63 确认评审 ②🔵）之后 POST 必须带 content-type: application/json——默认 req 带上，
+// 各用例只在自己的主题上覆盖（Origin / host 同理）。
+const JSON_REQUEST_HEADERS = { 'content-type': 'application/json' };
+
+async function callStart(options, body = JSON.stringify({ repo: 'demo' }), req = { headers: JSON_REQUEST_HEADERS }) {
   const res = fakeRes();
   await handleStartRoute(
     Object.assign({ method: 'POST', url: START_ROUTE_PATH }, req),
@@ -148,6 +155,27 @@ test('pid 活着但端口不可连 → 视为未运行，仍 spawn 一次（光�
   assert.match(res.json().error, /启动超时/);
 });
 
+// 单飞键必须用**解析后的注册表条目**：同一仓可能以「仓名」或「loreDir 兜底显示名」两种写法并发打进来，
+// 按请求字符串分键会各起一个 serve.js（计划 §7.25「同一仓并发合并」就破了）。
+test('同一仓的两种写法并发 → 单飞仍只 spawn 一次（键 = 解析后的仓）', async () => {
+  const reg = registry();
+  const { calls, spawnFn } = spawnRecorder(() => {
+    reg.state.servers = [{ loreDir: LORE_DIR, pid: 4001, port: 7122 }];
+  });
+  const options = baseOptions(reg, spawnFn);
+
+  const [byName, byLoreDir] = await Promise.all([
+    callStart(options, JSON.stringify({ repo: 'demo' })),
+    callStart(options, JSON.stringify({ repo: LORE_DIR, loreDir: LORE_DIR })),
+  ]);
+
+  assert.equal(calls.length, 1, '两种写法解析到同一条登记 → 必须合并成一次 spawn');
+  assert.equal(byName.statusCode, 200);
+  assert.equal(byLoreDir.statusCode, 200);
+  assert.deepEqual(byName.json(), byLoreDir.json());
+  assert.equal(byName.json().running, true);
+});
+
 test('仓名不在注册表 → 400「未登记的仓」且零 spawn', async () => {
   const reg = registry();
   const { calls, spawnFn } = spawnRecorder();
@@ -157,6 +185,25 @@ test('仓名不在注册表 → 400「未登记的仓」且零 spawn', async () 
   assert.equal(res.statusCode, 400);
   assert.match(res.json().error, /未登记的仓/);
   assert.equal(calls.length, 0, '白名单：不在注册表的仓零 spawn');
+});
+
+// 失败不误归因：repos.json 存在但读不懂时，说「未登记的仓（去 init）」会把用户指去修错地方。
+// GET /dsh-lore/repos 早已把「缺文件」与「文件坏」分开（REGISTRY_UNREADABLE_NOTES），这里同口径。
+test('repos 注册表坏（存在但解析失败）→ 400 点名注册表，且零 spawn（不说成未登记）', async () => {
+  const { calls, spawnFn } = spawnRecorder();
+  const options = baseOptions(registry(), spawnFn);
+  options.readFile = (path) => {
+    if (path === 'repos.json') return '{bad json';
+    if (path === 'servers.json') return '[]';
+    throw Object.assign(new Error('ENOENT: ' + path), { code: 'ENOENT' });
+  };
+
+  const res = await callStart(options);
+
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().error, /注册表读不到/);
+  assert.doesNotMatch(res.json().error, /未登记的仓/, '不把坏注册表说成「仓没登记」');
+  assert.equal(calls.length, 0);
 });
 
 test('仓名必须精确命中：大小写 / 多余空格 / 路径形态都不算', async () => {
@@ -252,6 +299,29 @@ test('超时 → 200 + 人话 error，不抛、不用 5xx、绝不 kill', async 
   }
 });
 
+// 起子进程失败（serve.js 缺失 / 不可执行 / EMFILE）是**异步 'error' 事件**，不是 spawn 的返回值。
+// 不挂监听器时 Node 把它当未捕获异常抛到进程上——宿主直接崩，而本端点契约是「不抛错、不 500」。
+// 这里用真的 EventEmitter 当假子进程：没有监听器时 emit('error') 会抛（测试进程崩），挂了就安静收场。
+test('子进程起不来（异步 spawn error）→ 不把宿主带崩：仍在有界等待后 200 + 人话超时错误', async () => {
+  const reg = registry();
+  const calls = [];
+  const spawnFn = (cmd, args, options) => {
+    const child = new EventEmitter();
+    child.unref = () => {};
+    calls.push({ cmd, args, options, child });
+    // serve.js 不存在 → node 以 'error' 事件报错（异步，晚于 spawn 返回）
+    setTimeout(() => child.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })), 0);
+    return child;
+  };
+
+  const res = await callStart(baseOptions(reg, spawnFn, { timeoutMs: 40, pollMs: 5 }));
+
+  assert.equal(res.statusCode, 200, '端点仍然 200（不 5xx、不把宿主带崩）');
+  assert.equal(res.json().running, false);
+  assert.match(res.json().error, /启动超时/, '子进程没起来 → 照常走既有的人话超时错误');
+  assert.equal(calls.length, 1);
+});
+
 test('引擎根来自插件自身位置：spawn 的脚本 = plugin/dsh 之外三级的 lib/serve.js', async () => {
   assert.equal(ENGINE_ROOT, resolve(TEST_DIR, '..', '..', '..'), '引擎根从 import.meta.url 推');
   assert.equal(serveScriptPath(), EXPECTED_SCRIPT);
@@ -324,6 +394,128 @@ test('请求体坏 / 缺 repo → 400 且零 spawn', async () => {
   assert.equal(calls.length, 0, '请求体不合法时零 spawn');
 });
 
+// ——— 请求闸（t-63 确认评审 ②🔵）：本端点会 spawn 子进程，只该由宿主页面自己点 ———
+
+// 断言 1：content-type 不是 application/json → 400 **零 spawn**。判定必须在**读请求体、读注册表之前**
+// （所以这里注入「一碰就炸」的 readBody / readFile：只要闸被挪到它们后面，本用例立刻红）。
+test('content-type 不是 application/json → 400 且零 spawn（判定在读取请求体 / 注册表之前）', async () => {
+  const reg = registry();
+  const { calls, spawnFn } = spawnRecorder();
+  const options = baseOptions(reg, spawnFn);
+  options.readBody = async () => { throw new Error('请求闸没过就不该读请求体') };
+  options.readFile = () => { throw new Error('请求闸没过就不该读注册表') };
+
+  for (const headers of [
+    {},                                          // 完全没带
+    { 'content-type': 'text/plain' },            // 浏览器「简单请求」的典型样子
+    { 'content-type': 'application/x-www-form-urlencoded' },
+    { 'content-type': 'application/jsonp' },     // 前缀与 application/json 相同但不是 JSON
+    { 'content-type': '' },
+  ]) {
+    const res = fakeRes();
+    await handleStartRoute({ method: 'POST', url: START_ROUTE_PATH, headers }, res, options);
+    assert.equal(res.statusCode, 400, 'headers=' + JSON.stringify(headers) + ' 必须 400');
+    assert.match(res.json().error, /content-type/, '错误文案要说清是哪一道闸没过');
+  }
+
+  assert.equal(calls.length, 0, 'content-type 不对时零 spawn');
+});
+
+// 断言 2：正确 content-type（含 charset 参数）+ 同源 Origin → 正常流程（照常 spawn 一次）。
+test('正确的 content-type（含 charset 参数）+ 同源 Origin → 正常流程', async () => {
+  const reg = registry();
+  const { calls, spawnFn } = spawnRecorder(() => {
+    reg.state.servers = [{ loreDir: LORE_DIR, pid: 4001, port: 7122 }];
+  });
+
+  const res = await callStart(baseOptions(reg, spawnFn), JSON.stringify({ repo: 'demo' }), {
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      host: '127.0.0.1:57221',
+      origin: 'http://127.0.0.1:57221',
+    },
+  });
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { running: true, port: 7122, url: 'http://127.0.0.1:7122/site/' });
+  assert.equal(calls.length, 1, '请求闸放行后照常 spawn 一次');
+});
+
+// 断言 3：Origin 不是宿主自身源（别的源 / 别的端口 / 'null' / file:）→ 400 零 spawn；
+// 拿不到就不校验（没有 Origin 头 / 没有 host 头）→ 只做 content-type，放行（不误杀非浏览器调用方）。
+test('Origin 不是宿主自身源 → 400 零 spawn；缺 Origin / 缺 host 头按「只做 content-type」降级', async () => {
+  const ownHost = '127.0.0.1:57221';
+  const startBody = JSON.stringify({ repo: 'demo' });
+
+  for (const origin of ['http://evil.local:8080', 'http://127.0.0.1:7123', 'null', 'file:///c:/x.html', 'not a url']) {
+    const reg = registry();
+    const { calls, spawnFn } = spawnRecorder();
+    const res = await callStart(baseOptions(reg, spawnFn), startBody, {
+      headers: { 'content-type': 'application/json', host: ownHost, origin },
+    });
+    assert.equal(res.statusCode, 400, 'origin=' + origin + ' 必须 400');
+    assert.match(res.json().error, /Origin/);
+    assert.equal(calls.length, 0, 'origin=' + origin + ' 不得 spawn');
+  }
+
+  // 没有 Origin 头（curl / 宿主内部调用 / 代理剥头）→ 只做 content-type，正常启动
+  const noOriginReg = registry();
+  const noOrigin = spawnRecorder(() => {
+    noOriginReg.state.servers = [{ loreDir: LORE_DIR, pid: 4001, port: 7122 }];
+  });
+  const noOriginRes = await callStart(baseOptions(noOriginReg, noOrigin.spawnFn), startBody, {
+    headers: { 'content-type': 'application/json', host: ownHost },
+  });
+  assert.equal(noOriginRes.statusCode, 200, '没有 Origin 头不校验（拿不到就不校验）');
+  assert.equal(noOrigin.calls.length, 1);
+
+  // 有 Origin 但拿不到 host 头（自身权威不可知）→ 同样降级放行
+  const noHostReg = registry();
+  const noHost = spawnRecorder(() => {
+    noHostReg.state.servers = [{ loreDir: LORE_DIR, pid: 4001, port: 7122 }];
+  });
+  const noHostRes = await callStart(baseOptions(noHostReg, noHost.spawnFn), startBody, {
+    headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:57221' },
+  });
+  assert.equal(noHostRes.statusCode, 200, '拿不到 host 头时只做 content-type');
+  assert.equal(noHost.calls.length, 1);
+});
+
+// 纯函数层：判定口径直接钉住（路由用例只验证接线，不验证每一条边）。
+test('请求闸纯函数：media type 相等 / Origin 权威相等 / 拿不到就降级', () => {
+  assert.equal(isJsonContentType('application/json'), true);
+  assert.equal(isJsonContentType('Application/JSON; charset=UTF-8'), true);
+  assert.equal(isJsonContentType('application/json;charset=utf-8'), true);
+  for (const bad of ['text/plain', 'application/jsonp', 'application/ld+json', '', ' ', null, undefined, 42]) {
+    assert.equal(isJsonContentType(bad), false, 'raw=' + String(bad) + ' 不算 JSON content-type');
+  }
+
+  const req = (headers) => ({ headers });
+  assert.equal(headerValue(req({ 'Content-Type': 'application/json' }), 'content-type'), 'application/json',
+    '头名大小写不敏感');
+  assert.equal(headerValue(req({ 'content-type': ['a', 'b'] }), 'content-type'), 'a', '数组值取第一个');
+  assert.equal(headerValue({}, 'content-type'), null);
+  assert.equal(headerValue(null, 'content-type'), null);
+
+  assert.equal(isSameOriginRequest(req({ origin: 'http://127.0.0.1:57221', host: '127.0.0.1:57221' })), true);
+  assert.equal(isSameOriginRequest(req({ origin: 'https://127.0.0.1:57221', host: '127.0.0.1:57221' })), true,
+    '只比权威不比协议（本端点绑 127.0.0.1）');
+  assert.equal(isSameOriginRequest(req({ origin: 'http://127.0.0.1:57221', host: 'localhost:57221' })), false);
+  assert.equal(isSameOriginRequest(req({ origin: 'http://evil.local', host: '127.0.0.1:57221' })), false);
+  assert.equal(isSameOriginRequest(req({ origin: 'null', host: '127.0.0.1:57221' })), false);
+  assert.equal(isSameOriginRequest(req({ origin: 'not a url', host: '127.0.0.1:57221' })), false);
+  assert.equal(isSameOriginRequest(req({ host: '127.0.0.1:57221' })), true, '没有 Origin → 只做 content-type');
+  assert.equal(isSameOriginRequest(req({ origin: 'http://evil.local' })), true, '拿不到 host 头 → 降级');
+  assert.equal(isSameOriginRequest({}), true, '两个头都没有 → 不校验');
+
+  assert.match(startRequestGuardError(req({})), /content-type/);
+  assert.equal(startRequestGuardError(req({ 'content-type': 'application/json; charset=utf-8' })), null);
+  assert.match(
+    startRequestGuardError(req({ 'content-type': 'application/json', origin: 'http://evil.local', host: '127.0.0.1:57221' })),
+    /Origin/,
+  );
+});
+
 // 真 HTTP 往返（本机 127.0.0.1 回环，**不 spawn 任何进程**）：验证生产的 readStartBody 走
 // IncomingMessage 真的能读到 JSON 请求体——上面的用例都注入了 readBody，这条补上那段真实链路。
 test('真实 HTTP 往返：POST 的 JSON 请求体被正确解析（readStartBody 走 IncomingMessage）', async () => {
@@ -367,6 +559,28 @@ test('真实 HTTP 往返：POST 的 JSON 请求体被正确解析（readStartBod
     const wrongMethod = await fetch('http://127.0.0.1:' + port + START_ROUTE_PATH);
     assert.equal(wrongMethod.status, 405);
     assert.equal(wrongMethod.headers.get('allow'), 'POST');
+
+    // t-63 确认评审 ②🔵：请求闸也在**真 IncomingMessage** 上生效（上面的注入用例只走 fake req）。
+    const wrongType = await fetch('http://127.0.0.1:' + port + START_ROUTE_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ repo: 'demo' }),
+    });
+    assert.equal(wrongType.status, 400);
+    assert.match((await wrongType.json()).error, /content-type/);
+    assert.equal(calls.length, 0, '请求闸没过 → 零 spawn');
+
+    // 同源 Origin 在真链路上放行（真实 HTTP：Host 头 = 127.0.0.1:<port>，Origin 与之同权威）。
+    const sameOrigin = await fetch('http://127.0.0.1:' + port + START_ROUTE_PATH, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        host: '127.0.0.1:' + port,
+        origin: 'http://127.0.0.1:' + port,
+      },
+      body: JSON.stringify({ repo: 'demo' }),
+    });
+    assert.equal(sameOrigin.status, 200);
   } finally {
     await new Promise((done) => server.close(done));
   }

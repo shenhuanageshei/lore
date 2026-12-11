@@ -742,7 +742,7 @@ test('mcp: 双故障（manifest 有被丢的 pages 条目 + 页面文件缺失�
     // 文案真源 = loadManifestView（不在 lib/mapload.js 里）；本批沿用既有文案不改，按现状逐字断言
     // （计划 §7.13 验收 2 / 6）。
     assert.ok(
-      p.degradation.includes('wiki/.manifest.json 的轴 component 有 1 条 pages 条目结构不合规（缺字符串 id）——已跳过；跑 "lore sync finalize" 重建页面索引。'),
+      p.degradation.includes('wiki/.manifest.json 的轴 component 有 1 条 pages 条目结构不合规（缺字符串 id 或 path）——已跳过；跑 "lore sync finalize" 重建页面索引。'),
       'manifest 的降级行不能被页面缺失分支吞掉：' + JSON.stringify(p.degradation),
     );
     assert.equal(p.content, '');
@@ -763,6 +763,58 @@ test('mcp: 单故障（manifest 完好 + 页面文件缺失）→ 只有 notice�
     assert.equal('hint' in p, false, '没有降级行时也不补 hint');
     assert.equal(p.content, '');
     assert.equal(p.id, 'page:component/lib/hook.js');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 计划 §7.14（P / 台账 t-43）：页面**不可读**分支（EISDIR / EACCES 等）曾新建单元素降级数组，
+// 把 loadManifestView 已收集的 manifest 降级行整段丢掉（与 K 修的两个缺失分支同一缺陷）。
+// EISDIR 用「目录当页面文件」构造（计划 §7.14 风险表）。
+test('mcp: 双故障（manifest 有被丢条目 + 页面路径是目录 EISDIR）→ degradation 同时含 manifest 行与 IO 行，isError:false', async () => {
+  const root = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages = [null, { id: 'x', title: 'x', path: 'component/x.md', sections: [] }];
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    // 与页面 path 同名的**目录**：existsSync 为真，readFileSync 抛 EISDIR。
+    mkdirSync(join(root, '.lore', 'wiki', 'component', 'x.md'), { recursive: true });
+    const reply = (await rpc(root, [call(1, 'lore_page', { id: 'x' })]))[0];
+    assert.equal(reply.result.isError, undefined, '双故障是数据源问题，不是调用方用错（不许报 isError）');
+    const p = payload(reply);
+    assert.match(p.notice, /页面文件不可读/, 'notice 说「不可读」');
+    assert.ok(
+      p.degradation.some(line => /\.manifest\.json/.test(line) && /pages/.test(line)
+        && line.includes('有 1 条 pages 条目结构不合规（缺字符串 id 或 path）')),
+      'manifest 的降级行不能被不可读分支吞掉：' + JSON.stringify(p.degradation),
+    );
+    assert.ok(
+      p.degradation.some(line => /页面文件不可读（EISDIR）/.test(line)),
+      'IO 行也要在 degradation 里：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.content, '');
+    assert.match(p.hint, /sync finalize/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 计划 §7.14 验收 2：pages 条目缺 path 曾能通过过滤，safePageAbs(undefined) 把路径解析成 wiki 目录
+// → EISDIR → 用户看到「页面不可读」而不是「索引条目缺 path」。现在在索引层就点名，走既有索引降级。
+test('mcp: pages:[{id:"x"}] 缺 path → 计入丢弃 + lore_page 走索引降级（不是「页面不可读」），文案点 path', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify({
+      generated: 'g',
+      axes: [{ id: 'component', label: 'Component', pages: [{ id: 'x', title: 'x' }] }],
+    }));
+    const reply = (await rpc(root, [call(1, 'lore_page', { id: 'x' })]))[0];
+    assert.equal(reply.result.isError, undefined, '已知被丢弃条目 → 走索引降级，不许报 isError');
+    const p = payload(reply);
+    assert.ok(
+      p.degradation.some(line => line.includes('有 1 条 pages 条目结构不合规（缺字符串 id 或 path）')),
+      '缺 path 必须计入丢弃并被点名（N 值同时断言）：' + JSON.stringify(p.degradation),
+    );
+    assert.equal('notice' in p, false, '不许把「索引条目缺 path」误归因成「页面不可读」');
+    assert.equal(p.content, '');
+    assert.equal(p.id, null);
+    assert.match(p.hint, /sync finalize/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

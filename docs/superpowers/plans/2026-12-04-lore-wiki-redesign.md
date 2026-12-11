@@ -1371,7 +1371,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 | `level` 影响 `capPayload` 形状 | `level` 只在模块内部使用，**不进**对外载荷（验收里断言输出无 `level` 键） |
 ### 7.16 P5 收尾批次（t-40 / t-41 / t-42 / t-44 / t-45 / t-46 / t-47，2026-12-11 自主推进）
 
-一条设计、七条独立验收、一次实现（分阶段）。每条都对应台账里已有的一条，**不新增范围**。
+一条设计、七条独立验收、一次实现（分阶段）。**本批覆盖 t-40/41/42/44/45/46/47 七条**；`t-38`（I：remind 6 次 BFS，§7.5-I）**不在本批**，另行单独推进（评审 #1）。其中 **t-47 是本轮新增的边角测试项**（评审 #8），其余六条为既有台账条目，**不新增功能范围**。
 
 #### 7.16.1 t-44（Q）`lore_ask` 命中数截断要报出来
 
@@ -1380,7 +1380,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
   1. `lib/outcap.js` 的 `capPayload` 增加选项 `extraTruncated`（`[{field,dropped,total}]`）：把它**预先并入**内部 `truncated` 列表；**关键**：即使总长度未超预算，只要 `extraTruncated` 非空也必须输出（现在的早退分支 `if (size() <= limit) return base;` 会把它们丢掉——实现时必须让 extras 参与输出判定）；
   2. `toolAsk`：`const total = hits.length; const shown = entries.length;`，`total > shown` 时传 `extraTruncated: [{ field: 'hits', dropped: total - shown, total }]`；
   3. hint：命中被截断时追加「另有 N 条命中未列出——缩小 query 可看到更精确的结果」，用 `' 另外，'` 与索引侧 hint 连接（沿用 §7.15 的拼接规则）。
-- **验收**：① 12 条命中且总长 <6,000 → `truncated` 恰含 `{field:'hits',dropped:4,total:12}`，hint 含「另外」与「缩小 query」；② ≤8 条命中 → 无 `hits` 条目、无该 hint；③ 12 条命中 + 长切片（预算也截断）→ `truncated` 里 `hits` 条目与预算条目**并存**；④ 命中被 `ASK_MAX` 截断但内容未超预算（最容易漏的边界）→ extras 仍出现。
+- **验收**：① 12 条命中且总长 <6,000 → `truncated` 恰含 `{field:'hits',dropped:4,total:12}`，hint 含「另外」与「缩小 query」；② ≤8 条命中 → 无 `hits` 条目、无该 hint；③ 12 条命中 + 长切片（预算也截断）→ **`{field:'hits'}` 只出现一次**（评审 #6：不合并会出现两条、`total` 打架），其 `total` 恒为**真实命中数 12**、`dropped` = 12 − 最终实际返回条数；其余字段的预算条目照常并存；④ 命中被 `ASK_MAX` 截断但内容未超预算（最容易漏的边界）→ extras 仍出现。
 
 #### 7.16.2 t-47 补 §7.15 两条边角用例（只加测试）
 
@@ -1391,7 +1391,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 - **现状**：`truncateBlock` 在代码围栏回退时用 `src.length - keep`（高估丢弃数）；`capPageContent` 汇总时用 `src.length - one.content.length`，而 `content` 里**含截断标记文本**（少报丢弃数）。方向相反、同属报数偏差。
 - **做法**：`truncateBlock` 额外返回 `keptChars`（`safeSlice` 后正文长度），`droppedChars = src.length - keptChars`；`capPageContent` 汇总用各节 `keptChars` 之和；**标记文本不计入保留长度**。
-- **验收**：围栏回退用例里 `droppedChars === src.length - 实际保留正文长度`（用测试内可算的期望值断言）；多节页汇总数字等于各节 `droppedChars` 之和；既有截断行为（哪些节被丢、marker 文本）不变。
+- **验收**：围栏回退用例里 `droppedChars === src.length - 实际保留正文长度`（用测试内可算的期望值断言）；多节页汇总数字 = 各节 `droppedChars` 之和，**整节被丢弃的节按其全文长度计入 dropped**（评审 #11，补一条「含整节丢弃」的多节用例）；既有截断行为（哪些节被丢、marker 文本）不变。
 
 #### 7.16.4 t-42（O）`NUMERIC_FM` 不再把 `stale` 当数字
 
@@ -1408,18 +1408,18 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 #### 7.16.6 t-45（R）`lore_glossary` 坏词条不再静默
 
 - **现状**：`toolGlossary` 用 `.filter(t => t && typeof t.term === 'string')` 静默丢弃坏词条，无降级行、无计数，与 manifest 侧口径不一致。
-- **做法**：过滤时统计 `dropped`，非零时追加一条降级行「glossary.json 有 N 条 terms 条目结构不合规（缺字符串 term）——已跳过；跑 `lore glossary` 重新生成。」；并按 §7.15 的粒度规则给 **字段级 hint**（新增 `HINT_FIELD.glossary`）。
-- **验收**：`terms: [null, {term:'x',…}]` → `lore_glossary` 返回合法词条 + 降级行点名 1 条 + hint 为字段级文案（含「部分」不含「损坏的 JSON」）；全部合规 → 无降级行、hint 为整源/无（与现状一致）。
+- **做法**：过滤时统计 `dropped`，非零时追加一条降级行「glossary.json 有 N 条 terms 条目结构不合规（缺字符串 term）——已跳过；跑 `lore glossary` 重新生成。」（该 CLI 动词**存在**：`lib/cli.js:353` 处理 glossary 子命令，汇报 #5 已核实）；并按 §7.15 的粒度规则给 **字段级 hint**：`hintForSources` 签名扩展为 `{ mapLevel, manifestLevel, glossaryLevel, readstateFailed }`，**拼接顺序写死**为「地图 → glossary → 页面索引 → 读态」，分隔符统一 `' 另外，'`（评审 #4/#7：与已交付实现 `eba3a8f` 一致）；新增 `HINT_FIELD.glossary`（「术语表有部分条目不合规——跑 `lore glossary` 重新生成可补齐；当前结果只是不全，不是损坏。」）。
+- **验收**：`terms: [null, {term:'x',…}]` → `lore_glossary` 返回合法词条 + 降级行点名 1 条 + hint 为字段级文案（含「部分」不含「损坏的 JSON」）；全部合规 → 无降级行，且**响应不含 `hint` 键**（评审 #9：二选一钉死「不出现」）。
 
 #### 7.16.7 t-46（S）`lore_map` 未知模块分支别吞降级行 + 轴缺 id 的键回退
 
 - **现状**：① `toolMap` 的未知模块分支直接 `throw`，把 `takeMap` 刚收集的降级行吞掉（数据源已降级时用户只看到 `unknown module`）；② `pageItems` 在轴缺 `id` 时生成 `page:undefined/<id>` 键。
-- **做法**：① `degradation.length > 0` 时不再 throw，改走降级返回（`mapSkeleton` + 该折降级行 + `HINT.map`/`HINT_FIELD.map` 按 `takeMap.level`）；数据源完好（`level === null`）时才 throw；② `pageItems` 生成键时轴缺 id 用 `AXIS_NO_ID` 回退（并已在 §7.14 交付该常量）。
+- **做法**：① `degradation.length > 0` 时不再 throw，改走降级返回（`mapSkeleton` + 该档降级行 + `HINT.map`/`HINT_FIELD.map` 按 `takeMap.level`）；数据源完好（`level === null`）时才 throw。**本条细化了 §7.8「输入错误（未知模块）→ `isError:true`」**：只有数据源完好时未知模块才算输入错误；数据源已降级时「未知」不可信，按降级返回（评审 #3，与 §7.14 对未知页的细化同款）；② `pageItems` 生成键时轴缺 id 用 `AXIS_NO_ID` 回退——**常量值是 `'（无 id 的轴）'`**（`lib/mcp.js:76`，由 t-43 修复轮引入；评审 #2/#10：写死值，测试按该子串断言，`undefined` 不可能通过）。
 - **验收**：① `map.json` 有坏条目（降级行非空）且 `module` 未知 → `isError` 不出现、`degradation` 保留、hint 为地图侧；`map.json` 完好且模块未知 → 仍 `isError:true`；② 轴缺 `id` 且该轴有正常页 → 返回的 `id` 不含 `undefined`（用回退文案）。
 
 **影响文件（汇总）**：`lib/outcap.js`、`lib/mcp.js`、`lib/migrate.js`、`site/shell.mjs` + 对应测试（`test/outcap` / `test/mcp` / `test/migrate` / `test/shell`）。
 
-**统一约束**：① 既有降级/hint 文案**逐字不变**（除本节明确新增的）；② 每条都要有能变红的测试；③ owner 令：**不跑全量**，只跑受影响的那几个测试文件。
+**统一约束**：① 既有降级/hint 文案**逐字不变**（除本节明确新增的）；② 每条都要有能变红的测试；③ owner 令：**不跑全量**，只跑受影响的那几个测试文件；④ **交付步骤含台账与 §7.5/§6 状态同步**（评审 #8：目标要求台账与 §7.5 一致，这一步写在设计里）——每条完成后由宿主把该行标 ✅ 并挂提交号，七条全部完成后本批结项。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

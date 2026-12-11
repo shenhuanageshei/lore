@@ -1,8 +1,13 @@
 // plugin/dsh/lib/tools.mjs —— 八个只读工具的手搓定义（lore 的 DSH 原生插件面）。
 //
-// 依据：计划 §7.19.3（设计 B）。手搓 tool 对象 = { name, description, parameters(JSON Schema), execute }，
+// 依据：计划 §7.19.3（设计 B）。手搓 tool 对象 = { name, description, parameters(JSON Schema), output, execute }，
 // 与 DSH 真实插件同款；**刻意不 import @deepseek-ai/dsh-tools**（junction 安装会被 realpath 化，
 // 包内相对引用才会 ERR_MODULE_NOT_FOUND）。
+// ★ output 是宿主 register 的**硬前置**（DSH ToolsService.register 的入参校验：output 缺失或
+//   output.render 不是函数 → 直接 TypeError，工具**一个都注册不上**）。真机翻车 2026-12-12：
+//   插件其余部分全部装配成功（applyCount=1、三条路由在、tools 服务 present），八个工具却全数失败，
+//   新会话零 lore_* 工具——报错被逐工具 try/catch 吞成一行 warn，只能从 /dsh-lore/selfcheck 里看出来。
+//   本工具面恒返回**文本**（JSON 文本或一句人话错误），故 output.schema 恒定 { type: 'string' }。
 //
 // 模块解析（评审 #3，写死）：本文件用**相对 import** 回仓根 —— ../../../lib/payloads.js、
 // ../../../lib/loregraph.js。前置条件：插件必须从 lore 仓库**以 link: 方式安装**
@@ -141,11 +146,16 @@ export function makeLoreTools({ loreRoot = null } = {}) {
     return asText(name, () => build(resolved.loreDir, args ?? {}));
   };
 
-  // 单个工具 = 声明 name / description / parameters + build 闭包；execute 统一由 runTool 驱动。
+  // 单个工具 = 声明 name / description / parameters / output + build 闭包；execute 统一由 runTool 驱动。
+  // output 是宿主硬前置（见文件头）：runTool 恒返回字符串，故 schema 恒 string、render 恒一片纯文本。
   const defineTool = ({ name, description, parameters, build }) => ({
     name,
     description,
     parameters,
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: String(value ?? '') }],
+    },
     async execute(args, exec) {
       return runTool(name, args, exec, build);
     },

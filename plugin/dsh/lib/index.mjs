@@ -3,7 +3,8 @@
 //
 // 依据：计划 §7.19.3（设计 B）+ §7.21（工作台看板）。插件契约（读真实插件源码确认）：
 // 包导出 name / inject / apply(ctx, config)，工具注册为 ctx.tools.register(tool)，
-// tool 是**手搓对象** { name, description, parameters, execute }。
+// tool 是**手搓对象** { name, description, parameters, output, execute }——output 是宿主 hard requirement
+// （缺 output.render 会被 ToolsService.register 直接 TypeError 拒掉，见 tools.mjs 文件头）。
 // **刻意不 import @deepseek-ai/dsh-tools**：junction 安装会被 realpath 化，包内相对引用会
 // ERR_MODULE_NOT_FOUND（真实插件同款取舍）。
 //

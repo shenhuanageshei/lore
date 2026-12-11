@@ -14,6 +14,19 @@ function fakeCtx({ throwOn = null } = {}) {
       tools: {
         register(tool) {
           if (throwOn && tool.name === throwOn) throw new Error('name collision: ' + tool.name);
+          // 抄宿主 ToolsService.register 的**真实**入参校验（DSH 源码原文）：output 必须是对象且
+          // render 是函数。真机 2026-12-12 踩过：漏声明 output 时八个工具全被这条拒掉，而插件的
+          // 逐工具 try/catch 把它吞成一行 warn —— 面板与路由都正常、新会话零 lore_* 工具。
+          if (tool.output === void 0 || typeof tool.output !== 'object'
+            || typeof tool.output.render !== 'function'
+            || (tool.output.presentationMeta !== void 0 && typeof tool.output.presentationMeta !== 'function')) {
+            throw new TypeError(`tool "${tool.name}" must declare output { schema, render, presentationMeta? }`);
+          }
+          // 紧随其后的另一条宿主硬校验：assertSupportedJsonSchema(output.schema) —— schema 必须是一个
+          // JSON Schema 对象（undefined / null / 非对象同样在注册期抛错，即「缺 schema 也红」）。
+          if (tool.output.schema === void 0 || tool.output.schema === null || typeof tool.output.schema !== 'object') {
+            throw new TypeError(`tool "${tool.name}" output.schema must be a schema object`);
+          }
           registered.push(tool);
         },
       },
@@ -82,6 +95,39 @@ test('宿主契约：八个工具的 execute 声明为 async（调用返回 Prom
   for (const tool of registered) {
     const ret = tool.execute({}, {});
     assert.equal(typeof ret?.then, 'function', tool.name + ' 的 execute 必须返回 Promise（宿主契约为 async execute）');
+  }
+});
+
+// 宿主契约（2026-12-12 真机翻车后补，计划 §7.29 / t-68）：output 是 ToolsService.register 的**硬前置**——
+// 缺 output.schema 或 output.render（非函数）时宿主直接 TypeError，八个工具**一个都注册不上**；失败被
+// 逐工具 try/catch 吞成一行 warn，只在 /dsh-lore/selfcheck 里可见，会话侧表现就是「零 lore_* 工具」。
+// 缺任一项必红的两道闸：① fakeCtx 的 register 抄了宿主那条入参校验（少了 output 连注册都进不来，
+// 上面「恰好八个」等用例随之变红）；② 下面这条逐工具断言 output 的两件套形状与 render 的实际产物。
+// 锁的是**行为**不是文案：schema 恒 string（工具面恒返回文本），render 把返回文本原样装成**一片** text 块。
+test('宿主契约：八个工具都声明 output（schema + render 函数，render 出纯文本）', () => {
+  const { ctx, registered } = fakeCtx();
+  apply(ctx);
+  assert.equal(registered.length, 8);
+  assert.deepEqual(registered.map(t => t.name).sort(), EIGHT, '八个工具必须全部注册成功（缺 output 会被宿主拒掉）');
+  for (const tool of registered) {
+    assert.ok(tool.output !== undefined && typeof tool.output === 'object', tool.name + ' 缺 output 对象');
+    assert.equal(
+      typeof tool.output.schema, 'object',
+      tool.name + ' 缺 output.schema（宿主契约要求 { type: \'string\' }）',
+    );
+    assert.equal(
+      tool.output.schema?.type, 'string',
+      tool.name + ' 的 output.schema 必须是 { type: \'string\' }（工具面恒返回文本）',
+    );
+    assert.equal(
+      typeof tool.output.render, 'function',
+      tool.name + ' 的 output.render 必须是函数（宿主 register 硬校验 typeof render === \'function\'）',
+    );
+    assert.deepEqual(
+      tool.output.render(null, 'x'),
+      [{ type: 'text', text: 'x' }],
+      tool.name + ' 的 render 必须把返回文本包成一片 { type: \'text\' } content block',
+    );
   }
 });
 

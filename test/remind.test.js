@@ -5,7 +5,7 @@ import {
   REMIND_LIMIT, REMIND_MAX_HOP, REMIND_MAX_PER_RELATION, WHY_DOWNSTREAM, WHY_UPSTREAM,
   pickRelatedUnread, whyIndirect,
 } from '../lib/remind.js';
-import { bfsBuildCount, reachHops, resetBfsBuildCount } from '../lib/impact.js';
+import { bfsBuildCount, impactOf, reachHops, resetBfsBuildCount } from '../lib/impact.js';
 
 // a（层 1）的邻居：同层 b / d（它们 import a），跨层 c（层 0，a import 它）、e（层 2，a import 它）。
 // lonely 没有任何边；g 是地图外的 id（不应成为候选）。
@@ -61,6 +61,24 @@ test('remind: 显式非法 limit（0 / -1 / 1.5 / 非数字）抛错；undefined
   assert.equal(pickRelatedUnread({ ...base, limit: undefined }).length, REMIND_LIMIT);
   assert.equal(pickRelatedUnread({ ...base, limit: null }).length, REMIND_LIMIT);
   assert.deepEqual(ids(pickRelatedUnread({ ...base, limit: 1 })), ['lib/b.js']);
+});
+
+// 评审 #2（计划 §7.18）：正整数校验只剩 lib/impact.js 的 intOption 一份实现，
+// remind 复用它（不再自带 limitOption）。因此两处的报错形态（「<调用方>: <参数名> must be
+// a positive integer」）对同一批非法值必须逐字同形——否则说明又有人写回了第二份校验。
+test('remind: 非法 limit 的报错与 impact.intOption 同形（共用同一份校验，不写第二份）', () => {
+  const shape = /^[^:]+: limit must be a positive integer$/;
+  const tail = msg => msg.replace(/^[^:]+:\s*/, '');
+  for (const limit of [0, -1, 1.5, '2']) {
+    let impactMsg = '';
+    let remindMsg = '';
+    try { impactOf(MAP, 'lib/a.js', { limit }); } catch (err) { impactMsg = err.message; }
+    try { pickRelatedUnread({ map: MAP, readKeys: [], reminders: {}, pageKey: 'lib/a.js', limit }); } catch (err) { remindMsg = err.message; }
+    assert.match(impactMsg, shape, 'impactOf limit=' + String(limit) + ' 的报错形态');
+    assert.match(remindMsg, shape, 'pickRelatedUnread limit=' + String(limit) + ' 的报错形态');
+    // 调用方名前缀不同属预期；「: limit must be a positive integer」这一段必须逐字一致。
+    assert.equal(tail(remindMsg), tail(impactMsg));
+  }
 });
 
 test('remind: 排除已整档读过的页与自己；地图外的 id 不成为候选', () => {

@@ -646,6 +646,32 @@ test('statByLabel: 打乱 stats 顺序后术语表链接数字不变；label 缺
   assert.equal(statByLabel(null, '术语'), '0');
 });
 
+// 评审 #3（计划 §7.18.1）：把「链接 ↔ label」的绑定钉在**渲染层**。只断言 statByLabel
+// 函数本身，发现不了 renderHomeRail 误用别的 label（或退回按下标取数）——那种错误只在
+// 渲染输出里露出来。这里用与其它三项都不同的术语数（5）做哨兵。
+test('renderHomeRail: 术语表链接写的是本 model 的「术语」项，不随 stats 顺序或别的 label 漂移', () => {
+  const glossary = {
+    ...GLOSSARY,
+    terms: [...GLOSSARY.terms,
+      { term: '闸门', plain: '页面写完要过的检查。', appearsIn: [], source: 'code' },
+      { term: '冷读者', plain: '不带上下文只读一遍的人。', appearsIn: [], source: 'code' }],
+  };
+  const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary });
+  const termCount = String(model.stats.find(item => item.label === '术语').value);
+  assert.equal(termCount, '5', '前置：术语数与其它统计项（1 / 4 / 2）都不同，错用 label 必露馅');
+
+  // 顺序打乱后仍取「术语」这一项：下标取数会显示 1（打乱后 stats[3] 是「页面」）。
+  const shuffled = { ...model, stats: model.stats.slice().reverse() };
+  assert.match(renderHomeRail(shuffled), new RegExp('术语表里全部 ' + termCount + ' 个'));
+
+  // 反证：渲染出的数字不可能来自其它任一统计项（排除「碰巧数字相同」的假通过）。
+  const html = renderHomeRail(shuffled);
+  for (const item of model.stats.filter(entry => entry.label !== '术语')) {
+    assert.equal(html.includes('术语表里全部 ' + item.value + ' 个'), false,
+      '链接数字不应是「' + item.label + '」项（' + item.value + '）');
+  }
+});
+
 test('home: 空地图 → 可见空态文案，不是空白/undefined', () => {
   const model = buildHomeModel({ map: null, manifest: { axes: [] }, glossary: null });
   assert.equal(model.empty, true);

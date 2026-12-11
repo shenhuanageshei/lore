@@ -208,7 +208,7 @@
 ```
 
 - mcode：`--output-schema` 强约束（校验失败不自动修复 → fail-closed）。
-- **Windows 调用口径（2026-12-11，写手不可用修复）**：① **裸名命令**（如 `mcode`，没有扩展名）与 `.cmd` / `.bat` 垫片一样，必须经 `cmd.exe`（`shell:true`）启动——CreateProcess 不会按 PATHEXT 解析 `.cmd`，直 spawn 只会得到 `ENOENT`，表现为「写手不可用」；显式 `.exe` / 绝对路径带扩展名仍直 spawn。② 探活（`/api/backend/probe` 与启动期探测）与执行**共用同一判定**（`needsShell`），不许一处过 shell 一处不过。
+- **Windows 调用口径（2026-12-11，写手不可用修复）**：① **裸名命令**（如 `mcode`，没有扩展名）与 `.cmd` / `.bat` 垫片一样，必须经 `cmd.exe`（`shell:true`）启动——CreateProcess 不会按 PATHEXT 解析 `.cmd`，直 spawn 只会得到 `ENOENT`，表现为「写手不可用」；显式 `.exe` / 绝对路径带扩展名仍直 spawn。② 探活（`/api/backend/probe` 与启动期探测）与执行**共用同一判定**（`needsShell`），不许一处过 shell 一处不过；③ **shell 模式下「命令不存在」必须判为不可用**（`unavailable`）——cmd 的 `'x' is not recognized as an internal or external command` 与 sh 的 `command not found` 都要命中，否则后端会从「可 failover」退化成「偶发失败」；④ **超时必须判为 `timeout`**（structural，第一次就停），不得因 spawn 的 close 分支丢了 `killed` 状态而落到 `backend-exit`（transient 重试通道，历史事故「失败页每轮重烧」的复活动线）。
 - dsh：没有这个能力，走文本块解析兜底；**两个后端的结果都用同一份 schema 校验**，口径不漂。
 - 引擎只解析这四块，其余内容丢弃并报告。
 - schema 里的 `"@ \\S+$"` 只是第一道；结构闸再校验一次「每条以 `符号 @ 文件` 结尾」（见 §9）。
@@ -218,7 +218,7 @@
 | 后端 | 调用 | 关键点 |
 |---|---|---|
 | mcode（默认） | `mcode exec --input - --cwd <repo> --file <源文件…> --output-schema <schema> --model <m> --effort <e> --permission off --timeout <t> --output-format json --diagnostics-dir <空目录>` | prompt 走 stdin；源码用 `--file` 附送；机读输出含 `requestedModel` / `modelReplacement` |
-| dsh | `dsh --profile headless -` | prompt 走 stdin、答案走 stdout、诊断走 stderr |
+| dsh | `dsh headless -` | prompt 走 stdin、答案走 stdout、诊断走 stderr |（2026-12-11 校准：实现与测试均为 `dsh headless -`，规格原写 `--profile` 与代码不符；若 dsh 将来要求该旗标，须同步改 `lib/backend.js` 与测试，不许只改文档。）
 
 - `--effort` / `--model` 走旗标，**不走 `model#xhigh` 后缀**（mcode README：后缀的强度会被静默丢弃）。
 - **模型被替换必须可见**：`requested ≠ actual` 时页面 frontmatter 记两个值，lint 出警告。

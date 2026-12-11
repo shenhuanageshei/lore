@@ -1281,6 +1281,25 @@ test('mcp §7.16.1: 12 条命中 + 长切片（预算也截断）→ hits 条目
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 2026-12-11 评审 #2：hint 的「另有 N 条」必须与 truncated.dropped **同源**。
+// 旧实现按 ASK_MAX 在进预算闸**之前**算：预算再砍几刀后，hint 说「另有 4 条」而 truncated 报 dropped 7。
+test('mcp §7.16.1: 12 条命中 + 长切片（两条截断同时发生）→ hint 的数字与 truncated.dropped 一致', async () => {
+  const root = askRepo(12, { withSlices: true });
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_ask', { query: 'searchneedle' })]))[0]);
+    const hitsEntry = p.truncated.find(entry => entry.field === 'hits');
+    assert.ok(hitsEntry, '双截断场景必须报 {field:"hits"}：' + JSON.stringify(p.truncated));
+    assert.ok(p.hits.length < 8, '预算截断必须真的少返回，否则两条截断没同时发生：' + p.hits.length);
+    const m = /另有 (\d+) 条命中未列出/.exec(p.hint);
+    assert.ok(m, 'hint 必须报「另有 N 条」：' + p.hint);
+    assert.equal(Number(m[1]), hitsEntry.dropped,
+      'hint 的数字必须与 truncated.dropped 同源：hint=' + p.hint + ' truncated=' + JSON.stringify(p.truncated));
+    assert.equal(hitsEntry.dropped, hitsEntry.total - p.hits.length, 'dropped = total − 实际返回条数');
+    assert.ok(p.hint.endsWith('缩小 query 可看到更精确的结果。'), '命中提示排在最后（数据源提示在前）：' + p.hint);
+    assert.ok(JSON.stringify(p).length <= DEFAULT_LIMIT, '提示变长也不能把输出顶超预算');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 // 2026-12-11 评审 #2：超 20k 截断时先写 out.hint = PAGE_HINT，withDegradation 的
 // 「缺 hint 才补」规则便不再覆盖它 →「页面超预算 + 索引降级」时索引提示整段丢失。
 // 修法是把预算提示与数据源提示按同一连接词合并，两类都要出现。
@@ -1398,6 +1417,44 @@ test('mcp §7.16.3: 多节页（一节截断 + 一节整节丢弃）→ droppedC
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 2026-12-11 评审 #1：capPageContent 的 blockAt 曾用「切片首行文本 === 标题行」判定节归属，
+// 而 sliceSection 按**文本**取第一个匹配节 → 同一页出现两个完全相同的 `## 常见问题` 时，
+// 第二块仍命中第一块的正文：输出里内容重复、keptChars 重复累加（droppedChars 报数偏）。
+// 现在按**位置**取块（extractSections 的 ## 行区间），同名节各取各的。
+test('mcp §7.16.3: 同名节按位置取块 —— 两块内容不重复、整节丢弃的 droppedChars 正确', async () => {
+  const root = setupRepo();
+  try {
+    const firstBody = 'A'.repeat(1000);
+    const secondBody = 'B'.repeat(12000);
+    const tailBody = 'C'.repeat(12000);
+    const src = ['---', 'title: lib/faq.js', 'module: lib/faq.js', '---', '# lib/faq.js', '',
+      '## 常见问题', '', firstBody, '',
+      '## 常见问题', '', secondBody, '',
+      '## 08 本页用到的词', '', tailBody, ''].join('\n');
+    writeFileSync(join(root, '.lore', 'wiki', 'component', 'faq.md'), src);
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages.push({
+      id: 'lib/faq.js', module: 'lib/faq.js', title: 'lib/faq.js', summary: '同名节。',
+      path: 'component/faq.md',
+      sections: [{ heading: '常见问题' }, { heading: '08 本页用到的词' }],
+    });
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const p = payload((await rpc(root, [call(1, 'lore_page', { id: 'lib/faq.js' })]))[0]);
+    assert.ok(p.truncated && p.truncated.content, '夹具必须触发 20k 截断');
+    // 数各自的字符总数（A 块 1000 / B 块 12000）：旧实现会把首块正文贴两次（A=2000）而 B 完全不出现。
+    assert.equal((p.content.match(/A/g) ?? []).length, firstBody.length,
+      '第一块只出现一次（同名节不许复用首块正文）');
+    assert.equal((p.content.match(/B/g) ?? []).length, secondBody.length,
+      '第二块必须是它自己的正文且只出现一次');
+    assert.deepEqual(p.truncated.content.droppedSections, ['08 本页用到的词'], '只有末节放不下');
+    // 无字符截断标记 → 保留正文就是 content 本身；droppedChars 必须与它自洽，且整节丢弃按全文计。
+    assert.equal(p.truncated.content.droppedChars, src.length - p.content.length,
+      'droppedChars = 原文长度 − 实际保留正文长度');
+    assert.ok(p.truncated.content.droppedChars >= tailBody.length,
+      '整节丢弃按其全文长度计入 dropped：' + p.truncated.content.droppedChars);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 // ---------------------------------------------------------------------------
 // 计划 §7.16.6（t-45 / 台账 R）：lore_glossary 的坏词条不再静默。
 // 降级行点名条数 + 字段级 hint（HINT_FIELD.glossary）；拼接顺序「地图 → glossary → 索引 → 读态」。
@@ -1435,6 +1492,27 @@ test('mcp §7.16.6: 坏词条 → 合法词条照常返回 + 降级行点名 1 �
       '坏词条必须点名条数：' + JSON.stringify(p.degradation),
     );
     assert.equal(p.hint, '术语表有部分条目不合规——跑 "lore glossary" 重新生成可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-11 t-45 收口：term 必须是**非空**字符串。只校验 typeof 会把 term: '' 当合规条目输出，
+// 而壳端按真值过滤（site/shell.mjs 的 `t && t.term`）会把它丢掉 → 同一条数据两边口径不同。
+test('mcp §7.16.6: term 为空串 → 与壳端口径一致（按坏词条丢弃 + 降级行点名 1 条）', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'glossary.json'), JSON.stringify({
+      version: 1,
+      terms: [{ term: '' }, { term: 'x', plain: '一句话人话。', appearsIn: ['lib/hook.js'], source: 'code' }],
+    }));
+    const p = okPayload((await rpc(root, [call(1, 'lore_glossary')]))[0]);
+    assert.deepEqual(p.terms.map(t => t.term), ['x'], '空串 term 不许当合规条目输出');
+    assert.equal(p.count, 1);
+    assert.ok(
+      p.degradation.some(line => line.includes('有 1 条 terms 条目结构不合规')),
+      '空串 term 必须计入丢弃并点名条数：' + JSON.stringify(p.degradation),
+    );
+    assert.match(p.hint, /部分条目不合规/);
     assert.doesNotMatch(p.hint, /损坏的 JSON/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -24,7 +24,8 @@ test('parseFrontmatter extracts flat keys and body', () => {
   assert.equal(data.code_sha, 'def5678');
   assert.equal(data.atoms, 8);          // numeric coercion
   assert.equal(data.commits, 5);
-  assert.equal(data.stale, 3);
+  // stale 不再当数字（2026-12-11 t-42 收口）：布尔字段按原文保留，与壳端 NUMERIC_FM 同一口径。
+  assert.equal(data.stale, '3');
   assert.equal(body.trim().startsWith('# M3 NLP'), true);
 });
 
@@ -51,9 +52,25 @@ test('parseFrontmatter handles CRLF line endings', () => {
 });
 
 test('parseFrontmatter coerces a non-numeric numeric-key to 0', () => {
-  const md = '---\ntitle: X\nstale: broken\n---\nbody';
+  const md = '---\ntitle: X\natoms: broken\n---\nbody';
   const { data } = parseFrontmatter(md);
-  assert.equal(data.stale, 0);
+  assert.equal(data.atoms, 0);
+});
+
+// 2026-12-11 t-42 收口：NUMERIC_KEYS 曾含 stale，Number('true') === NaN → 0，把「已过期」说成
+// 「0 个提交落后」。stale 按布尔/原样保留——只要**不是 0**，就证明没被当数字解析。
+test('parseFrontmatter: stale 不再当数字（stale: true ≠ 0，原文保留）', () => {
+  const { data } = parseFrontmatter('---\ntitle: X\nstale: true\n---\nbody');
+  assert.notEqual(data.stale, 0);
+  assert.equal(data.stale, 'true');          // 本实现选择：字符串透传（与 site/shell.mjs 一致）
+  const off = parseFrontmatter('---\nstale: false\n---\nbody');
+  assert.equal(off.data.stale, 'false');
+  // 其它数值字段的解析行为不变
+  const nums = parseFrontmatter('---\nlayer: 2\ntour_step: 3\natoms: 4\ncommits: 5\n---\nbody');
+  assert.equal(nums.data.layer, 2);
+  assert.equal(nums.data.tour_step, 3);
+  assert.equal(nums.data.atoms, 4);
+  assert.equal(nums.data.commits, 5);
 });
 
 test('deriveAxes orders known axes and capitalizes labels', () => {

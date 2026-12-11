@@ -718,8 +718,12 @@ test('mcp: manifest 的 pages:[null] → lore_page / lore_ask 降级且 isError:
         p.degradation.some(line => /\.manifest\.json/.test(line) && /pages/.test(line)),
         'id=' + id + ' 降级行必须点名 pages 条目：' + JSON.stringify(p.degradation),
       );
-      assert.equal(typeof p.hint, 'string');
-      assert.ok(p.hint.length > 0);
+      // §7.15（2026-12-11 评审 #1）：这条夹具同时覆盖两条曾硬编码 HINT.manifest 的路径——
+      // ① lore_page 的「未知页降级」分支（lib/hook.js 的条目不存在，但索引有被丢条目 → 不抛 isError）；
+      // ② lore_ask 的命中返回分支。索引是**字段级**降级：必须说「部分条目不合规」，不能说「损坏的 JSON」。
+      assert.equal(p.hint, '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。');
+      assert.match(p.hint, /部分条目不合规/);
+      assert.doesNotMatch(p.hint, /损坏的 JSON/);
     }
     const page = payload(byId.get(1));
     assert.equal(page.content, '');
@@ -927,7 +931,7 @@ test('mcp §7.15: hintForSources 四组合 —— source/source、field/field、
   ]);
 
   assert.equal(bothSource, MAP_SOURCE + ' 另外，' + MANIFEST_SOURCE,
-    'source+source = 两段旧文案完整拼接（旧 HINT_BOTH 的等价语义：两条修复路径都列、损坏提醒都在）');
+    'source+source = 两段旧文案完整拼接（两条修复路径都列、损坏提醒都在）');
   assert.equal(bothField, MAP_FIELD + ' 另外，' + MANIFEST_FIELD, 'field+field 两段都用「部分」，不是「损坏」');
   assert.equal((mixed.match(/损坏的 JSON/g) ?? []).length, 1, '"损坏的 JSON" 只来自源段且恰好 1 次：' + mixed);
   assert.ok(mixed.includes('部分'), '字段段完整出现（不是半句）：' + mixed);
@@ -1018,6 +1022,41 @@ test('mcp §7.15: 读态失败 + 索引字段级 → 两条 hint 都在（索引
     assert.ok(p.hint.endsWith('页面内容不受影响。'), '读态段在最后：' + p.hint);
     assert.doesNotMatch(p.hint, /损坏的 JSON/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-11 评审 #4：readStateAfterFullRead 的 mapLevel 必须照抄 takeMap.level（source/field/null），
+// 不能恒为某个固定值——它是 lore_page 在**整档读**时选择地图侧 hint 的唯一依据。用两条不同粒度的
+// map 降级各验一次：字段级（删 edges）→ HINT_FIELD.map；整源不可用（坏 JSON）→ HINT.map。
+test('mcp §7.15: 整档读时 readStateAfterFullRead 的 mapLevel 跟随 takeMap.level（field / source 各一）', async () => {
+  // (a) 地图字段级降级：页面与索引都正常，hint 只能来自 mapLevel === 'field'
+  const root = setupRepo();
+  try {
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    delete map.edges;
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'lib/hook.js' })]))[0]);
+    assert.match(p.content, /## 01 一句话/, '地图字段级降级不影响读页');
+    assert.ok(
+      p.degradation.some(line => /map\.json 的 edges 缺失/.test(line)),
+      '内部读 map.json 的降级行要到达调用方：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.hint, '地图有部分字段/条目不合规——跑 "lore map" 重新生成可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+
+  // (b) 地图整源不可用：同一条链路要给出整源文案（证明 mapLevel 不是写死的 'field'）
+  const root2 = setupRepo();
+  try {
+    writeFileSync(join(root2, '.lore', 'map.json'), '{"modules": [');
+    const p = okPayload((await rpc(root2, [call(1, 'lore_page', { id: 'lib/hook.js' })]))[0]);
+    assert.match(p.content, /## 01 一句话/, '地图坏了不影响读页（页面来自 manifest + wiki）');
+    assert.ok(
+      p.degradation.some(line => /map\.json 解析失败/.test(line)),
+      '地图整源降级行要到达调用方：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.hint, MAP_HINT);
+    assert.match(p.hint, /损坏的 JSON 不会自动修复/);
+  } finally { rmSync(root2, { recursive: true, force: true }); }
 });
 
 test('mcp §7.15: level 只在模块内部用 —— 五个工具的输出都不含 level 键', async () => {
@@ -1169,5 +1208,23 @@ test('mcp: 超 20k 的页按节边界截断并列出被丢节标题；单节超�
     assert.match(huge.content, /本节已截断 \d+ 字符/);   // 单节自身超限 → 显式标记，不许假装完整
     assert.equal((huge.content.split(BT.repeat(3)).length - 1) % 2, 0, '字符截断也不留半截代码块');
     assert.deepEqual(huge.truncated.content.droppedSections, []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-11 评审 #2：超 20k 截断时先写 out.hint = PAGE_HINT，withDegradation 的
+// 「缺 hint 才补」规则便不再覆盖它 →「页面超预算 + 索引降级」时索引提示整段丢失。
+// 修法是把预算提示与数据源提示按同一连接词合并，两类都要出现。
+test('mcp §7.15: 超 20k 截断 + 索引字段级降级 → hint 同时含预算提示与「部分条目不合规」', async () => {
+  const root = bigPageRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages.unshift(null);                    // 一条坏条目被跳过 → level === 'field'
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'lib/big.js' })]))[0]);
+    assert.ok(p.truncated && p.truncated.content, '夹具必须触发 20k 截断');
+    assert.match(p.hint, /页面超过 20,000 字符预算/, '预算提示不能丢：' + p.hint);
+    assert.match(p.hint, /部分条目不合规/, '索引降级提示不能丢：' + p.hint);
+    assert.doesNotMatch(p.hint, /损坏的 JSON/, '字段级降级不说损坏：' + p.hint);
+    assert.ok(p.hint.includes(' 另外，'), '两类提示用统一连接词拼接：' + p.hint);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

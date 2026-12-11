@@ -329,6 +329,32 @@ test('takeMap: 过滤后为空（modules: [null]）→ map null + 最小骨架�
   assert.equal(degradation[1], 'map.json 过滤后 modules 为空——1 条模块条目结构不合规被跳过，没有可查询的模块，已按最小骨架返回；' + FIXED + '。');
 });
 
+// 计划 §7.15（J+M）：level 是降级**粒度**的结构化标签（不靠文案前缀猜），只给调用方选 hint。
+// 三态：map === null → 'source'（含「过滤后 modules 为空」这条路）；map 可用但有降级行 → 'field'；
+// 无降级 → null。level 只在模块内部用，绝不进对外载荷（工具层断言见 test/mcp.test.js）。
+test('takeMap: level 三态 —— 整源不可用 → "source"；字段/条目级降级 → "field"；无降级 → null', () => {
+  const clean = takeMap({
+    modules: [{ id: 'lib/a.js' }], edges: [], tour: [], entryPoints: [], unresolved: [],
+  });
+  assert.ok(clean.map);
+  assert.equal(clean.level, null, '无降级 → null');
+
+  const field = takeMap({ modules: [{ id: 'lib/a.js' }], edges: 'nope', tour: [], entryPoints: [], unresolved: [] });
+  assert.ok(field.map, '字段级降级不影响 map 可用');
+  assert.equal(field.level, 'field', 'map 可用但有降级行 → field');
+
+  const entryField = takeMap({ modules: [null, { id: 'lib/a.js' }], edges: [], tour: [], entryPoints: [], unresolved: [] });
+  assert.ok(entryField.map);
+  assert.equal(entryField.level, 'field', '条目级降级同样是 field（结果不全，不是整源损坏）');
+
+  for (const raw of [null, 'map', 3, [], { modules: 'nope' }]) {
+    assert.equal(takeMap(raw).level, 'source', 'raw=' + JSON.stringify(raw));
+  }
+  const filteredEmpty = takeMap({ modules: [null], edges: [], tour: [], entryPoints: [], unresolved: [] });
+  assert.equal(filteredEmpty.map, null);
+  assert.equal(filteredEmpty.level, 'source', '过滤后 modules 为空 → 整源不可用（不许在骨架路径返回可用 map）');
+});
+
 test('mapSkeleton: 字段都在、内容为空；每次返回新对象（互不共享数组）', () => {
   const a = mapSkeleton();
   const b = mapSkeleton();

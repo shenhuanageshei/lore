@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DEFAULT_LIMIT } from '../lib/outcap.js';
 import { EMPTY_GRAPH_NOTE, MAP_HINT } from '../lib/mapload.js';
 
@@ -647,7 +648,9 @@ test('mcp: 坏 map.json → isError:false + degradation + hint + 结构完整最
       assert.equal(typeof p.hint, 'string');
       assert.ok(p.hint.length > 0);
       // 代码评审 🔵 #4：地图侧 hint 出自 lib/mapload.js 的 MAP_HINT（mcp 不再自写字面量）。
+      // 计划 §7.15 验收 2：整源降级（坏 JSON）的 hint 与现状**逐字相同**，仍含「损坏的 JSON 不会自动修复」。
       assert.equal(p.hint, MAP_HINT);
+      assert.match(p.hint, /损坏的 JSON 不会自动修复/);
     }
     const map = payload(byId.get(1));
     assert.deepEqual(map.modules, []);           // 结构完整的最小骨架：字段在、内容空
@@ -749,7 +752,11 @@ test('mcp: 双故障（manifest 有被丢的 pages 条目 + 页面文件缺失�
       'manifest 的降级行不能被页面缺失分支吞掉：' + JSON.stringify(p.degradation),
     );
     assert.equal(p.content, '');
-    assert.equal(p.hint, '页面索引不可用：跑 "lore sync finalize" 重建页面索引后再查；损坏的 JSON 不会自动修复。');
+    // hint 的选法已被计划 §7.15 取代：索引有条目被丢是**字段级**降级，应说「部分条目不合规」，
+    // 而不是整源不可用的「损坏的 JSON 不会自动修复」（§7.13 第 4 点当时用 HINT.manifest，
+    // §7.15 起按 view.level 选）。
+    assert.equal(p.hint, '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -874,6 +881,168 @@ test('mcp: 轴缺 id → 两处降级文案用「（无 id 的轴）」，不出
     );
     assert.ok(p.degradation.every(line => !line.includes('undefined')), '绝不拼出字面量 undefined：' + JSON.stringify(p.degradation));
   } finally { rmSync(root2, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.15（J+M / t-39）：hint 按降级**来源 × 粒度**选择。
+// 旧整源文案（HINT.map / HINT.manifest）逐字不变；字段级 / 读态是本次新增的两类。
+// ---------------------------------------------------------------------------
+
+// hintForSources 是纯函数，但 lib/mcp.js 是 stdio 服务端（import 即挂 readline）——直接 import
+// 会把监听挂到测试进程的 stdin 上。用子进程 import + 显式退出做**直接单测**。
+function hintProbe(combos) {
+  return new Promise((resolve, reject) => {
+    const entry = pathToFileURL(join(process.cwd(), 'lib', 'mcp.js')).href;
+    const src = [
+      'import { hintForSources } from ' + JSON.stringify(entry) + ';',
+      'const combos = ' + JSON.stringify(combos) + ';',
+      'process.stdout.write(JSON.stringify(combos.map(c => hintForSources(c))), () => process.exit(0));',
+    ].join('\n');
+    const child = spawn('node', ['--input-type=module', '-e', src], { cwd: process.cwd() });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', d => { out += d.toString(); });
+    child.stderr.on('data', d => { err += d.toString(); });
+    child.on('error', reject);
+    child.on('close', code => {
+      try { resolve(JSON.parse(out)); } catch {
+        reject(new Error('hintForSources probe failed (exit ' + code + '): ' + err + ' / ' + out));
+      }
+    });
+  });
+}
+
+test('mcp §7.15: hintForSources 四组合 —— source/source、field/field、mixed、none（读态段最后追加）', async () => {
+  const MAP_SOURCE = '地图数据源不可用：跑 "lore map" 重新生成地图后再查；损坏的 JSON 不会自动修复。';
+  const MANIFEST_SOURCE = '页面索引不可用：跑 "lore sync finalize" 重建页面索引后再查；损坏的 JSON 不会自动修复。';
+  const MAP_FIELD = '地图有部分字段/条目不合规——跑 "lore map" 重新生成可补齐；当前结果只是不全，不是损坏。';
+  const MANIFEST_FIELD = '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。';
+  const READSTATE = '读态记录（.lore/.state/reads.json）读写有问题——删掉该文件可重置；页面内容不受影响。';
+  const [bothSource, bothField, mixed, none, withReadstate] = await hintProbe([
+    { mapLevel: 'source', manifestLevel: 'source', readstateFailed: false },
+    { mapLevel: 'field', manifestLevel: 'field', readstateFailed: false },
+    { mapLevel: 'field', manifestLevel: 'source', readstateFailed: false },
+    { mapLevel: null, manifestLevel: null, readstateFailed: false },
+    { mapLevel: 'field', manifestLevel: 'field', readstateFailed: true },
+  ]);
+
+  assert.equal(bothSource, MAP_SOURCE + ' 另外，' + MANIFEST_SOURCE,
+    'source+source = 两段旧文案完整拼接（旧 HINT_BOTH 的等价语义：两条修复路径都列、损坏提醒都在）');
+  assert.equal(bothField, MAP_FIELD + ' 另外，' + MANIFEST_FIELD, 'field+field 两段都用「部分」，不是「损坏」');
+  assert.equal((mixed.match(/损坏的 JSON/g) ?? []).length, 1, '"损坏的 JSON" 只来自源段且恰好 1 次：' + mixed);
+  assert.ok(mixed.includes('部分'), '字段段完整出现（不是半句）：' + mixed);
+  assert.ok(mixed.includes(' 另外，'), '两段以「 另外，」连接：' + mixed);
+  assert.equal(none, null, '全空 → null（调用方据此不输出 hint 键）');
+  assert.equal(withReadstate, bothField + ' 另外，' + READSTATE, '读态段最后追加');
+});
+
+test('mcp §7.15: lore_map 字段级降级（删掉 edges）→ hint 含「部分」、不含「损坏的 JSON」；降级行逐字不变', async () => {
+  const root = setupRepo();
+  try {
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    delete map.edges;
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const p = okPayload((await rpc(root, [call(1, 'lore_map')]))[0]);
+    assert.ok(
+      p.degradation.includes('map.json 的 edges 缺失——已跳过该字段；跑 "lore map" 重新生成地图。'),
+      '降级行文案逐字不变：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.hint, '地图有部分字段/条目不合规——跑 "lore map" 重新生成可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.15: 索引字段级 + 页面正常存在 → lore_page 的 hint 说「部分条目不合规」、不说「损坏的 JSON」', async () => {
+  const root = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages.unshift(null);                    // 一条坏条目被跳过，目标页仍正常
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'lib/hook.js' })]))[0]);
+    assert.match(p.content, /## 01 一句话/, '目标页照常返回');
+    assert.equal(p.hint, '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.15: 索引字段级 + 目标页缺失或不可读 → pageUnavailable 的 hint 走 HINT_FIELD.manifest', async () => {
+  // (a) 页面文件缺失
+  const root = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages = [null, { id: 'x', title: 'x', path: 'component/x.md', sections: [] }];
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'x' })]))[0]);
+    assert.match(p.notice, /页面文件不存在/);
+    assert.equal(p.hint, '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+
+  // (b) 页面路径是目录（EISDIR）
+  const root2 = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root2, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages = [null, { id: 'x', title: 'x', path: 'component/x.md', sections: [] }];
+    writeFileSync(join(root2, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    mkdirSync(join(root2, '.lore', 'wiki', 'component', 'x.md'), { recursive: true });
+    const p = okPayload((await rpc(root2, [call(1, 'lore_page', { id: 'x' })]))[0]);
+    assert.match(p.notice, /页面文件不可读/);
+    assert.equal(p.hint, '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root2, { recursive: true, force: true }); }
+});
+
+test('mcp §7.15: 读态写失败（reads.json 位置是目录）→ hint 提 .lore/.state/reads.json、不提 sync finalize', async () => {
+  const root = readStateRepo();
+  try {
+    // 目录当 reads.json：读时不可读、写时 rename 覆盖目录失败（写行是 EISDIR/EPERM，与平台无关地失败）。
+    mkdirSync(join(root, '.lore', '.state', 'reads.json'), { recursive: true });
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'lib/a.js' })]))[0]);
+    assert.match(p.content, /## 01 一句话/, '读态坏了不影响页面内容');
+    assert.ok(p.degradation.some(line => /reads\.json/.test(line)), '降级行点名 reads.json：' + JSON.stringify(p.degradation));
+    assert.match(p.hint, /\.lore\/\.state\/reads\.json/);
+    assert.doesNotMatch(p.hint, /sync finalize/, '读态失败不该指去重建页面索引');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.15: 读态失败 + 索引字段级 → 两条 hint 都在（索引在前、读态在最后）', async () => {
+  const root = readStateRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages.unshift(null);
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    mkdirSync(join(root, '.lore', '.state', 'reads.json'), { recursive: true });
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'lib/a.js' })]))[0]);
+    assert.match(p.hint, /部分条目不合规/);
+    assert.match(p.hint, /\.lore\/\.state\/reads\.json/);
+    assert.ok(p.hint.endsWith('页面内容不受影响。'), '读态段在最后：' + p.hint);
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.15: level 只在模块内部用 —— 五个工具的输出都不含 level 键', async () => {
+  const root = setupRepo();
+  try {
+    // 造两源字段级降级：map 删 edges + manifest 塞一条坏条目。
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    delete map.edges;
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages.unshift(null);
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const replies = await rpc(root, [
+      call(1, 'lore_tour'),
+      call(2, 'lore_map'),
+      call(3, 'lore_glossary'),
+      call(4, 'lore_page', { id: 'lib/hook.js' }),
+      call(5, 'lore_ask', { query: 'hook' }),
+    ]);
+    for (const reply of replies) {
+      assert.equal(reply.result.isError, undefined, 'id=' + reply.id);
+      const text = reply.result.content[0].text;
+      assert.equal(text.includes('"level"'), false, 'id=' + reply.id + ' 的输出不得含 level 键：' + text.slice(0, 200));
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('mcp: 地图删掉 edges 字段 → degradation 点名缺字段，绝不返回 edges: []', async () => {

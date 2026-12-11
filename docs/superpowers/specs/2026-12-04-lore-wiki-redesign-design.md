@@ -208,6 +208,7 @@
 ```
 
 - mcode：`--output-schema` 强约束（校验失败不自动修复 → fail-closed）。
+- **Windows 调用口径（2026-12-11，写手不可用修复）**：① **裸名命令**（如 `mcode`，没有扩展名）与 `.cmd` / `.bat` 垫片一样，必须经 `cmd.exe`（`shell:true`）启动——CreateProcess 不会按 PATHEXT 解析 `.cmd`，直 spawn 只会得到 `ENOENT`，表现为「写手不可用」；显式 `.exe` / 绝对路径带扩展名仍直 spawn。② 探活（`/api/backend/probe` 与启动期探测）与执行**共用同一判定**（`needsShell`），不许一处过 shell 一处不过。
 - dsh：没有这个能力，走文本块解析兜底；**两个后端的结果都用同一份 schema 校验**，口径不漂。
 - 引擎只解析这四块，其余内容丢弃并报告。
 - schema 里的 `"@ \\S+$"` 只是第一道；结构闸再校验一次「每条以 `符号 @ 文件` 结尾」（见 §9）。

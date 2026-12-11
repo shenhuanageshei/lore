@@ -1831,6 +1831,15 @@ plugin/dsh/
 **影响文件**：`plugin/dsh/lib/index.mjs`、`plugin/dsh/lib/panel-route.mjs`（自检载荷构建，纯函数化）、`plugin/dsh/test/*.test.mjs`。
 
 **验收**：① 假 ctx 单测：工具全成功 → `tools` 全 ok；某工具 register 抛错 → 该条 `ok:false` 且带原文，其余仍 ok；`ctx.tools` 缺失 → `toolsService.present:false`；② 真机：重启后 `curl http://<dsh>/dsh-lore/selfcheck` 能读到以上字段。
+### 7.28 t-67 插件自报名必须等于 cordis patch 的 id（真机零工具的**首要嫌疑**）
+
+**证据**：`plugin/dsh/lib/index.mjs` 的 `export const name = 'dsh-lore'`，而 `plugin/dsh/cordis.patch.yml` 里写的是 `- id: lore`。对照本机**能正常注册工具**的插件：`thincoder-suite` 的 patch `id: thincoder-suite` 与其导出 `name = "thincoder-suite"` **完全一致**；`guizang-design` 同样一致。
+
+**为什么这会导致工具缺失**：Cordis 以 patch 里的 `id` 作为插件实例身份；模块自报 `name` 与实例 id 不一致时，宿主按 id 记录的装配结果与模块自我标识对不上——工具/listener 归属到 id `lore`，而模块声称自己叫 `dsh-lore`，宿主侧「按插件名聚合工具」的那一步就查不到。面板与路由不受影响（它们注册在宿主服务上、不按插件名聚合），与真机现象（**面板在、工具无**）完全吻合。
+
+**设计**：把 `export const name` 改为 **`'lore'`**（与 patch id 一致），并加一条测试：解析 `cordis.patch.yml` 的 `id`，断言 `name === id`（防止再次漂移）。
+
+**验收**：① 单测断言 `name === patch id`（能红：改回 `dsh-lore` 即失败）；② 重启后 `/dsh-lore/selfcheck` 的 `tools` 全 `ok:true`；③ 新会话出现八个 `lore_*` 工具。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

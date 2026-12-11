@@ -1671,13 +1671,16 @@ plugin/dsh/
 **设计**：
 
 1. **`lib/payloads.js` 新增两个载荷构建**（宿主无关，MCP 与插件都能用）：
+   - **未知模块的判定信号（评审 #1，写死）**：`contextOf` 返回 `found:false`（`id` 仍在）；`impactOf` 返回 `found:false`。**`found === false` 即「不在图里」**——不再靠 `layer` 为空之类间接推断；§7.2 里的 CLI 形状是文本透镜、不含 `found`，两者不冲突（§7.2 为 CLI 渲染面，载荷面以本节为准）。数据源 `level !== null` 时按降级返回，`level === null` 时**抛输入错误**（与 §7.16.7 同款）。
    - `contextPayload(loreDir, { module })`：模块不在图里 → **数据源完好时抛输入错误**（文案与 CLI 的「没找到模块」同源），数据源已降级时按 §7.16.7 的规则走降级返回；`pageExists` 由 payloads 自己注入（`assemble.pageRelFor` + 读 `<lore>/wiki/<rel>` 是否存在，**只读**，不猜测）。
    - `impactPayload(loreDir, { module, depth?, limit? })`：`depth` / `limit` 用**正整数**校验（与 `impact.js` 的 `intOption` 同口径，非法即抛错，不静默回落）；未知模块规则同上。
 2. **`lib/outcap.js` 增两个形状**（保证大仓也不爆预算）：
+   - **`truncated` 编码（评审 #3，写死）**：两者一律用聚合工具的**数组形状** `[{field, dropped, total}]`；整字段丢弃（`cycles` / `external`）按 `dropped = total = 该数组原长度` 记账（与 `outcap` 的 `drop` 步骤既有口径一致）。
    - `impact`：先丢 `cycles`（环单独可再查），再条目级裁 `hits`（按 hop 升序 → id）；hint「影响面被预算截断：调小 `depth` 或 `limit`」。
-   - `context`：先丢 `external`，再裁 `upstream` / `downstream`（prefix 序）；hint「上下文包被截断：先看 `upstream` / `downstream` 近端」。
+   - `context`：先丢 `external`，再裁 `upstream` / `downstream`——**顺序沿用 `impact.js` 邻接表返回序，payloads 不改序**（评审 #2）；测试用「同一夹具跑两次逐字节相同」+「截断后是可断言的稳定前缀」锁定确定性；hint「上下文包被截断：先看 `upstream` / `downstream` 近端」。
 3. **插件侧**：`plugin/dsh/lib/tools.mjs` 增两个工具（走同一个 `runTool` 守卫与 `asText`）：`lore_context { module, repo? }`、`lore_impact { module, depth?, limit?, repo? }` → 返回 `JSON.stringify(payload)`。
-4. **不做 MCP 侧扩展**（明确决定）：MCP 仍五工具，本条的交付面只在 DSH 插件；MCP 若要加，另立票（避免一次改动跨两个宿主面、评审面翻倍）。
+4. **不做 MCP 侧扩展**（明确决定）：MCP 仍五工具，本条的交付面只在 DSH 插件；MCP 若要加，另立票（避免一次改动跨两个宿主面、评审面翻倍）。**工具面允许不同**（评审 #8）：MCP 五 / 插件八，README 与规格 §11 分别陈述，不视为回归。
+5. **交付步骤含台账与文档同步**（评审 #6）：完成后 §6 增 `P7 t-52` 行、§7.19.5 验收 2 的「六个」改为「八个（含 t-52）」、README 工具清单 6→8、CHANGELOG 条目、规格 §11 摘要；台账 t-52 标完成并写证据。
 
 **影响文件**：`lib/payloads.js`、`lib/outcap.js`、`plugin/dsh/lib/tools.mjs`、`plugin/dsh/test/*.test.mjs`（工具数与执行级用例）、**新增** `test/payloads.test.js`（夹具 `.lore/map.json`）；**文档**：README 工具清单 6→8、CHANGELOG、规格 §11、计划 §7.19.3 的「六个工具」括注（改为「六个 + t-52 增两个」）。
 
@@ -1686,8 +1689,12 @@ plugin/dsh/
 2. `lore_context` 对真实模块返回含 `layer` / `fanIn` / `fanOut` / `upstream` / `downstream` / `page` 的 JSON；未知模块 → 错误文本（不抛给宿主）；
 3. `lore_impact` 返回 `hits` 与 `total`；`depth` 非法（0 / -1 / 1.5）→ 错误文本；大图触发预算 → `truncated` 有 `hits` 条目；
 4. `test/payloads.test.js` 覆盖「命中 / 未知模块 / 数据源降级 / 预算截断」四类，且能变红；
-5. 既有 `test/mcp.test.js` 与插件其余用例**一行不改**仍全绿；
-6. 不跑全量（owner 令）。
+5. **除「工具数 6→8」那一处断言外**，`test/mcp.test.js` 与插件其余用例**一行不改**仍全绿（评审 #4：唯一允许改动的断言 = §7.19.5 的「恰好六个」→「恰好八个」）；
+6. **`outcap` 回归 + 新形状**（评审 #5）：`node --test test/outcap.test.js test/payloads.test.js test/mcp.test.js "plugin/dsh/test/*.test.mjs"` 全绿；新形状是**新增键**（`impact` / `context`），**不改动既有形状的步骤顺序**——既有 outcap 用例即回归；
+7. **参数契约（评审 #7）**：`module` **必填**（字符串）；`depth` / `limit` 为 `integer`≥1；缺 `module`、`depth` 为 `"3"` / `null` / `0` / `-1` / `1.5` → 返回**错误文本**（不抛给宿主）；
+8. **只读**（评审 #9）：两个载荷构建在夹具上运行时**写盘探针零调用**（读 `wiki/<rel>` 是否存在只读，不得建目录）；
+9. **夹具来源（评审 #10）**：`test/payloads.test.js` 用 `test/fixtures/` 下的同一份地图夹具工厂（与插件测试共用形状），不各自漂移；
+10. 不跑全量（owner 令）——第 6 条列出的就是本条的窄测试清单。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

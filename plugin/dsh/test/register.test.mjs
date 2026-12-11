@@ -1,6 +1,7 @@
 // plugin/dsh/test/register.test.mjs —— 插件注册面（假 ctx）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { apply, inject, name } from '../lib/index.mjs';
 
 const EIGHT = ['lore_ask', 'lore_context', 'lore_glossary', 'lore_graph', 'lore_impact', 'lore_map', 'lore_page', 'lore_tour'];
@@ -35,6 +36,28 @@ test('插件契约：name / inject=[tools, webServer] / apply(ctx)', () => {
   assert.ok(name.length > 0);
   assert.deepEqual(inject, ['tools', 'webServer'], '计划 §7.21：看板端点需要 webServer 服务');
   assert.equal(typeof apply, 'function');
+});
+
+// —— 自报名 = cordis patch 的 id（计划 §7.28 / t-67）——
+// 为什么必须一致：Cordis 以 patch 里的 `id` 作为插件实例身份；模块自报 `name` 与之不一致时，
+// 宿主「按插件名聚合工具」那一步就查不到本插件（真机现象正是：面板与 /dsh-lore/* 路由都在，工具零个）。
+// 本仓 patch 的 id 是 `lore`——不是包名 `@dsh-external/dsh-lore`，也不是旧的自报名 `dsh-lore`。
+function patchPluginId() {
+  const text = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
+  for (const raw of text.split(/\r?\n/)) {
+    // 容忍 `- id: x`（列表项，本仓写法）与 `id: x`（映射键）两种形态；值可带单/双引号。
+    const match = raw.replace(/^\s*-\s*/, '').match(/^id:\s*(['"]?)([^'"\s#]+)\1\s*(?:#.*)?$/);
+    if (match) return match[2];
+  }
+  assert.fail('plugin/dsh/cordis.patch.yml 里没有可解析的 `id:`（计划 §7.24 要求 patch 必须含 id）');
+}
+
+test('自报名必须等于 cordis patch 的 id（§7.28 / t-67）：改回 dsh-lore 必须红', () => {
+  assert.equal(
+    name,
+    patchPluginId(),
+    'export const name 必须与 plugin/dsh/cordis.patch.yml 的 id 一致，否则宿主按 id 聚合工具时查不到本插件',
+  );
 });
 
 test('假 ctx：注册出**恰好八个**工具，名字与描述齐全', () => {

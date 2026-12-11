@@ -48,7 +48,10 @@ import {
   REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
 } from './panel-route.mjs';
 
-export const name = 'dsh-lore';
+// ★ 自报名必须与 plugin/dsh/cordis.patch.yml 的 id 一致（计划 §7.28 / t-67），否则宿主按 id
+// 聚合工具时查不到本插件（真机现象：面板与 /dsh-lore/* 路由都在，工具零个）。patch id 是 `lore`；
+// 防漂移测试在 test/register.test.mjs（改回 'dsh-lore' 即红）。
+export const name = 'lore';
 export const inject = ['tools', 'webServer'];
 
 // 本期受支持的 config 字段：一个都没有（config 参数只为契约预留；loreRoot 本期不启用，见 §7.23.1）。

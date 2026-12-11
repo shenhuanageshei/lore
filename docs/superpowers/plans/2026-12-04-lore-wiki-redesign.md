@@ -243,6 +243,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P5d t-35 | 已交付 | 插画库：12 张 SVG 独立文件成唯一真源；壳改 fetch + innerHTML 注入（`<img>` 不继承 `currentColor`，深色主题下会看不见——评审 #1 挡下）；migrate 递归拷 `assets/` | 提交 `10999f7`；`test/shell.test.js` + `test/migrate.test.js` 81/81；实测 12 文件含 `viewBox`/`currentColor`、无 `<text>`，壳内联常量已删 |
 | P5e t-29 | 已交付（契约层） | `lore_graph` 最小适配层：只读数据层（复用 outcap 预算闸 + 四类降级）+ 鸭子类型薄壳（面缺失恰一行 warn、卸载幂等） | 提交 `9169971`；`test/loregraph.test.js` + `test/hostadapter.test.js` 17/17；grep 确认两模块零写盘。**真机安装属 owner 步骤**，接线指引见 notes/2026-12-09-lore-graph-host-wiring.md |
 | P5f t-32 | 已交付 | 被动提醒注入 + read-state：整档读注入 `relatedUnread`（关系级上限 2 次），部分读不解除，坏读态 fail-open，2,000 条 LRU | 提交 `a0dee09`；`test/readstate+remind+mcp` 32/32；真仓手验读 `lib/hook.js` 注入 3 条邻居（带 why），取 `section` 不注入 |
+| P6 t-51 | 已交付 + 已安装 | DSH 原生插件 `plugin/dsh`（`@dsh-external/dsh-lore`）：六个只读工具，`lib/payloads.js` 抽出宿主无关层（MCP 与插件共用）；只读、不写盘、工作区取 `session.header.cwd` | 提交 `9f20daa` / `aef6a7f`；S1 `test/mcp+mapload` 82/82 且测试未改；插件单测 21/21；真机已安装进 desktop profile（备份 `package.json.bak-lore-20261211-230931`），冒烟注册 6 工具、本仓 `lore_map` 5943 字符含 `truncated` |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -1533,7 +1534,7 @@ plugin/dsh/
 
 **失败面**：插件自身错误（拿不到 lore 库、工具名冲突）→ 注册期 `console.warn` **一行**、不抛错、不阻断宿主装配；单次调用错误 → 返回错误文本（不做 `isError` 语义，因为宿主工具层自己判定）。
 
-**测试位置决定（评审 #6）**：插件测试放 `plugin/dsh/test/*.test.mjs`，**用显式 glob 跑**（`node --test "plugin/dsh/test/*.test.mjs"`——Node 24 不认目录参数，首次验收就踩了这个坑）；它们**不进** lore 根 `node --test` 的窄测试清单，也**不进**地图 `tests[]` 边（地图抽取只认仓库既有测试目录约定）——这是决定，不是遗漏。
+**测试位置决定（评审 #6 + 确认评审 #2 修正）**：插件测试放 `plugin/dsh/test/*.test.mjs`，**用显式 glob 单独跑**（`node --test "plugin/dsh/test/*.test.mjs"`——Node 24 不认目录参数，首次验收就踩了这个坑）。注意：根 `npm test`（`node --test` 无参）会**递归顺带发现**它们，这是 Node 的默认行为（不是遗漏也不是禁止）；owner 的「不跑全量」令仍然有效——插件测试按显式 glob 单独跑。它们**不进**地图 `tests[]` 边（地图抽取只认仓库既有测试目录约定）。
 
 #### 7.19.4 设计 C：安装与回滚（生产变更，先备份）
 

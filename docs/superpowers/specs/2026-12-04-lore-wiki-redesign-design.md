@@ -222,7 +222,7 @@
 
 - `--effort` / `--model` 走旗标，**不走 `model#xhigh` 后缀**（mcode README：后缀的强度会被静默丢弃）。
 - **模型被替换必须可见**：`requested ≠ actual` 时页面 frontmatter 记两个值，lint 出警告。
-- 诊断目录只落 `.lore/.state/`（mcode README 提醒诊断可能含业务代码）。
+- 诊断目录只落 `.lore/.state/mcode-diagnostics/`，且**保留最近 20 个** `run-*`（更老的裁剪掉；mcode README 提醒诊断可能含业务代码，无限累积会同时吃掉磁盘与留下敏感内容）。
 - 后端命令路径可配置（`LORE_MCODE_BIN` / `LORE_DSH_BIN`）；`doctor` 体检后端可用性，不可用就明确报错，不静默换写手。
 - claude / codex / opencode 三条链保留代码，默认不启用。
 

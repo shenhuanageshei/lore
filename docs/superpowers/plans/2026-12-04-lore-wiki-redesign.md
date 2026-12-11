@@ -1598,6 +1598,8 @@ plugin/dsh/
 2. **真机**：`resolveBackendChain('auto')` 在本机返回 `['mcode']`（不再是空链）；
 3. 回归：既有 backend/probe 用例全绿；不跑全量。
 
+**补充（2026-12-11 交付后）**：`/api/backend/probe` 接受 `backend:'auto'`（等价于不传，按已启用档探活）；诊断目录保留最近 20 个 `run-*`。两条都已落到代码与规格。
+
 **影响文件**：`lib/backend.js`、`test/backend.test.js`（或既有 backend 测试文件）、**规格「后端 / 失败分类」节**（交付后补两句：「win32 裸名命令过 shell 解析」与「shell 模式下命令不存在 = 不可用」，保持单一真源；评审 #8）。
 ### 7.21 DSH 工作台看板：把 wiki 嵌进宿主主区（t-55，2026-12-11 自主推进）
 

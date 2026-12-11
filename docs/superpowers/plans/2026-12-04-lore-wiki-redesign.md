@@ -1420,6 +1420,36 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **影响文件（汇总）**：`lib/outcap.js`、`lib/mcp.js`、`lib/migrate.js`、`site/shell.mjs` + 对应测试（`test/outcap` / `test/mcp` / `test/migrate` / `test/shell`）。
 
 **统一约束**：① 既有降级/hint 文案**逐字不变**（除本节明确新增的）；② 每条都要有能变红的测试；③ owner 令：**不跑全量**，只跑受影响的那几个测试文件；④ **交付步骤含台账与 §7.5/§6 状态同步**（评审 #8：目标要求台账与 §7.5 一致，这一步写在设计里）——每条完成后由宿主把该行标 ✅ 并挂提交号，七条全部完成后本批结项。
+### 7.17 t-38（I）remind 单次 BFS + t-48 frontmatter 解析口径统一（2026-12-11 自主推进）
+
+#### 7.17.1 t-38（I）`remind` 每次整档读最多 6 遍全图 BFS → 2 遍
+
+**现状（实测）**：`lib/remind.js` 的 `hopsByModule` 用累积闭包差集还原 hop：`depth = 1..REMIND_MAX_HOP(3)` × 2 个方向 = **6 次 `closureOf`**，而 `closureOf` 每次都走 `reachOf` → `adjacency(map, modules)` 重建整张邻接表（`lib/impact.js`）。数千模块的仓读一页 = 6 遍全图 BFS + 6 次邻接构建。
+
+**设计**：
+1. `lib/impact.js` 新增导出 `reachHops(map, moduleId, { direction, depth })`：
+   - 返回 `{ found, hops: Map<id, hop>, hits: [{ module, hop }] }`，hop 是 **BFS 最小跳数**；
+   - 直接复用内部 `reachOf`（同一份邻接与方向口径，**不写第二份 BFS**）；`depth` 语义与 `closureOf` 一致（缺省 `Infinity`，非法值报错）；非法 `direction` 与 `closureOf` 一样**抛错**；模块不在图里 → `found:false`、`hops` 空 Map、`hits` 空数组；
+   - 文档头注明「供 remind 等需要 hop 的调用方使用；`closureOf` 仍保持只回 id 的兼容面」。
+2. `lib/remind.js` 的 `hopsByModule` 改为**一次** `reachHops(map, key, { direction, depth: REMIND_MAX_HOP })` 取 `hops`，两个方向共 2 次调用（原 6 次）。
+3. **行为必须逐字不变**：候选集合、排序键（同层 → hop → id）、`why` 两档文案、`REMIND_*` 常量全部不变——`test/remind.test.js` 既有用例**一行不改**仍须全绿（这是本条的硬证据）。
+
+**验收**：① `grep -c closureOf lib/remind.js` = 0（不再按累积闭包还原 hop）；② `reachHops` 单测：最小 hop 正确（多路径取短）、`depth` 截断、非法 direction 抛错、模块缺失 `found:false`、`hits` 与 `hops` 一致；③ `test/remind.test.js` 全绿且**用例未改**；④ 窄测试只跑 `test/impact.test.js test/remind.test.js`。
+
+#### 7.17.2 t-48 frontmatter 解析口径统一（manifest 侧不剥引号 vs 壳侧剥）
+
+**现状（实测）**：`site/shell.mjs` 的 `parseFrontmatter` 对值做 `value.replace(/^["']|["']$/g, '')`（剥首尾各一个引号）；`lib/manifest.js` 的 `parseFrontmatter` 取值后**原样保留**。当前 assembler 写出的 frontmatter 不带引号，故暂无用户可见差异；一旦某页手写带引号的 `title:` / `summary:`，MCP 侧（manifest 投影）会带引号、壳侧不带。
+
+**设计**：
+1. **以壳侧规则为准**并写死：值先 `trim()`，再剥**首尾各一个** `"` 或 `'`（与壳完全同款正则，保证同输入同输出）；
+2. `lib/manifest.js` 的 `parseFrontmatter` 补这一步；**数值字段的解析顺序不变**（先剥引号再 `Number`，与壳一致）；
+3. 两处文件都加一行注释互相指认（「与 site/shell.mjs / lib/manifest.js 口径必须一致」），避免将来单边再改。
+
+**验收**：① 带引号的 `title: "A "B" C"` 形态（首尾各有引号）→ 两侧都得到剥壳后的同值；② 不带引号的值两侧结果不变；③ 数值字段（`layer` / `tour_step`）两侧都解析为数字；④ 补一条跨侧一致性用例（同一段 frontmatter 喂两个解析器 → `title` / `summary` 相等）；⑤ 窄测试只跑 `test/manifest.test.js test/shell.test.js`。
+
+**影响文件**：`lib/impact.js`、`lib/remind.js`、`lib/manifest.js`、`site/shell.mjs` + `test/impact.test.js`、`test/remind.test.js`、`test/manifest.test.js`、`test/shell.test.js`。
+
+**统一约束**：owner 令不跑全量；既有行为逐字不变；两个子项各自独立可验证。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

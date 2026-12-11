@@ -1752,6 +1752,36 @@ plugin/dsh/
 4. 插件单测仍全绿（本次不改逻辑）。
 
 **影响文件**：`plugin/dsh/cordis.patch.yml`（新）、`plugin/dsh/package.json`。
+### 7.25 t-63 插件托管 wiki 生命周期：面板自动启动（2026-12-12 真机需求）
+
+**需求（owner 原话）**：「不行啊，为什么不能 dsh 里可以默认启动啊？」——面板打开时若该仓 wiki 没在跑，**插件自动把它启动起来**，而不是让用户去终端敲命令。
+
+**真机事实**：① 面板与 `/dsh-lore/repos` 路由已工作（截图里仓库下拉与「未运行」提示都来自插件）；② `lib/serve.js` 虽以 `detached+unref` 起子进程，但 DSH 重启仍把整棵进程树带走（Windows 上宿主 job object 会杀子进程），所以「每次都要手动起」必然复发；③ 工具面在**会话创建时**绑定，本会话（早于插件安装）看不到 `lore_*` 属预期，新会话才有。
+
+**设计**：
+
+1. **宿主侧新增 `POST /dsh-lore/start`**（`plugin/dsh/lib/panel-route.mjs` + `lib/index.mjs`）：
+   - 入参 `{ repo }`：必须**精确命中** `~/.lore/repos.json` 的仓名（不接任意路径）；
+   - 已在跑（`servers.json` 有存活 pid + 端口通）→ 直接 `{running:true, url}`；
+   - 未在跑 → `spawn(process.execPath, [<引擎根>/lib/serve.js, 'start', '--lore', <loreDir>], {detached:true, stdio:'ignore', windowsHide:true})` 后 `unref()`；**引擎根来自插件自身文件位置**（`../../../`），绝不接用户输入；
+   - **单飞**：同一仓并发的启动请求合并成一个（Map<repo, Promise>），避免点两下起两个服务；
+   - 有界等待：轮询 `servers.json` 该 `loreDir` 的 `{pid,port}` 且端口可连，**≤10s**；超时返回人话错误（含 stderr 尾巴/「看 `.lore/.state` 日志」）；
+   - **绝不 kill** 任何进程；失败不改注册表。
+2. **面板（`lib/client.js`）**：
+   - 选中仓后若 `running:false` → 自动 `POST /dsh-lore/start`，UI 显示「正在启动 wiki…」，成功后重设 iframe `src`；失败显示错误文本 + 「重试」；
+   - 保留「刷新状态」「在浏览器打开」；启动中禁止重复点击（按钮 disabled）；
+   - 若该仓在跑但 iframe 8s 未 load → 显示「启动可能失败」+ 重试（复用现有掉线处理）。
+3. **工具面不变**（只读，不因工具调用偷偷起服务）——启动只发生在面板打开/切仓，属用户可见动作。
+
+**影响文件**：`plugin/dsh/lib/panel-route.mjs`、`plugin/dsh/lib/index.mjs`、`plugin/dsh/lib/client.js`、`plugin/dsh/test/*.test.mjs`。
+
+**验收**：
+1. 单测（不真起进程，注入 `spawnFn`/`probePort`）：未运行 → 恰好 spawn 一次且参数含 `serve.js start --lore <loreDir>`；并发两次 → 仍只 spawn 一次；已在跑 → 零 spawn；仓名不在注册表 → 400 且零 spawn；超时 → 错误文本且不抛；
+2. 面板：未运行仓 → 自动启动 → iframe 显示 wiki（真机 owner 确认）；
+3. `node --test "plugin/dsh/test/*.test.mjs"` 全绿；
+4. 既有只读工具行为不变（不因本条改动而写盘/起进程）。
+
+**风险**：插件会 spawn 进程——对策：只允许注册表内的仓、引擎根写死来自插件位置、单飞 + 10s 超时、绝不 kill、失败不写注册表。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

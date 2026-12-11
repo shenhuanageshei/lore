@@ -76,3 +76,18 @@ test('单个注册抛错：捕获 + 一行 warn，其余五个继续注册', () 
   assert.equal(registered.length, 5);
   assert.equal(registered.some(t => t.name === 'lore_map'), false);
 });
+
+test('apply(ctx, config)：config 本期不使用；未支持字段一行 warn 后忽略，注册照常', () => {
+  const { ctx, registered } = fakeCtx();
+  const warns = captureWarn(() => apply(ctx, { loreRoot: 'G:/Code/lore' }));
+  assert.equal(warns.length, 1, '恰好一行 warn（不抛错、不重复）');
+  assert.match(warns[0], /dsh-lore/);
+  assert.match(warns[0], /loreRoot/, '提示要点名被忽略的字段');
+  assert.match(warns[0], /忽略/);
+  assert.equal(registered.length, 6, '未支持的 config 字段不得阻断六个工具注册');
+
+  const clean = fakeCtx();
+  const cleanWarns = captureWarn(() => apply(clean.ctx, {}));
+  assert.deepEqual(cleanWarns, [], '空 config 不该有任何 warn');
+  assert.equal(clean.registered.length, 6);
+});

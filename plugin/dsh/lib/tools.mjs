@@ -18,12 +18,16 @@
 //
 // 宿主契约（计划 §7.19.3 第 1 条记录的 `async execute`）：六个工具的 execute 一律声明为 async，
 //   返回值仍是「JSON 文本 / 一句人话提示」字符串（包成 Promise），语义与返回内容逐字不变。
+//
+// 结构（评审 #3 的 🔵 收口）：六个 execute 原先是同一套「守卫 → 取 loreDir → asText」样板复制六遍；
+//   现在只有一份 runTool，六个工具各自只声明 name / description / parameters + build 闭包。
+//   **非法 repo 判定单一实现**：复用 resolve.mjs 的 isRepoArgInvalid / isRepoArgMissing，本文件不再自写。
 import { join } from 'node:path';
 import { buildGraphPayload } from '../../../lib/loregraph.js';
 import {
   mapPayload, tourPayload, glossaryPayload, pagePayload, askPayload,
 } from '../../../lib/payloads.js';
-import { resolveRepoRoot } from './resolve.mjs';
+import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
 export const REPO_MISSING_MESSAGE = '无法确定当前项目目录：请传 repo=<项目根>';
@@ -31,6 +35,10 @@ export const REPO_MISSING_MESSAGE = '无法确定当前项目目录：请传 rep
 // 非法 repo 参数（非 null/undefined 但**不是字符串**，如数字 / 对象）的**可识别**提示。
 //   非法参数不是「未提供」：绝不静默回落到宿主会话 cwd / loreRoot（本仓口径：非法参数不静默回落）。
 export const REPO_INVALID_MESSAGE = 'repo 必须是字符串路径：请传 repo=<项目根>（字符串，绝对路径或相对宿主会话 cwd）';
+
+// **显式 repo 解析不出**（给了相对路径，但拿不到宿主会话 cwd）的**可区分**提示。
+//   它不是「未提供」：绝不静默改用 loreRoot——那可能是完全不同的项目。
+export const REPO_UNRESOLVED_MESSAGE = 'repo 是相对路径且拿不到宿主会话 cwd：请传绝对路径 repo=<项目根>';
 
 const repoParam = {
   type: 'string',
@@ -61,52 +69,65 @@ export function makeLoreTools({ loreRoot = null } = {}) {
     ? resolveRepoRoot({ repoArg: loreRoot, agentCwd: null })
     : null;
 
-  // 非法 repo 判定与 resolve.mjs 同口径：null / undefined = 未提供；非字符串 = 非法。
-  const hasInvalidRepo = (args) => args != null && args.repo != null && typeof args.repo !== 'string';
-
+  // 每次调用的解析结果：{ loreDir } 或 { error }。三条失败路径必须可区分：
+  //   repo-invalid    显式 repo 类型非法；
+  //   repo-unresolved 显式 repo 无法解析（相对路径 + 无 cwd）——**绝不**改用 fallbackRoot；
+  //   repo-missing    repo 缺省且没有 cwd / fallbackRoot。
+  //   ★ 只有 repo **缺省**时才允许落到 fallbackRoot（语义 bug 收口：显式但解析不出的 repo
+  //     不等于「没传 repo」，静默换项目会让调用方以为 repo 生效了）。
   const loreDirOf = (args, exec) => {
+    const repoArg = args?.repo;
+    if (isRepoArgInvalid(repoArg)) return { error: 'repo-invalid' };
     const root = resolveRepoRoot({
-      repoArg: args?.repo,
+      repoArg,
       agentCwd: exec?.agent?.session?.header?.cwd,
-    }) ?? fallbackRoot;
-    return root ? join(root, '.lore') : null;
+    });
+    if (root) return { loreDir: join(root, '.lore') };
+    if (!isRepoArgMissing(repoArg)) return { error: 'repo-unresolved' };
+    return fallbackRoot
+      ? { loreDir: join(fallbackRoot, '.lore') }
+      : { error: 'repo-missing' };
   };
 
-  const tools = [
-    {
+  // 六个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；错误文本逐字不变。
+  const runTool = (args, exec, build) => {
+    const resolved = loreDirOf(args, exec);
+    if (resolved.error === 'repo-invalid') return REPO_INVALID_MESSAGE;
+    if (resolved.error === 'repo-unresolved') return REPO_UNRESOLVED_MESSAGE;
+    if (resolved.error === 'repo-missing') return REPO_MISSING_MESSAGE;
+    return asText(() => build(resolved.loreDir, args ?? {}));
+  };
+
+  // 单个工具 = 声明 name / description / parameters + build 闭包；execute 统一由 runTool 驱动。
+  const defineTool = ({ name, description, parameters, build }) => ({
+    name,
+    description,
+    parameters,
+    async execute(args, exec) {
+      return runTool(args, exec, build);
+    },
+  });
+
+  return [
+    defineTool({
       name: 'lore_graph',
       description: '仓库图查询（只读）：模块 / 层 / 依赖边 / 路线 / 未解析引用。传 module 只查该模块的上游与下游；不传返回全图。与 lore_map 同一份 .lore/map.json 与同一套 6,000 字符预算闸；数据源缺失返回 notice，损坏返回 degradation（仍返回可用骨架）。',
       parameters: { type: 'object', properties: { module: moduleParam, repo: repoParam } },
-      async execute(args, exec) {
-        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
-        const loreDir = loreDirOf(args, exec);
-        if (!loreDir) return REPO_MISSING_MESSAGE;
-        return asText(() => buildGraphPayload(loreDir, args ?? {}));
-      },
-    },
-    {
+      build: (loreDir, args) => buildGraphPayload(loreDir, args),
+    }),
+    defineTool({
       name: 'lore_map',
       description: '仓库地图（只读）：模块 / 层 / 依赖边（谁用谁）/ 路线 / 入口 / 未解析引用。传 module 查单个模块的上游（谁用它）与下游（它用谁）；不传返回全图。全图输出有 6,000 字符预算，超了按优先级丢字段/截条目并在 truncated 里报被丢数量。',
       parameters: { type: 'object', properties: { module: moduleParam, repo: repoParam } },
-      async execute(args, exec) {
-        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
-        const loreDir = loreDirOf(args, exec);
-        if (!loreDir) return REPO_MISSING_MESSAGE;
-        return asText(() => mapPayload(loreDir, args ?? {}));
-      },
-    },
-    {
+      build: (loreDir, args) => mapPayload(loreDir, args),
+    }),
+    defineTool({
       name: 'lore_tour',
       description: '阅读路线（只读）：从入口模块顺着依赖读到出口，每步一句 why，并附入口打分。理解架构、不知道从哪读起时先调它。输出有 6,000 字符预算，超了按路线前缀截断并在 truncated 里报被丢步数。',
       parameters: { type: 'object', properties: { repo: repoParam } },
-      async execute(args, exec) {
-        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
-        const loreDir = loreDirOf(args, exec);
-        if (!loreDir) return REPO_MISSING_MESSAGE;
-        return asText(() => tourPayload(loreDir));
-      },
-    },
-    {
+      build: (loreDir) => tourPayload(loreDir),
+    }),
+    defineTool({
       name: 'lore_page',
       description: '取单个活文档页面（只读；每页 8 节）。id 接受 page:<axis>/<id>、<axis>/<id>、模块 id（如 lib/hook.js）或 wiki 相对 path；section 只取单节（如 "07 决策史"）；view="agent" 只留机制骨架 + 决策史指针（省约 60%）。单页上限 20,000 字符，超了按节边界截断并列出被丢节标题。本插件不记读态、不写盘。',
       parameters: {
@@ -119,14 +140,9 @@ export function makeLoreTools({ loreRoot = null } = {}) {
         },
         required: ['id'],
       },
-      async execute(args, exec) {
-        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
-        const loreDir = loreDirOf(args, exec);
-        if (!loreDir) return REPO_MISSING_MESSAGE;
-        return asText(() => pagePayload(loreDir, args ?? {}, { readstate: false }));
-      },
-    },
-    {
+      build: (loreDir, args) => pagePayload(loreDir, args, { readstate: false }),
+    }),
+    defineTool({
       name: 'lore_ask',
       description: '关键词检索活文档（只读）：命中页/节并带节内容切片（比读源码省 token，且含源码没有的决策史）。返回 { hits: [...] }；命中数封顶 8 条、输出另有 6,000 字符预算，超了按 score 保留前缀并在 truncated 里报被丢条数与真实命中数。',
       parameters: {
@@ -137,14 +153,9 @@ export function makeLoreTools({ loreRoot = null } = {}) {
         },
         required: ['query'],
       },
-      async execute(args, exec) {
-        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
-        const loreDir = loreDirOf(args, exec);
-        if (!loreDir) return REPO_MISSING_MESSAGE;
-        return asText(() => askPayload(loreDir, args ?? {}));
-      },
-    },
-    {
+      build: (loreDir, args) => askPayload(loreDir, args),
+    }),
+    defineTool({
       name: 'lore_glossary',
       description: '术语表（只读）：每个专业词一句人话、出现在哪些页面、来源（代码/配置/比喻）。可传 query 过滤、source 筛来源。输出有 6,000 字符预算，超了按词频保留前缀并在 truncated 里报被丢条数；术语表损坏返回 degradation 并可用 query 收窄。',
       parameters: {
@@ -155,13 +166,7 @@ export function makeLoreTools({ loreRoot = null } = {}) {
           repo: repoParam,
         },
       },
-      async execute(args, exec) {
-        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
-        const loreDir = loreDirOf(args, exec);
-        if (!loreDir) return REPO_MISSING_MESSAGE;
-        return asText(() => glossaryPayload(loreDir, args ?? {}));
-      },
-    },
+      build: (loreDir, args) => glossaryPayload(loreDir, args),
+    }),
   ];
-  return tools;
 }

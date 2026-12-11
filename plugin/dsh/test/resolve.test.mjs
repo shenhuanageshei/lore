@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isAbsolute, normalize, resolve } from 'node:path';
-import { resolveRepoRoot } from '../lib/resolve.mjs';
+import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from '../lib/resolve.mjs';
 
 test('resolveRepoRoot: 显式绝对 repo → 归一化后原样返回', () => {
   const got = resolveRepoRoot({ repoArg: 'G:/Code/lore/', agentCwd: 'G:/elsewhere' });
@@ -44,4 +44,22 @@ test('resolveRepoRoot: repo 为 null / undefined 仍算「未提供」→ 用 cw
   const cwd = 'G:/Code/some-project';
   assert.equal(resolveRepoRoot({ repoArg: null, agentCwd: cwd }), resolve(cwd));
   assert.equal(resolveRepoRoot({ repoArg: undefined, agentCwd: cwd }), resolve(cwd));
+});
+
+test('isRepoArgInvalid: 非字符串的显式值才算非法（null/undefined 是「未提供」）', () => {
+  for (const repoArg of [123, 0, {}, [], true, false]) {
+    assert.equal(isRepoArgInvalid(repoArg), true, 'repo=' + JSON.stringify(repoArg) + ' 应判非法');
+  }
+  for (const repoArg of [null, undefined, '', 'sub/dir', '/abs/x']) {
+    assert.equal(isRepoArgInvalid(repoArg), false, 'repo=' + JSON.stringify(repoArg) + ' 不是非法参数');
+  }
+});
+
+test('isRepoArgMissing: null/undefined/纯空白算缺省，其余（含非字符串）算显式给出', () => {
+  for (const repoArg of [null, undefined, '', '   ']) {
+    assert.equal(isRepoArgMissing(repoArg), true, 'repo=' + JSON.stringify(repoArg) + ' 应算缺省');
+  }
+  for (const repoArg of ['sub/dir', '/abs/x', 0, 123, {}]) {
+    assert.equal(isRepoArgMissing(repoArg), false, 'repo=' + JSON.stringify(repoArg) + ' 应算显式给出');
+  }
 });

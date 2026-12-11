@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeLoreTools, REPO_INVALID_MESSAGE, REPO_MISSING_MESSAGE } from '../lib/tools.mjs';
+import {
+  makeLoreTools, REPO_INVALID_MESSAGE, REPO_MISSING_MESSAGE, REPO_UNRESOLVED_MESSAGE,
+} from '../lib/tools.mjs';
 import { createEmptyRepo, createFixture } from './helpers/fixture.mjs';
 
 const execIn = (cwd) => ({ agent: { session: { header: { cwd } } } });
@@ -143,6 +145,29 @@ test('makeLoreTools({loreRoot}) 是可选的显式默认项目根（仅在无 re
     const t = byName(makeLoreTools({ loreRoot: fx.root }));
     const map = JSON.parse(await t.lore_map.execute({}, {}));
     assert.deepEqual(map.modules.map(m => m.id), ['lib/rooted.js']);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('显式相对 repo + 无 cwd + 有 loreRoot → 可区分提示，且绝不改用 loreRoot 的项目', async () => {
+  const MODULE = 'lib/a.js';
+  const fx = createFixture({ moduleId: MODULE });
+  try {
+    const tools = makeLoreTools({ loreRoot: fx.root });
+    for (const tool of tools) {
+      const text = await tool.execute(
+        { repo: 'relative/sub', id: MODULE, query: MODULE, module: MODULE },
+        {},
+      );
+      assert.equal(
+        text,
+        REPO_UNRESOLVED_MESSAGE,
+        tool.name + ' 必须返回「相对路径 + 无 cwd」的可区分提示（不得静默改用 loreRoot）',
+      );
+      assert.match(text, /相对路径/);
+      assert.doesNotMatch(text, /lib\/a\.js/, tool.name + ' 不得落到 loreRoot 的数据');
+    }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }

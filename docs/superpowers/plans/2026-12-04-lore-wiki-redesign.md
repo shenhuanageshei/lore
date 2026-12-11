@@ -1574,6 +1574,31 @@ plugin/dsh/
 | 抽取 payloads 改变 mcp 行为 | 既有 mcp 测试逐字锁；先搬后删、不重写逻辑 |
 | 改 profile 破坏启动 | 先备份 package.json；只加两行；回滚步骤写死 |
 | 插件读到错误仓库 | 只用 `exec.agent.session.header.cwd` + 显式 `repo` 参数；**禁回 process.cwd()** |
+### 7.20 修复「写手不可用」：Windows 裸名命令必须过 cmd.exe（2026-12-11 现场 bug）
+
+**现象**：设置页「测试写手」红字 `测试失败：写手不可用`。
+
+**现场证据（实测）**：
+
+1. 本机 `mcode` 装在 `G:\Software\minicode-cli\`，同时有 `mcode.ps1` 与 **`mcode.cmd`**；`dsh` 不在 PATH；
+2. `spawn('mcode', ['--version'], { shell:false })` → **ENOENT**；
+3. 过 cmd.exe：`mcode --version` → **0.8.2**（可用）；
+4. `resolveBackendChain('auto')` → **空链**（探测 45ms 即失败）→ 上层报 `backend-unavailable`（`failures.js` 文案「写手不可用」）。
+
+**根因**：`lib/backend.js` 的 `needsShell(bin)` 只对 `\.(cmd|bat)$` 返回 true；**裸名**（如 `mcode`，无扩展名）在 Windows 上会被判为「可直接 spawn」，而 CreateProcess 不会按 PATHEXT 解析 `.cmd` 垫片 → ENOENT。`dsh` 的 `.cmd` 场景早就踩过同一个坑（文件里注释写着），但裸名这条路没覆盖。
+
+**修复**：`needsShell(bin, platform)` 在 `win32` 下扩成两类：
+- 扩展名是 `.cmd` / `.bat`；**或**
+- **没有扩展名**（裸命令名——它可能解析到 `.exe` 也可能解析到 `.cmd`，过 cmd.exe 两者都能起；`.exe` 走 shell 也无害）。
+- 显式 `.exe` / 绝对路径带扩展名：保持直 spawn（现状不变）。
+探测路径与执行路径**必须同一判定**（`probe()` 已复用 `needsShell`，核对即可）。
+
+**验收**：
+1. 单测：`needsShell('mcode','win32') === true`、`needsShell('mcode.exe','win32') === false`、`needsShell('mcode.cmd','win32') === true`、`needsShell('mcode','linux') === false`；
+2. **真机**：`resolveBackendChain('auto')` 在本机返回 `['mcode']`（不再是空链）；
+3. 回归：既有 backend/probe 用例全绿；不跑全量。
+
+**影响文件**：`lib/backend.js`、`test/backend.test.js`（或既有 backend 测试文件）。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

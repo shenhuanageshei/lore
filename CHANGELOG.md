@@ -102,6 +102,16 @@ All notable changes to **lore** are documented here. Format loosely follows
 - `lore_map` / `lore_tour` 遇到条目结构不合规（如 `modules: [null]`、`entryPoints: [null]`）时**由抛 TypeError（`isError:true`）改为降级**（`isError:false` + `degradation` 文案点名被跳过的条数）——此前只有宿主侧的 `lore_graph` 做了条目级校验，MCP 侧漏了。
 - 合法空图（`modules: []` 且一条没丢）与「条目被过滤光」分开处置：前者正常返回空图并给 note，后者按数据源不可用降级。
 
+### 2026-12-11 — DSH 原生插件（六个只读工具）
+
+**新增**
+
+- `plugin/dsh/`：DSH 插件包 `@dsh-external/dsh-lore`，把 lore 的查询能力做成**宿主原生工具**——`lore_graph`（图查询）、`lore_map`、`lore_tour`、`lore_page`、`lore_ask`、`lore_glossary`。agent 在 DSH 里可直接查结构，不必先 grep。
+- 插件**只读**：不写文件、不建索引；项目缺 `.lore/map.json` 时回一句「先跑 lore map」。工作区取 `session.header.cwd`，**不回落 `process.cwd()`**。
+- `lib/payloads.js`：把 MCP 的五个载荷构建抽成**宿主无关层**（`lib/mcp.js` 只留 stdio 框架），MCP 与 DSH 插件共用同一份实现，避免两份口径。
+
+**安装**：profile `package.json` 加 `"@dsh-external/dsh-lore": "link:<lore>/plugin/dsh"` + `dsh.profile.bundles` 追加包名 + `pnpm install` + 重载。详见 README「在 DSH 里装 lore 插件」。
+
 ### 2026-10-19 — 历史修复记录
 
 **三处静默故障 + 一处自我破坏循环**（2026-10-19 → 10-20 的排查与修复）

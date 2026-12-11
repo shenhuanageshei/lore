@@ -88,6 +88,19 @@ node lib/host.js install codex opencode   # 全局命令 + 全局 MCP 注册 + �
 node lib/host.js status                   # 查状态；node lib/host.js uninstall <name>... 完整还原
 ```
 
+### 在 DSH 里装 lore 插件（六个只读原生工具）
+
+插件在 `plugin/dsh/`（包名 `@dsh-external/dsh-lore`），装进 DSH 的 profile 后，agent 可以直接用 **`lore_graph` / `lore_map` / `lore_tour` / `lore_page` / `lore_ask` / `lore_glossary`** 查代码，不必每次 grep。**全部只读**：不写文件、不建索引；项目里没有 `.lore/map.json` 时只回一句「先跑 lore map」。
+
+```bash
+# 1) profile 依赖里加本地 link（路径按你的仓库位置替换）
+#    "@dsh-external/dsh-lore": "link:G:/Code/lore/plugin/dsh"
+# 2) profile 的 dsh.profile.bundles 数组里追加 "@dsh-external/dsh-lore"
+# 3) 在 profile 目录 pnpm install，然后重载/重启 DSH
+```
+
+回滚：删掉上面两行 → `pnpm install` → 重载。设计见计划文档 §7.19。
+
 - **全局命令**（由 `commands/*.md` 单一真源生成，带 lore 版本标记）：codex → `~/.codex/prompts/lore-*.md`（调 `/prompts:lore-*`）；opencode → `~/.config/opencode/commands/lore-*.md`（调 `/lore-*`）。
 - **全局 MCP 注册**：codex → `~/.codex/config.toml` `[mcp_servers.lore]`；opencode → `~/.config/opencode/opencode.json` `mcp.lore`。改全局配置前自动留 `*.lore.bak` 备份。
 - 启用后 `init` 的 repo 会同时注入 `AGENTS.md`（与 CLAUDE.md 同一 LORE_RESIDENT 机制）。

@@ -1,6 +1,8 @@
 # lore_graph 宿主接线指引（t-29）
 
-> 这份文档给**要把它装进自己 DSH 部署的人**看。代码本身（`lib/loregraph.js` + `lib/hostadapter.js`）已交付并有契约测试；**自动安装不在本批范围内**——往运行中的宿主装插件属生产变更，由 owner 自己决定与执行。
+> **2026-12-11 更新**：DSH 的正式安装方式改为 `plugin/dsh/` 的 Cordis 插件（六个工具），见计划 §7.19 与 README「在 DSH 里装 lore 插件」；下面的 `hostadapter` 片段仅适用于**非 DSH** 宿主。
+>
+> 这份文档给**要把它装进自己 DSH 部署的人**看（历史版本）。代码本身（`lib/loregraph.js` + `lib/hostadapter.js`）已交付并有契约测试；**自动安装不在本批范围内**——往运行中的宿主装插件属生产变更，由 owner 自己决定与执行。
 
 ## 1. 它是什么
 
@@ -9,7 +11,8 @@
 | 面 | 入口 |
 |---|---|
 | MCP（已有） | `lib/mcp.js` 的 `lore_map` 等五工具 |
-| 宿主原生工具（本批） | `lib/hostadapter.js` 的 `registerLoreGraph(host, opts)` |
+| 宿主原生工具（**DSH**） | **`plugin/dsh/` 的 Cordis 插件**（设计见计划 §7.19）：`ctx.tools.register` 注册六个只读工具，`lore_graph` 是其中之一 |
+| 宿主原生工具（其它宿主 / 通用） | `lib/hostadapter.js` 的 `registerLoreGraph(host, opts)`（鸭式适配面，`inputSchema` 字段；**DSH 不走它**） |
 
 两层共用同一份 `.lore/map.json` 与同一个预算闸（`lib/outcap.js`，6,000 字符），**不新增第二套图口径**。
 
@@ -47,4 +50,4 @@ unregisterLoreGraph(handle);
 ## 6. 已知边界（如实声明）
 
 - **宿主 API 形状未在真机核验**：本仓只对 `host.tools.register({name, description, inputSchema, handler})`（返回值可选 `dispose`）编程；若你的宿主用别的注册形状，需要把这层适配器改薄一层。
-- 账本 t-29 的「装上后出现 lore_graph」在**契约层**已验证（fake host 测试）；**真机安装**是 owner 步骤，不在本批交付内。
+- 账本 t-29 的「装上后出现 lore_graph」在**契约层**已验证（fake host 测试）；**真机安装**见 §7.19（DSH 插件安装步骤）。

@@ -1845,6 +1845,35 @@ plugin/dsh/
 > **状态（2026-12-12）**：已修 —— `export const name = 'lore'`，新增防漂移断言，插件单测 91/91。上面引用的 `'dsh-lore'` 是修复前状态，保留作为证据。
 
 **验收**：① 单测断言 `name === patch id`（能红：改回 `dsh-lore` 即失败）；② 重启后 `/dsh-lore/selfcheck` 的 `tools` 全 `ok:true`；③ 新会话出现八个 `lore_*` 工具。
+### 7.29 t-68 工具必须声明 `output { schema, render }`（真机零工具的**确证根因**）
+
+**取证（自检端点返回的宿主原文，逐字）**：
+
+```
+tool "lore_graph" must declare output { schema, render, presentationMeta? }
+…（八个工具同一条错误）…
+toolsService: { present: true, registerType: "function" }
+routes: ["/dsh-lore/repos", "/dsh-lore/start", "/dsh-lore/selfcheck"]
+```
+
+结论：宿主**工具面存在**、端点全部注册成功、`apply` 只跑了一次——**唯一**失败点是每个工具的 `ctx.tools.register` 都抛「必须声明 output」。我们的工具对象只有 `{name, description, parameters, execute}`，宿主契约要求再加：
+
+```js
+output: {
+  schema: { type: 'string' },              // 我们 execute 返回 JSON 字符串
+  render: (_args, result) => [{ type: 'text', text: String(result) }],
+}
+```
+
+（同形状可在 `@deepseek-ai/dsh-tool-subagent` 的 `defineTool({... output: { schema, render } })` 里对照。）
+
+**设计**：`plugin/dsh/lib/tools.mjs` 的 `defineTool` 包装统一补 `output`（**一处**，不给八个工具各写一遍）：`schema: {type:'string'}`、`render` 返回单条 text——与 execute 返回值一致。**既有参数形状与执行逻辑一律不动**。
+
+**防漂移**：新增断言——每个工具对象都有 `output.schema` 与 `output.render`（函数），且 `output.render(null, 'x')` 返回 `[{type:'text', text:'x'}]`。这样下次谁删掉 output，测试立刻红。
+
+**影响文件**：`plugin/dsh/lib/tools.mjs`、`plugin/dsh/test/*.test.mjs`。
+
+**验收**：① 插件单测全绿且新断言覆盖八个工具；② 重启 DSH 后 `/dsh-lore/selfcheck` 的 `tools` 全部 `ok:true`；③ 新会话出现八个 `lore_*` 工具。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -739,8 +739,11 @@ test('mcp: 双故障（manifest 有被丢的 pages 条目 + 页面文件缺失�
     assert.equal(reply.result.isError, undefined, '双故障是数据源问题，不是调用方用错（不许报 isError）');
     const p = payload(reply);
     assert.match(p.notice, /页面文件不存在/, '页面缺失仍要以 notice 说出来');
-    // 文案真源 = loadManifestView（不在 lib/mapload.js 里）；本批沿用既有文案不改，按现状逐字断言
-    // （计划 §7.13 验收 2 / 6）。
+    // 文案真源 = loadManifestView（不在 lib/mapload.js 里）。括号里的条目契约**本批已扩写**：
+    // §7.14 把 path 纳入必填，这句从「缺字符串 id」改成「缺字符串 id 或 path」（§7.13 验收 6 的
+    // 「沿用既有文案不改」已被 §7.14 验收 2 取代）。
+    // 仍然逐字断言，但锁的不是「文案永不改」，而是 §7.13 的**双故障不被吞**：
+    // 断言这句降级行原样到达调用方（页面缺失分支没有绕过 withDegradation）。
     assert.ok(
       p.degradation.includes('wiki/.manifest.json 的轴 component 有 1 条 pages 条目结构不合规（缺字符串 id 或 path）——已跳过；跑 "lore sync finalize" 重建页面索引。'),
       'manifest 的降级行不能被页面缺失分支吞掉：' + JSON.stringify(p.degradation),
@@ -819,6 +822,58 @@ test('mcp: pages:[{id:"x"}] 缺 path → 计入丢弃 + lore_page 走索引降�
     assert.equal(p.id, null);
     assert.match(p.hint, /sync finalize/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-11 评审 #1（t-43 同类残留）：轴级跳过（axis.pages 缺失/非数组、axis 不是对象）
+// 原先只 push 降级行、不进 pageEntryDropped，于是 pageEntryDropped === 0 → 未知页被 throw 成
+// 一行 isError，loadManifestView 收集的降级行整段丢失。判定扩成「条目级 + 轴级」后走索引降级。
+test('mcp: 轴级降级（axes:[{id}] 无 pages）+ 任意 lore_page → isError 不出现、degradation 保留', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify({
+      generated: 'g',
+      axes: [{ id: 'component', label: 'Component' }],
+    }));
+    const reply = (await rpc(root, [call(1, 'lore_page', { id: 'lib/hook.js' })]))[0];
+    const p = okPayload(reply);
+    assert.ok(Array.isArray(p.degradation) && p.degradation.length > 0, '轴级降级行不能被未知页分支吞掉');
+    assert.ok(
+      p.degradation.some(line => line.includes('的轴 component 的 pages 缺失或不是数组')),
+      '降级行必须点名是轴级跳过（整条轴没读进来）：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.content, '');
+    assert.equal(p.id, null);
+    assert.deepEqual(p.sections, []);
+    assert.match(p.hint, /sync finalize/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// 2026-12-11 评审 #3：轴缺 id 时两处降级文案会拼出字面量「undefined」（String(axis.id)）。
+// 回退成可读占位；两处（轴级跳过 / 条目级丢弃）都要覆盖。
+test('mcp: 轴缺 id → 两处降级文案用「（无 id 的轴）」，不出现 undefined', async () => {
+  // (a) pages 缺失/非数组（轴级跳过）
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify({ generated: 'g', axes: [{ label: 'Component' }] }));
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'x' })]))[0]);
+    assert.ok(
+      p.degradation.some(line => line.includes('的轴 （无 id 的轴） 的 pages 缺失或不是数组')),
+      '轴级文案要回退成占位：' + JSON.stringify(p.degradation),
+    );
+    assert.ok(p.degradation.every(line => !line.includes('undefined')), '绝不拼出字面量 undefined：' + JSON.stringify(p.degradation));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+
+  // (b) 条目级丢弃（轴在，pages 是数组但条目不合规）
+  const root2 = setupRepo();
+  try {
+    writeFileSync(join(root2, '.lore', 'wiki', '.manifest.json'), JSON.stringify({ generated: 'g', axes: [{ pages: [null] }] }));
+    const p = okPayload((await rpc(root2, [call(1, 'lore_page', { id: 'x' })]))[0]);
+    assert.ok(
+      p.degradation.some(line => line.includes('的轴 （无 id 的轴） 有 1 条 pages 条目结构不合规')),
+      '条目级文案要回退成占位且 N 值同时断言：' + JSON.stringify(p.degradation),
+    );
+    assert.ok(p.degradation.every(line => !line.includes('undefined')), '绝不拼出字面量 undefined：' + JSON.stringify(p.degradation));
+  } finally { rmSync(root2, { recursive: true, force: true }); }
 });
 
 test('mcp: 地图删掉 edges 字段 → degradation 点名缺字段，绝不返回 edges: []', async () => {

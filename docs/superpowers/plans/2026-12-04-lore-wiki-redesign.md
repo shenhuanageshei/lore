@@ -715,7 +715,7 @@ lore overview [--hubs N] [--json]
 
 ### 7.5 首页 v2 代码评审余项（2026-12-07，均非阻断）
 
-第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（**A–T 二十条**，逐行以表内状态列为准，✅ 为已完成；最后更新 2026-12-11）：
+第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（**A–V 二十二条**，逐行以表内状态列为准，✅ 为已完成；最后更新 2026-12-11）：
 
 | # | 项 | 现状 | 为什么现在不做 |
 |---|---|---|---|
@@ -737,6 +737,8 @@ lore overview [--hubs N] [--json]
 | K ✅（台账 **t-37**，已完成）| `lore_page` 的页面文件缺失分支绕过 `withDegradation`，把已收集的 manifest 降级行丢掉 | 少见的双故障叠加 | **已完成 2026-12-09**（提交 `b988814`）：抽 `pageUnavailable` 助手，两处 return 共用；双故障时 `notice` 与 `degradation` 同留，单故障不多出空字段。同类残留（`EISDIR` 分支 + manifest 缺 path 校验）已登记 **t-43** |
 | L ✅（台账 **t-40**，已完成）| `truncateBlock` 的 `droppedChars` 在代码围栏回退时被高估（2026-12-11 补充：`capPageContent` 汇总时把截断标记文本也算进「保留长度」，方向相反、同属报数偏差；两条一起按「实际保留正文长度」统一计）（`src.length - keep`，但 `safeSlice` 可能回退切点） | 只是报数偏差 | 已登记；按实际保留长度算（终审 #5） |
 | T ✅（台账 **t-48**，已完成）| `lib/manifest.js` 与 `site/shell.mjs` 两套 `parseFrontmatter` 对「带引号的值」处理不同（前者原样保留、后者剥引号），壳侧还不 `trim` | 当前 assembler 不带引号，暂无用户可见差异；手写带引号页面就会分叉 | **已完成 2026-12-11**（提交 `4a138bd` + `fb2ae39`）：两侧统一「trim → 剥首尾各一个引号」，数值分支都改 `isFinite`（`1e999` 两侧都是 0）；窄测试 114/114 |
+| U（台账 **t-49**，在办）| `site/shell.mjs` 的 home 统计项按数组下标取数（`stats[i].value`），调整顺序会让术语表链接静默显示错数字且无测试可发现 | 隐式契约 | 交付中（§7.18.1）|
+| V（台账 **t-50**，在办）| `lib/remind.js` 对非法 `limit` 静默回落，与 `impact.intOption`「非法即报错」口径相反 | 同仓参数纪律不一致 | 交付中（§7.18.2）|
 | I ✅（台账 **t-38**，已完成）| `lib/remind.js` 每次整档读最多调 `closureOf` 6 次（2 方向 × depth 1..3），每次重建整张 adjacency | 大仓（数千模块）读一页 = 6 遍全图 BFS | **已完成 2026-12-11**（提交 `4a138bd`）：`impact.js` 导出 `reachHops` + 邻接按 map 记忆化（WeakMap），remind 由 6 遍全图 BFS 降到 2 次、邻接只建 1 次（实测 `bfsBuildCount()===1`）；remind 既有用例一行未改仍绿 |
 | H ✅ | 地图读取与降级规则在 `lib/mcp.js` 与 `lib/loregraph.js` **各有一份实现**（`takeMap` / `readJsonSource` / 降级文案） | t-29 交付评审时由实现方提出；口径一致但**两处维护** | **已完成 2026-12-09**（提交 `ec88e37` + `f91ce33`）：抽出 `lib/mapload.js` 成唯一实现，mcp/loregraph 均 import；顺带修掉 MCP 侧条目级校验缺失（`modules:[null]` 由抛错改降级）。见 §7.12 |
 
@@ -1457,6 +1459,27 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **影响文件**：`lib/impact.js`、`lib/remind.js`、`lib/manifest.js`、`site/shell.mjs` + `test/impact.test.js`、`test/remind.test.js`、`test/manifest.test.js`、`test/shell.test.js`。
 
 **统一约束**：① owner 令不跑全量；② 既有行为逐字不变；③ 两个子项各自独立可验证；④ **交付步骤含台账与 §7.5 同步**（评审 #6）：t-38 完成后把 §7.5-I 标 ✅ 并挂提交号；**t-48 在 §7.5 新增一行 T**（现状 / 为什么现在做 / 台账号），与 §7.16 统一约束 ④ 同款。
+### 7.18 t-49 壳侧统计项按 label 查找 + t-50 remind limit 口径对齐（2026-12-11 自主推进）
+
+#### 7.18.1 t-49：home 统计项不再依赖数组下标
+
+**现状（实测）**：`site/shell.mjs` 的 `buildHomeModel` 生成 `stats` 数组（`{label, value}` 顺序固定），首页/术语表链接按**下标**取数（如 `stats[3].value`）。一旦有人调整 `stats` 的顺序或增删项，链接数字会**静默显示错值**，且没有测试能发现（同文件内隐式契约）。
+
+**做法**：新增一个按 label 取数的小助手（`statByLabel(model, label, fallback = '0')`）供链接使用；`buildHomeModel` 的 `stats` 结构**不变**（避免波及壳的渲染与既有测试）。
+
+**验收**：① 把 `stats` 顺序人为打乱后，术语表链接数字不变（新增用例）；② label 不存在时回退 `'0'`；③ `test/shell.test.js` 全绿。
+
+#### 7.18.2 t-50：`remind` 的非法 `limit` 与 `impact.intOption` 口径对齐
+
+**现状（实测）**：`lib/remind.js` 的 `pickRelatedUnread` 对非法 `limit` 静默回落 `REMIND_LIMIT`（`Number.isInteger(limit) && limit > 0 ? limit : REMIND_LIMIT`），而 `lib/impact.js` 的 `intOption` 对非法值**明确抛错**（注释：静默回落＝用户以为过滤生效了其实没有）。同仓两种纪律。
+
+**做法**：`pickRelatedUnread` 对**显式给出**的非法 `limit`（非正整数）**抛错**；`undefined`/`null` 仍用默认 `REMIND_LIMIT`（与 `intOption` 的缺省语义一致）。MCP 调用方当前**不传** `limit`，无行为变化。
+
+**验收**：① `pickRelatedUnread({..., limit: 0})` / `limit: -1` / `limit: 1.5` 抛错；② 不传 `limit` 时行为与现在**逐字一致**（既有用例不改仍绿）；③ `test/remind.test.js` 全绿。
+
+**影响文件**：`site/shell.mjs`、`lib/remind.js` + `test/shell.test.js`、`test/remind.test.js`。
+
+**统一约束**：owner 令不跑全量；既有行为（除本节明确的两处）逐字不变；交付步骤含台账与 §7.5 同步（§7.5 增 U/V 两行，交付后标 ✅）。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

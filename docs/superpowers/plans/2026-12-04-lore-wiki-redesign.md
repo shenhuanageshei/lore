@@ -737,8 +737,8 @@ lore overview [--hubs N] [--json]
 | K ✅（台账 **t-37**，已完成）| `lore_page` 的页面文件缺失分支绕过 `withDegradation`，把已收集的 manifest 降级行丢掉 | 少见的双故障叠加 | **已完成 2026-12-09**（提交 `b988814`）：抽 `pageUnavailable` 助手，两处 return 共用；双故障时 `notice` 与 `degradation` 同留，单故障不多出空字段。同类残留（`EISDIR` 分支 + manifest 缺 path 校验）已登记 **t-43** |
 | L ✅（台账 **t-40**，已完成）| `truncateBlock` 的 `droppedChars` 在代码围栏回退时被高估（2026-12-11 补充：`capPageContent` 汇总时把截断标记文本也算进「保留长度」，方向相反、同属报数偏差；两条一起按「实际保留正文长度」统一计）（`src.length - keep`，但 `safeSlice` 可能回退切点） | 只是报数偏差 | 已登记；按实际保留长度算（终审 #5） |
 | T ✅（台账 **t-48**，已完成）| `lib/manifest.js` 与 `site/shell.mjs` 两套 `parseFrontmatter` 对「带引号的值」处理不同（前者原样保留、后者剥引号），壳侧还不 `trim` | 当前 assembler 不带引号，暂无用户可见差异；手写带引号页面就会分叉 | **已完成 2026-12-11**（提交 `4a138bd` + `fb2ae39`）：两侧统一「trim → 剥首尾各一个引号」，数值分支都改 `isFinite`（`1e999` 两侧都是 0）；窄测试 114/114 |
-| U（台账 **t-49**，在办）| `site/shell.mjs` 的 home 统计项按数组下标取数（`stats[i].value`），调整顺序会让术语表链接静默显示错数字且无测试可发现 | 隐式契约 | 交付中（§7.18.1）|
-| V（台账 **t-50**，在办）| `lib/remind.js` 对非法 `limit` 静默回落，与 `impact.intOption`「非法即报错」口径相反 | 同仓参数纪律不一致 | 交付中（§7.18.2）|
+| U ✅（台账 **t-49**，已完成）| `site/shell.mjs` 的 home 统计项按数组下标取数（`stats[i].value`），调整顺序会让术语表链接静默显示错数字且无测试可发现 | 隐式契约 | **已完成 2026-12-11**（提交 `08b4750` + `abc7f0f`）：新增 `statByLabel`，链接按 label 取数；补渲染层绑定断言（打乱顺序数字不变） |
+| V ✅（台账 **t-50**，已完成）| `lib/remind.js` 对非法 `limit` 静默回落，与 `impact.intOption`「非法即报错」口径相反 | 同仓参数纪律不一致 | **已完成 2026-12-11**（提交 `08b4750` + `abc7f0f`）：非法 limit 抛错、缺省走默认；复用 `impact.intOption` 消掉双份校验 |
 | I ✅（台账 **t-38**，已完成）| `lib/remind.js` 每次整档读最多调 `closureOf` 6 次（2 方向 × depth 1..3），每次重建整张 adjacency | 大仓（数千模块）读一页 = 6 遍全图 BFS | **已完成 2026-12-11**（提交 `4a138bd`）：`impact.js` 导出 `reachHops` + 邻接按 map 记忆化（WeakMap），remind 由 6 遍全图 BFS 降到 2 次、邻接只建 1 次（实测 `bfsBuildCount()===1`）；remind 既有用例一行未改仍绿 |
 | H ✅ | 地图读取与降级规则在 `lib/mcp.js` 与 `lib/loregraph.js` **各有一份实现**（`takeMap` / `readJsonSource` / 降级文案） | t-29 交付评审时由实现方提出；口径一致但**两处维护** | **已完成 2026-12-09**（提交 `ec88e37` + `f91ce33`）：抽出 `lib/mapload.js` 成唯一实现，mcp/loregraph 均 import；顺带修掉 MCP 侧条目级校验缺失（`modules:[null]` 由抛错改降级）。见 §7.12 |
 

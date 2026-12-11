@@ -6,9 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { contextPayload, impactPayload } from '../lib/payloads.js';
+import { askPayload, contextPayload, findPage, impactPayload, loadManifestView } from '../lib/payloads.js';
 import { createMapFixture } from './fixtures/map-fixture.mjs';
 
 const size = (value) => JSON.stringify(value).length;
@@ -312,5 +312,40 @@ test('payloads: 只读 —— 写盘探针零调用（连 wiki 目录都不建�
     assert.equal(existsSync(noWiki.wiki), false, 'pageExists 是只读判定，不得建 wiki 目录');
   } finally {
     noWiki.cleanup();
+  }
+});
+
+// 2026-12-11 代码评审 🟡：askPayload 的条目 id 曾被 t-46 漏掉——`pageItems` 已在轴缺 id 时回退成
+// AXIS_NO_ID，而命中条目仍拼 `'page:' + hit.axis + '/' + hit.id` → 吐出 `page:undefined/<id>`；
+// findPage 只认 pageItems 生成的键，于是「按 lore_ask 的 id 下钻」必然得到 unknown page。
+// 这条锁「两处键一致」：条目 id 不含 undefined，且能用它走 findPage 解析回同一页。
+test('payloads: 轴缺 id 时 lore_ask 条目 id 用 AXIS_NO_ID 回退 —— 不含 undefined 且能走 findPage 解析', () => {
+  const fx = starFixture();
+  try {
+    // 轴无 id（轴级契约只要求 pages 是数组 → 该轴照常参与检索）。
+    writeFileSync(join(fx.wiki, '.manifest.json'), JSON.stringify({
+      generated: 'g',
+      axes: [{
+        label: 'NoId',
+        pages: [{
+          id: 'lib/hub.js', module: 'lib/hub.js', title: 'lib/hub.js',
+          summary: '中心模块', path: 'component/lib__hub.js.md',
+        }],
+      }],
+    }));
+    const out = askPayload(fx.lore, { query: 'hub' });
+    assert.equal(out.hits.length, 1);
+    const hit = out.hits[0];
+    // 常量值写死（计划 §7.16.7）：与 pageItems 的键同一个回退，不允许各写一份。
+    assert.equal(hit.id, 'page:（无 id 的轴）/lib/hub.js', '轴段必须与 pageItems 用同一回退常量');
+    assert.doesNotMatch(hit.id, /undefined/);
+    assert.equal(hit.axis, '（无 id 的轴）');
+    // 该 id 能被 findPage 解析（= 下钻不会 unknown page）。
+    const view = loadManifestView(fx.lore);
+    const found = findPage(view.items, hit.id);
+    assert.ok(found, 'lore_ask 的条目 id 必须能被 findPage 解析：' + hit.id);
+    assert.equal(found.page.id, 'lib/hub.js');
+  } finally {
+    fx.cleanup();
   }
 });

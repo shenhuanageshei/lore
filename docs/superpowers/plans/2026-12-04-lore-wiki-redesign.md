@@ -1482,6 +1482,72 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **影响文件**：`site/shell.mjs`、`lib/remind.js` + `test/shell.test.js`、`test/remind.test.js`。
 
 **统一约束**：owner 令不跑全量；既有行为（除本节明确的两处）逐字不变；交付步骤含台账与 §7.5 同步（§7.5 的 U/V 两行已存在且标「在办」，交付后**改为 ✅ 并挂提交号**）。
+### 7.19 DSH 原生插件（t-51）：把 lore 的六个只读工具装进宿主（2026-12-11 自主推进）
+
+**需求（owner 原话）**：「lore应该默认原生支持dsh插件……最理想的效果就是dsh想看项目的某一个代码，除了grep等方法之外，可以直接使用lore的graph来快速检查」；经弹窗确认：**六个工具全原生**、**只读不写盘**。
+
+#### 7.19.1 现状与机制（实测取证，非推测）
+
+- DSH 插件 = 装进 `~/.dsh/profiles/desktop/node_modules/` 的 npm 包，profile `package.json` 里以 `link:<本地路径>` 引本地包（本机已有先例：`@dsh-external/dsh-thincoder-suite`）；
+- 生效路径：profile `package.json` 的 `dsh.profile.bundles` 数组列出要加载的包 → `pnpm install` → DSH 重载/重启；
+- 插件契约（读真实插件源码确认）：包导出 `name` / `inject`（数组，含 `"tools"`）/ `apply(ctx, config)`；工具注册为 **`ctx.tools.register(tool)`**，tool 是**手搓对象** `{ name, description, parameters(JSON Schema), async execute(args, exec) }`——真实插件**刻意不 import `@deepseek-ai/dsh-tools`**（junction 安装会被 realpath 化导致 `ERR_MODULE_NOT_FOUND`）；
+- **工作区根** = `exec.agent.session.header.cwd`；真实插件注释明确**禁止**回落到 `process.cwd()`（那会把数据写到 DSH 自己的目录）。
+
+#### 7.19.2 设计 A：把 mcp.js 的五个载荷函数抽成宿主无关层
+
+**为什么**：`lore_page` / `lore_ask` / `lore_map` / `lore_tour` / `lore_glossary` 的业务实现现在都在 `lib/mcp.js` 里（与 stdio JSON-RPC 混在一起），插件**不能 import mcp.js**（它一被 import 就挂 readline 监听）。
+
+**做法**：抽出 `lib/payloads.js`（宿主无关、纯读、零 stdio）：
+- 迁入：`loadManifestView`、`findPage`、`pageItems`、`NOTICE`/`FIX`/`HINT*`/`hintForSources`、以及五个工具的**载荷构建**（`mapPayload(loreDir, args)`、`tourPayload(loreDir)`、`glossaryPayload(loreDir, args)`、`pagePayload(loreDir, args)`、`askPayload(loreDir, args)`）；
+- 语义不变：输入错误（未知模块/页/节、越界路径）仍**抛错**；数据源坏仍返回 `degradation`/`notice`/`truncated`；预算闸仍在 `lib/outcap.js`；
+- `lib/mcp.js` 只留：readline + JSON-RPC 框架、`TOOLS` 描述、`isError` 映射，调 `lib/payloads.js`；
+- **硬证据**：`test/mcp.test.js` 既有用例**一行不改**必须全绿（输出逐字不变）。
+
+#### 7.19.3 设计 B：插件包 `plugin/dsh/`（放在 lore 仓库内，「原生支持」落地）
+
+```
+plugin/dsh/
+  package.json      name=@dsh-external/dsh-lore, type=module, main=lib/index.mjs
+  lib/index.mjs     Cordis 插件：name/inject/apply → 注册六个工具
+  lib/tools.mjs     makeLoreTools({...})：手搓 tool 对象（可单测，注入假 ctx）
+  lib/resolve.mjs   resolveRepoRoot({repoArg, agentCwd}) 纯函数
+  test/*.test.mjs   假 ctx + 假 tool registry 的单测
+```
+
+**六个工具（全部只读）**：`lore_graph`（图查询，走 `lib/loregraph.js`）、`lore_map`、`lore_tour`、`lore_page`、`lore_ask`、`lore_glossary`（后五个走 `lib/payloads.js`）。
+
+**每个工具的执行序**：
+1. 解析仓库根：显式参数 `repo`（可选，绝对或相对 cwd）→ 否则 `exec.agent.session.header.cwd`；都拿不到 → 返回**一句人话**（「无法确定当前项目目录：请传 repo=<项目根>」），**不回落 `process.cwd()`**；
+2. 定位 `<repo>/.lore`；`.lore/map.json` 或 manifest 缺失 → 返回 `notice`（提示跑 `lore map` / `lore sync finalize`），**不写盘、不自动建索引**（owner 选择）；
+3. 调对应载荷 → `JSON.stringify` 作为工具文本返回（已过 6000 字符预算闸，`truncated` 自带报数）。
+
+**失败面**：插件自身错误（拿不到 lore 库、工具名冲突）→ 注册期 `console.warn` **一行**、不抛错、不阻断宿主装配；单次调用错误 → 返回错误文本（不做 `isError` 语义，因为宿主工具层自己判定）。
+
+#### 7.19.4 设计 C：安装与回滚（生产变更，先备份）
+
+1. 备份 `~/.dsh/profiles/desktop/package.json`（带时间戳）；
+2. 依赖加 `"@dsh-external/dsh-lore": "link:G:/Code/lore/plugin/dsh"`；
+3. `dsh.profile.bundles` 追加 `"@dsh-external/dsh-lore"`；
+4. profile 目录 `pnpm install`；
+5. 让宿主重载（bundles 的 `patchReload: live` 或重启 DSH）；
+6. **回滚**：删第 2/3 步两行 → `pnpm install` → 重载；插件包本体留在 lore 仓库里，不影响未装的人。
+
+#### 7.19.5 验收
+
+1. **不改变既有行为**：`test/mcp.test.js`、`test/mapload.test.js`、`test/loregraph.test.js` 一行不改全绿（payloads 抽取是纯搬迁）；
+2. **插件单测**：假 ctx 注册出**恰好六个**工具、名字与描述齐全；只读（源码 grep 无写盘 API + 单测写盘探针零调用）；缺 ⓐ 工作区 cwd ⓑ `.lore/map.json` 两种情形各返回人话提示、不抛错；
+3. **真机**：安装后宿主工具列表出现六个 `lore_*`；在**本仓**调 `lore_map` 返回本仓图（≤6000 字符、`truncated` 报数）；调 `lore_page lib/hook.js` 返回页面；调 `lore_graph` 返回图载荷；在**没有 `.lore` 的项目**调任一工具 → 返回「先跑 lore map」提示；
+4. **回滚**：按 7.19.4 回滚后六个工具消失；
+5. owner 令：**不跑全量**，只跑受影响测试文件。
+
+#### 7.19.6 风险
+
+| 风险 | 对策 |
+|---|---|
+| DSH 插件 API 形状变化 | 只用手搓 ToolDefinition + `ctx.tools.register`（本机真实插件同款）；注册失败降级一行 warn，不阻断宿主 |
+| 抽取 payloads 改变 mcp 行为 | 既有 mcp 测试逐字锁；先搬后删、不重写逻辑 |
+| 改 profile 破坏启动 | 先备份 package.json；只加两行；回滚步骤写死 |
+| 插件读到错误仓库 | 只用 `exec.agent.session.header.cwd` + 显式 `repo` 参数；**禁回 process.cwd()** |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -50,6 +50,16 @@ test('假 ctx：注册出**恰好六个**工具，名字与描述齐全', () => 
   }
 });
 
+test('宿主契约：六个工具的 execute 声明为 async（调用返回 Promise）', () => {
+  const { ctx, registered } = fakeCtx();
+  apply(ctx);
+  assert.equal(registered.length, 6);
+  for (const tool of registered) {
+    const ret = tool.execute({}, {});
+    assert.equal(typeof ret?.then, 'function', tool.name + ' 的 execute 必须返回 Promise（宿主契约为 async execute）');
+  }
+});
+
 test('宿主面缺失：ctx.tools.register 不是函数 → 恰一行 warn、不抛错', () => {
   for (const ctx of [{}, { tools: {} }, { tools: { register: 'nope' } }, null, undefined]) {
     const warns = captureWarn(() => apply(ctx));

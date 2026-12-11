@@ -13,9 +13,12 @@ import { isAbsolute, normalize, resolve } from 'node:path';
 
 // resolveRepoRoot({ repoArg, agentCwd }) → 绝对路径字符串 | null
 //   repoArg  非空字符串：绝对 → 归一化；相对 → 相对 agentCwd 解析（无 agentCwd 则 null）
+//            非 null/undefined 但**不是字符串**（数字 / 对象 / 布尔）→ null：非法参数不是「未提供」，
+//            绝不当成缺省继续回落到 cwd（本仓口径：非法参数不静默回落；提示文本由调用方给）
 //   agentCwd 非空字符串：归一化为绝对路径
 //   两个都拿不到 → null（**不**回落 process.cwd()）
 export function resolveRepoRoot({ repoArg, agentCwd } = {}) {
+  if (repoArg != null && typeof repoArg !== 'string') return null;
   const repo = typeof repoArg === 'string' ? repoArg.trim() : '';
   const cwd = typeof agentCwd === 'string' ? agentCwd.trim() : '';
   if (repo) {

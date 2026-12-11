@@ -15,6 +15,9 @@
 //
 // 失败面：单次调用错误（未知模块 / 页 / 节、越界路径）→ 返回**错误文本**，不抛给宿主
 //   （工具层自己判定 isError）；数据源缺失 / 损坏仍返回既有 notice / degradation 载荷。
+//
+// 宿主契约（计划 §7.19.3 第 1 条记录的 `async execute`）：六个工具的 execute 一律声明为 async，
+//   返回值仍是「JSON 文本 / 一句人话提示」字符串（包成 Promise），语义与返回内容逐字不变。
 import { join } from 'node:path';
 import { buildGraphPayload } from '../../../lib/loregraph.js';
 import {
@@ -24,6 +27,10 @@ import { resolveRepoRoot } from './resolve.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
 export const REPO_MISSING_MESSAGE = '无法确定当前项目目录：请传 repo=<项目根>';
+
+// 非法 repo 参数（非 null/undefined 但**不是字符串**，如数字 / 对象）的**可识别**提示。
+//   非法参数不是「未提供」：绝不静默回落到宿主会话 cwd / loreRoot（本仓口径：非法参数不静默回落）。
+export const REPO_INVALID_MESSAGE = 'repo 必须是字符串路径：请传 repo=<项目根>（字符串，绝对路径或相对宿主会话 cwd）';
 
 const repoParam = {
   type: 'string',
@@ -54,6 +61,9 @@ export function makeLoreTools({ loreRoot = null } = {}) {
     ? resolveRepoRoot({ repoArg: loreRoot, agentCwd: null })
     : null;
 
+  // 非法 repo 判定与 resolve.mjs 同口径：null / undefined = 未提供；非字符串 = 非法。
+  const hasInvalidRepo = (args) => args != null && args.repo != null && typeof args.repo !== 'string';
+
   const loreDirOf = (args, exec) => {
     const root = resolveRepoRoot({
       repoArg: args?.repo,
@@ -67,7 +77,8 @@ export function makeLoreTools({ loreRoot = null } = {}) {
       name: 'lore_graph',
       description: '仓库图查询（只读）：模块 / 层 / 依赖边 / 路线 / 未解析引用。传 module 只查该模块的上游与下游；不传返回全图。与 lore_map 同一份 .lore/map.json 与同一套 6,000 字符预算闸；数据源缺失返回 notice，损坏返回 degradation（仍返回可用骨架）。',
       parameters: { type: 'object', properties: { module: moduleParam, repo: repoParam } },
-      execute(args, exec) {
+      async execute(args, exec) {
+        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
         const loreDir = loreDirOf(args, exec);
         if (!loreDir) return REPO_MISSING_MESSAGE;
         return asText(() => buildGraphPayload(loreDir, args ?? {}));
@@ -77,7 +88,8 @@ export function makeLoreTools({ loreRoot = null } = {}) {
       name: 'lore_map',
       description: '仓库地图（只读）：模块 / 层 / 依赖边（谁用谁）/ 路线 / 入口 / 未解析引用。传 module 查单个模块的上游（谁用它）与下游（它用谁）；不传返回全图。全图输出有 6,000 字符预算，超了按优先级丢字段/截条目并在 truncated 里报被丢数量。',
       parameters: { type: 'object', properties: { module: moduleParam, repo: repoParam } },
-      execute(args, exec) {
+      async execute(args, exec) {
+        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
         const loreDir = loreDirOf(args, exec);
         if (!loreDir) return REPO_MISSING_MESSAGE;
         return asText(() => mapPayload(loreDir, args ?? {}));
@@ -87,7 +99,8 @@ export function makeLoreTools({ loreRoot = null } = {}) {
       name: 'lore_tour',
       description: '阅读路线（只读）：从入口模块顺着依赖读到出口，每步一句 why，并附入口打分。理解架构、不知道从哪读起时先调它。输出有 6,000 字符预算，超了按路线前缀截断并在 truncated 里报被丢步数。',
       parameters: { type: 'object', properties: { repo: repoParam } },
-      execute(args, exec) {
+      async execute(args, exec) {
+        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
         const loreDir = loreDirOf(args, exec);
         if (!loreDir) return REPO_MISSING_MESSAGE;
         return asText(() => tourPayload(loreDir));
@@ -106,7 +119,8 @@ export function makeLoreTools({ loreRoot = null } = {}) {
         },
         required: ['id'],
       },
-      execute(args, exec) {
+      async execute(args, exec) {
+        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
         const loreDir = loreDirOf(args, exec);
         if (!loreDir) return REPO_MISSING_MESSAGE;
         return asText(() => pagePayload(loreDir, args ?? {}, { readstate: false }));
@@ -123,7 +137,8 @@ export function makeLoreTools({ loreRoot = null } = {}) {
         },
         required: ['query'],
       },
-      execute(args, exec) {
+      async execute(args, exec) {
+        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
         const loreDir = loreDirOf(args, exec);
         if (!loreDir) return REPO_MISSING_MESSAGE;
         return asText(() => askPayload(loreDir, args ?? {}));
@@ -140,7 +155,8 @@ export function makeLoreTools({ loreRoot = null } = {}) {
           repo: repoParam,
         },
       },
-      execute(args, exec) {
+      async execute(args, exec) {
+        if (hasInvalidRepo(args)) return REPO_INVALID_MESSAGE;
         const loreDir = loreDirOf(args, exec);
         if (!loreDir) return REPO_MISSING_MESSAGE;
         return asText(() => glossaryPayload(loreDir, args ?? {}));

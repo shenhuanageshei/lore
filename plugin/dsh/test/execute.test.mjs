@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeLoreTools, REPO_MISSING_MESSAGE } from '../lib/tools.mjs';
+import { makeLoreTools, REPO_INVALID_MESSAGE, REPO_MISSING_MESSAGE } from '../lib/tools.mjs';
 import { createEmptyRepo, createFixture } from './helpers/fixture.mjs';
 
 const execIn = (cwd) => ({ agent: { session: { header: { cwd } } } });
@@ -104,6 +104,26 @@ test('显式 repo 参数优先于宿主会话 cwd', async () => {
   } finally {
     rmSync(cwdFixture.root, { recursive: true, force: true });
     rmSync(repoFixture.root, { recursive: true, force: true });
+  }
+});
+
+test('非法 repo（数字 / 对象）→ 「repo 必须是字符串路径」提示，不回落到 cwd', async () => {
+  const MODULE = 'lib/a.js';
+  const fx = createFixture({ moduleId: MODULE });
+  try {
+    const tools = makeLoreTools({ loreRoot: fx.root });
+    const exec = execIn(fx.root);
+    for (const tool of tools) {
+      for (const repo of [123, {}]) {
+        const text = await tool.execute({ repo, id: MODULE, query: MODULE, module: MODULE }, exec);
+        assert.equal(typeof text, 'string', tool.name + ' 必须返回字符串');
+        assert.equal(text, REPO_INVALID_MESSAGE, tool.name + ' 必须返回可识别的非法参数提示');
+        assert.match(text, /repo 必须是字符串路径/);
+        assert.doesNotMatch(text, /lib\/a\.js/, tool.name + ' 不得回落到 cwd（或 loreRoot）的数据');
+      }
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
   }
 });
 

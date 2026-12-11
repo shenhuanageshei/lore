@@ -28,3 +28,20 @@ test('resolveRepoRoot: repo 与 cwd 都没有 → null（绝不回落 process.cw
   assert.equal(resolveRepoRoot({ repoArg: '   ', agentCwd: '   ' }), null);
   assert.equal(resolveRepoRoot(), null);
 });
+
+test('resolveRepoRoot: 非法 repo（数字/对象等非字符串）→ null，不回落 cwd', () => {
+  const cwd = 'G:/Code/some-project';
+  for (const repoArg of [123, 0, {}, [], true, false]) {
+    assert.equal(
+      resolveRepoRoot({ repoArg, agentCwd: cwd }),
+      null,
+      'repo=' + JSON.stringify(repoArg) + ' 是非法参数，不得当成「未提供」回落到 cwd',
+    );
+  }
+});
+
+test('resolveRepoRoot: repo 为 null / undefined 仍算「未提供」→ 用 cwd（行为不变）', () => {
+  const cwd = 'G:/Code/some-project';
+  assert.equal(resolveRepoRoot({ repoArg: null, agentCwd: cwd }), resolve(cwd));
+  assert.equal(resolveRepoRoot({ repoArg: undefined, agentCwd: cwd }), resolve(cwd));
+});

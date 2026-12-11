@@ -1,0 +1,4 @@
+# dsh-lore bundle：向组合挂 Node half（八个只读工具 + /dsh-lore/repos 路由）
+- insert:
+    - id: lore
+      name: '@dsh-external/dsh-lore'

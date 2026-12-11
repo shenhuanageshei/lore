@@ -1599,6 +1599,51 @@ plugin/dsh/
 3. 回归：既有 backend/probe 用例全绿；不跑全量。
 
 **影响文件**：`lib/backend.js`、`test/backend.test.js`（或既有 backend 测试文件）、**规格「后端 / 失败分类」节**（交付后补两句：「win32 裸名命令过 shell 解析」与「shell 模式下命令不存在 = 不可用」，保持单一真源；评审 #8）。
+### 7.21 DSH 工作台看板：把 wiki 嵌进宿主主区（t-55，2026-12-11 自主推进）
+
+**需求（owner 弹窗确认 A）**：「lore wiki 的看板，侧栏列一项 + 主区整页嵌入」——像现有「歸藏设计」那样：左栏多一个 Lore 入口，点开主区就是 wiki 页面；**只读浏览**，设置类操作仍在浏览器里做。
+
+**机制事实（读真实插件源码取证，非推测）**：
+
+- 客户端插件契约：`package.json` 的 `dsh.client`（`inject`/`platform`）+ 手写 CJS bundle，形如 `window.__ModuleLoader__.load({ id, factory: (require) => ({ inject, apply }) })`，零构建；参考 `@dsh-external/dsh-thincoder-suite` 与 `dsh-guizang-design`；
+- 槽位：`sidebar.panellist`（侧栏列一项）+ `main`（主区面板，`key` 与 panellist 的 `id` 对应）——guizang 的注册形态实测为 `ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({name:'sidebar.panellist', id, order, label}, Icon))` 与 `ctx.slots.inject('main', () => ctx.slots.register({name:'main', key: id}, Panel))`；
+- 宿主侧可注册 HTTP 前缀路由（`webServer` 服务，thincoder 用它做 `/thincoder-suite/api`）；
+- lore 服务器**不发** `X-Frame-Options` / `frame-ancestors`，且本地注册表 `~/.lore/servers.json`（loreDir/port/pid）与 `repos.json`（name/loreDir）可读。
+
+**设计**：
+
+1. **宿主侧（`plugin/dsh/lib/panel-route.mjs`，新）**：`inject` 增加 `webServer`；注册前缀 `GET /dsh-lore/…`：
+   - `GET /dsh-lore/repos` → 读 `~/.lore/repos.json`，返回 `[{name, running, port}]`（running 由 `servers.json` 的 pid 是否存活 + 端口决定）；
+   - `GET /dsh-lore/wiki/<repo>/site/…` → **只允许 GET**；把 `<repo>` 精确匹配到注册表里的条目（不猜路径），解析出端口后**代理**到 `http://127.0.0.1:<port>/site/…`；
+     - 无运行中的 server 但 portal 在 → 代理到 `http://127.0.0.1:7842/<repo>/site/…`；
+     - 都没有 → 返回**一页人话提示**（不是空白）：「这个仓的 wiki 没在跑：`node lib/serve.js start --lore <repo>/.lore`」；
+   - **非 GET/HEAD → 403**（只读承诺在路由层兜住，不只靠 UI 不给按钮）；
+   - **路径守卫**：`<repo>` 只认注册表精确命中；`..`、绝对路径、URL 编码穿越一律 400；目标 host 只允许 `127.0.0.1`。
+2. **客户端侧（`plugin/dsh/lib/client.js`，新）**：手写 CJS bundle，`inject = ['slots', 'connection']`；
+   - `sidebar.panellist` 注册 `{id:'lore', order: 7, label: () => 'Lore'}`（图标用内联 SVG，不用 emoji）；
+   - `main` 注册 `{name:'main', key:'lore'}` 组件：顶部一行「仓库：<select>」+「在浏览器打开」链接；主体 `<iframe src="/dsh-lore/wiki/<repo>/site/" />`（**同源**，无 CORS/CSP 问题），`sandbox` 不收紧到断功能，但 `referrerpolicy=no-referrer`；
+   - 仓库列表来自 `/dsh-lore/repos`；默认选第一个 running 的仓；空列表显示提示。
+3. **`package.json`**：加 `dsh.client = { inject: ['@deepseek-ai/dsh-client-ui-slots','@deepseek-ai/dsh-client-connection'], platform: 'web' }`，`exports` 增加 `./client`。
+
+**影响文件**：`plugin/dsh/package.json`、`plugin/dsh/lib/index.mjs`（inject 增 webServer + 注册路由）、`plugin/dsh/lib/panel-route.mjs`（新，纯函数化以便单测）、`plugin/dsh/lib/client.js`（新）、`plugin/dsh/test/panel-route.test.mjs`（新）；**文档**：README（看板一句 + 截图说明）、CHANGELOG、规格 §11 补一句「DSH 工作台看板（只读嵌入）」。
+
+**验收**：
+
+1. **面板出现**：DSH 重启后侧栏出现「Lore」，点开主区显示 wiki 首页（iframe 200）；
+2. **切仓**：下拉列出所有已登记仓，选中后 iframe 地址切换、页面正常；
+3. **没在跑**：对未运行 server 的仓 → 主区显示人话提示（不白屏、不静默）；
+4. **只读在路由层**：`curl -X POST http://127.0.0.1:<dshPort>/dsh-lore/wiki/lore/site/` → **403**；
+5. **路径守卫**：`/dsh-lore/wiki/..%2f..%2fetc/site/`、`/dsh-lore/wiki/C:%5CWindows/site/` → **400**（单测覆盖）；
+6. **单测**：`panel-route` 纯函数对「命中/未运行/无此仓/穿越/非法方法」各一条（fake req/res，零网络）；
+7. owner 令：不跑全量；只跑插件测试与（若动 lore 侧）对应窄测试。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 客户端 bundle 契约变动 | 照抄本机已有插件（thincoder/guizang）的同款 wrapper；加载失败只影响面板，不影响六个工具 |
+| iframe 里点「设置」会 POST，但路由 403 | MVP 明确只读：设置类操作提示「在浏览器里打开」；面板顶栏保留外链 |
+| 代理把本机其它端口暴露给页面 | 目标只允许 `127.0.0.1`、仓名精确匹配注册表、仅 GET；不接任意 URL 参数 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

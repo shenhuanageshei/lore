@@ -1614,13 +1614,20 @@ plugin/dsh/
 
 **设计**：
 
-1. **宿主侧（`plugin/dsh/lib/panel-route.mjs`，新）**：`inject` 增加 `webServer`；注册前缀 `GET /dsh-lore/…`：
+> **方案修订（🔴 评审 #1，取代前缀代理）**：原设计让 iframe 走宿主前缀 `/dsh-lore/wiki/<repo>/site/`，但**壳是根绝对路径的单页**（`fetch('/api/failures')`、`/api/config`、页面链接均为 `/…`）。前缀代理会让这些子请求打到宿主自己的 web 服务 → 404 → **面板只剩空骨架**。
+> 因此改为 **直连 iframe**：`<iframe src="http://127.0.0.1:<该仓端口>/site/">`。wiki 本就是能独立运行的 SPA，以**它自己的源**加载时，所有 `/api/*` 与页面链接自然落到 lore 服务器，刷新/重试按钮也能正常工作。宿主侧只保留一个**极小的注册表端点**（不代理内容）。
+> 代价如实声明：iframe 跨源 → 父页面**读不到**其中内容（验收需人眼 + 服务端 curl 双证据）；若 DSH web 的 CSP `frame-src` 禁止嵌入，则退回 Plan B（同源代理 + `<base>`/路径重写），Plan B 另立票、不在本期。
+
+1. **宿主侧（`plugin/dsh/lib/panel-route.mjs`，新）**：`inject` 增加 `webServer`；只注册**一个**端点：
+   - `GET /dsh-lore/repos` → 合并 `~/.lore/repos.json`（`[{name, loreDir}]`）与 `~/.lore/servers.json`（`[{loreDir, pid, port, started}]`），按 **`resolve(loreDir)` 相等**关联，返回 `[{name, loreDir, running, port, url}]`；`url = http://127.0.0.1:<port>/site/`；
+   - **不注册任何内容代理**（修订后不需要）；非 GET → 405；注册表读不到 → 空数组 + 一句提示字段；
    - `GET /dsh-lore/repos` → 读 `~/.lore/repos.json`，返回 `[{name, running, port}]`（running 由 `servers.json` 的 pid 是否存活 + 端口决定）；
-   - `GET /dsh-lore/wiki/<repo>/site/…` → **只允许 GET**；把 `<repo>` 精确匹配到注册表里的条目（不猜路径），解析出端口后**代理**到 `http://127.0.0.1:<port>/site/…`；
-     - 无运行中的 server 但 portal 在 → 代理到 `http://127.0.0.1:7842/<repo>/site/…`；
-     - 都没有 → 返回**一页人话提示**（不是空白）：「这个仓的 wiki 没在跑：`node lib/serve.js start --lore <repo>/.lore`」；
-   - **非 GET/HEAD → 403**（只读承诺在路由层兜住，不只靠 UI 不给按钮）；
-   - **路径守卫**：`<repo>` 只认注册表精确命中；`..`、绝对路径、URL 编码穿越一律 400；目标 host 只允许 `127.0.0.1`。
+
+
+   - 未运行的仓 → `running:false, url:null`，客户端显示人话提示：「这个仓的 wiki 没在跑：`node lib/serve.js start --lore <repo>/.lore`」（该命令形态已核对 README 快速上手）；
+   - **暴露面**（评审 #6）：本端点只回**仓名/端口**，不回任何文件内容；lore 服务器与 DSH web 均绑 `127.0.0.1`（本次会话 GUI URL 即 127.0.0.1）——如将来把宿主对局域网开放，须另行评估。
+   - **写操作**（评审 #3 修订后）：iframe 内一切交互**原样可用**（刷新/重试/保存都打 lore 自己的源，不经宿主），不再有 403 静默失败；面板不隐藏按钮，行为与浏览器一致。
+   - **运行中掉线**（评审 #5）：iframe 加载失败/超时（8s 未 load）→ 面板覆盖人话提示 + 「重试」按钮；服务端不参与该判定（避免假阳性）。
 2. **客户端侧（`plugin/dsh/lib/client.js`，新）**：手写 CJS bundle，`inject = ['slots', 'connection']`；
    - `sidebar.panellist` 注册 `{id:'lore', order: 7, label: () => 'Lore'}`（图标用内联 SVG，不用 emoji）；
    - `main` 注册 `{name:'main', key:'lore'}` 组件：顶部一行「仓库：<select>」+「在浏览器打开」链接；主体 `<iframe src="/dsh-lore/wiki/<repo>/site/" />`（**同源**，无 CORS/CSP 问题），`sandbox` 不收紧到断功能，但 `referrerpolicy=no-referrer`；

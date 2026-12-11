@@ -1704,21 +1704,26 @@ plugin/dsh/
 - 签名保留 `loreRoot = null`，但**传入非空值时注册期打一行 warn**「本期忽略 loreRoot（工作区只认宿主会话 cwd 或显式 repo；自动发现留待接入）」并**不使用**它；
 - 注释与 §7.19.3 口径一致；生产调用 `makeLoreTools({})` 行为不变。
 
-**② `asText` 错误可诊断性（评审 #4）**：
-- 错误文本加**工具名前缀**：`lore_page: 没找到页面 …`（输入错误与意外异常都带）；
-- 对**意外异常**（非 `Error`，或 `Error` 但明显不是业务输入错误——判据：错误消息不以已知业务前缀开头）额外 `console.warn` 一行留痕（含工具名与错误类型），**仍然不抛给宿主**。
+**② `asText` 错误可诊断性（评审 #4 + #1 + #2 修订：结构化判定，不嗅字符串）**：
+- `lib/payloads.js` 抛出的**输入错误统一打结构标签**：`err.code = 'lore-input'`（新增导出 `isInputError(e)` 判定；`mcp.js` 的 `isError` 映射照旧——它只看「是否抛错」，不受影响）；
+- 插件 `asText` 分支：`isInputError(e)` → 纯错误文本（**不 warn**）；其它（意外异常/非 Error）→ 错误文本 + **恰一行** `console.warn`（含工具名与错误类型），仍然不抛给宿主；
+- 错误文本加**工具名前缀**：`lore_page: 没找到页面 …`（两类都带）。**这套前缀只在插件渲染层加**，`lib/payloads.js` 的错误文案**逐字不变**——§7.22 的 payloads 断言（按消息匹配）不受影响（评审 #6 已核：测试是消息断言，不是整串等值）；
+- 这样与 §7.15 的纪律一致：**分类靠结构化字段（`code`），不靠文案前缀嗅探**——不在同一仓里对两个分类问题用两套纪律。
 
-**验收**：① 假 ctx + `loreRoot` 非空 → 一行 warn 且不切换工作区（用 cwd 的仓仍然生效）；② `lore_page` 未知页 → 文本以 `lore_page: ` 开头；③ 意外异常（注入一个抛 `TypeError` 的依赖）→ 返回文本带头 + `console.warn` 恰一行；④ 插件测试全绿。
+**验收**：① 假 ctx + `loreRoot` 非空 → 一行 warn 且不切换工作区（用 cwd 的仓仍然生效）；② `lore_page` 未知页 → 文本以 `lore_page: ` 开头，且**不产生 warn**（`isInputError` 命中）；③ 意外异常（注入一个抛 `TypeError` 的依赖，无 `code` 标签）→ 返回文本带头 + `console.warn` 恰一行；④ 插件测试全绿。
 
 #### 7.23.2 t-58 backend 两处解析口径
 
 **① dsh 文本兜底切点（评审 #9）**：现在用首个 `{` 作 JSON 切点；reasoning/日志里先出现 `{` 会从半截推理开始切 → `schema-invalid`（structural 首次即停）。
-- 改为：**优先**按块标记 `=== summary`（以及既有分节标记）定位正文；**只有在完全没有块标记时**才退回首个 `{`。
+- 标记集合**写死为唯一一个** `'=== summary'`（代码现状即此，评审 #4 要求点名集合）：优先从该标记处切；**完全没有该标记时**才退回首个 `{`；**有标记但正文解析失败时不再退回 `{`**（保持从标记处切，让 `lib/write.js` 的结构校验按 structural 报错，避免用半截推理掩盖问题）。
 
 **② `modelReplacement` 对象形态（评审 #10）**：对象形态时 `actualModel` 退回 `json.model`，可能取到非替换值。
-- 改为：`replacement.modelId ?? replacement.to ?? replacement`（对象本身若都不是字符串则回退旧逻辑），与 `lib/write.js` 的 `modelIdentity` 口径对齐。
+- 改为**显式 typeof 链**（评审 #3：`??` 字面量会在两键都缺时返回对象自身，与「都不是字符串则回退旧逻辑」自相矛盾）：
+  `typeof replacement.modelId === 'string' ? replacement.modelId : typeof replacement.to === 'string' ? replacement.to : <旧逻辑>`；与 `lib/write.js` 的 `modelIdentity` 口径对齐。
 
-**验收**：① 造一段「reasoning 里先有 `{`、正文块标记更靠后」的 dsh stdout → 解析出的四段正确（现有实现会红的用例）；② 无块标记时退回 `{` 的行为不变（既有用例保住）；③ `modelReplacement` 为对象（`{modelId:'x'}` / `{to:'y'}`）时 `actualModel` 为对应值；④ `test/backend.test.js` 全绿。
+**验收**：① 造一段「reasoning 里先有 `{`、正文块标记更靠后」的 dsh stdout → 解析出的四段正确（现有实现会红的用例）；② 无块标记时退回 `{` 的行为不变（既有用例保住）；③ `modelReplacement` 为对象（`{modelId:'x'}` / `{to:'y'}`）时 `actualModel` 为对应值；**`{}` / `{foo:1}` 这类无字符串键的对象 → 回退旧逻辑**（不得把对象本身当模型名）；④ `test/backend.test.js` 全绿。
+
+**延期登记（评审 #7）**：自动发现仓库（`loreRoot` 真正启用）登记为台账 **t-60**，不在本期。
 
 **影响文件**：`plugin/dsh/lib/tools.mjs`、`plugin/dsh/lib/index.mjs`（warn）、`plugin/dsh/test/*.test.mjs`、`lib/backend.js`、`test/backend.test.js`。**文档**：§7.19.3 一格（loreRoot 口径）+ CHANGELOG 一行。
 

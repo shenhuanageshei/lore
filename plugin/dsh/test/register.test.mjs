@@ -16,6 +16,8 @@ function fakeCtx({ throwOn = null } = {}) {
           registered.push(tool);
         },
       },
+      // 计划 §7.21：inject 追加 webServer；假 ctx 必须有它，否则「正常注册」会多一行缺失 warn。
+      webServer: { register() { return () => {}; } },
     },
   };
 }
@@ -28,10 +30,10 @@ function captureWarn(fn) {
   return lines;
 }
 
-test('插件契约：name / inject=[tools] / apply(ctx)', () => {
+test('插件契约：name / inject=[tools, webServer] / apply(ctx)', () => {
   assert.equal(typeof name, 'string');
   assert.ok(name.length > 0);
-  assert.deepEqual(inject, ['tools']);
+  assert.deepEqual(inject, ['tools', 'webServer'], '计划 §7.21：看板端点需要 webServer 服务');
   assert.equal(typeof apply, 'function');
 });
 

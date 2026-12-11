@@ -5,9 +5,19 @@
   "type": "module",
   "main": "lib/index.mjs",
   "exports": {
-    ".": "./lib/index.mjs"
+    ".": "./lib/index.mjs",
+    "./client": "./lib/client.js"
   },
-  "description": "DSH 原生插件：把 lore 的六个只读检索工具（lore_graph / lore_map / lore_tour / lore_page / lore_ask / lore_glossary）装进宿主",
+  "dsh": {
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-connection"
+      ],
+      "platform": "web"
+    }
+  },
+  "description": "DSH 原生插件：把 lore 的六个只读检索工具（lore_graph / lore_map / lore_tour / lore_page / lore_ask / lore_glossary）装进宿主，并提供侧栏 Lore 工作台看板",
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""
   }

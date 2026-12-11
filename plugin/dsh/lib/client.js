@@ -11,8 +11,11 @@
 //     referrerPolicy=no-referrer）。**没有同源代理**：壳是根绝对路径 SPA，代理会让 fetch('/api/*')
 //     打到宿主自己 → 404 → 面板只剩空骨架（计划 §7.21 评审 #1 的方案修订）。
 //   · 仓库列表来自宿主端点 GET /dsh-lore/repos（与 lib/panel-route.mjs 同一路径）；
-//     默认选第一个 running 的仓；iframe 加载失败或 8 秒未 load → 覆盖提示 + 「重试」；
-//     未运行的仓显示起服务命令（前置一句「在 lore 引擎目录执行」——lib/serve.js 在 lore 引擎仓），不白屏。
+//     默认选第一个 running 的仓（已有选择时保持不动——「刷新状态」不该把人踢到别的仓）；
+//   · **自动启动**（计划 §7.25 / t-63）：选中的仓 running:false → 自动 POST /dsh-lore/start，
+//     期间显示「正在启动 wiki…」且按钮 disabled；成功后重读列表（拿到服务端登记的 port/url）并重设
+//     iframe src；失败显示服务端 error 文本 + 「重试」。**不会自己 kill 任何进程**（服务端也没有 kill 面）。
+//   · iframe 加载失败 / 8 秒未 load → 覆盖提示（「启动可能失败」）+ 「重试」。
 //
 // 样式只用内联 style（不引入构建、不读主题 token）：颜色用 currentColor / 半透明灰，
 // 深色与浅色主题都能看。
@@ -26,8 +29,10 @@ window.__ModuleLoader__.load({
     var React = require('react')
     var h = React.createElement
 
-    // 与 lib/panel-route.mjs 的 REPOS_ROUTE_PATH 必须相等（两个 bundle 无法共享模块）——改一边要同步另一边。
+    // 与 lib/panel-route.mjs 的 REPOS_ROUTE_PATH / START_ROUTE_PATH 必须相等（两个 bundle 无法共享模块）
+    // ——改一边要同步另一边。
     var REPOS_ENDPOINT = '/dsh-lore/repos'
+    var START_ENDPOINT = '/dsh-lore/start'
     var PANEL_ID = 'lore'
     // 计划 §7.21 评审 #5：iframe 8 秒没 load 就覆盖提示 + 重试；判定只在客户端（服务端不参与，避免假阳性）。
     var LOAD_TIMEOUT_MS = 8000
@@ -35,12 +40,17 @@ window.__ModuleLoader__.load({
     var BLOCK = { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, color: 'inherit', fontFamily: 'inherit' }
     var TOOLBAR = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '8px 12px', borderBottom: '1px solid rgba(127,127,127,.28)', fontSize: '13px' }
     var SELECT = { maxWidth: '320px', padding: '3px 6px', fontSize: '13px', color: 'inherit', background: 'transparent', border: '1px solid rgba(127,127,127,.45)', borderRadius: '4px' }
-    var LINK = { marginLeft: 'auto', color: 'inherit', textDecoration: 'underline', textUnderlineOffset: '2px', fontSize: '13px' }
+    var LINK = { marginLeft: '10px', color: 'inherit', textDecoration: 'underline', textUnderlineOffset: '2px', fontSize: '13px' }
     var NOTE = { padding: '6px 12px 0', fontSize: '12px', opacity: 0.72 }
     var BODY = { position: 'relative', flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }
     var CENTER = { flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '24px', textAlign: 'center', fontSize: '13px' }
     var CODE = { padding: '4px 8px', borderRadius: '4px', background: 'rgba(127,127,127,.16)', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px', wordBreak: 'break-all', maxWidth: '90%' }
     var BUTTON = { padding: '6px 14px', fontSize: '13px', color: 'inherit', background: 'rgba(127,127,127,.16)', border: '1px solid rgba(127,127,127,.45)', borderRadius: '6px', cursor: 'pointer' }
+    // 「刷新状态」放工具行右侧（右边再跟「在浏览器打开」）。
+    var BUTTON_RIGHT = { marginLeft: 'auto', padding: '6px 14px', fontSize: '13px', color: 'inherit', background: 'rgba(127,127,127,.16)', border: '1px solid rgba(127,127,127,.45)', borderRadius: '6px', cursor: 'pointer' }
+    // 启动中 / 刷新中的按钮禁用态（计划 §7.25：启动中禁止重复点击）。
+    var BUTTON_DISABLED = { padding: '6px 14px', fontSize: '13px', color: 'inherit', background: 'rgba(127,127,127,.10)', border: '1px solid rgba(127,127,127,.28)', borderRadius: '6px', cursor: 'default', opacity: 0.5 }
+    var ROW = { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }
     var OVERLAY = { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '24px', textAlign: 'center', fontSize: '13px', background: 'rgba(127,127,127,.08)' }
     var FRAME = { width: '100%', height: '100%', border: 0, display: 'block', background: 'transparent' }
 
@@ -81,6 +91,29 @@ window.__ModuleLoader__.load({
       return 'node lib/serve.js start --lore ' + repo.loreDir
     }
 
+    // POST /dsh-lore/start（计划 §7.25）。服务端成功后回 { running:true, port, url }；
+    // 失败回 200 + { running:false, error }（不用 5xx）；400 是「仓没登记 / 请求体坏」。
+    // 这里把非 2xx 与 error 都收敛成 throw，调用方只处理成功/失败两条路。
+    function postStart(name) {
+      return fetch(START_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ repo: name }),
+      }).then(function readStartResponse(response) {
+        return response.text().then(function parseStartBody(text) {
+          var data = null
+          try { data = text ? JSON.parse(text) : null } catch (e) { data = null }
+          if (!response.ok) {
+            var message = data && typeof data.error === 'string' && data.error
+              ? data.error
+              : 'HTTP ' + response.status
+            throw new Error(message)
+          }
+          return data
+        })
+      })
+    }
+
     function LorePanel() {
       var reposState = React.useState([])
       var repos = reposState[0]
@@ -107,6 +140,17 @@ window.__ModuleLoader__.load({
       var listSeq = listSeqState[0]
       var setListSeq = listSeqState[1]
 
+      // 自动启动状态（计划 §7.25）：{ loreDir, phase: 'starting' | 'done' | 'error', error }。
+      // loreDir 用来判定「这条状态属于当前选中的仓」——切仓之后旧仓的回包不得改写新仓的 UI。
+      var startStateState = React.useState(null)
+      var startState = startStateState[0]
+      var setStartState = startStateState[1]
+
+      // 启动请求序号：「重试」按一下 +1，只用来重新触发下面的自动启动 effect。
+      var startSeqState = React.useState(0)
+      var startSeq = startSeqState[0]
+      var setStartSeq = startSeqState[1]
+
       var framePhaseState = React.useState('loading')
       var framePhase = framePhaseState[0]
       var setFramePhase = framePhaseState[1]
@@ -122,7 +166,7 @@ window.__ModuleLoader__.load({
         return null
       }, [repos, selected])
 
-      // 拉仓库列表：默认选第一个 running 的仓（没有 running 就选第一个，好让「没在跑」提示可见）。
+      // 拉仓库列表：没有选择时默认选第一个 running 的仓（没有 running 就选第一个，好让自动启动面板可见）。
       React.useEffect(function loadRepos() {
         var cancelled = false
         setListPhase('loading')
@@ -139,8 +183,15 @@ window.__ModuleLoader__.load({
               : []
             setRepos(list)
             setNote(data && typeof data.note === 'string' ? data.note : '')
-            var running = firstRunning(list)
-            setSelected(running ? running.loreDir : (list.length ? list[0].loreDir : null))
+            // 已有选择时保持不动（自动启动成功后的重读不得把用户踢到别的仓）；
+            // 没有选择时才默认第一个 running 的仓，再退到第一个仓——好让「没在跑」的启动面板可见。
+            setSelected(function keepSelection(previous) {
+              for (var i = 0; i < list.length; i++) {
+                if (list[i].loreDir === previous) return previous
+              }
+              var running = firstRunning(list)
+              return running ? running.loreDir : (list.length ? list[0].loreDir : null)
+            })
             setListPhase('ready')
           })
           .catch(function (error) {
@@ -169,6 +220,49 @@ window.__ModuleLoader__.load({
         return function cleanup() { clearTimeout(timer) }
       }, [activeUrl, frameSeq])
 
+      // 自动启动（计划 §7.25）：选中的仓没在跑 → 自动 POST /dsh-lore/start。
+      // 依赖只有 [selected, listPhase, startSeq]：失败后**不会自己重试**（要用户点「重试」或换仓），
+      // 所以不会出现「每帧一发启动请求」的风暴；「刷新状态」在失败态也不再自动重起。
+      React.useEffect(function autoStartWiki() {
+        if (listPhase !== 'ready') return undefined
+        if (!active || active.running) return undefined
+        // 当前仓已经报过失败：等用户明确点「重试」（startSeq+1）或换一个仓，不自动再来一次。
+        if (startState && startState.phase === 'error' && startState.loreDir === active.loreDir) {
+          return undefined
+        }
+        var target = active
+        var cancelled = false
+        setStartState({ loreDir: target.loreDir, phase: 'starting', error: '' })
+        postStart(target.name)
+          .then(function onStarted(result) {
+            if (cancelled) return
+            if (result && result.running === true && result.url) {
+              setStartState({ loreDir: target.loreDir, phase: 'done', error: '' })
+              // 成功：重设 iframe（url 由列表刷新带回来，key 变化即重挂）并重读列表。
+              setFramePhase('loading')
+              setFrameSeq(function next(n) { return n + 1 })
+              reloadList()
+              return
+            }
+            setStartState({
+              loreDir: target.loreDir,
+              phase: 'error',
+              error: (result && typeof result.error === 'string' && result.error !== '')
+                ? result.error
+                : '启动失败：服务端没有返回原因',
+            })
+          })
+          .catch(function onStartFailed(error) {
+            if (cancelled) return
+            setStartState({
+              loreDir: target.loreDir,
+              phase: 'error',
+              error: String((error && error.message) || error),
+            })
+          })
+        return function cleanup() { cancelled = true }
+      }, [selected, listPhase, startSeq])
+
       function retryFrame() {
         setFramePhase('loading')
         setFrameSeq(function next(n) { return n + 1 })
@@ -176,6 +270,12 @@ window.__ModuleLoader__.load({
 
       function reloadList() {
         setListSeq(function next(n) { return n + 1 })
+      }
+
+      // 「重试」：清掉失败态并 +1 序号 → 自动启动 effect 重新跑一次（服务端单飞保证不会双开）。
+      function retryStart() {
+        setStartState(null)
+        setStartSeq(function next(n) { return n + 1 })
       }
 
       var options = repos.map(function toOption(repo) {
@@ -186,6 +286,10 @@ window.__ModuleLoader__.load({
         options.push(h('option', { key: '__empty', value: '' }, listPhase === 'loading' ? '读取中…' : '没有已登记的仓'))
       }
 
+      // 启动中 = 选中仓没在跑、列表已就绪、且该仓没有报错（报错时按钮要能点，好让用户重试/刷新）。
+      var startBusy = Boolean(active && !active.running && listPhase === 'ready'
+        && (!startState || startState.loreDir !== active.loreDir || startState.phase !== 'error'))
+
       var toolbar = h('div', { style: TOOLBAR },
         h('span', { style: { fontWeight: 600 } }, '仓库：'),
         h('select', {
@@ -194,6 +298,12 @@ window.__ModuleLoader__.load({
           disabled: repos.length === 0,
           style: SELECT,
         }, options),
+        h('button', {
+          type: 'button',
+          onClick: reloadList,
+          disabled: listPhase === 'loading' || startBusy,
+          style: (listPhase === 'loading' || startBusy) ? BUTTON_DISABLED : BUTTON_RIGHT,
+        }, '刷新状态'),
         active && active.url
           ? h('a', { href: active.url, target: '_blank', rel: 'noopener noreferrer', style: LINK }, '在浏览器打开')
           : null)
@@ -214,14 +324,29 @@ window.__ModuleLoader__.load({
       } else if (!active) {
         body = h('div', { style: CENTER }, h('div', null, '请选择一个仓库'))
       } else if (!active.running || !active.url) {
-        body = h('div', { style: CENTER },
-          h('div', { style: { fontWeight: 600 } }, '这个仓的 wiki 没在跑：' + active.name),
-          h('div', { style: { opacity: 0.8 } }, '起服务：'),
-          h('div', { style: { opacity: 0.8 } }, START_HINT),
-          h('code', { style: CODE }, startCommand(active)),
-          h('div', { style: { opacity: 0.8, maxWidth: '560px' } }, '（lib/serve.js 在 lore 引擎仓库，不在被浏览的项目里）'),
-          h('div', { style: { opacity: 0.8, maxWidth: '560px' } }, '起好之后点「刷新状态」；也可以先在浏览器里确认该地址能打开。'),
-          h('button', { type: 'button', onClick: reloadList, style: BUTTON }, '刷新状态'))
+        // 自动启动的两态（计划 §7.25）：启动中 → 「正在启动 wiki…」+ 按钮 disabled；
+        // 失败 → 服务端 error 文本 + 「重试」+「刷新状态」（手动命令作为兜底信息保留）。
+        var startPhase = startState && startState.loreDir === active.loreDir ? startState.phase : 'starting'
+        var startError = startState && startState.loreDir === active.loreDir ? startState.error : ''
+        if (startPhase === 'error') {
+          body = h('div', { style: CENTER },
+            h('div', { style: { fontWeight: 600 } }, 'wiki 启动失败：' + active.name),
+            h('div', { style: { opacity: 0.85, maxWidth: '620px', wordBreak: 'break-word' } }, startError),
+            h('div', { style: ROW },
+              h('button', { type: 'button', onClick: retryStart, style: BUTTON }, '重试'),
+              h('button', { type: 'button', onClick: reloadList, style: BUTTON }, '刷新状态')),
+            h('div', { style: { opacity: 0.7 } }, '也可以手动起服务：'),
+            h('div', { style: { opacity: 0.7 } }, START_HINT),
+            h('code', { style: CODE }, startCommand(active)))
+        } else {
+          body = h('div', { style: CENTER },
+            h('div', { style: { fontWeight: 600 } }, '正在启动 wiki…'),
+            h('div', { style: { opacity: 0.8, maxWidth: '560px' } },
+              '正在拉起 ' + active.name + ' 的 wiki 服务，就绪后自动加载看板。'),
+            h('div', { style: ROW },
+              h('button', { type: 'button', disabled: true, style: BUTTON_DISABLED }, '刷新状态'),
+              h('button', { type: 'button', disabled: true, style: BUTTON_DISABLED }, '重试')))
+        }
       } else {
         body = h('div', { style: BODY },
           h('iframe', {
@@ -235,7 +360,7 @@ window.__ModuleLoader__.load({
           }),
           framePhase === 'failed'
             ? h('div', { style: OVERLAY },
-              h('div', { style: { fontWeight: 600 } }, '看板加载失败：' + active.name + ' 的 wiki 没有响应'),
+              h('div', { style: { fontWeight: 600 } }, '启动可能失败：' + active.name + ' 的 wiki 没有响应'),
               h('div', { style: { opacity: 0.8, maxWidth: '620px', wordBreak: 'break-word' } }, '地址：' + active.url + '（超过 8 秒没有加载完成，或连接被拒绝）'),
               h('button', { type: 'button', onClick: retryFrame, style: BUTTON }, '重试'))
             : null)

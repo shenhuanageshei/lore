@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  buildReposView, handleReposRoute, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
+  buildReposView, handleReposRoute, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH, START_ROUTE_PATH,
 } from '../lib/panel-route.mjs';
 import { apply } from '../lib/index.mjs';
 
@@ -298,15 +298,18 @@ function captureWarn(fn) {
   return lines;
 }
 
-test('apply：注册八个工具 + 恰好一条 /dsh-lore/repos 前缀路由', () => {
+test('apply：注册八个工具 + 两条看板路由（repos 前缀 / start 精确）', () => {
   const { ctx, tools, routes } = fakeApplyCtx();
   const warns = captureWarn(() => apply(ctx));
   assert.deepEqual(warns, []);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 1);
+  assert.equal(routes.length, 2, '计划 §7.25：/dsh-lore/start 也要注册');
   assert.equal(routes[0].kind, 'prefix');
   assert.equal(routes[0].path, REPOS_ROUTE_PATH);
   assert.equal(typeof routes[0].handler, 'function');
+  assert.equal(routes[1].kind, 'exact');
+  assert.equal(routes[1].path, START_ROUTE_PATH);
+  assert.equal(typeof routes[1].handler, 'function');
 });
 
 test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', () => {
@@ -318,26 +321,26 @@ test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', (
   assert.equal(tools.length, 8, '服务缺失不得阻断八个工具');
 });
 
-test('apply：webServer.register 抛错 → 一行 warn，工具照常', () => {
+test('apply：webServer.register 抛错 → 每条路由一行 warn，工具照常', () => {
   const { ctx, tools } = fakeApplyCtx({ routeThrows: true });
   const warns = captureWarn(() => apply(ctx));
-  assert.equal(warns.length, 1);
-  assert.match(warns[0], /注册失败/);
+  assert.equal(warns.length, 2, '两条路由各一条 warn（另一条注册失败不许吞掉）');
+  for (const line of warns) assert.match(line, /注册失败/);
   assert.equal(tools.length, 8);
 });
 
-test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由 1 / effect 1）', () => {
+test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由 2 / effect 1）', () => {
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = captureWarn(() => apply(ctx));
   assert.deepEqual(first, []);
   const dispose = apply(ctx);
   assert.equal(typeof dispose, 'function');
   assert.equal(tools.length, 8, '重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 1, '重复 apply 不得出现两条路由');
+  assert.equal(routes.length, 2, '重复 apply 不得出现四条路由');
   assert.equal(state.effects, 1);
 });
 
-test('apply：返回的 disposer 释放路由一次（幂等）', () => {
+test('apply：返回的 disposer 释放两条路由各一次（幂等）', () => {
   const { ctx, state } = fakeApplyCtx();
   let dispose = null;
   const warns = captureWarn(() => { dispose = apply(ctx); });
@@ -345,7 +348,7 @@ test('apply：返回的 disposer 释放路由一次（幂等）', () => {
   assert.equal(typeof dispose, 'function');
   dispose();
   dispose();
-  assert.equal(state.disposed, 1);
+  assert.equal(state.disposed, 2, '两条路由各释放一次；重复调用不再重复释放');
 });
 
 // 热重载（t-58 收口）：dispose 必须摘掉 WeakMap 条目，否则同一 ctx 上「释放后重新 apply」会拿到
@@ -354,19 +357,19 @@ test('apply：释放后同一 ctx 重新 apply → 工具与路由重新注册�
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = apply(ctx);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 1);
+  assert.equal(routes.length, 2);
   // 未释放：重复 apply 仍幂等（既有断言语义不变）
   assert.equal(apply(ctx), first);
   assert.equal(tools.length, 8, '未释放时重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 1, '未释放时重复 apply 不得出现两条路由');
+  assert.equal(routes.length, 2, '未释放时重复 apply 不得出现四条路由');
 
   first();
-  assert.equal(state.disposed, 1, '释放时路由 disposer 被调用');
+  assert.equal(state.disposed, 2, '释放时两条路由的 disposer 都被调用');
 
   const second = apply(ctx);
   assert.notEqual(second, first, '释放后必须产生新的 disposer');
   assert.equal(tools.length, 16, '释放后重新 apply 必须重新注册八个工具');
-  assert.equal(routes.length, 2, '释放后重新 apply 必须重新挂载路由');
+  assert.equal(routes.length, 4, '释放后重新 apply 必须重新挂载两条路由');
   assert.equal(state.effects, 2, '两次装配各注册一次清理器');
 });
 
@@ -431,3 +434,258 @@ test('client bundle：wrapper 形状照抄本机插件，注册 sidebar.panellis
   assert.equal(icon.props.width, 16);
   assert.doesNotMatch(code, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u, '图标不得是 emoji');
 });
+
+// —— S3 面板自动启动（计划 §7.25 / t-63）：用极小的 hook 运行时真渲染一次 LorePanel ——
+//
+// 目的：验证**客户端接线**（不是文案）：选中仓 running:false → 自动 POST /dsh-lore/start；
+// 启动中显示「正在启动 wiki…」且按钮 disabled；成功后 iframe 换成服务端给的 url；
+// 失败显示服务端 error + 「重试」；且**不会反复发启动请求**（失败态不自动重试）。
+
+function loadClientBundle() {
+  const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+  let loaded = null;
+  new Function('window', code)({ __ModuleLoader__: { load(def) { loaded = def; } } });
+  return loaded;
+}
+
+// 迷你 React：useState / useEffect(deps) / useMemo 足够跑 LorePanel。
+// 不做并发/批处理，只按「渲染 → 跑 effect → 若有 setState 再渲染」驱动到稳定。
+function hookRuntime() {
+  let component = null;
+  const states = [];
+  const effects = [];
+  let cursor = 0;
+  let pendingEffects = [];
+  let dirty = false;
+  let tree = null;
+
+  const React = {
+    createElement(type, props, ...children) {
+      return { type, props: Object.assign({}, props, children.length ? { children } : {}) };
+    },
+    useState(initial) {
+      const slot = cursor++;
+      if (!(slot in states)) states[slot] = typeof initial === 'function' ? initial() : initial;
+      const set = (next) => {
+        const value = typeof next === 'function' ? next(states[slot]) : next;
+        if (value === states[slot]) return;
+        states[slot] = value;
+        dirty = true;
+      };
+      return [states[slot], set];
+    },
+    useMemo(fn) { return fn(); },
+    useEffect(fn, deps) {
+      const slot = cursor++;
+      const previous = effects[slot];
+      const changed = !previous
+        || !previous.deps
+        || !deps
+        || previous.deps.length !== deps.length
+        || deps.some((dep, index) => !Object.is(dep, previous.deps[index]));
+      if (changed) pendingEffects.push({ slot, fn, deps });
+    },
+  };
+
+  function render() {
+    cursor = 0;
+    pendingEffects = [];
+    tree = component();
+    for (const effect of pendingEffects) {
+      const previous = effects[effect.slot];
+      if (previous && typeof previous.cleanup === 'function') {
+        try { previous.cleanup(); } catch { /* 已清理 */ }
+      }
+      const cleanup = effect.fn();
+      effects[effect.slot] = { deps: effect.deps, cleanup };
+    }
+    const frame = tree;
+    return frame;
+  }
+
+  // 渲染到稳定（effect 里可能 setState → 再来一轮）。每轮间让挂起的 promise 落地。
+  async function settle(rounds = 20) {
+    let frame = null;
+    for (let n = 0; n < rounds; n++) {
+      // 先清脏标记再渲染：effect 里触发的 setState 不会被这一轮抹掉。
+      dirty = false;
+      frame = render();
+      await new Promise((done) => setTimeout(done, 0));
+      if (!dirty) return frame;
+    }
+    throw new Error('面板渲染没有收敛（' + rounds + ' 轮后仍在 setState）');
+  }
+
+  function unmount() {
+    for (const effect of effects) {
+      if (effect && typeof effect.cleanup === 'function') {
+        try { effect.cleanup(); } catch { /* 已清理 */ }
+      }
+    }
+  }
+
+  return { React, mount(fn) { component = fn; }, settle, unmount };
+}
+
+function nodeTexts(node, out = []) {
+  if (node == null) return out;
+  if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return out; }
+  if (Array.isArray(node)) { for (const child of node) nodeTexts(child, out); return out; }
+  if (node.props && Array.isArray(node.props.children)) nodeTexts(node.props.children, out);
+  return out;
+}
+
+function nodesOf(node, type, out = []) {
+  if (node == null || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { for (const child of node) nodesOf(child, type, out); return out; }
+  if (node.type === type) out.push(node);
+  if (node.props && Array.isArray(node.props.children)) nodesOf(node.props.children, type, out);
+  return out;
+}
+
+// 假端点：GET /dsh-lore/repos 读 repos.list；POST /dsh-lore/start 交给 onStart 模拟「服务起来了」。
+function fakeEndpoints({ list, startPayload, onStart }) {
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: list }) };
+    }
+    if (url === '/dsh-lore/start') {
+      const body = JSON.parse(init.body);
+      if (onStart) onStart(body);
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(startPayload),
+      };
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+  return { fetchFn, calls };
+}
+
+// 取出 LorePanel：走 bundle 真实的 apply(ctx)（槽位注册），不 import 组件内部。
+function mountPanel(runtime) {
+  const bundle = loadClientBundle();
+  const mod = bundle.factory((name) => {
+    assert.equal(name, 'react', 'bundle 只允许 require("react")');
+    return runtime.React;
+  });
+  const registrations = [];
+  mod.apply({
+    slots: {
+      inject(name, register) { register(); },
+      register(slot, component) { registrations.push({ slot, component }); return () => {}; },
+    },
+  });
+  assert.equal(registrations.length, 2);
+  assert.equal(registrations[1].slot.key, 'lore');
+  runtime.mount(registrations[1].component);
+  return mod;
+}
+
+async function withFetch(fetchFn, run) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchFn;
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+test('面板：未运行的仓 → 自动 POST /dsh-lore/start，成功后 iframe 指向服务端给的 url', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime);
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: false, url: null };
+  const list = [repo];
+  const { fetchFn, calls } = fakeEndpoints({
+    list,
+    startPayload: { running: true, port: 7122, url: 'http://127.0.0.1:7122/site/' },
+    // 模拟服务端启动成功：注册表里出现该仓 → 下一次 GET /dsh-lore/repos 里 running:true。
+    onStart() { repo.running = true; repo.url = 'http://127.0.0.1:7122/site/' },
+  });
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => { tree = await runtime.settle(); });
+  } finally {
+    runtime.unmount();
+  }
+
+  const startCalls = calls.filter((call) => call.url === '/dsh-lore/start');
+  assert.equal(startCalls.length, 1, '自动启动必须恰好发一次 POST（不重复点发起两次）');
+  assert.equal(startCalls[0].init.method, 'POST');
+  assert.deepEqual(JSON.parse(startCalls[0].init.body), { repo: 'demo' });
+  assert.equal(calls.filter((call) => call.url === '/dsh-lore/repos').length >= 2, true,
+    '成功启动后必须重读仓库列表（拿服务端登记的 port/url）');
+
+  const frames = nodesOf(tree, 'iframe');
+  assert.equal(frames.length, 1, '成功后应渲染 iframe');
+  assert.equal(frames[0].props.src, 'http://127.0.0.1:7122/site/', 'iframe src = 服务端返回的 url');
+  const texts = nodeTexts(tree).join('\n');
+  assert.doesNotMatch(texts, /正在启动 wiki/, '启动完成后不该还停在启动中');
+});
+
+test('面板：启动中显示「正在启动 wiki…」且按钮 disabled', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime);
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: false, url: null };
+  // 启动请求永远悬挂：面板停在「启动中」态。
+  let release = null;
+  const hung = new Promise((resolve) => { release = resolve; });
+  const { fetchFn } = fakeEndpoints({ list: [repo], startPayload: { running: true, port: 7122, url: 'x' } });
+  const hungFetch = async (url, init = {}) => {
+    if (url === '/dsh-lore/start') { await hung; }
+    return fetchFn(url, init);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(hungFetch, async () => { tree = await runtime.settle(); });
+    const texts = nodeTexts(tree).join('\n');
+    assert.match(texts, /正在启动 wiki/, '启动中必须显示「正在启动 wiki…」');
+    const buttons = nodesOf(tree, 'button');
+    assert.equal(buttons.length >= 2, true);
+    for (const button of buttons) {
+      assert.equal(button.props.disabled, true, '启动中按钮必须 disabled（禁止重复点击）');
+    }
+  } finally {
+    release();
+    await new Promise((done) => setTimeout(done, 0));
+    runtime.unmount();
+  }
+});
+
+test('面板：启动失败 → 显示服务端 error 文本 + 可点的「重试」，且不再自动重发请求', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime);
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: false, url: null };
+  const timeoutError = '启动超时：10 秒内没有等到 wiki 服务就绪（测试注入）';
+  const { fetchFn, calls } = fakeEndpoints({
+    list: [repo],
+    startPayload: { running: false, error: timeoutError },
+  });
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => { tree = await runtime.settle(); });
+    const texts = nodeTexts(tree).join('\n');
+    assert.match(texts, /启动超时/, '必须把服务端的 error 文本显示出来');
+    const retry = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '重试');
+    assert.equal(retry.length >= 1, true, '失败态必须有「重试」按钮');
+    assert.equal(retry[0].props.disabled, undefined, '「重试」必须可点（不是 disabled）');
+
+    const before = calls.filter((call) => call.url === '/dsh-lore/start').length;
+    assert.equal(before, 1, '失败后不得自动重发启动请求（要用户点「重试」）');
+    // 再多渲染几轮（模拟无关 re-render）也不该重发。
+    tree = await runtime.settle();
+    const after = calls.filter((call) => call.url === '/dsh-lore/start').length;
+    assert.equal(after, before, '无关渲染不得触发新的启动请求');
+    assert.match(nodeTexts(tree).join('\n'), /启动超时/);
+  } finally {
+    runtime.unmount();
+  }
+});
+

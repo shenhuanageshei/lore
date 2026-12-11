@@ -1,5 +1,5 @@
-// plugin/dsh/lib/index.mjs —— Cordis 插件入口：把 lore 的六个只读工具注册进 DSH，
-// 并在宿主 webServer 上挂一个极小的看板端点（计划 §7.21 / t-55）。
+// plugin/dsh/lib/index.mjs —— Cordis 插件入口：把 lore 的八个只读工具注册进 DSH，
+// 并在宿主 webServer 上挂两个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63）。
 //
 // 依据：计划 §7.19.3（设计 B）+ §7.21（工作台看板）。插件契约（读真实插件源码确认）：
 // 包导出 name / inject / apply(ctx, config)，工具注册为 ctx.tools.register(tool)，
@@ -17,11 +17,14 @@
 //   · ctx.tools?.register 不是函数 → **恰一行** console.warn 后返回，不抛错、不阻断宿主装配；
 //   · 单个工具注册抛错 → 捕获 + 一行 warn，其余工具继续注册（一个坏名字不许带走另外五个）。
 //
-// 看板端点（计划 §7.21）：
-//   · inject 追加 'webServer'；注册**一个**前缀路由 /dsh-lore/repos（纯函数在 panel-route.mjs）；
-//   · webServer 服务缺失 / register 抛错 → **一行 warn 跳过**，六个工具照常注册（不阻断装配）；
+// 看板端点（计划 §7.21 + §7.25）：
+//   · inject 追加 'webServer'；注册**两个**路由（纯函数在 panel-route.mjs）：
+//       GET  /dsh-lore/repos —— 前缀路由，列已登记仓与运行状态；
+//       POST /dsh-lore/start —— 精确路由，面板自动启动该仓 wiki（只允许注册表内的仓）；
+//   · webServer 服务缺失 → **一行 warn 跳过**；单个路由注册抛错 → 该路由一行 warn，另一个照常——
+//     八个工具与另一个端点都不受牵连（不阻断装配）；
 //   · disposer 交给 ctx.effect（宿主有该面时）并同时作为 apply 的返回值，重复 apply 幂等：
-//     同一个 ctx 只注册一次（WeakMap 守卫），不会出现「两份路由 / 十二个工具」。
+//     同一个 ctx 只注册一次（WeakMap 守卫），不会出现「两份路由 / 十六个工具」。
 //   · 释放（disposer 被调用）时摘掉 WeakMap 条目：热重载后在同一 ctx 上重新 apply 会**重新**注册
 //     工具与路由；未释放时仍幂等（既有行为不变）。
 //
@@ -31,7 +34,7 @@
 //   若调用方提供了未支持的字段：注册期逐字段 console.warn 说明被忽略（loreRoot 用 §7.23.1 的
 //   唯一文案），绝不抛错、不阻断装配。
 import { makeLoreTools, LORE_ROOT_IGNORED_WARNING } from './tools.mjs';
-import { handleReposRoute, REPOS_ROUTE_PATH } from './panel-route.mjs';
+import { handleReposRoute, handleStartRoute, REPOS_ROUTE_PATH, START_ROUTE_PATH } from './panel-route.mjs';
 
 export const name = 'dsh-lore';
 export const inject = ['tools', 'webServer'];
@@ -49,30 +52,50 @@ function ignoredConfigKeys(config) {
   return Object.keys(config).filter((key) => !SUPPORTED_CONFIG_KEYS.has(key));
 }
 
-// 挂看板端点：返回 disposer（webServer.register 的返回值；不可用 / 抛错时为 null）。
-// 服务缺失只 warn 一行——六个工具不依赖 webServer，绝不能被它拖下水。
-function registerReposRoute(ctx) {
+// 挂看板端点：返回 disposer 数组（webServer.register 的返回值；不可用 / 抛错时为空数组）。
+// 服务缺失只 warn 一行——八个工具不依赖 webServer，绝不能被它拖下水。
+//
+// 两个端点（计划 §7.21 + §7.25）：
+//   · GET  /dsh-lore/repos —— 已登记仓与运行状态（prefix：容忍 query string 与子路径 404）；
+//   · POST /dsh-lore/start —— 面板自动启动该仓 wiki（exact：只认这一个路径）。
+function registerPanelRoutes(ctx) {
   const webServer = ctx?.webServer;
   if (!webServer || typeof webServer.register !== 'function') {
     console.warn(
-      '[dsh-lore] webServer 服务不可用——看板端点 ' + REPOS_ROUTE_PATH
-      + ' 未注册（六个 lore 只读工具照常）',
+      '[dsh-lore] webServer 服务不可用——看板端点 ' + REPOS_ROUTE_PATH + ' / ' + START_ROUTE_PATH
+      + ' 未注册（八个 lore 只读工具照常）',
     );
-    return null;
+    return [];
   }
-  try {
-    return webServer.register({
-      kind: 'prefix',
-      path: REPOS_ROUTE_PATH,
-      handler: (req, res) => handleReposRoute(req, res),
-    });
-  } catch (e) {
-    console.warn(
-      '[dsh-lore] 看板端点 ' + REPOS_ROUTE_PATH + ' 注册失败（六个工具照常）：'
-      + String(e?.message ?? e),
-    );
-    return null;
-  }
+  const disposers = [];
+  const register = (options, label) => {
+    try {
+      const dispose = webServer.register(options);
+      if (typeof dispose === 'function') disposers.push(dispose);
+    } catch (e) {
+      console.warn(
+        '[dsh-lore] 看板端点 ' + label + ' 注册失败（工具照常）：' + String(e?.message ?? e),
+      );
+    }
+  };
+  register({
+    kind: 'prefix',
+    path: REPOS_ROUTE_PATH,
+    handler: (req, res) => handleReposRoute(req, res),
+  }, REPOS_ROUTE_PATH);
+  // 启动端点**永不用 5xx、永不抛**（失败以 200 + error 文本回报，面板据此显示「重试」）。
+  register({
+    kind: 'exact',
+    path: START_ROUTE_PATH,
+    handler: (req, res) => {
+      // handleStartRoute 内部已兜底（失败一律 200 + error，永不 5xx）；这里再吞一层，
+      // 免得一个未处理的 rejection 把宿主装配带下水。
+      handleStartRoute(req, res).catch((e) => {
+        console.warn('[dsh-lore] 启动端点异常（已忽略）：' + String(e?.message ?? e));
+      });
+    },
+  }, START_ROUTE_PATH);
+  return disposers;
 }
 
 // apply(ctx, config)：不读取也不写任何文件；工具执行时按宿主会话 cwd / 显式 repo 解析项目根。
@@ -97,7 +120,7 @@ export function apply(ctx, config = {}) {
 
   const register = ctx?.tools?.register;
   if (typeof register !== 'function') {
-    console.warn('[dsh-lore] 宿主工具面缺失（ctx.tools.register 不是函数）：六个 lore 只读工具未注册');
+    console.warn('[dsh-lore] 宿主工具面缺失（ctx.tools.register 不是函数）：八个 lore 只读工具未注册');
     return;
   }
   const tools = makeLoreTools({});
@@ -109,7 +132,7 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  const routeDispose = registerReposRoute(ctx);
+  const routeDisposers = registerPanelRoutes(ctx);
 
   let disposed = false;
   const dispose = () => {
@@ -119,8 +142,8 @@ export function apply(ctx, config = {}) {
     // 已释放的 disposer 直接返回，工具与路由都不重建（同一 ctx 只认**活着**的那一份装配）。
     // 用身份比较而不是无条件 delete：别的装配若已覆盖该条目，不得被这一份的释放误删。
     if (ctx && typeof ctx === 'object' && APPLIED.get(ctx) === dispose) APPLIED.delete(ctx);
-    if (typeof routeDispose === 'function') {
-      try { routeDispose(); } catch { /* 已经释放 */ }
+    for (const disposeRoute of routeDisposers) {
+      try { disposeRoute(); } catch { /* 已经释放 */ }
     }
   };
 

@@ -560,3 +560,23 @@ test('runManifestCli: writer/gates 从 .state 汇入（layer/tour_step 也可由
     assert.equal(page.gates.cold_reader, 'failed');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------------------
+// 计划 §7.17.2（t-48）：frontmatter 口径与 site/shell.mjs 统一（先 trim、再剥首尾各一个引号）
+// ---------------------------------------------------------------------------
+test('parseFrontmatter: 剥掉首尾各一个引号（与 site/shell.mjs 同一口径）', () => {
+  const { data } = parseFrontmatter('---\ntitle: "A "B" C"\nsummary: \'单引号\'\n---\nbody');
+  assert.equal(data.title, 'A "B" C', '只剥首尾各一个，内层引号原样保留');
+  assert.equal(data.summary, '单引号');
+  // 不带引号的值结果不变（既有页面逐字不变）
+  assert.equal(parseFrontmatter('---\ntitle: M3 NLP\n---\nbody').data.title, 'M3 NLP');
+  // 值前后带空白先 trim：两侧同一条规则
+  assert.equal(parseFrontmatter('---\ntitle:   spaced   \n---\nbody').data.title, 'spaced');
+});
+
+test('parseFrontmatter: 剥引号在数值白名单之前（"8" 仍是数字 8；剥完仍非数字仍降级 0）', () => {
+  const { data } = parseFrontmatter('---\nlayer: "2"\ntour_step: \'3\'\natoms: "8"\ncommits: \'5\'\n---\nbody');
+  assert.deepEqual([data.layer, data.tour_step, data.atoms, data.commits], [2, 3, 8, 5]);
+  for (const key of ['layer', 'tour_step', 'atoms', 'commits']) assert.equal(typeof data[key], 'number', key);
+  assert.equal(parseFrontmatter('---\nlayer: "abc"\n---\nbody').data.layer, 0, '剥完仍非数字 → 0（既有降级不变）');
+});

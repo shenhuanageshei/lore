@@ -5,6 +5,7 @@ import {
   REMIND_LIMIT, REMIND_MAX_HOP, REMIND_MAX_PER_RELATION, WHY_DOWNSTREAM, WHY_UPSTREAM,
   pickRelatedUnread, whyIndirect,
 } from '../lib/remind.js';
+import { bfsBuildCount, reachHops, resetBfsBuildCount } from '../lib/impact.js';
 
 // a（层 1）的邻居：同层 b / d（它们 import a），跨层 c（层 0，a import 它）、e（层 2，a import 它）。
 // lonely 没有任何边；g 是地图外的 id（不应成为候选）。
@@ -119,4 +120,34 @@ test('remind: 同层不足 3 条时补入 2 跳候选；排序严格按「同层
   assert.deepEqual(upstreamPicked.map(item => item.id), ['lib/b1.js', 'lib/a2.js']);
   assert.equal(upstreamPicked[0].why, WHY_UPSTREAM);
   assert.equal(upstreamPicked[1].why, '间接相关（相隔 2 跳）');
+});
+
+// ---------------------------------------------------------------------------
+// t-38（计划 §7.17.1）：hop 单次取 + 邻接表按 map 记忆化
+// ---------------------------------------------------------------------------
+// 同一张地图连调 3 次 → 邻接表只构建一次（原来是每次 pick 6 遍、每遍重建整张表）。
+// 夹具用**新对象**：前面用例共用模块级 MAP，它的邻接表早已缓存，计数会恒为 0。
+test('remind: 同一张地图连调 3 次 pickRelatedUnread，邻接表只构建一次（t-38 可计数证据）', () => {
+  const map = JSON.parse(JSON.stringify(MAP));
+  resetBfsBuildCount();
+  for (let i = 0; i < 3; i++) pickRelatedUnread({ map, readKeys: [], reminders: {}, pageKey: 'lib/a.js' });
+  assert.equal(bfsBuildCount(), 1, '3 次 pick 共用同一份邻接表');
+});
+
+// 单次 pick 的 hop 来自「上游 1 次 + 下游 1 次」两个 reachHops；与分方向直接算出的最小 hop 逐项一致。
+test('remind: 候选 hop = 两次单方向 reachHops 的最小值（不再逐层闭包差集）', () => {
+  const up = reachHops(MULTI_HOP, 'lib/p.js', { direction: 'upstream', depth: REMIND_MAX_HOP }).hops;
+  const down = reachHops(MULTI_HOP, 'lib/p.js', { direction: 'downstream', depth: REMIND_MAX_HOP }).hops;
+  const hopOf = id => Math.min(up.get(id) ?? Infinity, down.get(id) ?? Infinity);
+  const picked = pickRelatedUnread({ map: MULTI_HOP, readKeys: [], reminders: {}, pageKey: 'lib/p.js', limit: 5 });
+  assert.deepEqual(picked.map(item => item.id), ['lib/a2.js', 'lib/b1.js', 'lib/b2.js', 'lib/c0.js', 'lib/z9.js']);
+  for (const item of picked) {
+    const hop = hopOf(item.id);
+    assert.ok(Number.isFinite(hop), item.id + ' 必须能从两个方向之一到达');
+    if (hop === 1) continue;                              // 1 跳用直接文案，不带数字
+    assert.equal(item.why, whyIndirect(hop), item.id + ' 的 why 必须用真实 hop');
+  }
+  assert.equal(hopOf('lib/b1.js'), 2);
+  assert.equal(hopOf('lib/c0.js'), 3);
+  assert.equal(hopOf('lib/z9.js'), 1);
 });

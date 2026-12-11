@@ -166,6 +166,8 @@ export function parseFrontmatter(md) {
     const key = line.slice(0, idx).trim();
     if (!key) continue;
     let value = line.slice(idx + 1).trim();
+    // 与 lib/manifest.js 的 parseFrontmatter 口径必须一致：先 trim、再剥首尾各一个引号（顺序不许换），
+    // 剥完才进数值白名单——同一段 frontmatter 在两个解析器里必须给出同一个值。
     value = value.replace(/^["']|["']$/g, '');
     if (NUMERIC_FM.has(key)) {
       const n = Number(value);

@@ -1,7 +1,9 @@
 // test/impact.test.js —— t-28 影响面 / 上下文包 / 全仓骨架（纯函数：零 IO，夹具全部在内存里）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextOf, impactOf, nearestModules, overviewOf } from '../lib/impact.js';
+import {
+  bfsBuildCount, closureOf, contextOf, impactOf, nearestModules, overviewOf, reachHops, resetBfsBuildCount,
+} from '../lib/impact.js';
 
 // 夹具只描述模块与依赖（不碰磁盘）：upstream = 依赖它的模块，downstream = 它依赖的模块。
 function mod(id, { upstream = [], downstream = [], layer = 1, layerName = '编排层', depth = 1, loc = 10, external = [] } = {}) {
@@ -210,4 +212,93 @@ test('overviewOf: moduleTotal = 通过 modulesOf 过滤后的模块数（单一�
   assert.equal(r.moduleTotal, 2);
   assert.equal(r.hubs.length, 2, 'hubs 也只用过滤后的模块（同一份口径）');
   assert.equal(overviewOf(makeMap([])).moduleTotal, 0, '空地图 → 0，不抛');
+});
+
+// ---------------------------------------------------------------------------
+// t-38（计划 §7.17.1）：reachHops —— 同一份 BFS 的 hop 保留面 + 邻接表按 map 记忆化
+// ---------------------------------------------------------------------------
+// S 的三条入边：m1 / m3 直接依赖 S（1 跳），m3 另有一条经 m1 → m2 的 3 跳长路 —— 多路径取短。
+const HOPS = makeMap([
+  mod('S'), mod('m1'), mod('m2'), mod('m3'), mod('lonely'),
+], [
+  { from: 'm1', to: 'S' },
+  { from: 'm2', to: 'm1' },
+  { from: 'm3', to: 'S' },
+  { from: 'm3', to: 'm2' },
+]);
+
+test('reachHops: hop = BFS 最小跳数（多路径取短），hits 排序不变，hops 与 hits 一一对应', () => {
+  const r = reachHops(HOPS, 'S', { direction: 'upstream' });
+  assert.equal(r.found, true);
+  assert.deepEqual(r.hits, [
+    { module: 'm1', hop: 1 },
+    { module: 'm3', hop: 1 },
+    { module: 'm2', hop: 2 },
+  ], 'hop 升序 → id 字典序（沿用 reachOf 的排序）');
+  assert.equal(r.hops.get('m3'), 1, '多路径取短：m3 直接依赖 S，不该被那条经 m2 的 3 跳长路说成 3 跳');
+  assert.equal(r.hops.get('m2'), 2);
+  assert.equal(r.hops.has('S'), false, '起点（hop 0）不在 hits 里');
+  assert.equal(r.hops.has('lonely'), false, '无入边的模块不出现');
+  assert.deepEqual([...r.hops], r.hits.map(hit => [hit.module, hit.hop]), 'hops 与 hits 一一对应');
+  // 与 closureOf 是同一份 BFS：id 集合与顺序完全一致（reachHops 不是第二份实现）
+  assert.deepEqual(r.hits.map(hit => hit.module), closureOf(HOPS, 'S', { direction: 'upstream' }));
+});
+
+test('reachHops: depth 截断 1 跳；省略或 null = 完整闭包；非法 depth 抛错', () => {
+  const one = reachHops(CHAIN, 'A', { direction: 'upstream', depth: 1 });
+  assert.deepEqual(one.hits, [{ module: 'B', hop: 1 }]);
+  assert.equal(one.hops.size, 1);
+  const two = reachHops(CHAIN, 'A', { direction: 'upstream', depth: 2 });
+  assert.deepEqual(two.hits, [{ module: 'B', hop: 1 }, { module: 'C', hop: 2 }]);
+  // 省略 / null → Infinity（完整闭包）
+  assert.deepEqual(reachHops(CHAIN, 'A', { direction: 'upstream' }).hits.map(h => h.module), ['B', 'C']);
+  assert.deepEqual(reachHops(CHAIN, 'A', { direction: 'upstream', depth: null }).hits.map(h => h.module), ['B', 'C']);
+  // 没有邻居的方向：found 仍为 true，hits / hops 为空
+  const none = reachHops(CHAIN, 'A', { direction: 'downstream' });
+  assert.equal(none.found, true);
+  assert.deepEqual(none.hits, []);
+  assert.equal(none.hops.size, 0);
+  // 显式 depth 必须是正整数：0 / 负数 / 小数 / 字符串 / 对象一律抛错（不静默回落）
+  for (const bad of [0, -1, 1.5, '2', {}]) {
+    assert.throws(
+      () => reachHops(CHAIN, 'A', { direction: 'upstream', depth: bad }),
+      /depth must be a positive integer/,
+      'depth=' + JSON.stringify(bad),
+    );
+  }
+});
+
+test('reachHops: 非法 direction 抛错；模块不在图 → found:false + 空 Map + 空数组', () => {
+  assert.throws(() => reachHops(CHAIN, 'A', { direction: 'sideways' }), /direction must be "upstream" or "downstream"/);
+  const miss = reachHops(CHAIN, 'nope.js', { direction: 'upstream' });
+  assert.equal(miss.found, false);
+  assert.equal(miss.hops instanceof Map, true);
+  assert.equal(miss.hops.size, 0);
+  assert.deepEqual(miss.hits, []);
+  // 空地图同样不抛（只 found:false）
+  const empty = reachHops(makeMap([]), 'A', { direction: 'upstream' });
+  assert.equal(empty.found, false);
+  assert.deepEqual(empty.hits, []);
+});
+
+test('邻接表按 map 对象记忆化：同一张地图连调 3 次只构建一次（t-38 可计数证据）', () => {
+  // 用**新对象**：上面的夹具早已被查过、邻接表已缓存，而 reset 只清计数不清缓存。
+  const map = JSON.parse(JSON.stringify(HOPS));
+  resetBfsBuildCount();
+  for (let i = 0; i < 3; i++) reachHops(map, 'S', { direction: 'upstream' });
+  assert.equal(bfsBuildCount(), 1, '3 次查询共用同一份邻接表');
+  // 缓存键是**对象本身**：两张新地图各建一次
+  resetBfsBuildCount();
+  const first = JSON.parse(JSON.stringify(HOPS));
+  const other = makeMap([mod('X'), mod('Y', { upstream: ['X'] })]);
+  reachHops(first, 'S', { direction: 'upstream' });
+  reachHops(other, 'X', { direction: 'upstream' });
+  assert.equal(bfsBuildCount(), 2, '不同 map 对象各自构建一次');
+  // 同一张地图上的其它入口（impactOf / overviewOf / contextOf）吃同一份缓存
+  resetBfsBuildCount();
+  const third = makeMap([mod('Y'), mod('Z', { upstream: ['Y'] })]);
+  impactOf(third, 'Y');
+  overviewOf(third);
+  contextOf(third, 'Y');
+  assert.equal(bfsBuildCount(), 1, 'impactOf / overviewOf / contextOf 与 reachHops 共用邻接表');
 });

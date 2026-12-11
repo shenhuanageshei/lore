@@ -22,6 +22,8 @@ import {
   moduleMatches, baseFromPathname,
   syncPillText, syncPillClass,
 } from '../site/shell.mjs';
+// t-48：跨侧一致性用例要同时喂两个解析器——另一侧就是 lib/manifest.js 的 parseFrontmatter。
+import { parseFrontmatter as parseManifestFrontmatter } from '../lib/manifest.js';
 
 const BT = String.fromCharCode(96);
 const FENCE = BT + BT + BT;
@@ -999,4 +1001,39 @@ test('shell.mjs: 不 import 任何 Node 内置模块（浏览器可直接跑）�
   assert.equal(/require\(/.test(SHELL_SRC), false);
   assert.equal(/https?:\/\//.test(SHELL_SRC), false);
   assert.match(SHELL_SRC, /export function buildPageModel/);
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.17.2（t-48）：frontmatter 解析口径两侧统一（先 trim、再剥首尾各一个引号）
+// 边界只要求**两侧一致**，不要求「正确」（未闭合首引号 / 纯引号值都按同一规则处理）。
+// ---------------------------------------------------------------------------
+test('frontmatter 两侧口径一致：同一段输入 → title / summary 逐字相等（引号 / 空白 / 未闭合 / 纯引号）', () => {
+  const cases = [
+    '---\ntitle: "A "B" C"\nsummary: "带引号"\n---\nbody',      // 首尾各有引号，内层引号原样保留
+    '---\ntitle:   前后带空白   \nsummary: plain\n---\nbody',    // 值前后带空白 → 两侧都 trim
+    '---\ntitle: "foo\nsummary: \'bar\n---\nbody',              // 未闭合首引号：只剥首部那一个
+    '---\ntitle: ""\nsummary: \'\'\n---\nbody',                 // 纯引号值 → 空字符串
+  ];
+  for (const md of cases) {
+    const shell = parseFrontmatter(md).data;
+    const manifest = parseManifestFrontmatter(md).data;
+    assert.equal(shell.title, manifest.title, md);
+    assert.equal(shell.summary, manifest.summary, md);
+  }
+  // 两侧 trim 后的值可见（不是只在比对里相等）
+  assert.equal(parseFrontmatter('---\ntitle:   前后带空白   \n---\n').data.title, '前后带空白');
+  assert.equal(parseManifestFrontmatter('---\ntitle:   前后带空白   \n---\n').data.title, '前后带空白');
+});
+
+test('frontmatter 两侧数值字段一致：layer / tour_step 都解析为数字（先剥引号再 Number）', () => {
+  const md = '---\nlayer: "2"\ntour_step: \'3\'\natoms: 4\ncommits: "5"\n---\nbody';
+  const shell = parseFrontmatter(md).data;
+  const manifest = parseManifestFrontmatter(md).data;
+  for (const key of ['layer', 'tour_step', 'atoms', 'commits']) {
+    assert.equal(shell[key], manifest[key], key + ' 两侧同值');
+  }
+  assert.deepEqual([shell.layer, shell.tour_step, shell.atoms, shell.commits], [2, 3, 4, 5]);
+  // 剥完引号仍非数字 → 两侧都降级为 0（既有口径不变）
+  assert.equal(parseFrontmatter('---\nlayer: "abc"\n---\n').data.layer, 0);
+  assert.equal(parseManifestFrontmatter('---\nlayer: "abc"\n---\n').data.layer, 0);
 });

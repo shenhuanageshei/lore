@@ -215,7 +215,7 @@ test('codexBackend: --output-last-message 文件存在时优先于 stdout，且�
 // mcode（默认写手，规格 §8.2）
 // ---------------------------------------------------------------------------
 import { mcodeBackend, DEFAULT_ENABLED, parseMcodeOutput, staleDiagnosticDirs, DIAG_KEEP } from '../lib/backend.js';
-import { SEGMENT_SCHEMA } from '../lib/write.js';
+import { SEGMENT_SCHEMA, parseSegments } from '../lib/write.js';
 
 const SEGMENTS = {
   summary: '一句话', analogy: { metaphor: '像收银条', breaksAt: '不汇总' },
@@ -455,6 +455,22 @@ test('parseMcodeOutput: non-JSON stdout passes through; model fields stay visibl
   assert.equal(out.actualModel, 'b');
 });
 
+// 计划 §7.23.2 ②（t-58）：modelReplacement 的对象形态走**显式 typeof 链**（modelId → to → 旧逻辑）。
+// 旧实现的对象形态一律落到 json.model，甚至可能把对象本身当模型名——两条都是本次要钉死的。
+test('parseMcodeOutput: modelReplacement 对象取 modelId / to；{} 与 {foo:1} 回退旧逻辑（不拿对象当模型名）', () => {
+  const out = (extra) => parseMcodeOutput(JSON.stringify({ output: 'body', requestedModel: 'a', ...extra }));
+  assert.equal(out({ modelReplacement: { modelId: 'x' } }).actualModel, 'x');
+  assert.equal(out({ modelReplacement: { to: 'y' } }).actualModel, 'y');
+  assert.equal(out({ modelReplacement: { modelId: 'x', to: 'y' } }).actualModel, 'x', 'modelId 优先于 to');
+  // 无字符串键 → 旧逻辑：json.model 兜底；绝不把对象本身当模型名
+  assert.equal(out({ modelReplacement: { foo: 1 }, model: 'm-old' }).actualModel, 'm-old');
+  assert.equal(out({ modelReplacement: {} }).actualModel, null, '既无字符串键也无 model → null（不冒充）');
+  assert.notEqual(out({ modelReplacement: {} }).actualModel, '[object Object]');
+  // 旧逻辑保底顺序不变：actualModel 字段优先于替换值
+  assert.equal(out({ modelReplacement: { modelId: 'x' }, actualModel: 'explicit' }).actualModel, 'explicit');
+  assert.equal(out({ modelReplacement: 'plain-string' }).actualModel, 'plain-string', '字符串形态行为不变');
+});
+
 test('dshBackend: rewriteSegments 走同一 stdin 契约（文本兜底，无 schema 能力）', async () => {
   const spawnFn = fakeDshSpawn({ stdout: 'junk\n=== summary\n一句话\n=== analogy\nmetaphor: 像收银条\nbreaksAt: 不汇总\n=== thirtySeconds\n解释\n=== pitfalls\n- 坑 @ lib/a.js\n' });
   const b = dshBackend({ spawnFn, env: {} });
@@ -463,6 +479,42 @@ test('dshBackend: rewriteSegments 走同一 stdin 契约（文本兜底，无 sc
   assert.ok(res.text.startsWith('=== summary'), res.text);
   assert.equal(spawnFn.seen.prompt, 'BLOCK PROMPT');
   assert.deepEqual(spawnFn.seen.args, ['headless', '-']);
+});
+
+// 计划 §7.23.2 ①（t-58）：dsh 文本兜底切点。标记集合**只有** '=== summary' 一个。
+test('dshBackend: reasoning 里先出现 {、正文块标记更靠后 → 从 === summary 切，四段解析正确（旧实现会红）', async () => {
+  // 关键构造：reasoning 里先有一段**能被 JSON.parse 的**假对象（旧的「首个 { 就当切点」会从它开始切，
+  // 于是 parseSegments 拿到的是半截推理而不是四段）；真正的正文块标记在它之后。
+  const stdout = [
+    'thinking: 先看一个假的 {"summary":"推理里的半截 JSON"}',
+    '=== summary',
+    '真正的一句话',
+    '=== analogy',
+    'metaphor: 像一本账本',
+    'breaksAt: 不记账',
+    '=== thirtySeconds',
+    '真正的解释',
+    '=== pitfalls',
+    '- 坑 @ lib/a.js',
+    '',
+  ].join('\n');
+  const res = await dshBackend({ spawnFn: fakeDshSpawn({ stdout }), env: {} })
+    .rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p' });
+  assert.ok(res.text.startsWith('=== summary'), '必须从块标记处切：' + res.text.slice(0, 80));
+  const segs = parseSegments(res.text);
+  assert.equal(segs.summary, '真正的一句话');
+  assert.deepEqual(segs.analogy, { metaphor: '像一本账本', breaksAt: '不记账' });
+  assert.equal(segs.thirtySeconds, '真正的解释');
+  assert.deepEqual(segs.pitfalls, ['坑 @ lib/a.js']);
+});
+
+test('dshBackend: 没有 === summary 标记时才退回首个 {（既有行为不变）', async () => {
+  const json = { summary: 's', analogy: { metaphor: 'm', breaksAt: 'b' }, thirtySeconds: 't', pitfalls: ['坑 @ lib/a.js'] };
+  const stdout = '日志行\n' + JSON.stringify(json) + '\n';
+  const res = await dshBackend({ spawnFn: fakeDshSpawn({ stdout }), env: {} })
+    .rewriteSegments({ page: {}, repoRoot: '/r', prompt: 'p' });
+  assert.ok(res.text.startsWith('{'), res.text.slice(0, 40));
+  assert.deepEqual(JSON.parse(res.text), json);
 });
 
 test('DEFAULT_ENABLED: 默认只有 mcode / dsh；三个旧后端保留代码但不在默认链', async () => {

@@ -35,6 +35,15 @@ function snapshot(dir) {
   return out;
 }
 
+// console.warn 捕获（计划 §7.23.1：输入错误不 warn、意外异常恰一行 warn）。
+async function captureWarn(fn) {
+  const original = console.warn;
+  const lines = [];
+  console.warn = (...args) => { lines.push(args.map(String).join(' ')); };
+  try { await fn(); } finally { console.warn = original; }
+  return lines;
+}
+
 test('八个工具 execute({}) 都返回非空文本（不抛错）', async () => {
   const fx = createFixture();
   try {
@@ -113,7 +122,7 @@ test('非法 repo（数字 / 对象）→ 「repo 必须是字符串路径」提
   const MODULE = 'lib/a.js';
   const fx = createFixture({ moduleId: MODULE });
   try {
-    const tools = makeLoreTools({ loreRoot: fx.root });
+    const tools = makeLoreTools({});
     const exec = execIn(fx.root);
     for (const tool of tools) {
       for (const repo of [123, {}]) {
@@ -121,7 +130,7 @@ test('非法 repo（数字 / 对象）→ 「repo 必须是字符串路径」提
         assert.equal(typeof text, 'string', tool.name + ' 必须返回字符串');
         assert.equal(text, REPO_INVALID_MESSAGE, tool.name + ' 必须返回可识别的非法参数提示');
         assert.match(text, /repo 必须是字符串路径/);
-        assert.doesNotMatch(text, /lib\/a\.js/, tool.name + ' 不得回落到 cwd（或 loreRoot）的数据');
+        assert.doesNotMatch(text, /lib\/a\.js/, tool.name + ' 不得回落到 cwd 的数据');
       }
     }
   } finally {
@@ -129,7 +138,7 @@ test('非法 repo（数字 / 对象）→ 「repo 必须是字符串路径」提
   }
 });
 
-test('缺 cwd（且没有 repo / loreRoot）→ 一句人话提示，不抛错', async () => {
+test('缺 cwd（且没有 repo）→ 一句人话提示，不抛错', async () => {
   const tools = makeLoreTools({});
   for (const tool of tools) {
     const text = await tool.execute({}, {});
@@ -139,22 +148,37 @@ test('缺 cwd（且没有 repo / loreRoot）→ 一句人话提示，不抛错',
   }
 });
 
-test('makeLoreTools({loreRoot}) 是可选的显式默认项目根（仅在无 repo / 无 cwd 时兜底）', async () => {
-  const fx = createFixture({ moduleId: 'lib/rooted.js' });
+// 计划 §7.23.1（t-53）①：loreRoot 本期**明确不启用**——传入非空值只打恰一行 warn，且**不切换工作区**
+// （自动发现仓库登记为台账 t-60）。旧语义「无 repo / 无 cwd 时兜底到 loreRoot」已被本用例取代。
+test('makeLoreTools({loreRoot}) 本期忽略：恰一行 warn，仍用宿主会话 cwd、且不作为无 cwd 时的兜底', async () => {
+  const rooted = createFixture({ moduleId: 'lib/rooted.js' });
+  const cwded = createFixture({ moduleId: 'lib/cwded.js' });
   try {
-    const t = byName(makeLoreTools({ loreRoot: fx.root }));
-    const map = JSON.parse(await t.lore_map.execute({}, {}));
-    assert.deepEqual(map.modules.map(m => m.id), ['lib/rooted.js']);
+    let t;
+    const warns = await captureWarn(async () => {
+      t = byName(makeLoreTools({ loreRoot: rooted.root }));
+    });
+    assert.equal(warns.length, 1, '恰一行 warn');
+    assert.match(warns[0], /本期忽略 loreRoot/);
+    assert.match(warns[0], /工作区只认宿主会话 cwd 或显式 repo/);
+    const map = JSON.parse(await t.lore_map.execute({}, execIn(cwded.root)));
+    assert.deepEqual(map.modules.map(m => m.id), ['lib/cwded.js'], '工作区只认宿主会话 cwd，不切到 loreRoot 的仓');
+    const text = await t.lore_map.execute({}, {});
+    assert.equal(text, REPO_MISSING_MESSAGE, 'loreRoot 本期不得作为「无 cwd」时的兜底');
+
+    const cleanWarns = await captureWarn(async () => { makeLoreTools({}); });
+    assert.deepEqual(cleanWarns, [], '不传 loreRoot 不该有 warn（生产调用 makeLoreTools({}) 行为不变）');
   } finally {
-    rmSync(fx.root, { recursive: true, force: true });
+    rmSync(rooted.root, { recursive: true, force: true });
+    rmSync(cwded.root, { recursive: true, force: true });
   }
 });
 
-test('显式相对 repo + 无 cwd + 有 loreRoot → 可区分提示，且绝不改用 loreRoot 的项目', async () => {
+test('显式相对 repo + 无 cwd → 可区分提示（不静默换成别的项目）', async () => {
   const MODULE = 'lib/a.js';
   const fx = createFixture({ moduleId: MODULE });
   try {
-    const tools = makeLoreTools({ loreRoot: fx.root });
+    const tools = makeLoreTools({});
     for (const tool of tools) {
       const text = await tool.execute(
         { repo: 'relative/sub', id: MODULE, query: MODULE, module: MODULE },
@@ -163,10 +187,10 @@ test('显式相对 repo + 无 cwd + 有 loreRoot → 可区分提示，且绝不
       assert.equal(
         text,
         REPO_UNRESOLVED_MESSAGE,
-        tool.name + ' 必须返回「相对路径 + 无 cwd」的可区分提示（不得静默改用 loreRoot）',
+        tool.name + ' 必须返回「相对路径 + 无 cwd」的可区分提示（不得静默换项目）',
       );
       assert.match(text, /相对路径/);
-      assert.doesNotMatch(text, /lib\/a\.js/, tool.name + ' 不得落到 loreRoot 的数据');
+      assert.doesNotMatch(text, /lib\/a\.js/, tool.name + ' 不得落到别的项目的数据');
     }
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
@@ -228,6 +252,66 @@ test('只读：六个既有工具执行前后夹具目录逐字节不变（写�
     const after = snapshot(fx.root);
     assert.deepEqual(after, before, '插件代码不得写盘/建目录');
     assert.equal(existsSync(join(fx.lore, '.state')), false, '不得创建 .lore/.state（读态是写盘）');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.23.1（t-53）②：asText 的错误可诊断性——分类靠结构化标签（isInputError），不嗅文案。
+// 错误文本带**工具名前缀**（前缀只在插件渲染层加，lib/payloads.js 的文案逐字不变）。
+// ---------------------------------------------------------------------------
+
+test('lore_page 未知页 → 文本以「lore_page: 」开头，且**不 warn**（输入错误命中 isInputError）', async () => {
+  const fx = createFixture({ moduleId: 'lib/a.js' });
+  try {
+    const t = byName(makeLoreTools({}));
+    const exec = execIn(fx.root);
+    let text = null;
+    const warns = await captureWarn(async () => {
+      text = await t.lore_page.execute({ id: 'lib/nope.js' }, exec);
+    });
+    assert.equal(typeof text, 'string');
+    assert.ok(text.startsWith('lore_page: '), '错误文本必须带工具名前缀：' + text);
+    assert.match(text, /unknown page id: lib\/nope\.js/, '前缀之后是逐字不变的载荷错误文案');
+    assert.deepEqual(warns, [], '调用方用错（输入错误）不产生 warn');
+
+    // 其它输入错误分支同一口径（未知模块走 payloads 的「没有这个模块」文案）。
+    let moduleText = null;
+    const moduleWarns = await captureWarn(async () => {
+      moduleText = await t.lore_map.execute({ module: 'lib/nope.js' }, exec);
+    });
+    assert.equal(moduleText, 'lore_map: unknown module: lib/nope.js');
+    assert.deepEqual(moduleWarns, [], '未知模块（输入错误）同样不 warn');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('意外异常（注入抛 TypeError 的 args 取值器，无 lore-input 标签）→ 文本带头 + warn 恰一行', async () => {
+  const fx = createFixture({ moduleId: 'lib/a.js' });
+  try {
+    const t = byName(makeLoreTools({}));
+    const exec = execIn(fx.root);
+    const boom = { get id() { throw new TypeError('注入的意外异常'); } };
+    let text = null;
+    const warns = await captureWarn(async () => {
+      text = await t.lore_page.execute(boom, exec);
+    });
+    assert.equal(text, 'lore_page: 注入的意外异常', '意外异常同样带工具名前缀');
+    assert.equal(warns.length, 1, '意外异常恰一行 warn（不抛给宿主）');
+    assert.match(warns[0], /lore_page/, 'warn 要点名工具');
+    assert.match(warns[0], /TypeError/, 'warn 要能看出错误类型');
+
+    // 非 Error 抛值走同一分支：文本带头、warn 恰一行（类型取 typeof）。
+    const thrown = { get id() { throw 'boom-string'; } };
+    let nonErrorText = null;
+    const nonErrorWarns = await captureWarn(async () => {
+      nonErrorText = await t.lore_page.execute(thrown, exec);
+    });
+    assert.equal(nonErrorText, 'lore_page: boom-string', '非 Error 抛值也带前缀 + 原样文本');
+    assert.equal(nonErrorWarns.length, 1, '非 Error 恰一行 warn');
+    assert.match(nonErrorWarns[0], /string/, 'warn 要能看出抛值类型');
   } finally {
     rmSync(fx.root, { recursive: true, force: true });
   }

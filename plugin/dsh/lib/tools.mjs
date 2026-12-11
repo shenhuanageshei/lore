@@ -13,8 +13,10 @@
 //   注意 lore_page：payloads 的整档读默认会记读态（写 .lore/.state/reads.json，MCP 面的既有行为），
 //   本插件传 { readstate: false } 关掉它——只读宿主面不许写盘，也不注入 relatedUnread。
 //
-// 失败面：单次调用错误（未知模块 / 页 / 节、越界路径）→ 返回**错误文本**，不抛给宿主
+// 失败面：单次调用错误（未知模块 / 页 / 节、越界路径、非法 depth / limit）→ 返回**错误文本**，不抛给宿主
 //   （工具层自己判定 isError）；数据源缺失 / 损坏仍返回既有 notice / degradation 载荷。
+//   错误文本一律带**工具名前缀**（如 'lore_page: …'）。分类靠结构化标签（lib/payloads.js 的
+//   isInputError），不嗅文案（计划 §7.23.1）：输入错误不 warn；意外异常 / 非 Error 才补**恰一行** warn。
 //
 // 宿主契约（计划 §7.19.3 第 1 条记录的 `async execute`）：八个工具的 execute 一律声明为 async，
 //   返回值仍是「JSON 文本 / 一句人话提示」字符串（包成 Promise），语义与返回内容逐字不变。
@@ -28,7 +30,7 @@ import { join } from 'node:path';
 import { buildGraphPayload } from '../../../lib/loregraph.js';
 import {
   mapPayload, tourPayload, glossaryPayload, pagePayload, askPayload,
-  contextPayload, impactPayload,
+  contextPayload, impactPayload, isInputError,
 } from '../../../lib/payloads.js';
 import { DEFAULT_IMPACT_DEPTH, DEFAULT_IMPACT_LIMIT } from '../../../lib/impact.js';
 import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.mjs';
@@ -37,11 +39,11 @@ import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.m
 export const REPO_MISSING_MESSAGE = '无法确定当前项目目录：请传 repo=<项目根>';
 
 // 非法 repo 参数（非 null/undefined 但**不是字符串**，如数字 / 对象）的**可识别**提示。
-//   非法参数不是「未提供」：绝不静默回落到宿主会话 cwd / loreRoot（本仓口径：非法参数不静默回落）。
+//   非法参数不是「未提供」：绝不静默回落到宿主会话 cwd 或别的默认根（本仓口径：非法参数不静默回落）。
 export const REPO_INVALID_MESSAGE = 'repo 必须是字符串路径：请传 repo=<项目根>（字符串，绝对路径或相对宿主会话 cwd）';
 
 // **显式 repo 解析不出**（给了相对路径，但拿不到宿主会话 cwd）的**可区分**提示。
-//   它不是「未提供」：绝不静默改用 loreRoot——那可能是完全不同的项目。
+//   它不是「未提供」：绝不静默改用别的项目根（loreRoot 本期不启用、进程目录更不允许）——那可能是完全不同的项目。
 export const REPO_UNRESOLVED_MESSAGE = 'repo 是相对路径且拿不到宿主会话 cwd：请传绝对路径 repo=<项目根>';
 
 const repoParam = {
@@ -72,31 +74,49 @@ const limitParam = {
   description: '影响面最多返回多少个模块（正整数；缺省 ' + DEFAULT_IMPACT_LIMIT + '）',
 };
 
-// 统一返回面：载荷 → JSON 文本；调用错误 → 错误文本（不抛）。
-function asText(build) {
+// 错误类型名：真 Error 取 e.name（TypeError / RangeError …）；抛出的**非 Error**（字符串 / 数字 /
+// null）取 typeof——warn 里必须能看出「这是什么类型的意外」，否则只剩一句无来源的文本。
+function errorKindOf(e) {
+  if (e instanceof Error) return e.name || 'Error';
+  return e === null ? 'null' : typeof e;
+}
+
+// 统一返回面：载荷 → JSON 文本；调用错误 → **带工具名前缀**的错误文本（不抛给宿主）。
+// 分类靠结构化标签（计划 §7.23.1）：
+//   · 输入错误（isInputError：未知模块 / 页 / 节、越界路径、非法 depth / limit）→ 纯错误文本，**不 warn**
+//     （调用方用错不是插件故障，warn 会变成噪音）；
+//   · 其它（意外异常 / 非 Error）→ 错误文本 + **恰一行** warn（含工具名与错误类型），仍然不抛。
+// 前缀只加在插件渲染层：lib/payloads.js 的错误文案逐字不变（§7.22 的 payloads 断言按消息匹配）。
+function asText(name, build) {
   try {
     return JSON.stringify(build());
   } catch (e) {
-    return String(e?.message ?? e);
+    const message = String(e?.message ?? e);
+    if (!isInputError(e)) {
+      console.warn('[dsh-lore] ' + name + ' 执行失败（' + errorKindOf(e) + '）：' + message);
+    }
+    return name + ': ' + message;
   }
 }
 
+// loreRoot 本期不启用的**唯一文案**（makeLoreTools 的形参与 index.mjs 的 config 字段共用这一份，
+// 避免两处措辞漂移；计划 §7.23.1 / 延期登记 t-60）。
+export const LORE_ROOT_IGNORED_WARNING = '本期忽略 loreRoot（工作区只认宿主会话 cwd 或显式 repo；自动发现见 t-60）';
+
 // makeLoreTools({ loreRoot }) → 恰好八个工具对象（前六个顺序与计划 §7.19.3 一致，t-52 的两个追加在后）。
-//   loreRoot：可选的**显式默认项目根**（绝对路径，不含 .lore 后缀）——只在每次调用的 repo 参数与
-//   宿主会话 cwd 都拿不到时兜底；传 null / 省略则不兜底（返回 REPO_MISSING_MESSAGE）。
-//   它**不是** process.cwd()：绝不把进程目录当项目根。
+//   loreRoot：**本期明确不启用**（计划 §7.23.1）：签名保留给后续接入，但传入非空值只打**恰一行**
+//   warn 并忽略——工作区根只认宿主会话 cwd 或显式 repo 参数。不收 loreRoot 的理由：它大概率指向
+//   **另一个项目**（自动发现仓库登记为台账 t-60，不在本期）。它**不是** process.cwd()：绝不把进程目录当项目根。
 export function makeLoreTools({ loreRoot = null } = {}) {
-  // 用同一个纯函数解析配置兜底：相对路径没有锚点 → 解析为 null（不偷偷用 cwd 当锚）。
-  const fallbackRoot = typeof loreRoot === 'string' && loreRoot.trim()
-    ? resolveRepoRoot({ repoArg: loreRoot, agentCwd: null })
-    : null;
+  if (loreRoot !== null && loreRoot !== undefined && String(loreRoot).trim() !== '') {
+    console.warn('[dsh-lore] ' + LORE_ROOT_IGNORED_WARNING);
+  }
 
   // 每次调用的解析结果：{ loreDir } 或 { error }。三条失败路径必须可区分：
   //   repo-invalid    显式 repo 类型非法；
-  //   repo-unresolved 显式 repo 无法解析（相对路径 + 无 cwd）——**绝不**改用 fallbackRoot；
-  //   repo-missing    repo 缺省且没有 cwd / fallbackRoot。
-  //   ★ 只有 repo **缺省**时才允许落到 fallbackRoot（语义 bug 收口：显式但解析不出的 repo
-  //     不等于「没传 repo」，静默换项目会让调用方以为 repo 生效了）。
+  //   repo-unresolved 显式 repo 无法解析（相对路径 + 无 cwd）——**绝不**静默换项目；
+  //   repo-missing    repo 缺省且没有 cwd（不再有 loreRoot 兜底）。
+  //   ★ 显式但解析不出的 repo 不等于「没传 repo」：静默换项目会让调用方以为 repo 生效了。
   const loreDirOf = (args, exec) => {
     const repoArg = args?.repo;
     if (isRepoArgInvalid(repoArg)) return { error: 'repo-invalid' };
@@ -106,18 +126,16 @@ export function makeLoreTools({ loreRoot = null } = {}) {
     });
     if (root) return { loreDir: join(root, '.lore') };
     if (!isRepoArgMissing(repoArg)) return { error: 'repo-unresolved' };
-    return fallbackRoot
-      ? { loreDir: join(fallbackRoot, '.lore') }
-      : { error: 'repo-missing' };
+    return { error: 'repo-missing' };
   };
 
-  // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；错误文本逐字不变。
-  const runTool = (args, exec, build) => {
+  // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；工具名只用于错误文本前缀与 warn。
+  const runTool = (name, args, exec, build) => {
     const resolved = loreDirOf(args, exec);
     if (resolved.error === 'repo-invalid') return REPO_INVALID_MESSAGE;
     if (resolved.error === 'repo-unresolved') return REPO_UNRESOLVED_MESSAGE;
     if (resolved.error === 'repo-missing') return REPO_MISSING_MESSAGE;
-    return asText(() => build(resolved.loreDir, args ?? {}));
+    return asText(name, () => build(resolved.loreDir, args ?? {}));
   };
 
   // 单个工具 = 声明 name / description / parameters + build 闭包；execute 统一由 runTool 驱动。
@@ -126,7 +144,7 @@ export function makeLoreTools({ loreRoot = null } = {}) {
     description,
     parameters,
     async execute(args, exec) {
-      return runTool(args, exec, build);
+      return runTool(name, args, exec, build);
     },
   });
 

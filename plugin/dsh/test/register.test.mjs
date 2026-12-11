@@ -86,6 +86,9 @@ test('apply(ctx, config)：config 本期不使用；未支持字段一行 warn �
   assert.match(warns[0], /dsh-lore/);
   assert.match(warns[0], /loreRoot/, '提示要点名被忽略的字段');
   assert.match(warns[0], /忽略/);
+  // 计划 §7.23.1：loreRoot 本期明确不启用，文案与 makeLoreTools 的形参告警同源（t-60 是延期台账）。
+  assert.match(warns[0], /本期忽略 loreRoot/);
+  assert.match(warns[0], /t-60/);
   assert.equal(registered.length, 8, '未支持的 config 字段不得阻断八个工具注册');
 
   const clean = fakeCtx();

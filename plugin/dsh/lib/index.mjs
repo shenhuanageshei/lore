@@ -24,15 +24,17 @@
 //     同一个 ctx 只注册一次（WeakMap 守卫），不会出现「两份路由 / 十二个工具」。
 //
 // apply 的 config 参数（本次确认评审 🔵 收口）：签名与插件契约一致（apply(ctx, config = {})），
-//   但**本期不使用** config——它留给后续能力（例如 loreRoot 注入）；受支持字段集为空。
-//   若调用方提供了未支持的字段：注册期**一行** console.warn 说明被忽略，绝不抛错、不阻断装配。
-import { makeLoreTools } from './tools.mjs';
+//   但**本期不使用** config——受支持字段集为空。**loreRoot 本期明确不启用**（计划 §7.23.1）：
+//   工作区根只认宿主会话 cwd 或显式 repo 参数（自动发现仓库登记为台账 t-60，不在本期）。
+//   若调用方提供了未支持的字段：注册期逐字段 console.warn 说明被忽略（loreRoot 用 §7.23.1 的
+//   唯一文案），绝不抛错、不阻断装配。
+import { makeLoreTools, LORE_ROOT_IGNORED_WARNING } from './tools.mjs';
 import { handleReposRoute, REPOS_ROUTE_PATH } from './panel-route.mjs';
 
 export const name = 'dsh-lore';
 export const inject = ['tools', 'webServer'];
 
-// 本期受支持的 config 字段：一个都没有（config 参数只为契约与后续 loreRoot 注入预留）。
+// 本期受支持的 config 字段：一个都没有（config 参数只为契约预留；loreRoot 本期不启用，见 §7.23.1）。
 const SUPPORTED_CONFIG_KEYS = new Set();
 
 // 重复 apply 守卫：同一个 ctx 只装配一次。值是 apply 的幂等 disposer。
@@ -80,10 +82,15 @@ export function apply(ctx, config = {}) {
 
   const ignored = ignoredConfigKeys(config);
   if (ignored.length > 0) {
-    console.warn(
-      '[dsh-lore] config 字段本期不支持，已忽略：' + ignored.join(', ')
-      + '（config 预留给 loreRoot 注入等后续能力）',
-    );
+    // loreRoot 走**唯一文案**（与 makeLoreTools 的形参告警同一份，计划 §7.23.1）：本期明确不启用。
+    // 其余未支持字段仍按既有整句报告——每条被忽略的字段都可见，不静默吞。
+    if (ignored.includes('loreRoot')) {
+      console.warn('[dsh-lore] ' + LORE_ROOT_IGNORED_WARNING);
+    }
+    const others = ignored.filter((key) => key !== 'loreRoot');
+    if (others.length > 0) {
+      console.warn('[dsh-lore] config 字段本期不支持，已忽略：' + others.join(', ') + '（受支持字段集为空）');
+    }
   }
 
   const register = ctx?.tools?.register;

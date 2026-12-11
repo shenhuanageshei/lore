@@ -715,7 +715,7 @@ lore overview [--hubs N] [--json]
 
 ### 7.5 首页 v2 代码评审余项（2026-12-07，均非阻断）
 
-第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（**A–S 十九条**，逐行以表内状态列为准，✅ 为已完成；最后更新 2026-12-11）：
+第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（**A–T 二十条**，逐行以表内状态列为准，✅ 为已完成；最后更新 2026-12-11）：
 
 | # | 项 | 现状 | 为什么现在不做 |
 |---|---|---|---|
@@ -736,6 +736,7 @@ lore overview [--hubs N] [--json]
 | J ✅（台账 **t-39**，已完成；与 M 合并）| `lib/mcp.js` 的 `hintForSources` 按「degradation 非空」选整源文案：字段级/条目级降级也会说「数据源不可用、修坏掉的 JSON」，与事实不符 | 文案粒度问题 | **已完成 2026-12-11**（提交 `eba3a8f` + `b658cca`）：降级带 `level`（source/field），hint 按来源×粒度拼接（新增 `HINT_FIELD.*` / `HINT.readstate`），旧整源文案逐字不变；窄测试 67/67 |
 | K ✅（台账 **t-37**，已完成）| `lore_page` 的页面文件缺失分支绕过 `withDegradation`，把已收集的 manifest 降级行丢掉 | 少见的双故障叠加 | **已完成 2026-12-09**（提交 `b988814`）：抽 `pageUnavailable` 助手，两处 return 共用；双故障时 `notice` 与 `degradation` 同留，单故障不多出空字段。同类残留（`EISDIR` 分支 + manifest 缺 path 校验）已登记 **t-43** |
 | L ✅（台账 **t-40**，已完成）| `truncateBlock` 的 `droppedChars` 在代码围栏回退时被高估（2026-12-11 补充：`capPageContent` 汇总时把截断标记文本也算进「保留长度」，方向相反、同属报数偏差；两条一起按「实际保留正文长度」统一计）（`src.length - keep`，但 `safeSlice` 可能回退切点） | 只是报数偏差 | 已登记；按实际保留长度算（终审 #5） |
+| T（台账 **t-48**，在办）| `lib/manifest.js` 与 `site/shell.mjs` 两套 `parseFrontmatter` 对「带引号的值」处理不同（前者原样保留、后者剥引号），壳侧还不 `trim` | 当前 assembler 不带引号，暂无用户可见差异；手写带引号页面就会分叉 | 交付中（§7.17.2）：两侧统一为「trim → 剥首尾各一个引号」 |
 | I（台账 **t-38**）| `lib/remind.js` 每次整档读最多调 `closureOf` 6 次（2 方向 × depth 1..3），每次重建整张 adjacency | 大仓（数千模块）读一页 = 6 遍全图 BFS | 纯为还原 hop；建议在 `impact.js` 导出一个带 hop 的 `reachHops` 供其复用。本仓量级可忽略，登记待优化 |
 | H ✅ | 地图读取与降级规则在 `lib/mcp.js` 与 `lib/loregraph.js` **各有一份实现**（`takeMap` / `readJsonSource` / 降级文案） | t-29 交付评审时由实现方提出；口径一致但**两处维护** | **已完成 2026-12-09**（提交 `ec88e37` + `f91ce33`）：抽出 `lib/mapload.js` 成唯一实现，mcp/loregraph 均 import；顺带修掉 MCP 侧条目级校验缺失（`modules:[null]` 由抛错改降级）。见 §7.12 |
 

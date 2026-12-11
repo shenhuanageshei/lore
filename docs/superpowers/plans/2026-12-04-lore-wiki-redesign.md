@@ -1308,6 +1308,52 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 |---|---|
 | 改条目过滤会否让既有 manifest 意外失配 | 只加 `path` 必填；本仓页面条目都带 path（实测）。**评审 #3 补充**：这是全局收紧，除 `test/mcp.test.js` 外需自查其它构造 manifest 的夹具（`test/server.test.js`、读态/提醒相关用例、`test/shell.test.js` 若经 API）；窄测试令下**只跑 `test/mcp.test.js`**，其余文件由宿主在实现后读一遍夹具确认是否带 path，不带则在报告中列名 |
 | `EISDIR` 难构造 | 用「目录路径当页面文件」构造（`mkdirSync` 一个与 path 同名的目录）；测试里已可复现 |
+### 7.15 J+M hint 按降级来源与粒度选择（2026-12-11 自主推进）
+
+**目标**：修复提示（hint）要说对两件事——**哪个数据源**坏了，**坏到什么程度**。台账 **t-39**（计划 §7.5-J 与 M 合并）。
+
+**现状事实（2026-12-11 实测）**：
+
+- `lib/mcp.js` 的 `hintForSources(mapLines, manifestLines)` **只看「有没有降级行」**，不区分粒度：字段级/条目级降级（例如 map.json 少了 `edges`、某条 pages 条目被跳过）也会被说成「数据源不可用……损坏的 JSON 不会自动修复」，与事实不符；
+- `lore_page` 的降级行有两个来源：`loadManifestView`（页面索引）与 `readStateAfterFullRead`（读态读写失败），但末尾一律用 `HINT.manifest`——读态写失败时用户被指去「重建页面索引」，指错。
+
+**设计**：
+
+1. **给降级加「粒度」标签**（结构性，不靠文案前缀猜）：
+   - `lib/mapload.js` 的 `takeMap` 返回值增加 `level`：`map === null` → `'source'`；有降级行但 map 可用 → `'field'`；无降级 → `null`；
+   - `lib/mcp.js` 的 `loadManifestView` 返回值增加 `level`：`unavailable` → `'source'`；有降级行 → `'field'`；否则 `null`。
+2. **hint 选择扩成「来源 × 粒度」**：
+   | 粒度 | 地图侧 | 页面索引侧 |
+   |---|---|---|
+   | source | `HINT.map`（现有文案不变） | `HINT.manifest`（现有文案不变） |
+   | field | **新增** `HINT_FIELD.map`：「地图有部分字段/条目不合规——跑 `lore map` 重新生成可补齐；当前结果只是不全，不是损坏。」 | **新增** `HINT_FIELD.manifest`：「页面索引有部分条目不合规——跑 `lore sync finalize` 重建可补齐；当前结果只是不全，不是损坏。」 |
+   - 两侧都有：source+source → `HINT_BOTH`（不变）；field+field → **新增** `HINT_FIELD.both`；混合（一侧 source 一侧 field）→ 整源文案 + 半句「另外另一侧也有部分不合规，重跑对应命令可补齐」；
+   - **读态降级单独成类**（M）：`lore_page` 里来自读态的降级行用 **新增** `HINT.readstate`：「读态记录（`.lore/.state/reads.json`）读写有问题——删掉该文件可重置；页面内容不受影响。」；若同时还有索引降级，则两条 hint 都要出现（用「；另外」连接），不许只留一条。
+3. **不改**任何降级**行文案**（用户看到的 `degradation` 句子保持逐字不变）；本次只改 `hint` 的选择逻辑与新增文案。
+
+**影响文件**：
+
+| 文件 | 改动 |
+|---|---|
+| `lib/mapload.js` | `takeMap` 返回值加 `level` |
+| `lib/mcp.js` | `loadManifestView` 加 `level`；`hintForSources` 改为「来源 × 粒度」；`toolPage` 区分读态降级并给 `HINT.readstate`；四个聚合工具按新逻辑取 hint |
+| `test/mapload.test.js` / `test/mcp.test.js` | 字段级降级 → hint 含「部分」且**不含**「损坏的 JSON」；整源降级 → 文案与现状逐字一致；读态写失败 → hint 提 `.lore/.state/reads.json` 且不提 `sync finalize` |
+
+**验收标准**：
+
+1. **字段级不说损坏**：`map.json` 删掉 `edges` 字段 → `lore_map` 的 `hint` 含「部分」、**不含**「损坏的 JSON」；`degradation` 文案与现状逐字一致；
+2. **整源不变**：坏 JSON → `hint` 与现状逐字相同（含「损坏的 JSON 不会自动修复」）；
+3. **读态单独成类**：构造读态写失败（把 `.lore/.state` 设为不可写或预置只读文件）→ `lore_page` 的 `hint` 提 `.lore/.state/reads.json` 且**不含** `sync finalize`；若同时有索引降级，两条都在；
+4. **混合两侧**：地图字段级 + 索引整源 → hint 同时包含「损坏」与「部分」两类语义（各出现一次）；
+5. **窄测试**：`node --test test/mapload.test.js test/mcp.test.js` 全绿（owner 令：不跑全量）。
+
+**风险与对策**：
+
+| 风险 | 对策 |
+|---|---|
+| 靠文案前缀猜粒度会漂 | 粒度作为**结构化字段**（`level`）传递，不解析字符串 |
+| 新文案与旧行为冲突 | 旧的整源文案逐字保留；只新增字段级/读态文案；验收 2 逐字锁旧行为 |
+| `level` 影响 `capPayload` 形状 | `level` 只在模块内部使用，**不进**对外载荷（验收里断言输出无 `level` 键） |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

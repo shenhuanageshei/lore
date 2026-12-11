@@ -1814,6 +1814,23 @@ plugin/dsh/
 3. 主页：面板打开即 `#home`（URL 断言）；切换仓后仍 `#home`；
 4. 下拉：`GET /api/writer/options` 实测返回本机 5 个模型（`providerId/modelId`）；设置页模型/effort 是 `<select>`，选「自定义…」仍可手填；端点失败时回退文本框；
 5. 既有测试全绿（shell/serve/server 相关窄测试）；不跑全量。
+### 7.27 t-66 插件自检端点（真机工具缺失的取证口）
+
+**现象**：新会话里**仍然没有** `lore_*` 工具（owner 实测 + 引用会话复现）；但侧栏「Lore」面板与 `/dsh-lore/repos` 端点都在工作 → 说明宿主 `apply` 跑过了、`webServer` 路线通，**只有工具注册这条线失败**（我们的逐工具 `try/catch` 把异常吞成一行 console.warn，宿主日志又读不到）。
+
+**设计**：新增 `GET /dsh-lore/selfcheck`（与 `/dsh-lore/repos` 同源同前缀），返回：
+- `appliedAt` / `applyCount`（apply 是否真的跑过、跑了几次）；
+- `tools`：每个工具一条 `{name, ok, error}`（注册成功与**异常原文**都记下来）；
+- `toolsService`：`{present, registerType}`（`typeof ctx.tools.register`，以及 `ctx.tools` 是否可枚举）；
+- `routes`：已注册的路径清单；
+- `plugin`：包名/版本/入口文件绝对路径；
+- `warnings`：本进程内本插件发出的 warn 文案（环形缓冲，最近 20 条）。
+
+**为什么这样能定性**：① 若 `toolsService.present === false` → 宿主根本没给工具面（inject 语义/服务名不对）；② 若 `tools` 里每条都有 `error` → 是注册调用被宿主拒绝（形状/权限）；③ 若每条 `ok:true` 而新会话仍看不到 → 问题在宿主「工具→会话」的可见性策略，不是我们的注册。
+
+**影响文件**：`plugin/dsh/lib/index.mjs`、`plugin/dsh/lib/panel-route.mjs`（自检载荷构建，纯函数化）、`plugin/dsh/test/*.test.mjs`。
+
+**验收**：① 假 ctx 单测：工具全成功 → `tools` 全 ok；某工具 register 抛错 → 该条 `ok:false` 且带原文，其余仍 ok；`ctx.tools` 缺失 → `toolsService.present:false`；② 真机：重启后 `curl http://<dsh>/dsh-lore/selfcheck` 能读到以上字段。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

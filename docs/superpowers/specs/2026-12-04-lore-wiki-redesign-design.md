@@ -218,9 +218,10 @@
 | 后端 | 调用 | 关键点 |
 |---|---|---|
 | mcode（默认） | `mcode exec --input - --cwd <repo> --file <源文件…> --output-schema <schema> --model <m> --effort <e> --permission off --timeout <t> --output-format json --diagnostics-dir <空目录>` | prompt 走 stdin；源码用 `--file` 附送；机读输出含 `requestedModel` / `modelReplacement` |
-| dsh | `dsh headless -` | prompt 走 stdin、答案走 stdout、诊断走 stderr |（2026-12-11 校准：实现与测试均为 `dsh headless -`，规格原写 `--profile` 与代码不符；若 dsh 将来要求该旗标，须同步改 `lib/backend.js` 与测试，不许只改文档。）
+| dsh | `dsh headless -` | prompt 走 stdin、答案走 stdout、诊断走 stderr |
 
 - `--effort` / `--model` 走旗标，**不走 `model#xhigh` 后缀**（mcode README：后缀的强度会被静默丢弃）。
+- **dsh 调用形态校准（2026-12-11）**：实现与测试均为 `dsh headless -`；本表原写 `--profile` 与代码不符，已改。若 dsh 将来要求该旗标，须同步改 `lib/backend.js` 与测试，不许只改文档。
 - **模型被替换必须可见**：`requested ≠ actual` 时页面 frontmatter 记两个值，lint 出警告。
 - 诊断目录只落 `.lore/.state/mcode-diagnostics/`，且**保留最近 20 个** `run-*`（更老的裁剪掉；mcode README 提醒诊断可能含业务代码，无限累积会同时吃掉磁盘与留下敏感内容）。
 - 后端命令路径可配置（`LORE_MCODE_BIN` / `LORE_DSH_BIN`）；`doctor` 体检后端可用性，不可用就明确报错，不静默换写手。

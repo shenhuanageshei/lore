@@ -245,6 +245,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P5f t-32 | 已交付 | 被动提醒注入 + read-state：整档读注入 `relatedUnread`（关系级上限 2 次），部分读不解除，坏读态 fail-open，2,000 条 LRU | 提交 `a0dee09`；`test/readstate+remind+mcp` 32/32；真仓手验读 `lib/hook.js` 注入 3 条邻居（带 why），取 `section` 不注入 |
 | P6 t-51 | 已交付 + 已安装 | DSH 原生插件 `plugin/dsh`（`@dsh-external/dsh-lore`）：六个只读工具，`lib/payloads.js` 抽出宿主无关层（MCP 与插件共用）；只读、不写盘、工作区取 `session.header.cwd` | 提交 `9f20daa` → `aef6a7f` → `979bfa2`；S1 `test/mcp+mapload` 82/82 且测试未改；插件单测 **25/25**；**三轮代码评审全部 `VERDICT: PASS`**；真机已装入 desktop profile（备份 `package.json.bak-lore-20261211-230931`），冒烟注册 6 工具、本仓 `lore_map` 5943 字符含 `truncated` |
 | P6c t-55 | 已交付（待重启验证） | DSH 工作台看板：侧栏「Lore」+ 主区 iframe **直连** lore 服务器；宿主 `GET /dsh-lore/repos` 合并两份注册表（非 GET 405、坏注册表降级） | 提交 `8152130`；插件单测 41/41；真机 `buildReposView` 输出 lore 仓 `running:true port:7122`；面板需重启 DSH 后肉眼确认 |
+| P7 t-52 | 已交付 | `lore_context` / `lore_impact` 原生化：payloads 增两载荷（复用 `impactOf`/`contextOf`）、outcap 增 `impact`/`context` 形状、插件共八工具 | 提交 `5efa27d`；窄测试 129/129（outcap+payloads+mcp+plugin）；`lore_ask` 轴缺 id 回退与 `takeMapFor` 统一见收口轮 |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -1522,9 +1523,9 @@ plugin/dsh/
   test/*.test.mjs   假 ctx + 假 tool registry 的单测
 ```
 
-> **范围决定（评审 #2，写成决定而非遗漏）**：本期**六个**工具；`lore_context` / `lore_impact` / `lore_symbol` / `lore_tests` / `lore_docs` **不在本期**——它们属「影响面 / 上下文包 / 符号反查」，与「查图」不同层，且 CLI 已可用（`context` / `impact` / `symbol` / `tests` / `docs`）；另立 **t-52** 排期。owner 若想把 `lore_context` 提到本期，一句话即可改。
+> **范围决定（评审 #2，写成决定而非遗漏）**：本期（t-51）**六个**工具；`lore_context` / `lore_impact` 已于 t-52（§7.22）补齐；`lore_symbol` / `lore_tests` / `lore_docs` 仍**不在本期**——它们属「影响面 / 上下文包 / 符号反查」，与「查图」不同层，且 CLI 已可用（`context` / `impact` / `symbol` / `tests` / `docs`）；另立 **t-52** 排期。owner 若想把 `lore_context` 提到本期，一句话即可改。
 
-**六个工具（全部只读）**：`lore_graph`（图查询，走 `lib/loregraph.js`）、`lore_map`、`lore_tour`、`lore_page`、`lore_ask`、`lore_glossary`（后五个走 `lib/payloads.js`）。
+**工具面（全部只读）**：本批六个 —— `lore_graph`（图查询，走 `lib/loregraph.js`）、`lore_map`、`lore_tour`、`lore_page`、`lore_ask`、`lore_glossary`（后五个走 `lib/payloads.js`）；**t-52 起总数为八个**（+`lore_context` / `lore_impact`，见 §7.22）。
 
 **模块解析（评审 #3，写死）**：插件用**相对 import** 回仓根：`plugin/dsh/lib/index.mjs` → `../../../lib/payloads.js`、`../../../lib/loregraph.js`。**前置条件**：插件必须从 lore 仓库**以 `link:` 方式安装**（`node_modules/@dsh-external/dsh-lore` 指向 `G:/Code/lore/plugin/dsh`，Node 会 realpath 回来，相对路径才成立）；若将来发包到 npm 单独分发，需把 `lib/` 一并打包或改为显式 `loreRoot` 配置——**本期不做**，`G:/Code/lore` 是本机示例路径、安装时按实际路径替换。
 
@@ -1549,8 +1550,8 @@ plugin/dsh/
 #### 7.19.5 验收
 
 1. **不改变既有行为**：`test/mcp.test.js`、`test/mapload.test.js`、`test/loregraph.test.js` 一行不改全绿（payloads 抽取是纯搬迁）；
-2. **插件单测**：假 ctx 注册出**恰好六个**工具、名字与描述齐全；**执行级**（评审 #5）：假 ctx + 假 `exec.agent.session.header.cwd` + 夹具 `.lore/` → 逐个调六个工具的 `execute({})`，断言返回文本非空且含预期形状（有 `truncated` / `notice` / `hits` 等）；再补一条「显式 `repo` 参数优先于 cwd」；只读以**写盘探针零调用为主证据**（评审 #8），grep 无 `writeFile` / `mkdir` 等为辅助；缺工作区 cwd、缺 `.lore/map.json` 两种情形各返回人话提示、不抛错；
-3. **真机（owner 执行，本批交付契约+单测为准；评审 #9，口径同 §7.10 验收 7）**：安装后宿主工具列表出现六个 `lore_*`；在**本仓**调 `lore_map` 返回本仓图（≤6000 字符、`truncated` 报数）；调 `lore_page lib/hook.js` 返回页面；调 `lore_graph` 返回图载荷；在**没有 `.lore` 的项目**调任一工具 → 返回「先跑 lore map」提示；
+2. **插件单测**：假 ctx 注册出**恰好六个**工具（t-52 后该断言已改为八个，见 §7.22 验收 5）、名字与描述齐全；**执行级**（评审 #5）：假 ctx + 假 `exec.agent.session.header.cwd` + 夹具 `.lore/` → 逐个调六个工具的 `execute({})`，断言返回文本非空且含预期形状（有 `truncated` / `notice` / `hits` 等）；再补一条「显式 `repo` 参数优先于 cwd」；只读以**写盘探针零调用为主证据**（评审 #8），grep 无 `writeFile` / `mkdir` 等为辅助；缺工作区 cwd、缺 `.lore/map.json` 两种情形各返回人话提示、不抛错；
+3. **真机（owner 执行，本批交付契约+单测为准；评审 #9，口径同 §7.10 验收 7）**：安装后宿主工具列表出现 `lore_*`（t-51 六 + t-52 两 = 八个）；在**本仓**调 `lore_map` 返回本仓图（≤6000 字符、`truncated` 报数）；调 `lore_page lib/hook.js` 返回页面；调 `lore_graph` 返回图载荷；在**没有 `.lore` 的项目**调任一工具 → 返回「先跑 lore map」提示；
 4. **回滚**：按 7.19.4 回滚后六个工具消失；
 5. owner 令：**不跑全量**，只跑受影响测试文件。
 

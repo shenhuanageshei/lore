@@ -88,9 +88,9 @@ node lib/host.js install codex opencode   # 全局命令 + 全局 MCP 注册 + �
 node lib/host.js status                   # 查状态；node lib/host.js uninstall <name>... 完整还原
 ```
 
-### 在 DSH 里装 lore 插件（六个只读原生工具）
+### 在 DSH 里装 lore 插件（八个只读原生工具）
 
-插件在 `plugin/dsh/`（包名 `@dsh-external/dsh-lore`），装进 DSH 的 profile 后，agent 可以直接用 **`lore_graph` / `lore_map` / `lore_tour` / `lore_page` / `lore_ask` / `lore_glossary`** 查代码，不必每次 grep。**全部只读**：不写文件、不建索引；项目里没有 `.lore/map.json` 时只回一句「先跑 lore map」。
+插件在 `plugin/dsh/`（包名 `@dsh-external/dsh-lore`），装进 DSH 的 profile 后，agent 可以直接用 **`lore_graph` / `lore_map` / `lore_tour` / `lore_page` / `lore_ask` / `lore_glossary` / `lore_context` / `lore_impact`** 查代码，不必每次 grep（后两个是「看某段代码的影响面与上下文包」）。**全部只读**：不写文件、不建索引；项目里没有 `.lore/map.json` 时只回一句「先跑 lore map」。
 
 ```bash
 # 1) profile 依赖里加本地 link（路径按你的仓库位置替换）

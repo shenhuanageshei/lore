@@ -1621,7 +1621,7 @@ plugin/dsh/
 1. **宿主侧（`plugin/dsh/lib/panel-route.mjs`，新）**：`inject` 增加 `webServer`；只注册**一个**端点：
    - `GET /dsh-lore/repos` → 合并 `~/.lore/repos.json`（`[{name, loreDir}]`）与 `~/.lore/servers.json`（`[{loreDir, pid, port, started}]`），按 **`resolve(loreDir)` 相等**关联，返回 `[{name, loreDir, running, port, url}]`；`url = http://127.0.0.1:<port>/site/`；
    - **不注册任何内容代理**（修订后不需要）；非 GET → 405；注册表读不到 → 空数组 + 一句提示字段；
-   - `GET /dsh-lore/repos` → 读 `~/.lore/repos.json`，返回 `[{name, running, port}]`（running 由 `servers.json` 的 pid 是否存活 + 端口决定）；
+   - `GET /dsh-lore/repos` → 合并 `repos.json`（`[{name,loreDir}]`）与 `servers.json`（`[{loreDir,pid,port,started}]`，按 `resolve(loreDir)` 相等关联），返回 `[{name, loreDir, running, port, url}]`；`url = http://127.0.0.1:<port>/site/`；
 
 
    - 未运行的仓 → `running:false, url:null`，客户端显示人话提示：「这个仓的 wiki 没在跑：`node lib/serve.js start --lore <repo>/.lore`」（该命令形态已核对 README 快速上手）；
@@ -1630,7 +1630,7 @@ plugin/dsh/
    - **运行中掉线**（评审 #5）：iframe 加载失败/超时（8s 未 load）→ 面板覆盖人话提示 + 「重试」按钮；服务端不参与该判定（避免假阳性）。
 2. **客户端侧（`plugin/dsh/lib/client.js`，新）**：手写 CJS bundle，`inject = ['slots', 'connection']`；
    - `sidebar.panellist` 注册 `{id:'lore', order: 7, label: () => 'Lore'}`（图标用内联 SVG，不用 emoji）；
-   - `main` 注册 `{name:'main', key:'lore'}` 组件：顶部一行「仓库：<select>」+「在浏览器打开」链接；主体 `<iframe src="/dsh-lore/wiki/<repo>/site/" />`（**同源**，无 CORS/CSP 问题），`sandbox` 不收紧到断功能，但 `referrerpolicy=no-referrer`；
+   - `main` 注册 `{name:'main', key:'lore'}` 组件：顶部一行「仓库：<select>」+「在浏览器打开」链接；主体 `<iframe src={该仓的 url} />`（**直连 lore 自己的源**，跨源但功能完整；见上方方案修订）*，无 CORS/CSP 问题），`sandbox` 不收紧到断功能，但 `referrerpolicy=no-referrer`；
    - 仓库列表来自 `/dsh-lore/repos`；默认选第一个 running 的仓；空列表显示提示。
 3. **`package.json`**：加 `dsh.client = { inject: ['@deepseek-ai/dsh-client-ui-slots','@deepseek-ai/dsh-client-connection'], platform: 'web' }`，`exports` 增加 `./client`。
 
@@ -1638,21 +1638,22 @@ plugin/dsh/
 
 **验收**：
 
-1. **面板出现**：DSH 重启后侧栏出现「Lore」，点开主区显示 wiki 首页（iframe 200）；
-2. **切仓**：下拉列出所有已登记仓，选中后 iframe 地址切换、页面正常；
-3. **没在跑**：对未运行 server 的仓 → 主区显示人话提示（不白屏、不静默）；
-4. **只读在路由层**：`curl -X POST http://127.0.0.1:<dshPort>/dsh-lore/wiki/lore/site/` → **403**；
-5. **路径守卫**：`/dsh-lore/wiki/..%2f..%2fetc/site/`、`/dsh-lore/wiki/C:%5CWindows/site/` → **400**（单测覆盖）；
-6. **单测**：`panel-route` 纯函数对「命中/未运行/无此仓/穿越/非法方法」各一条（fake req/res，零网络）；
-7. owner 令：不跑全量；只跑插件测试与（若动 lore 侧）对应窄测试。
+1. **面板出现**：DSH 重启后侧栏出现「Lore」，点开主区加载 wiki；**服务端证据**：`curl` 该仓 `url` 返回 200 且含 `<title>`；**内容渲染由用户肉眼确认**（跨源 iframe 父页面读不到 DOM，评审 #7 已接受该限制）；
+2. **切仓**：下拉列出所有已登记仓（来自 `/dsh-lore/repos`）；选中后 iframe `src` 变为**该仓自己的 url**（断言含该仓端口/名字，不残留上一仓）；「在浏览器打开」链接指向同一 url；
+3. **没在跑**：未运行 server 的仓 → 主区显示人话提示（`node lib/serve.js start --lore <loreDir>`），**不白屏**；
+4. **掉线恢复**：iframe 8s 未 load → 覆盖提示 + 「重试」按钮；点重试重设 src；
+5. **写操作可用**（修订）：嵌入态点「刷新/重试/保存」与浏览器一致（不再 403）；验收以用户手动点一次「现在刷新」不报错为准；
+6. **单测**：`panel-route` 纯函数对「repos+servers 关联命中 / 未运行 / 注册表缺失 → 空数组 / 非法方法 → 405」各一条（fake req/res，零网络）；**不引入内容代理，故无路径穿越面**；
+7. **CSP 回退判定**：若宿主 web 的 CSP `frame-src` 阻止跨源嵌入（浏览器控制台报 blocked）→ 本期**判定失败并停**，另立 Plan B 票（同源代理 + 路径重写），不在本批硬改；
+8. owner 令：不跑全量；只跑插件测试。
 
 **风险与对策**：
 
 | 风险 | 对策 |
 |---|---|
 | 客户端 bundle 契约变动 | 照抄本机已有插件（thincoder/guizang）的同款 wrapper；加载失败只影响面板，不影响六个工具 |
-| iframe 里点「设置」会 POST，但路由 403 | MVP 明确只读：设置类操作提示「在浏览器里打开」；面板顶栏保留外链 |
-| 代理把本机其它端口暴露给页面 | 目标只允许 `127.0.0.1`、仓名精确匹配注册表、仅 GET；不接任意 URL 参数 |
+| 跨源 iframe 被 CSP 拦 | 验收 7 先判定；被拦则停并另立 Plan B（同源代理 + 路径重写），不做半吊子 |
+| 暴露面 | `/dsh-lore/repos` 只回仓名/端口；lore 与 DSH 均绑 127.0.0.1；不对局域网开放 |
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

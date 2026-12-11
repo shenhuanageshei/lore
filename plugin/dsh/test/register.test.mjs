@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { apply, inject, name } from '../lib/index.mjs';
 
-const SIX = ['lore_ask', 'lore_glossary', 'lore_graph', 'lore_map', 'lore_page', 'lore_tour'];
+const EIGHT = ['lore_ask', 'lore_context', 'lore_glossary', 'lore_graph', 'lore_impact', 'lore_map', 'lore_page', 'lore_tour'];
 
 function fakeCtx({ throwOn = null } = {}) {
   const registered = [];
@@ -37,12 +37,12 @@ test('插件契约：name / inject=[tools, webServer] / apply(ctx)', () => {
   assert.equal(typeof apply, 'function');
 });
 
-test('假 ctx：注册出**恰好六个**工具，名字与描述齐全', () => {
+test('假 ctx：注册出**恰好八个**工具，名字与描述齐全', () => {
   const { ctx, registered } = fakeCtx();
   const warns = captureWarn(() => apply(ctx));
   assert.deepEqual(warns, [], '正常注册不该有 warn');
-  assert.equal(registered.length, 6);
-  assert.deepEqual(registered.map(t => t.name).sort(), SIX);
+  assert.equal(registered.length, 8);
+  assert.deepEqual(registered.map(t => t.name).sort(), EIGHT);
   for (const tool of registered) {
     assert.equal(typeof tool.description, 'string');
     assert.ok(tool.description.length > 0, tool.name + ' 缺描述');
@@ -52,10 +52,10 @@ test('假 ctx：注册出**恰好六个**工具，名字与描述齐全', () => 
   }
 });
 
-test('宿主契约：六个工具的 execute 声明为 async（调用返回 Promise）', () => {
+test('宿主契约：八个工具的 execute 声明为 async（调用返回 Promise）', () => {
   const { ctx, registered } = fakeCtx();
   apply(ctx);
-  assert.equal(registered.length, 6);
+  assert.equal(registered.length, 8);
   for (const tool of registered) {
     const ret = tool.execute({}, {});
     assert.equal(typeof ret?.then, 'function', tool.name + ' 的 execute 必须返回 Promise（宿主契约为 async execute）');
@@ -70,12 +70,12 @@ test('宿主面缺失：ctx.tools.register 不是函数 → 恰一行 warn、不
   }
 });
 
-test('单个注册抛错：捕获 + 一行 warn，其余五个继续注册', () => {
+test('单个注册抛错：捕获 + 一行 warn，其余七个继续注册', () => {
   const { ctx, registered } = fakeCtx({ throwOn: 'lore_map' });
   const warns = captureWarn(() => apply(ctx));
   assert.equal(warns.length, 1);
   assert.match(warns[0], /lore_map/);
-  assert.equal(registered.length, 5);
+  assert.equal(registered.length, 7);
   assert.equal(registered.some(t => t.name === 'lore_map'), false);
 });
 
@@ -86,10 +86,10 @@ test('apply(ctx, config)：config 本期不使用；未支持字段一行 warn �
   assert.match(warns[0], /dsh-lore/);
   assert.match(warns[0], /loreRoot/, '提示要点名被忽略的字段');
   assert.match(warns[0], /忽略/);
-  assert.equal(registered.length, 6, '未支持的 config 字段不得阻断六个工具注册');
+  assert.equal(registered.length, 8, '未支持的 config 字段不得阻断八个工具注册');
 
   const clean = fakeCtx();
   const cleanWarns = captureWarn(() => apply(clean.ctx, {}));
   assert.deepEqual(cleanWarns, [], '空 config 不该有任何 warn');
-  assert.equal(clean.registered.length, 6);
+  assert.equal(clean.registered.length, 8);
 });

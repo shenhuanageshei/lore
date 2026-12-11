@@ -1,7 +1,7 @@
 // plugin/dsh/test/execute.test.mjs —— 执行级用例（计划 §7.19.5 验收 2）。
 //
 // 假 exec（含 agent.session.header.cwd）+ 夹具 .lore/（map.json / glossary.json / manifest / 页面）
-// → 逐个调六个工具的 execute，断言返回文本非空且形状可解析。
+// → 逐个调八个工具的 execute，断言返回文本非空且形状可解析。
 // 只读以**写盘探针**为主证据：执行前后对夹具目录做逐字节快照（含目录项与内容哈希）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,11 +35,11 @@ function snapshot(dir) {
   return out;
 }
 
-test('六个工具 execute({}) 都返回非空文本（不抛错）', async () => {
+test('八个工具 execute({}) 都返回非空文本（不抛错）', async () => {
   const fx = createFixture();
   try {
     const tools = makeLoreTools({});
-    assert.equal(tools.length, 6);
+    assert.equal(tools.length, 8);
     for (const tool of tools) {
       const text = await tool.execute({}, execIn(fx.root));
       assert.equal(typeof text, 'string', tool.name + ' 必须返回字符串');
@@ -50,7 +50,7 @@ test('六个工具 execute({}) 都返回非空文本（不抛错）', async () =
   }
 });
 
-test('执行级：夹具 .lore 下六个工具各自返回预期形状', async () => {
+test('执行级：夹具 .lore 下六个既有工具各自返回预期形状', async () => {
   const MODULE = 'lib/a.js';
   const fx = createFixture({ moduleId: MODULE });
   try {
@@ -206,7 +206,7 @@ test('缺 map.json（索引目录已存在）→ 地图类工具 notice，页面
   }
 });
 
-test('只读：六个工具执行前后夹具目录逐字节不变（写盘探针零调用）', async () => {
+test('只读：六个既有工具执行前后夹具目录逐字节不变（写盘探针零调用）', async () => {
   const MODULE = 'lib/a.js';
   const fx = createFixture({ moduleId: MODULE });
   try {

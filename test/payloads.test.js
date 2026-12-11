@@ -1,0 +1,316 @@
+// test/payloads.test.js —— t-52 两个新载荷（contextPayload / impactPayload）的窄测试。
+//
+// 依据：计划 §7.22（验收 4 / 8 / 10）。四类用例：命中 / 未知模块 / 数据源降级 / 预算截断；
+// 另补参数契约（depth / limit 五类非法值）、只读（写盘探针零调用）、确定性（两次运行逐字节相同）。
+// 夹具来自 test/fixtures/map-fixture.mjs —— 与 plugin/dsh 的执行级用例共用同一份工厂（评审 #10）。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { contextPayload, impactPayload } from '../lib/payloads.js';
+import { createMapFixture } from './fixtures/map-fixture.mjs';
+
+const size = (value) => JSON.stringify(value).length;
+const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+// 逐字节 + 目录项快照：新增/删除/改名/同大小原地改写都能抓到（写盘探针）。
+function snapshot(dir) {
+  const out = {};
+  const walk = (current, rel) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const abs = join(current, entry.name);
+      const key = rel ? rel + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) {
+        out[key + '/'] = 'dir';
+        walk(abs, key);
+      } else {
+        out[key] = createHash('sha256').update(readFileSync(abs)).digest('hex');
+      }
+    }
+  };
+  walk(dir, '');
+  return out;
+}
+
+// 小图：hub ← user（user 依赖 hub）、hub → dep；hub 有页面、dep 没有。
+function starFixture() {
+  return createMapFixture({
+    modules: [
+      { id: 'lib/hub.js', layer: 1, layerName: '基础层', external: ['fs', 'node:path'] },
+      { id: 'lib/user.js', layer: 2, layerName: '功能层' },
+      { id: 'lib/dep.js', layer: 0, layerName: '入口层' },
+    ],
+    edges: [
+      { from: 'lib/user.js', to: 'lib/hub.js', kind: 'import' },
+      { from: 'lib/hub.js', to: 'lib/dep.js', kind: 'import' },
+    ],
+    pages: { 'lib/hub.js': '# hub\n' },
+  });
+}
+
+test('payloads: context 命中 —— layer / fanIn / fanOut / upstream / downstream / page 齐全', () => {
+  const fx = starFixture();
+  try {
+    const out = contextPayload(fx.lore, { module: 'lib/hub.js' });
+    assert.equal(out.found, true);
+    assert.equal(out.id, 'lib/hub.js');
+    assert.equal(out.layer, 1);
+    assert.equal(out.layerName, '基础层');
+    assert.equal(out.fanIn, 1);
+    assert.equal(out.fanOut, 1);
+    assert.deepEqual(out.upstream, ['lib/user.js']);
+    assert.deepEqual(out.downstream, ['lib/dep.js']);
+    assert.deepEqual(out.external, ['fs', 'node:path']);
+    assert.deepEqual(out.page, { path: 'component/lib__hub.js.md', exists: true });
+    assert.equal(out.impact2.count, 1);
+    assert.deepEqual(out.impact2.sample, ['lib/user.js']);
+    assert.equal('truncated' in out, false);
+    assert.equal('hint' in out, false);
+
+    // 页面不存在 → exists:false（不是「未知」）；这是只读判定，不建目录、不猜。
+    const noPage = contextPayload(fx.lore, { module: 'lib/dep.js' });
+    assert.equal(noPage.page.path, 'component/lib__dep.js.md');
+    assert.equal(noPage.page.exists, false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: impact 命中 —— hits（hop 升序 → id）/ total / returned', () => {
+  const fx = starFixture();
+  try {
+    const out = impactPayload(fx.lore, { module: 'lib/hub.js' });
+    assert.equal(out.found, true);
+    assert.equal(out.module, 'lib/hub.js');
+    assert.equal(out.depth, 2);
+    assert.deepEqual(out.hits, [{ module: 'lib/user.js', hop: 1 }]);
+    assert.equal(out.total, 1);
+    assert.equal(out.returned, 1);
+    assert.deepEqual(out.cycles, []);
+    // truncated 是 outcap 的数组形状（不是 impactOf 的布尔）；未截断时不出现。
+    assert.equal('truncated' in out, false);
+    assert.equal('hint' in out, false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: 未知模块 —— 数据源完好时抛输入错误（文案与 CLI 的「没有这个模块」同源）', () => {
+  const fx = starFixture();
+  try {
+    assert.throws(() => contextPayload(fx.lore, { module: 'lib/nope.js' }), /没有这个模块：lib\/nope\.js/);
+    assert.throws(() => impactPayload(fx.lore, { module: 'lib/nope.js' }), /没有这个模块：lib\/nope\.js/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: 数据源降级 —— 未知模块走降级返回（不 throw），带 degradation + 地图侧 hint', () => {
+  // ① 整源降级：坏 JSON。
+  const broken = createMapFixture({ badJson: '{"modules": [' });
+  try {
+    for (const call of [
+      () => contextPayload(broken.lore, { module: 'lib/x.js' }),
+      () => impactPayload(broken.lore, { module: 'lib/x.js' }),
+    ]) {
+      let out = null;
+      assert.doesNotThrow(() => { out = call(); });
+      assert.ok(Array.isArray(out.degradation) && out.degradation.length > 0, '降级行必须保留');
+      assert.match(out.hint, /地图数据源不可用/, '整源降级 → HINT.map');
+      assert.equal(out.found, false, '最小骨架（不用 found:true 冒充命中）');
+    }
+  } finally {
+    broken.cleanup();
+  }
+
+  // ② 字段/条目级降级：edges 里有坏条目 → map 仍可用（level 'field'），未知模块也不 throw。
+  const degraded = createMapFixture({
+    map: {
+      version: 5,
+      modules: [{ id: 'lib/a.js', layer: 1, layerName: '基础层' }],
+      edges: [null],
+      tour: [],
+      entryPoints: [],
+      unresolved: [],
+    },
+  });
+  try {
+    const ctx = contextPayload(degraded.lore, { module: 'lib/missing.js' });
+    assert.equal(ctx.found, false);
+    assert.ok(ctx.degradation.length > 0);
+    assert.match(ctx.hint, /部分字段\/条目不合规/, '字段级降级 → HINT_FIELD.map');
+    const imp = impactPayload(degraded.lore, { module: 'lib/missing.js' });
+    assert.equal(imp.found, false);
+    assert.deepEqual(imp.hits, []);
+    assert.ok(imp.degradation.length > 0);
+  } finally {
+    degraded.cleanup();
+  }
+});
+
+test('payloads: 缺 map.json → notice（不抛错、不建目录）', () => {
+  const fx = createMapFixture({ writeMap: false });
+  try {
+    assert.match(contextPayload(fx.lore, { module: 'lib/a.js' }).notice, /map\.json 还没生成/);
+    assert.match(impactPayload(fx.lore, { module: 'lib/a.js' }).notice, /map\.json 还没生成/);
+    assert.equal(existsSync(fx.mapPath), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: depth / limit 五类非法值 → 抛错；module 必填字符串', () => {
+  const fx = starFixture();
+  try {
+    for (const value of ['3', null, 0, -1, 1.5]) {
+      assert.throws(
+        () => impactPayload(fx.lore, { module: 'lib/hub.js', depth: value }),
+        /depth must be a positive integer/,
+        'depth=' + JSON.stringify(value),
+      );
+      assert.throws(
+        () => impactPayload(fx.lore, { module: 'lib/hub.js', limit: value }),
+        /limit must be a positive integer/,
+        'limit=' + JSON.stringify(value),
+      );
+    }
+    for (const args of [undefined, {}, { module: '' }, { module: '   ' }, { module: 42 }, { module: null }]) {
+      assert.throws(() => contextPayload(fx.lore, args), /module must be a non-empty string/);
+    }
+    assert.throws(() => impactPayload(fx.lore, {}), /module must be a non-empty string/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: 预算截断 —— impact 大图触发 truncated.hits（稳定前缀 + 真实 total）', () => {
+  const dependents = Array.from({ length: 300 }, (_, i) => ({ id: 'lib/m' + String(i).padStart(3, '0') + '.js', layer: 2 }));
+  const fx = createMapFixture({
+    modules: [{ id: 'lib/hub.js', layer: 1 }, ...dependents],
+    edges: dependents.map((m) => ({ from: m.id, to: 'lib/hub.js' })),
+  });
+  try {
+    const out = impactPayload(fx.lore, { module: 'lib/hub.js', limit: 1000 });
+    assert.equal(out.total, 300);
+    assert.ok(out.hits.length > 0 && out.hits.length < 300, '条目级截断必须真的少返回');
+    assert.equal(out.returned, out.hits.length, 'returned 跟着最终返回条数走');
+    const hitsEntry = out.truncated.find((entry) => entry.field === 'hits');
+    assert.ok(hitsEntry, 'truncated 必须有 hits 条目');
+    assert.equal(hitsEntry.total, 300);
+    assert.equal(hitsEntry.dropped, 300 - out.hits.length);
+    assert.equal(out.truncated.some((entry) => entry.field === 'cycles'), false);
+    assert.match(out.hint, /调小 depth 或 limit/);
+    assert.ok(size(out) <= 6000);
+    // 稳定前缀 = (hop 升序, id 升序)：payloads 不改序，截断只砍尾巴。
+    assert.deepEqual(out.hits.map((hit) => hit.hop), out.hits.map(() => 1));
+    const ids = out.hits.map((hit) => hit.module);
+    assert.deepEqual(ids, ids.slice().sort(cmpStr));
+    assert.equal(ids[0], 'lib/m000.js');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: 预算截断 —— context 先整段丢 external（dropped=total），再按序裁 upstream / downstream', () => {
+  // ① 上游多、下游少：external 整段丢弃后只裁 upstream，downstream 原样保留。
+  const ups = Array.from({ length: 600 }, (_, i) => ({ id: 'lib/u' + String(i).padStart(3, '0') + '.js', layer: 3 }));
+  const downs = Array.from({ length: 3 }, (_, i) => ({ id: 'lib/d' + String(i).padStart(3, '0') + '.js', layer: 0 }));
+  const external = Array.from({ length: 300 }, (_, i) => 'pkg-' + String(i).padStart(3, '0'));
+  const manyUpstream = createMapFixture({
+    modules: [{ id: 'lib/hub.js', layer: 1, external }, ...ups, ...downs],
+    edges: [
+      ...ups.map((m) => ({ from: m.id, to: 'lib/hub.js' })),
+      ...downs.map((m) => ({ from: 'lib/hub.js', to: m.id })),
+    ],
+  });
+  try {
+    const out = contextPayload(manyUpstream.lore, { module: 'lib/hub.js' });
+    assert.deepEqual(out.truncated.map((entry) => entry.field), ['external', 'upstream']);
+    const ext = out.truncated[0];
+    assert.equal(ext.dropped, 300);
+    assert.equal(ext.total, 300, '整字段丢弃按 dropped = total = 原长度记账');
+    assert.deepEqual(out.external, []);
+    assert.ok(out.upstream.length > 0 && out.upstream.length < ups.length);
+    assert.deepEqual(out.upstream, ups.map((m) => m.id).slice(0, out.upstream.length), '保序的稳定前缀（不重排）');
+    assert.deepEqual(out.downstream, downs.map((m) => m.id), '先裁 upstream，downstream 还没轮到');
+    assert.match(out.hint, /先看 upstream \/ downstream 近端/);
+    assert.ok(size(out) <= 6000);
+  } finally {
+    manyUpstream.cleanup();
+  }
+
+  // ② 上游极少、下游极多：upstream 被裁空后才轮到 downstream（顺序即优先级）。
+  const downs2 = Array.from({ length: 600 }, (_, i) => ({ id: 'lib/e' + String(i).padStart(3, '0') + '.js', layer: 0 }));
+  const manyDownstream = createMapFixture({
+    modules: [{ id: 'lib/hub.js', layer: 1, external }, ...ups.slice(0, 3), ...downs2],
+    edges: [
+      ...ups.slice(0, 3).map((m) => ({ from: m.id, to: 'lib/hub.js' })),
+      ...downs2.map((m) => ({ from: 'lib/hub.js', to: m.id })),
+    ],
+  });
+  try {
+    const out = contextPayload(manyDownstream.lore, { module: 'lib/hub.js' });
+    assert.deepEqual(out.truncated.map((entry) => entry.field), ['external', 'upstream', 'downstream']);
+    assert.deepEqual(out.upstream, []);
+    assert.equal(out.truncated[1].dropped, 3);
+    assert.equal(out.truncated[1].total, 3);
+    assert.ok(out.downstream.length > 0 && out.downstream.length < downs2.length);
+    assert.deepEqual(out.downstream, downs2.map((m) => m.id).slice(0, out.downstream.length));
+    assert.ok(size(out) <= 6000);
+  } finally {
+    manyDownstream.cleanup();
+  }
+});
+
+test('payloads: 确定性 —— 同一夹具两次运行输出逐字节相同', () => {
+  // 500 条依赖 → 两个载荷都会真的走到预算截断（确定性要在截断路径上验证）。
+  const dependents = Array.from({ length: 500 }, (_, i) => ({ id: 'lib/m' + String(i).padStart(3, '0') + '.js', layer: 2 }));
+  const fx = createMapFixture({
+    modules: [{ id: 'lib/hub.js', layer: 1, external: ['fs'] }, ...dependents],
+    edges: dependents.map((m) => ({ from: m.id, to: 'lib/hub.js' })),
+    pages: { 'lib/hub.js': '# hub\n' },
+  });
+  try {
+    const contextA = JSON.stringify(contextPayload(fx.lore, { module: 'lib/hub.js' }));
+    const contextB = JSON.stringify(contextPayload(fx.lore, { module: 'lib/hub.js' }));
+    assert.equal(contextA, contextB);
+    assert.ok(contextA.length <= 6000);
+    const impactA = JSON.stringify(impactPayload(fx.lore, { module: 'lib/hub.js', limit: 1000 }));
+    const impactB = JSON.stringify(impactPayload(fx.lore, { module: 'lib/hub.js', limit: 1000 }));
+    assert.equal(impactA, impactB);
+    assert.ok(impactA.length <= 6000);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: 只读 —— 写盘探针零调用（连 wiki 目录都不建）', () => {
+  const fx = starFixture();
+  try {
+    // 有 wiki 目录的夹具：验证载荷不新增/改写任何文件。
+    const before = snapshot(fx.root);
+    contextPayload(fx.lore, { module: 'lib/hub.js' });
+    impactPayload(fx.lore, { module: 'lib/hub.js' });
+    assert.throws(() => contextPayload(fx.lore, { module: 'lib/nope.js' }));
+    assert.deepEqual(snapshot(fx.root), before, '载荷构建不得写盘/建目录');
+    assert.equal(existsSync(join(fx.lore, '.state')), false, '不得创建 .lore/.state');
+  } finally {
+    fx.cleanup();
+  }
+
+  const noWiki = createMapFixture({
+    modules: [{ id: 'lib/a.js', layer: 1 }, { id: 'lib/b.js', layer: 2 }],
+    edges: [{ from: 'lib/b.js', to: 'lib/a.js' }],
+  });
+  try {
+    const before = snapshot(noWiki.root);
+    const out = contextPayload(noWiki.lore, { module: 'lib/a.js' });
+    assert.equal(out.page.exists, false, '没有 wiki 目录 → exists:false（只读判定）');
+    impactPayload(noWiki.lore, { module: 'lib/a.js' });
+    assert.deepEqual(snapshot(noWiki.root), before);
+    assert.equal(existsSync(noWiki.wiki), false, 'pageExists 是只读判定，不得建 wiki 目录');
+  } finally {
+    noWiki.cleanup();
+  }
+});

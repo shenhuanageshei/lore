@@ -1,4 +1,4 @@
-// plugin/dsh/lib/tools.mjs —— 六个只读工具的手搓定义（lore 的 DSH 原生插件面）。
+// plugin/dsh/lib/tools.mjs —— 八个只读工具的手搓定义（lore 的 DSH 原生插件面）。
 //
 // 依据：计划 §7.19.3（设计 B）。手搓 tool 对象 = { name, description, parameters(JSON Schema), execute }，
 // 与 DSH 真实插件同款；**刻意不 import @deepseek-ai/dsh-tools**（junction 安装会被 realpath 化，
@@ -9,24 +9,28 @@
 // （node_modules/@dsh-external/dsh-lore → <lore>/plugin/dsh，Node 会 realpath 回来），相对路径才成立；
 // 若将来发包到 npm 单独分发，需把 lib/ 一并打包或改为显式 loreRoot 配置——本期不做。
 //
-// 只读承诺：六个工具只读 .lore 下的数据源；插件代码**零写盘**（不写文件、不建目录）。
+// 只读承诺：八个工具只读 .lore 下的数据源；插件代码**零写盘**（不写文件、不建目录）。
 //   注意 lore_page：payloads 的整档读默认会记读态（写 .lore/.state/reads.json，MCP 面的既有行为），
 //   本插件传 { readstate: false } 关掉它——只读宿主面不许写盘，也不注入 relatedUnread。
 //
 // 失败面：单次调用错误（未知模块 / 页 / 节、越界路径）→ 返回**错误文本**，不抛给宿主
 //   （工具层自己判定 isError）；数据源缺失 / 损坏仍返回既有 notice / degradation 载荷。
 //
-// 宿主契约（计划 §7.19.3 第 1 条记录的 `async execute`）：六个工具的 execute 一律声明为 async，
+// 宿主契约（计划 §7.19.3 第 1 条记录的 `async execute`）：八个工具的 execute 一律声明为 async，
 //   返回值仍是「JSON 文本 / 一句人话提示」字符串（包成 Promise），语义与返回内容逐字不变。
 //
-// 结构（评审 #3 的 🔵 收口）：六个 execute 原先是同一套「守卫 → 取 loreDir → asText」样板复制六遍；
-//   现在只有一份 runTool，六个工具各自只声明 name / description / parameters + build 闭包。
+// 结构（评审 #3 的 🔵 收口）：各 execute 原先是同一套「守卫 → 取 loreDir → asText」样板逐份复制；
+//   现在只有一份 runTool，每个工具各自只声明 name / description / parameters + build 闭包。
+//   t-52（计划 §7.22）再增 lore_context / lore_impact：载荷构建在 lib/payloads.js，与 payloads 测试
+//   共用同一份地图夹具工厂；**MCP 面仍是五工具**（工具面允许不同，README / 规格分别陈述）。
 //   **非法 repo 判定单一实现**：复用 resolve.mjs 的 isRepoArgInvalid / isRepoArgMissing，本文件不再自写。
 import { join } from 'node:path';
 import { buildGraphPayload } from '../../../lib/loregraph.js';
 import {
   mapPayload, tourPayload, glossaryPayload, pagePayload, askPayload,
+  contextPayload, impactPayload,
 } from '../../../lib/payloads.js';
+import { DEFAULT_IMPACT_DEPTH, DEFAULT_IMPACT_LIMIT } from '../../../lib/impact.js';
 import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
@@ -50,6 +54,24 @@ const moduleParam = {
   description: '模块 id（如 lib/hook.js）；给了只查该模块的上游/下游',
 };
 
+// t-52：impact / context 的 module 是**必填**参数（同一个字段、不同语义），描述不复用上面的「可选」措辞。
+const requiredModuleParam = {
+  type: 'string',
+  description: '模块 id（必填，如 lib/hook.js）',
+};
+
+const depthParam = {
+  type: 'integer',
+  minimum: 1,
+  description: '影响面跳数上限（正整数；缺省 ' + DEFAULT_IMPACT_DEPTH + '）',
+};
+
+const limitParam = {
+  type: 'integer',
+  minimum: 1,
+  description: '影响面最多返回多少个模块（正整数；缺省 ' + DEFAULT_IMPACT_LIMIT + '）',
+};
+
 // 统一返回面：载荷 → JSON 文本；调用错误 → 错误文本（不抛）。
 function asText(build) {
   try {
@@ -59,7 +81,7 @@ function asText(build) {
   }
 }
 
-// makeLoreTools({ loreRoot }) → 恰好六个工具对象（数组顺序与计划 §7.19.3 一致）。
+// makeLoreTools({ loreRoot }) → 恰好八个工具对象（前六个顺序与计划 §7.19.3 一致，t-52 的两个追加在后）。
 //   loreRoot：可选的**显式默认项目根**（绝对路径，不含 .lore 后缀）——只在每次调用的 repo 参数与
 //   宿主会话 cwd 都拿不到时兜底；传 null / 省略则不兜底（返回 REPO_MISSING_MESSAGE）。
 //   它**不是** process.cwd()：绝不把进程目录当项目根。
@@ -89,7 +111,7 @@ export function makeLoreTools({ loreRoot = null } = {}) {
       : { error: 'repo-missing' };
   };
 
-  // 六个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；错误文本逐字不变。
+  // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；错误文本逐字不变。
   const runTool = (args, exec, build) => {
     const resolved = loreDirOf(args, exec);
     if (resolved.error === 'repo-invalid') return REPO_INVALID_MESSAGE;
@@ -167,6 +189,31 @@ export function makeLoreTools({ loreRoot = null } = {}) {
         },
       },
       build: (loreDir, args) => glossaryPayload(loreDir, args),
+    }),
+    defineTool({
+      name: 'lore_context',
+      description: '模块上下文包（只读）：改这段代码前先看它周围——层 / 扇入扇出 / 上游（谁依赖它）/ 下游（它依赖谁）/ 外部包 / 归属 wiki 页面是否存在 / 2 跳影响计数。module 必填；未知模块返回错误文本。输出有 6,000 字符预算，超了先整段丢 external、再按序裁 upstream / downstream，并在 truncated 里报 dropped/total。',
+      parameters: {
+        type: 'object',
+        properties: { module: requiredModuleParam, repo: repoParam },
+        required: ['module'],
+      },
+      build: (loreDir, args) => contextPayload(loreDir, args),
+    }),
+    defineTool({
+      name: 'lore_impact',
+      description: '模块影响面（只读）：谁会受这段代码影响——只走反向依赖（谁依赖我）做多跳 BFS，按跳数升序列出，并带环与真实总数。depth / limit 必须是正整数（缺省 ' + DEFAULT_IMPACT_DEPTH + ' / ' + DEFAULT_IMPACT_LIMIT + '），非法值返回错误文本；未知模块返回错误文本。输出有 6,000 字符预算，超了先丢 cycles 再裁 hits，并在 truncated 里报 dropped/total。',
+      parameters: {
+        type: 'object',
+        properties: {
+          module: requiredModuleParam,
+          depth: depthParam,
+          limit: limitParam,
+          repo: repoParam,
+        },
+        required: ['module'],
+      },
+      build: (loreDir, args) => impactPayload(loreDir, args),
     }),
   ];
 }

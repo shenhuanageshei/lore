@@ -264,7 +264,7 @@ test('handleReposRoute：非本路径 → 404', () => {
   assert.deepEqual(res.json(), { error: 'not found' });
 });
 
-// —— 装配面：apply 注册一次路由，且服务缺失不阻断六个工具 ——
+// —— 装配面：apply 注册一次路由，且服务缺失不阻断八个工具 ——
 
 function fakeApplyCtx({ routeThrows = false } = {}) {
   const tools = [];
@@ -298,24 +298,24 @@ function captureWarn(fn) {
   return lines;
 }
 
-test('apply：注册六个工具 + 恰好一条 /dsh-lore/repos 前缀路由', () => {
+test('apply：注册八个工具 + 恰好一条 /dsh-lore/repos 前缀路由', () => {
   const { ctx, tools, routes } = fakeApplyCtx();
   const warns = captureWarn(() => apply(ctx));
   assert.deepEqual(warns, []);
-  assert.equal(tools.length, 6);
+  assert.equal(tools.length, 8);
   assert.equal(routes.length, 1);
   assert.equal(routes[0].kind, 'prefix');
   assert.equal(routes[0].path, REPOS_ROUTE_PATH);
   assert.equal(typeof routes[0].handler, 'function');
 });
 
-test('apply：webServer 缺失 → 恰一行 warn，六个工具照常注册', () => {
+test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', () => {
   const tools = [];
   const ctx = { tools: { register(tool) { tools.push(tool); } } };
   const warns = captureWarn(() => apply(ctx));
   assert.equal(warns.length, 1);
   assert.match(warns[0], /webServer/);
-  assert.equal(tools.length, 6, '服务缺失不得阻断六个工具');
+  assert.equal(tools.length, 8, '服务缺失不得阻断八个工具');
 });
 
 test('apply：webServer.register 抛错 → 一行 warn，工具照常', () => {
@@ -323,16 +323,16 @@ test('apply：webServer.register 抛错 → 一行 warn，工具照常', () => {
   const warns = captureWarn(() => apply(ctx));
   assert.equal(warns.length, 1);
   assert.match(warns[0], /注册失败/);
-  assert.equal(tools.length, 6);
+  assert.equal(tools.length, 8);
 });
 
-test('apply：重复 apply 同一个 ctx → 不重复注册（工具 6 / 路由 1 / effect 1）', () => {
+test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由 1 / effect 1）', () => {
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = captureWarn(() => apply(ctx));
   assert.deepEqual(first, []);
   const dispose = apply(ctx);
   assert.equal(typeof dispose, 'function');
-  assert.equal(tools.length, 6, '重复 apply 不得出现十二个工具');
+  assert.equal(tools.length, 8, '重复 apply 不得出现十六个工具');
   assert.equal(routes.length, 1, '重复 apply 不得出现两条路由');
   assert.equal(state.effects, 1);
 });

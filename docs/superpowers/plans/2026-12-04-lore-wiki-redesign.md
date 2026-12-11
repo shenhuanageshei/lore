@@ -1730,6 +1730,28 @@ plugin/dsh/
 **影响文件**：`plugin/dsh/lib/tools.mjs`、`plugin/dsh/lib/index.mjs`（warn）、`plugin/dsh/test/*.test.mjs`、`lib/backend.js`、`test/backend.test.js`。**文档**：§7.19.3 一格（loreRoot 口径）+ CHANGELOG 一行。
 
 **统一约束**：owner 令不跑全量；既有行为除本节明确处逐字不变；两条各自有用例。
+### 7.24 修复：插件根本没被装进宿主组合（2026-12-12 真机发现）
+
+**现象**：DSH 重启后，工具列表没有 `lore_*`，侧栏也没有「Lore」。
+
+**根因（读本机现有插件取证）**：DSH profile 的合成逻辑是「按 `dsh.profile.bundles` 里每个包**各自的 `cordis.patch.yml`** 装配」——本机四个能工作的插件（`dsh-guizang-design` / `dsh-task-status` / `dsh-navbar` / `thincoder-suite`）**都有**：
+1. 一个 `cordis.patch.yml`，内容就是 `- insert:` 一个 `{id, name}` 条目；
+2. `package.json` 的 `dsh.bundle.patch` 指向它，并在 `exports` 里导出 `./cordis.patch.yml`。
+我们的包**两样都没有** → profile 里只有依赖被装上，**组合里没有这个插件**，于是 apply 从未执行（工具零、路由零、客户端 bundle 零）。
+
+**修复**：
+1. 新增 `plugin/dsh/cordis.patch.yml`：`- insert:` / `- id: lore` / `name: '@dsh-external/dsh-lore'`（照最小样例，一字不多）。
+2. `plugin/dsh/package.json`：`dsh.bundle = { patch: './cordis.patch.yml' }`；`exports` 增 `"./cordis.patch.yml": "./cordis.patch.yml"`。
+3. 客户端 `dsh.client.inject` **对齐已验证的最小路径**（guizang 用 `[]` 也能注册槽位）：保留现有两个 inject 若它们可解析，否则改 `[]`——实现时以「宿主管家能加载」为准，并在报告里写明选了哪个。
+4. 不动六个/八个工具与面板逻辑（它们在假 ctx 下已验证）。
+
+**验收**：
+1. `node -e` 读 profile 的 `package.json`：`dsh.profile.bundles` 含本包 + 包内 `dsh.bundle.patch` 指向的文件存在；
+2. 重新 `pnpm install` 后 `node_modules/@dsh-external/dsh-lore/cordis.patch.yml` 可见（link 生效）；
+3. **真机（owner）**：重启 DSH → 工具列表出现 `lore_*`、侧栏出现「Lore」；
+4. 插件单测仍全绿（本次不改逻辑）。
+
+**影响文件**：`plugin/dsh/cordis.patch.yml`（新）、`plugin/dsh/package.json`。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

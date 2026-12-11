@@ -1658,6 +1658,36 @@ plugin/dsh/
 | 客户端 bundle 契约变动 | 照抄本机已有插件（thincoder/guizang）的同款 wrapper；加载失败只影响面板，不影响六个工具 |
 | 跨源 iframe 被 CSP 拦 | 验收 7 先判定；被拦则停并另立 Plan B（同源代理 + 路径重写），不做半吊子 |
 | 暴露面 | `/dsh-lore/repos` 只回仓名/端口；lore 与 DSH 均绑 127.0.0.1；不对局域网开放 |
+### 7.22 t-52 把 `lore_context` / `lore_impact` 也做成原生工具（2026-12-11 自主推进）
+
+**需求**：owner 原话「dsh 想看项目的某一段代码，除了 grep 之外直接用 lore 的 graph 快速检查」。六个工具解决「查图 / 查页」，但「**这段代码改下去会牵动谁、它周围长什么样**」还只能开终端跑 CLI。本条补两个只读工具。
+
+**复用（不写第二套判定）**：
+- `lib/impact.js` 的 `impactOf(map, id, {depth, limit})` → `{ module, depth, found, hits:[{module,hop}], total, returned, truncated, cycles }`；
+- `lib/impact.js` 的 `contextOf(map, id, {pageExists})` → `{ id, found, layer, layerName, depth, fanIn, fanOut, loc, upstream, downstream, external, page:{path,exists}, impact2:{count,sample} }`；
+- 地图读取走 `lib/mapload.js`（`readJsonSource` / `takeMap`）——与 `lore_map` 同一份降级逻辑；
+- 预算走 `lib/outcap.js`（6,000 字符 + `truncated` 报数）。
+
+**设计**：
+
+1. **`lib/payloads.js` 新增两个载荷构建**（宿主无关，MCP 与插件都能用）：
+   - `contextPayload(loreDir, { module })`：模块不在图里 → **数据源完好时抛输入错误**（文案与 CLI 的「没找到模块」同源），数据源已降级时按 §7.16.7 的规则走降级返回；`pageExists` 由 payloads 自己注入（`assemble.pageRelFor` + 读 `<lore>/wiki/<rel>` 是否存在，**只读**，不猜测）。
+   - `impactPayload(loreDir, { module, depth?, limit? })`：`depth` / `limit` 用**正整数**校验（与 `impact.js` 的 `intOption` 同口径，非法即抛错，不静默回落）；未知模块规则同上。
+2. **`lib/outcap.js` 增两个形状**（保证大仓也不爆预算）：
+   - `impact`：先丢 `cycles`（环单独可再查），再条目级裁 `hits`（按 hop 升序 → id）；hint「影响面被预算截断：调小 `depth` 或 `limit`」。
+   - `context`：先丢 `external`，再裁 `upstream` / `downstream`（prefix 序）；hint「上下文包被截断：先看 `upstream` / `downstream` 近端」。
+3. **插件侧**：`plugin/dsh/lib/tools.mjs` 增两个工具（走同一个 `runTool` 守卫与 `asText`）：`lore_context { module, repo? }`、`lore_impact { module, depth?, limit?, repo? }` → 返回 `JSON.stringify(payload)`。
+4. **不做 MCP 侧扩展**（明确决定）：MCP 仍五工具，本条的交付面只在 DSH 插件；MCP 若要加，另立票（避免一次改动跨两个宿主面、评审面翻倍）。
+
+**影响文件**：`lib/payloads.js`、`lib/outcap.js`、`plugin/dsh/lib/tools.mjs`、`plugin/dsh/test/*.test.mjs`（工具数与执行级用例）、**新增** `test/payloads.test.js`（夹具 `.lore/map.json`）；**文档**：README 工具清单 6→8、CHANGELOG、规格 §11、计划 §7.19.3 的「六个工具」括注（改为「六个 + t-52 增两个」）。
+
+**验收**：
+1. 插件注册出**恰好八个**工具（新增 `lore_context` / `lore_impact`），名字/描述齐全；
+2. `lore_context` 对真实模块返回含 `layer` / `fanIn` / `fanOut` / `upstream` / `downstream` / `page` 的 JSON；未知模块 → 错误文本（不抛给宿主）；
+3. `lore_impact` 返回 `hits` 与 `total`；`depth` 非法（0 / -1 / 1.5）→ 错误文本；大图触发预算 → `truncated` 有 `hits` 条目；
+4. `test/payloads.test.js` 覆盖「命中 / 未知模块 / 数据源降级 / 预算截断」四类，且能变红；
+5. 既有 `test/mcp.test.js` 与插件其余用例**一行不改**仍全绿；
+6. 不跑全量（owner 令）。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

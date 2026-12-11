@@ -101,6 +101,8 @@ node lib/host.js status                   # 查状态；node lib/host.js uninsta
 
 回滚：删掉上面两行 → `pnpm install` → 重载。设计见计划文档 §7.19。
 
+**工作台看板**：装好后 DSH 侧栏多一个「Lore」入口，主区直接嵌入当前仓的 wiki（`iframe` 直连 lore 自己的源，刷新/重试/保存与浏览器一致）；仓库下拉来自 `~/.lore/repos.json` × `servers.json`，没在跑的仓会给出启动命令。设计见计划 §7.21。
+
 - **全局命令**（由 `commands/*.md` 单一真源生成，带 lore 版本标记）：codex → `~/.codex/prompts/lore-*.md`（调 `/prompts:lore-*`）；opencode → `~/.config/opencode/commands/lore-*.md`（调 `/lore-*`）。
 - **全局 MCP 注册**：codex → `~/.codex/config.toml` `[mcp_servers.lore]`；opencode → `~/.config/opencode/opencode.json` `mcp.lore`。改全局配置前自动留 `*.lore.bak` 备份。
 - 启用后 `init` 的 repo 会同时注入 `AGENTS.md`（与 CLAUDE.md 同一 LORE_RESIDENT 机制）。

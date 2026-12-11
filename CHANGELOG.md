@@ -102,6 +102,15 @@ All notable changes to **lore** are documented here. Format loosely follows
 - `lore_map` / `lore_tour` 遇到条目结构不合规（如 `modules: [null]`、`entryPoints: [null]`）时**由抛 TypeError（`isError:true`）改为降级**（`isError:false` + `degradation` 文案点名被跳过的条数）——此前只有宿主侧的 `lore_graph` 做了条目级校验，MCP 侧漏了。
 - 合法空图（`modules: []` 且一条没丢）与「条目被过滤光」分开处置：前者正常返回空图并给 note，后者按数据源不可用降级。
 
+### 2026-12-11 — DSH 工作台看板（wiki 嵌入）
+
+**新增**
+
+- 插件 `plugin/dsh` 增加**工作台看板**：侧栏一项「Lore」+ 主区整页嵌入当前仓的 wiki（`sidebar.panellist` + `main` 槽位，手写 CJS bundle 免构建）。
+- 嵌入走 **iframe 直连** lore 服务器（`http://127.0.0.1:<port>/site/`）：壳是根绝对路径的 SPA，走宿主前缀代理会让 `/api/*` 与页面链接 404（只剩空骨架），故不做代理；代价是父页面读不到 iframe DOM。
+- 宿主只新增一个极小端点 `GET /dsh-lore/repos`：合并 `~/.lore/repos.json` 与 `servers.json`，返回 `[{name,loreDir,running,port,url}]`；非 GET → 405，注册表坏 → 空数组+note（不 500）。
+- 掉线处理：iframe 8s 未 load 显示人话提示 + 重试；未运行的仓给出 `node lib/serve.js start --lore <loreDir>`。
+
 ### 2026-12-11 — DSH 原生插件（六个只读工具）
 
 **新增**

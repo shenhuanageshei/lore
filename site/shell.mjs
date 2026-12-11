@@ -1084,6 +1084,16 @@ export function buildHomeModel({ map = null, manifest = null, glossary = null, h
   };
 }
 
+// 首页统计项按 **label** 取数（计划 §7.18.1 / t-49）：`stats[]` 的顺序只是渲染细节，不是取数契约。
+// 术语表链接等消费方一律说「要哪个 label 的数字」，这样调整 stats 顺序或增删项都不会让链接
+// 静默显示错值；label 不存在（或 stats 缺失）→ 回退 fallback，绝不输出 undefined。
+export function statByLabel(model, label, fallback = '0') {
+  const stats = Array.isArray(model?.stats) ? model.stats : [];
+  const hit = stats.find(item => item && item.label === label) ?? null;
+  const value = hit ? hit.value : null;
+  return value === null || value === undefined ? fallback : String(value);
+}
+
 export function moduleMatches(meta, module, term) {
   const needle = String(term ?? '').trim().toLowerCase();
   if (!needle) return false;
@@ -1242,7 +1252,7 @@ export function renderHomeRail(model) {
       + '<span><a href="#' + escapeHtml(item.key) + '">' + escapeHtml(item.title) + '</a></span></li>').join('') + '</ul>'
     : '<p class="note" style="margin:0">还没有带更新时间的页面。</p>';
   return '<section class="card wide"><h3>先看这几个词</h3>' + terms
-    + '<p class="note" style="margin-top:12px"><a href="#glossary">术语表里全部 ' + (model.stats[3]?.value ?? '0') + ' 个 →</a></p></section>'
+    + '<p class="note" style="margin-top:12px"><a href="#glossary">术语表里全部 ' + escapeHtml(statByLabel(model, '术语')) + ' 个 →</a></p></section>'
     + '<section class="card"><h3>变了什么</h3>'
     + '<ul class="feed"><li><time>' + escapeHtml(model.generatedAt ? '地图' : '—') + '</time><span>'
     + (model.generatedAt ? '地图重算于 <code>' + escapeHtml(fmtDateTime(model.generatedAt)) + '</code>' : '地图还没生成过')

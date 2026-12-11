@@ -11,7 +11,7 @@ import {
   parseTerms, parsePitfalls, splitPitfall, pickIllustration,
   illustrationSlot, illustrationUrl, injectIllustration, ILLUSTRATION_BASE, ILLUSTRATION_HOST,
   stripFrontmatter, parseFrontmatter, renderMarkdown, escapeHtml,
-  buildHomeModel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
+  buildHomeModel, statByLabel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
   layerRoleText, layerDepthLabel, layerWording, buildWhere,
   renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote, EMPTY_PAGES_HINT,
@@ -622,6 +622,28 @@ test('buildHomeModel: 统计 / 三层 / 路线 / 边 / 模块元信息 / 最近�
   assert.equal(model.empty, false);
   assert.equal(model.topDecisions.length, 1);          // 首页决策史锚点用真实 atoms 读数
   assert.deepEqual(model.topDecisions[0], { key: 'component/lib/hook.js', title: 'hook', atoms: 3 });
+});
+
+// t-49（计划 §7.18.1）：首页统计项按 **label** 取数，不依赖 stats 数组下标。
+// 用例钉死两件事：① 打乱 stats 顺序后术语表链接的数字不变（下标取数会静默错位）；
+// ② label 不存在 → 回退 '0'（不输出 undefined，也不猜一个别的项）。
+test('statByLabel: 打乱 stats 顺序后术语表链接数字不变；label 缺失回退 \'0\'', () => {
+  const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
+  assert.equal(statByLabel(model, '术语'), '3');
+  assert.match(renderHomeRail(model), /术语表里全部 3 个/);
+
+  // 内容与顺序脱钩：倒序后的 stats 仍按 label 取到同一个数字（这本是一条隐式契约，现在显式钉住）
+  const shuffled = { ...model, stats: model.stats.slice().reverse() };
+  assert.deepEqual(shuffled.stats.map(item => item.label), model.stats.map(item => item.label).reverse());
+  assert.equal(statByLabel(shuffled, '术语'), '3');
+  assert.match(renderHomeRail(shuffled), /术语表里全部 3 个/);
+  assert.equal(statByLabel(shuffled, '模块'), '4');
+
+  // label 不存在 / stats 缺失 → 回退（默认 '0'，也可显式给）
+  assert.equal(statByLabel(model, '没有这一项'), '0');
+  assert.equal(statByLabel(model, '没有这一项', '—'), '—');
+  assert.equal(statByLabel({}, '术语'), '0');
+  assert.equal(statByLabel(null, '术语'), '0');
 });
 
 test('home: 空地图 → 可见空态文案，不是空白/undefined', () => {

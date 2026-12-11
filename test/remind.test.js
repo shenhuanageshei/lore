@@ -38,7 +38,29 @@ test('remind: 同层优先 → hop → id 字典序；同层不足 limit 用其�
 test('remind: limit 生效；默认 3 条上限', () => {
   assert.deepEqual(ids(pickRelatedUnread({ map: MAP, readKeys: [], reminders: {}, pageKey: 'lib/a.js', limit: 2 })), ['lib/b.js', 'lib/d.js']);
   assert.equal(pickRelatedUnread({ map: MAP, readKeys: [], reminders: {}, pageKey: 'lib/a.js' }).length, 3);
-  assert.deepEqual(ids(pickRelatedUnread({ map: MAP, readKeys: [], reminders: {}, pageKey: 'lib/a.js', limit: 0 })), ['lib/b.js', 'lib/d.js', 'lib/c.js']);
+});
+
+// t-50（计划 §7.18.2）：显式给出的非法 limit 一律抛错（与 lib/impact.js 的 intOption 同纪律）；
+// 缺省（undefined / null）仍用 REMIND_LIMIT——MCP 调用方不传 limit，行为不变。
+// 注：原先这里有一条「limit: 0 回落默认值」的断言，正是本任务要改掉的旧契约，已按设计删除。
+test('remind: 显式非法 limit（0 / -1 / 1.5 / 非数字）抛错；undefined / null 走默认', () => {
+  const base = { map: MAP, readKeys: [], reminders: {}, pageKey: 'lib/a.js' };
+  for (const limit of [0, -1, 1.5, '2', NaN, Infinity]) {
+    assert.throws(
+      () => pickRelatedUnread({ ...base, limit }),
+      /limit must be a positive integer/,
+      'limit=' + String(limit) + ' 必须抛错，不许静默回落',
+    );
+  }
+  // 未校验前先抛：即使这一页没有邻居 / 不在图里，显式非法 limit 仍是调用方错误。
+  assert.throws(() => pickRelatedUnread({ map: MAP, pageKey: 'lib/lonely.js', limit: 0 }), /positive integer/);
+  assert.throws(() => pickRelatedUnread({ map: MAP, pageKey: 'lib/nope.js', limit: -1 }), /positive integer/);
+
+  // 缺省语义不变：undefined / null → REMIND_LIMIT（3 条），显式正整数据实生效。
+  assert.equal(REMIND_LIMIT, 3);
+  assert.equal(pickRelatedUnread({ ...base, limit: undefined }).length, REMIND_LIMIT);
+  assert.equal(pickRelatedUnread({ ...base, limit: null }).length, REMIND_LIMIT);
+  assert.deepEqual(ids(pickRelatedUnread({ ...base, limit: 1 })), ['lib/b.js']);
 });
 
 test('remind: 排除已整档读过的页与自己；地图外的 id 不成为候选', () => {

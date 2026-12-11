@@ -1211,6 +1211,76 @@ test('mcp: 超 20k 的页按节边界截断并列出被丢节标题；单节超�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// ---------------------------------------------------------------------------
+// 计划 §7.16.1（t-44 / 台账 Q）：lore_ask 的命中数截断必须报出来。
+// ASK_MAX=8 先截一刀；真实命中总数与已丢条数进 truncated（field:"hits"），hint 指路「缩小 query」。
+// ---------------------------------------------------------------------------
+function askRepo(count, { withSlices = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'lore-mcpask-'));
+  const lore = join(root, '.lore');
+  const wiki = join(lore, 'wiki');
+  mkdirSync(join(wiki, 'component'), { recursive: true });
+  writeFileSync(join(lore, 'map.json'), JSON.stringify(MAP));
+  writeFileSync(join(lore, 'glossary.json'), JSON.stringify(GLOSSARY));
+  const pages = [];
+  for (let i = 1; i <= count; i++) {
+    const id = 'page' + String(i).padStart(2, '0');
+    const heading = withSlices ? '01 searchneedle 一句话' : '01 一句话';
+    pages.push({
+      id, module: 'lib/' + id + '.js', title: 'searchneedle ' + id, summary: '命中夹具',
+      path: 'component/' + id + '.md', layer: 0,
+      sections: [{ heading, number: '01' }],
+    });
+    const body = withSlices ? 'x'.repeat(900) : '正文。';
+    writeFileSync(join(wiki, 'component', id + '.md'),
+      ['---', 'title: ' + id, '---', '# ' + id, '', '## ' + heading, '', body, ''].join('\n'));
+  }
+  // pages:[null] 让索引侧也有一行降级：hint 的「 另外，」拼接才有第二段可连（§7.15 的拼接规则）。
+  writeFileSync(join(wiki, '.manifest.json'), JSON.stringify({
+    generated: 'g',
+    axes: [{ id: 'component', label: 'Component', pages: [null, ...pages] }],
+  }));
+  return root;
+}
+
+test('mcp §7.16.1: 12 条命中且未超预算 → truncated 恰一条 hits(dropped=4,total=12)，hint 提「另外」「缩小 query」', async () => {
+  const root = askRepo(12);
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_ask', { query: 'searchneedle' })]))[0]);
+    assert.equal(p.hits.length, 8, 'ASK_MAX 留 8 条');
+    assert.deepEqual(p.truncated, [{ field: 'hits', dropped: 4, total: 12 }],
+      '未超预算也必须报出 ASK_MAX 丢掉的 4 条（早退分支不许吞 extras）');
+    assert.match(p.hint, /另有 4 条命中未列出/);
+    assert.match(p.hint, /缩小 query/);
+    assert.ok(p.hint.includes(' 另外，'), '与索引侧 hint 用「 另外，」连接：' + p.hint);
+    assert.ok(JSON.stringify(p).length <= DEFAULT_LIMIT);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.16.1: 命中 ≤8 → 无 hits 截断条目、无该 hint', async () => {
+  const root = setupRepo();
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_ask', { query: 'hook' })]))[0]);
+    assert.ok(p.hits.length <= 8);
+    assert.equal('truncated' in p, false, '没到 ASK_MAX 上限就不报截断');
+    assert.equal('hint' in p, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.16.1: 12 条命中 + 长切片（预算也截断）→ hits 条目只一条、total=12、dropped=12−实际返回条数', async () => {
+  const root = askRepo(12, { withSlices: true });
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_ask', { query: 'searchneedle' })]))[0]);
+    assert.ok(p.hits.length < 8, '长切片必须触发预算截断：' + p.hits.length);
+    const hitsEntries = p.truncated.filter(entry => entry.field === 'hits');
+    assert.equal(hitsEntries.length, 1, '不合并会出现两条、total 打架：' + JSON.stringify(p.truncated));
+    assert.equal(hitsEntries[0].total, 12, 'total 恒为真实命中数');
+    assert.equal(hitsEntries[0].dropped, 12 - p.hits.length);
+    assert.match(p.hint, /缩小 query/);
+    assert.ok(JSON.stringify(p).length <= DEFAULT_LIMIT);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 // 2026-12-11 评审 #2：超 20k 截断时先写 out.hint = PAGE_HINT，withDegradation 的
 // 「缺 hint 才补」规则便不再覆盖它 →「页面超预算 + 索引降级」时索引提示整段丢失。
 // 修法是把预算提示与数据源提示按同一连接词合并，两类都要出现。
@@ -1226,5 +1296,202 @@ test('mcp §7.15: 超 20k 截断 + 索引字段级降级 → hint 同时含预�
     assert.match(p.hint, /部分条目不合规/, '索引降级提示不能丢：' + p.hint);
     assert.doesNotMatch(p.hint, /损坏的 JSON/, '字段级降级不说损坏：' + p.hint);
     assert.ok(p.hint.includes(' 另外，'), '两类提示用统一连接词拼接：' + p.hint);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.16.2（t-47）：补 §7.15 的两条边角用例（只加测试，不改实现）。
+// ---------------------------------------------------------------------------
+// ① axes:[null, …]：轴级过滤丢弃整条轴 → 索引不可信 → 未知页走降级返回（而不是 isError）。
+test('mcp §7.16.2: axes:[null, …] → 轴级降级行 + 索引不可信，未知页走降级返回', async () => {
+  const root = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes = [null, ...manifest.axes];
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const reply = (await rpc(root, [call(1, 'lore_page', { id: 'lib/ghost.js' })]))[0];
+    assert.equal(reply.result.isError, undefined, '丢了整条轴 → 「这页不存在」不可信，不许报 isError');
+    const p = payload(reply);
+    assert.ok(
+      p.degradation.some(line => line.includes('有结构不合规的轴')),
+      '轴级降级行不能被未知页分支吞掉：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.id, null);
+    assert.equal(p.content, '');
+    assert.deepEqual(p.sections, []);
+    assert.equal(p.hint, '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ② 索引完好 + 单页 EISDIR：hint 用**整源**文案（索引本身没坏），notice 只留短句。
+test('mcp §7.16.2: 索引完好 + 单页 EISDIR → hint 为 HINT.manifest，notice 是短句（不含「已跳过该页内容」）', async () => {
+  const root = setupRepo();
+  try {
+    const pagePath = join(root, '.lore', 'wiki', 'component', 'lib__hook.js.md');
+    rmSync(pagePath, { force: true });                 // 同名**目录**：existsSync 真、readFileSync 抛 EISDIR
+    mkdirSync(pagePath, { recursive: true });
+    const p = okPayload((await rpc(root, [call(1, 'lore_page', { id: 'lib/hook.js' })]))[0]);
+    assert.match(p.notice, /页面文件不可读/);
+    assert.doesNotMatch(p.notice, /已跳过该页内容/, 'notice 只留短句');
+    // 索引完好（level === null）→ 说「索引不可用」是对的；说「部分条目不合规」才是错的。
+    assert.equal(p.hint, '页面索引不可用：跑 "lore sync finalize" 重建页面索引后再查；损坏的 JSON 不会自动修复。');
+    assert.doesNotMatch(p.hint, /部分条目不合规/);
+    assert.ok(
+      p.degradation.some(line => /页面文件不可读（[A-Z]+）——已跳过该页内容/.test(line)),
+      '完整句留在 degradation 里：' + JSON.stringify(p.degradation),
+    );
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.16.3（t-40 / 台账 L）：droppedChars 按「实际保留的正文字符数」计。
+// truncateBlock 的 safeSlice 回退 & 标记文本曾经都让报数偏（多报 / 少报各一处）。
+// ---------------------------------------------------------------------------
+const sectionMarkerLen = (text) => {
+  const m = /\n…\[本节已截断 \d+ 字符\]$/.exec(text);
+  return m ? m[0].length : 0;
+};
+
+test('mcp §7.16.3: 围栏回退的 droppedChars 按实际保留正文计（标记文本不算保留）', async () => {
+  const root = bigPageRepo();
+  try {
+    const src = readFileSync(join(root, '.lore', 'wiki', 'component', 'huge.md'), 'utf8');
+    const p = payload((await rpc(root, [call(1, 'lore_page', { id: 'lib/huge.js' })]))[0]);
+    const markerLen = sectionMarkerLen(p.content);
+    assert.ok(markerLen > 0, '夹具必须触发单节字符截断：' + p.content.slice(-80));
+    const keptChars = p.content.length - markerLen;             // 标记不算保留
+    assert.equal(p.truncated.content.droppedChars, src.length - keptChars,
+      'droppedChars = 原文长度 − 实际保留正文长度（safeSlice 回退后的真实长度）');
+    assert.ok(p.truncated.content.droppedChars > src.length - p.content.length,
+      '标记文本不许算进保留长度（旧写法会把 dropped 少算一个标记）');
+    assert.equal((p.content.split(BT.repeat(3)).length - 1) % 2, 0, '仍不留半截代码块');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.16.3: 多节页（一节截断 + 一节整节丢弃）→ droppedChars 汇总，整节按其全文计入', async () => {
+  const root = setupRepo();
+  try {
+    const big = 'a'.repeat(20500);
+    const droppedBody = 'z'.repeat(500);
+    const src = ['---', 'title: lib/multi.js', 'module: lib/multi.js', '---', '# lib/multi.js', '',
+      '## 01 一句话', '', '一句话。', '',
+      '## 03 30 秒看懂', '', big, '',
+      '## 08 本页用到的词', '', droppedBody, ''].join('\n');
+    writeFileSync(join(root, '.lore', 'wiki', 'component', 'multi.md'), src);
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    manifest.axes[0].pages.push({
+      id: 'lib/multi.js', module: 'lib/multi.js', title: 'lib/multi.js', summary: '多节大页。',
+      path: 'component/multi.md',
+      sections: [{ heading: '01 一句话' }, { heading: '03 30 秒看懂' }, { heading: '08 本页用到的词' }],
+    });
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const p = payload((await rpc(root, [call(1, 'lore_page', { id: 'lib/multi.js' })]))[0]);
+    const markerLen = sectionMarkerLen(p.content);
+    assert.ok(markerLen > 0, '03 节必须做字符截断：' + p.content.slice(-80));
+    assert.deepEqual(p.truncated.content.droppedSections, ['08 本页用到的词'], '整节被丢弃的要列出来');
+    const keptChars = p.content.length - markerLen;
+    assert.equal(p.truncated.content.droppedChars, src.length - keptChars,
+      '多节汇总 = 原文长度 − 各节实际保留正文之和');
+    assert.ok(p.truncated.content.droppedChars >= droppedBody.length + '## 08 本页用到的词'.length,
+      '整节丢弃按其全文长度计入 dropped：' + p.truncated.content.droppedChars);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.16.6（t-45 / 台账 R）：lore_glossary 的坏词条不再静默。
+// 降级行点名条数 + 字段级 hint（HINT_FIELD.glossary）；拼接顺序「地图 → glossary → 索引 → 读态」。
+// ---------------------------------------------------------------------------
+test('mcp §7.16.6: hintForSources 的 glossary 段插在地图与索引之间（拼接顺序写死）', async () => {
+  const MAP_FIELD = '地图有部分字段/条目不合规——跑 "lore map" 重新生成可补齐；当前结果只是不全，不是损坏。';
+  const GLOSSARY_FIELD = '术语表有部分条目不合规——跑 "lore glossary" 重新生成可补齐；当前结果只是不全，不是损坏。';
+  const MANIFEST_FIELD = '页面索引有部分条目不合规——跑 "lore sync finalize" 重建可补齐；当前结果只是不全，不是损坏。';
+  const [all, onlySource, onlyField, none] = await hintProbe([
+    { mapLevel: 'field', glossaryLevel: 'field', manifestLevel: 'field', readstateFailed: false },
+    { glossaryLevel: 'source' },
+    { glossaryLevel: 'field' },
+    { mapLevel: null, glossaryLevel: null, manifestLevel: null, readstateFailed: false },
+  ]);
+  assert.equal(all, MAP_FIELD + ' 另外，' + GLOSSARY_FIELD + ' 另外，' + MANIFEST_FIELD,
+    '顺序必须是 地图 → glossary → 索引');
+  assert.equal(onlySource, '术语表数据源不可用：跑 "lore glossary" 重新生成术语表后再查；损坏的 JSON 不会自动修复。',
+    '整源文案逐字不变');
+  assert.equal(onlyField, GLOSSARY_FIELD);
+  assert.equal(none, null, '全空 → null（调用方据此不输出 hint 键）');
+});
+
+test('mcp §7.16.6: 坏词条 → 合法词条照常返回 + 降级行点名 1 条 + 字段级 hint', async () => {
+  const root = setupRepo();
+  try {
+    writeFileSync(join(root, '.lore', 'glossary.json'), JSON.stringify({
+      version: 1,
+      terms: [null, { term: 'hook', plain: 'git 提交后自动跑的脚本。', appearsIn: ['lib/hook.js'], source: 'code' }],
+    }));
+    const p = okPayload((await rpc(root, [call(1, 'lore_glossary')]))[0]);
+    assert.deepEqual(p.terms.map(t => t.term), ['hook'], '合法词条照常返回（不是整表判死）');
+    assert.equal(p.count, 1);
+    assert.ok(
+      p.degradation.some(line => line.includes('有 1 条 terms 条目结构不合规（缺字符串 term）')),
+      '坏词条必须点名条数：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.hint, '术语表有部分条目不合规——跑 "lore glossary" 重新生成可补齐；当前结果只是不全，不是损坏。');
+    assert.doesNotMatch(p.hint, /损坏的 JSON/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mcp §7.16.6: 术语表全合规 → 无降级行，且响应不含 hint 键', async () => {
+  const root = setupRepo();
+  try {
+    const p = payload((await rpc(root, [call(1, 'lore_glossary')]))[0]);
+    assert.equal(p.count, 2);
+    assert.equal('degradation' in p, false, '全合规不许凭空多出降级行');
+    assert.equal('hint' in p, false, '全合规不输出 hint 键');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.16.7（t-46 / 台账 S）：lore_map 未知模块别吞降级行 + 轴缺 id 的键回退。
+// ---------------------------------------------------------------------------
+test('mcp §7.16.7: 地图有坏条目 + 未知模块 → 走降级返回（不报 isError）；地图完好时仍 isError', async () => {
+  // (a) 数据源已降级（modules 有坏条目）→ 「未知」不可信，按降级返回
+  const root = setupRepo();
+  try {
+    const map = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    map.modules = [null, ...map.modules];
+    writeFileSync(join(root, '.lore', 'map.json'), JSON.stringify(map));
+    const reply = (await rpc(root, [call(1, 'lore_map', { module: 'lib/ghost.js' })]))[0];
+    assert.equal(reply.result.isError, undefined, '数据源已降级 → 不许把「未知」判成输入错误');
+    const p = payload(reply);
+    assert.ok(
+      p.degradation.some(line => line.includes('有 1 条 modules 条目结构不合规')),
+      'takeMap 已收集的降级行不能被 unknown module 吞掉：' + JSON.stringify(p.degradation),
+    );
+    assert.equal(p.hint, '地图有部分字段/条目不合规——跑 "lore map" 重新生成可补齐；当前结果只是不全，不是损坏。');
+    assert.deepEqual(p.modules, [], '最小骨架：字段在、内容空');
+    assert.equal(p.generated, null);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+
+  // (b) 数据源完好 → 未知模块仍是输入错误
+  const root2 = setupRepo();
+  try {
+    const reply = (await rpc(root2, [call(1, 'lore_map', { module: 'lib/ghost.js' })]))[0];
+    assert.equal(reply.result.isError, true, '完好数据源上的未知模块必须是 isError');
+    assert.match(reply.result.content[0].text, /unknown module/);
+  } finally { rmSync(root2, { recursive: true, force: true }); }
+});
+
+test('mcp §7.16.7: 轴缺 id 且该轴有正常页 → 页面键回退成「（无 id 的轴）」，不含 undefined', async () => {
+  const root = setupRepo();
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, '.lore', 'wiki', '.manifest.json'), 'utf8'));
+    // 轴缺 id，但 pages 是正常数组（轴级不挡它）——键里的轴段必须回退。
+    manifest.axes = [{ label: 'NoId', pages: manifest.axes[0].pages }];
+    writeFileSync(join(root, '.lore', 'wiki', '.manifest.json'), JSON.stringify(manifest));
+    const reply = (await rpc(root, [call(1, 'lore_page', { id: 'lib/hook.js' })]))[0];
+    assert.equal(reply.result.isError, undefined, '轴缺 id 不该让页面读不到');
+    const p = payload(reply);
+    assert.match(p.id, /（无 id 的轴）/, '轴段用可读占位：' + p.id);
+    assert.doesNotMatch(p.id, /undefined/);
+    assert.match(p.content, /## 01 一句话/, '页面正文照常返回');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

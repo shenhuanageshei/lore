@@ -300,6 +300,41 @@ test('outcap: degradation / notice 永不被丢；payload 自带的降级 hint �
   assert.ok(size(out) <= 600);
 });
 
+// 计划 §7.16.1（t-44）：调用方在进闸**之前**丢掉的条目（lore_ask 的 ASK_MAX）必须报出来。
+test('outcap: extraTruncated —— 未超预算也输出；条目级截断复用同 field 条目（total 保持真实命中数）', () => {
+  // ① 预算充裕：extras 照常出现在 truncated 里（早退分支不能吞掉它们），hint 一并带出
+  const small = { hits: [{ id: 'page:p1', score: 3 }] };
+  const out = capPayload(small, {
+    limit: DEFAULT_LIMIT,
+    priority: 'ask',
+    hint: 'H',
+    extraTruncated: [{ field: 'hits', dropped: 4, total: 12 }],
+  });
+  assert.deepEqual(out.truncated, [{ field: 'hits', dropped: 4, total: 12 }]);
+  assert.equal(out.hint, 'H');
+  assert.deepEqual(out.hits, small.hits);
+  assert.ok(size(out) <= DEFAULT_LIMIT);
+
+  // ② 预算又截断：hits 条目只出现一次，total = 真实命中数 12，dropped = 12 − 实际返回条数
+  const hits = Array.from({ length: 8 }, (_, i) => ({ id: 'page:p' + i, score: 9 - i, slice: pad(300) }));
+  const capped = capPayload({ hits }, {
+    limit: 900,
+    priority: 'ask',
+    extraTruncated: [{ field: 'hits', dropped: 4, total: 12 }],
+  });
+  const hitsEntries = capped.truncated.filter(entry => entry.field === 'hits');
+  assert.equal(hitsEntries.length, 1, '同 field 只能有一条（两条 total 会打架）');
+  assert.equal(hitsEntries[0].total, 12, 'total 恒为真实命中数（不是 ASK_MAX 之后的 8）');
+  assert.equal(hitsEntries[0].dropped, 12 - capped.hits.length);
+  assert.ok(capped.hits.length > 0 && capped.hits.length < 8);
+  assert.ok(size(capped) <= 900);
+
+  // 没有 extras 时行为不变：未超预算不加 truncated / hint
+  const plain = capPayload(small, { limit: DEFAULT_LIMIT, priority: 'ask' });
+  assert.equal('truncated' in plain, false);
+  assert.equal('hint' in plain, false);
+});
+
 test('outcap: 确定性 —— 同输入 + 同预算连跑两次逐字节相同，且不改入参', () => {
   const payload = {
     generated: { at: 'T', sha: 'abc' },

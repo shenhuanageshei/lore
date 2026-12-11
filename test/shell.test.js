@@ -301,6 +301,23 @@ test('frontmatter: 解析 + stripFrontmatter 不吞正文', () => {
   assert.equal(parseFrontmatter('# plain').data.title, undefined);
 });
 
+// 计划 §7.16.4（t-42 / 台账 O）：stale 曾被列进 NUMERIC_FM，Number('true') → 0，
+// 把「已过期」读成「不过期」。现在按原文透传；其它数值字段口径不变。
+test('frontmatter: stale 不再被当数字（true ≠ 0）；其它数值字段行为不变', () => {
+  const { data } = parseFrontmatter([
+    '---', 'stale: true', 'layer: 2', 'tour_step: 3', 'atoms: 4', 'commits: 5', '---', '# x',
+  ].join('\n'));
+  assert.notEqual(data.stale, 0, 'stale: true 不许解析成 0');
+  assert.equal(data.stale, 'true', '布尔字段保留原文（本实现选择：字符串透传）');
+  assert.equal(parseFrontmatter('---\nstale: false\n---\n').data.stale, 'false');
+  assert.deepEqual([data.layer, data.tour_step, data.atoms, data.commits], [2, 3, 4, 5]);
+  for (const key of ['layer', 'tour_step', 'atoms', 'commits']) {
+    assert.equal(typeof data[key], 'number', key + ' 仍是数字（既有口径不变）');
+  }
+  // 数值字段的既有降级（非数字 → 0）不因本次改动漂移
+  assert.equal(parseFrontmatter('---\nlayer: abc\n---\n').data.layer, 0);
+});
+
 test('parseSections: 8 个编号节被认出；围栏里的 ## 不是标题；缺节留空', () => {
   const parsed = parseSections(pageMd);
   assert.deepEqual(parsed.sections.map(s => s.number), ['01', '02', '03', '04', '05', '06', '07', '08']);

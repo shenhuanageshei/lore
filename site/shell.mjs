@@ -148,7 +148,9 @@ export function stripFrontmatter(md) {
   return text.slice(end + 4).replace(/^\r?\n/, '');
 }
 
-const NUMERIC_FM = new Set(['layer', 'tour_step', 'atoms', 'commits', 'stale']);
+// 数值字段白名单。**不放布尔字段**（如 stale）：Number('true') === NaN → 0，会把「已过期」
+// 读成「不过期」（计划 §7.16.4 / t-42，此前是埋雷；当前无消费方）。布尔字段按原文透传，见下。
+const NUMERIC_FM = new Set(['layer', 'tour_step', 'atoms', 'commits']);
 
 export function parseFrontmatter(md) {
   const text = String(md ?? '');
@@ -169,6 +171,8 @@ export function parseFrontmatter(md) {
       const n = Number(value);
       data[key] = Number.isFinite(n) ? n : 0;
     } else {
+      // 非数值字段保留原文（布尔字段 stale 就在这里：'true' / 'false' 原样透传，
+      // 绝不 Number()——那会把 true 变成 0，见表头注释）。
       data[key] = value;
     }
   }

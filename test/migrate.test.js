@@ -33,6 +33,29 @@ test('migrations: 缺文件/坏 JSON → 空 Set；append → 读回；幂等', 
   } finally { rmSync(st, { recursive: true, force: true }); }
 });
 
+// 计划 §7.16.5（t-41 / 台账 N）：appendMigration 改 tmp + rename 原子写。
+// 断言：内容正确（含既有格式）、目录里无残留 tmp、同 id 幂等。
+test('appendMigration: 原子写（tmp + rename）——内容正确、不留 tmp、同 id 幂等', () => {
+  const st = tmp();
+  try {
+    appendMigration(st, 'shell:index.html');
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(st, 'migrations.json'), 'utf8')),
+      { applied: ['shell:index.html'] },
+    );
+    assert.deepEqual(readdirSync(st).filter(name => name.includes('tmp')), [], '写完不许留 tmp 文件');
+    appendMigration(st, 'shell:index.html');           // 同 id 幂等，不重复
+    appendMigration(st, 'hook-stub');
+    assert.deepEqual([...readMigrations(st)].sort(), ['hook-stub', 'shell:index.html']);
+    assert.deepEqual(readdirSync(st).filter(name => name.includes('tmp')), [], '重复追加也不留 tmp');
+    // 落盘格式与旧实现逐字一致（2 空格缩进 + 尾部换行）：既有读方与 git diff 的期望不破
+    assert.equal(
+      readFileSync(join(st, 'migrations.json'), 'utf8'),
+      JSON.stringify({ applied: ['shell:index.html', 'hook-stub'] }, null, 2) + '\n',
+    );
+  } finally { rmSync(st, { recursive: true, force: true }); }
+});
+
 test('alignShell: 目标缺 → installed；内容同 → 零动作；stale → refreshed；引擎缺文件 → 跳过', () => {
   const eng = tmp(); const lore = tmp();
   try {

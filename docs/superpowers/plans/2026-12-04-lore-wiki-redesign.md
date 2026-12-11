@@ -715,7 +715,7 @@ lore overview [--hubs N] [--json]
 
 ### 7.5 首页 v2 代码评审余项（2026-12-07，均非阻断）
 
-第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（截至 2026-12-09 共 **A–L 十二条**；其中 **H 已完成**，见下表）：
+第三轮代码评审 `VERDICT: PASS`。下列余项**均非阻断**，登记为后续增强（**A–S 十九条**，逐行以表内状态列为准，✅ 为已完成；最后更新 2026-12-11）：
 
 | # | 项 | 现状 | 为什么现在不做 |
 |---|---|---|---|
@@ -1414,7 +1414,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 #### 7.16.7 t-46（S）`lore_map` 未知模块分支别吞降级行 + 轴缺 id 的键回退
 
 - **现状**：① `toolMap` 的未知模块分支直接 `throw`，把 `takeMap` 刚收集的降级行吞掉（数据源已降级时用户只看到 `unknown module`）；② `pageItems` 在轴缺 `id` 时生成 `page:undefined/<id>` 键。
-- **做法**：① `degradation.length > 0` 时不再 throw，改走降级返回（`mapSkeleton` + 该档降级行 + `HINT.map`/`HINT_FIELD.map` 按 `takeMap.level`）；数据源完好（`level === null`）时才 throw。**本条细化了 §7.8「输入错误（未知模块）→ `isError:true`」**：只有数据源完好时未知模块才算输入错误；数据源已降级时「未知」不可信，按降级返回（评审 #3，与 §7.14 对未知页的细化同款）；② `pageItems` 生成键时轴缺 id 用 `AXIS_NO_ID` 回退——**常量值是 `'（无 id 的轴）'`**（`lib/mcp.js:76`，由 t-43 修复轮引入；评审 #2/#10：写死值，测试按该子串断言，`undefined` 不可能通过）。
+- **做法**：① `degradation.length > 0` 时不再 throw，改走降级返回（`mapSkeleton` + 该档降级行 + `HINT.map`/`HINT_FIELD.map` 按 `takeMap.level`）；数据源完好（`level === null`）时才 throw。**本条细化了 §7.8「输入错误（未知模块）→ `isError:true`」**：只有数据源完好时未知模块才算输入错误；数据源已降级时「未知」不可信，按降级返回（评审 #3，与 §7.14 对未知页的细化同款）；② `pageItems` 生成键时轴缺 id 用 `AXIS_NO_ID` 回退——**常量值是 `'（无 id 的轴）'`**（`AXIS_NO_ID`，由 t-43 修复轮引入；评审 #2/#10：写死值，测试按该子串断言，`undefined` 不可能通过）。
 - **验收**：① `map.json` 有坏条目（降级行非空）且 `module` 未知 → `isError` 不出现、`degradation` 保留、hint 为地图侧；`map.json` 完好且模块未知 → 仍 `isError:true`；② 轴缺 `id` 且该轴有正常页 → 返回的 `id` 不含 `undefined`（用回退文案）。
 
 **影响文件（汇总）**：`lib/outcap.js`、`lib/mcp.js`、`lib/migrate.js`、`site/shell.mjs` + 对应测试（`test/outcap` / `test/mcp` / `test/migrate` / `test/shell`）。

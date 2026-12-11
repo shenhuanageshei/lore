@@ -12,7 +12,7 @@
 //     打到宿主自己 → 404 → 面板只剩空骨架（计划 §7.21 评审 #1 的方案修订）。
 //   · 仓库列表来自宿主端点 GET /dsh-lore/repos（与 lib/panel-route.mjs 同一路径）；
 //     默认选第一个 running 的仓；iframe 加载失败或 8 秒未 load → 覆盖提示 + 「重试」；
-//     未运行的仓显示起服务命令，不白屏。
+//     未运行的仓显示起服务命令（前置一句「在 lore 引擎目录执行」——lib/serve.js 在 lore 引擎仓），不白屏。
 //
 // 样式只用内联 style（不引入构建、不读主题 token）：颜色用 currentColor / 半透明灰，
 // 深色与浅色主题都能看。
@@ -71,6 +71,11 @@ window.__ModuleLoader__.load({
       }
       return null
     }
+
+    // 起服务命令（计划 §7.21 验收 3）：**命令主体保持原文**（node lib/serve.js start --lore <loreDir>），
+    // 渲染时在前面单独给一句 START_HINT——lib/serve.js 属于 lore 引擎仓，用户在自己项目目录里
+    // 照抄会 MODULE_NOT_FOUND。
+    var START_HINT = '在 lore 引擎目录执行：'
 
     function startCommand(repo) {
       return 'node lib/serve.js start --lore ' + repo.loreDir
@@ -212,7 +217,9 @@ window.__ModuleLoader__.load({
         body = h('div', { style: CENTER },
           h('div', { style: { fontWeight: 600 } }, '这个仓的 wiki 没在跑：' + active.name),
           h('div', { style: { opacity: 0.8 } }, '起服务：'),
+          h('div', { style: { opacity: 0.8 } }, START_HINT),
           h('code', { style: CODE }, startCommand(active)),
+          h('div', { style: { opacity: 0.8, maxWidth: '560px' } }, '（lib/serve.js 在 lore 引擎仓库，不在被浏览的项目里）'),
           h('div', { style: { opacity: 0.8, maxWidth: '560px' } }, '起好之后点「刷新状态」；也可以先在浏览器里确认该地址能打开。'),
           h('button', { type: 'button', onClick: reloadList, style: BUTTON }, '刷新状态'))
       } else {

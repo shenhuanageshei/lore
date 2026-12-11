@@ -3,14 +3,15 @@
 // 零网络：fake req/res + 注入 readFile（不读真实 ~/.lore，不监听端口）。
 // 覆盖：
 //   · buildReposView：关联命中 / running 判活 / 未运行 url=null / 注册表空 / 坏输入不抛；
-//   · handleReposRoute：GET 200 / POST 405 / 读失败 200+note / 非本路径 404；
+//   · handleReposRoute：GET 200 / POST 405 / 文件缺失按空表无 note / 坏注册表 200+逐注册表 note /
+//     非本路径 404；
 //   · apply：inject 含 webServer、注册一次前缀路由、服务缺失只 warn 不阻断、重复 apply 幂等。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  buildReposView, handleReposRoute, REGISTRY_UNREADABLE_NOTE, REPOS_ROUTE_PATH,
+  buildReposView, handleReposRoute, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
 } from '../lib/panel-route.mjs';
 import { apply } from '../lib/index.mjs';
 
@@ -85,6 +86,34 @@ test('buildReposView：running = isAlive(pid) && port>0（死 pid / 非法端口
       isAlive: () => true,
     });
     assert.equal(bad[0].running, false, 'port=' + String(port) + ' 不算在跑');
+    assert.equal(bad[0].url, null);
+    assert.equal(bad[0].port, null);
+  }
+});
+
+test('buildReposView：端口接受数字字符串（Number 归一后校验正安全整数）；小数/布尔/空串仍非法', () => {
+  const repos = [{ name: 'demo', loreDir: REPO_LORE }];
+
+  const stringPort = buildReposView({
+    repos,
+    servers: [{ loreDir: REPO_LORE, pid: 4321, port: '7122' }],
+    isAlive: () => true,
+  });
+  assert.deepEqual(stringPort[0], {
+    name: 'demo',
+    loreDir: REPO_LORE,
+    running: true,
+    port: 7122,
+    url: 'http://127.0.0.1:7122/site/',
+  }, '数字字符串按 Number 归一后照收（口径写死：JSON 数字与数字字符串都接受）');
+
+  for (const port of ['7122.5', 7122.5, '7122abc', true, '', '   ']) {
+    const bad = buildReposView({
+      repos,
+      servers: [{ loreDir: REPO_LORE, pid: 4321, port }],
+      isAlive: () => true,
+    });
+    assert.equal(bad[0].running, false, 'port=' + JSON.stringify(port) + ' 不算在跑');
     assert.equal(bad[0].url, null);
     assert.equal(bad[0].port, null);
   }
@@ -173,28 +202,59 @@ test('handleReposRoute：非 GET → 405（不读注册表）', () => {
   }
 });
 
-test('handleReposRoute：两个注册表读不到 → 200 + {repos:[], note}', () => {
+// 文件不存在（ENOENT）= 常规首启：从未起过服务时 ~/.lore/servers.json 本来就没有，按空表、**不加 note**。
+test('handleReposRoute：注册表不存在（ENOENT）→ 200 + 空表，不加 note（常规首启不是故障）', () => {
+  const both = routeWith({ files: {} });
+  assert.equal(both.statusCode, 200);
+  assert.deepEqual(both.json(), { repos: [] });
+  assert.equal('note' in both.json(), false, '缺文件不得报故障');
+
+  const serversMissing = routeWith({
+    files: { 'repos.json': JSON.stringify([{ name: 'demo', loreDir: REPO_LORE }]) },
+  });
+  assert.equal(serversMissing.statusCode, 200);
+  assert.deepEqual(serversMissing.json(), {
+    repos: [{ name: 'demo', loreDir: REPO_LORE, running: false, port: null, url: null }],
+  }, 'servers.json 不存在时仍列出已登记仓，且不加 note');
+
+  const reposMissing = routeWith({
+    files: { 'servers.json': JSON.stringify([{ loreDir: REPO_LORE, pid: 7, port: 7007 }]) },
+  });
+  assert.deepEqual(reposMissing.json(), { repos: [] }, 'repos.json 不存在按空表处理、不加 note');
+});
+
+test('handleReposRoute：注册表存在但坏（解析失败/非数组/其它 IO）→ 200 + 逐注册表点名 note', () => {
   for (const files of [
-    {}, // 都不存在
-    { 'repos.json': '{bad json', 'servers.json': '\u0000' }, // 都坏
-    { 'repos.json': JSON.stringify({ nope: 1 }), 'servers.json': JSON.stringify([]) }, // repos 不是数组
+    { 'repos.json': '{bad json', 'servers.json': '\u0000' }, // 都坏：两段都点名
     { 'repos.json': new Error('EACCES'), 'servers.json': new Error('EISDIR') }, // 其它 IO
   ]) {
     const res = routeWith({ files });
     assert.equal(res.statusCode, 200, '坏注册表不许 500 白屏');
-    assert.deepEqual(res.json(), { repos: [], note: REGISTRY_UNREADABLE_NOTE });
+    assert.deepEqual(res.json(), {
+      repos: [],
+      note: [REGISTRY_UNREADABLE_NOTES.repos, REGISTRY_UNREADABLE_NOTES.servers].join('；'),
+    });
   }
-});
 
-test('handleReposRoute：单个注册表读不到 → 仍 200，可用的一侧照常返回 + note', () => {
-  const res = routeWith({
-    files: { 'repos.json': JSON.stringify([{ name: 'demo', loreDir: REPO_LORE }]) },
+  const nonArray = routeWith({
+    files: { 'repos.json': JSON.stringify({ nope: 1 }), 'servers.json': JSON.stringify([]) },
   });
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.json(), {
+  assert.deepEqual(nonArray.json(), {
+    repos: [],
+    note: REGISTRY_UNREADABLE_NOTES.repos,
+  }, 'repos 顶层不是数组也算坏，只点名它');
+
+  const single = routeWith({
+    files: {
+      'repos.json': JSON.stringify([{ name: 'demo', loreDir: REPO_LORE }]),
+      'servers.json': '{bad json',
+    },
+  });
+  assert.equal(single.statusCode, 200);
+  assert.deepEqual(single.json(), {
     repos: [{ name: 'demo', loreDir: REPO_LORE, running: false, port: null, url: null }],
-    note: REGISTRY_UNREADABLE_NOTE,
-  });
+    note: REGISTRY_UNREADABLE_NOTES.servers,
+  }, '只点名坏掉的那一个注册表');
 });
 
 test('handleReposRoute：非本路径 → 404', () => {

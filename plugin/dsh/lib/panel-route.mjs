@@ -8,8 +8,9 @@
 //     前缀代理会让 fetch('/api/...') 打到宿主自己 → 404 → 面板只剩空骨架）；
 //   · 本端点只回仓名 / loreDir / 运行状态 / 端口 / url，**不回任何文件内容**（评审 #6 暴露面）；
 //     注册表与 url 都指向 127.0.0.1；
-//   · 注册表（~/.lore/repos.json / ~/.lore/servers.json）读不到或损坏 → **不 500 白屏**：
-//     降级成空数组 + 一句提示字段；
+//   · 注册表（~/.lore/repos.json / ~/.lore/servers.json）**不存在（ENOENT）→ 按空表且不提示**
+//     （从未起过服务时 servers.json 本来就不存在，那是常规首启，不是故障）；存在但解析失败 /
+//     结构不合规 / 其它 IO 失败 → **不 500 白屏**：降级成空数组 + 一句**逐注册表**的提示字段；
 //   · 非 GET → 405；非本路径 → 404（按 prefix 注册时子路径也会进来）。
 //
 // 纯函数边界：buildReposView 不碰文件系统、不读进程状态（isAlive 由调用方注入），便于单测；
@@ -22,8 +23,13 @@ import { join, resolve } from 'node:path';
 // 改这里必须同步改 client.js 的 REPOS_ENDPOINT。
 export const REPOS_ROUTE_PATH = '/dsh-lore/repos';
 
-// 两个注册表都读不到/都坏时的提示字段。逐字固定（计划 §7.21），测试按此断言。
-export const REGISTRY_UNREADABLE_NOTE = '注册表读不到';
+// 「读不到」提示字段，**逐注册表点名**（计划 §7.21）。逐字固定，测试按此断言。
+// **文件不存在（ENOENT）不在此列**——那是常规首启状态，按空表处理、不提示；
+// 只有「存在但坏」才提示，免得正常状态天天报故障。
+export const REGISTRY_UNREADABLE_NOTES = {
+  repos: 'repos 注册表读不到',
+  servers: 'servers 注册表读不到',
+};
 
 // ~/.lore/repos.json：[{ name, loreDir }]（lib/repos.js 写入；loreDir 是 .lore 目录）。
 export function defaultReposPath(home = homedir()) {
@@ -57,6 +63,14 @@ function loreKey(loreDir) {
   }
 }
 
+// 端口归一（口径写死，别再分叉）：**JSON 数字与数字字符串都接受**——统一 Number(port) 后校验
+// Number.isSafeInteger(port) && port > 0；布尔 / null / 小数 / 非数字串 / 空串一律 → NaN（不算端口）。
+function normalizePort(raw) {
+  if (typeof raw !== 'number' && typeof raw !== 'string') return NaN;
+  if (typeof raw === 'string' && raw.trim() === '') return NaN;
+  return Number(raw);
+}
+
 // buildReposView({ repos, servers, isAlive }) → [{ name, loreDir, running, port, url }]
 //
 //   repos    repos.json 的内容（[{name,loreDir}]）；不是数组（读不到/坏）→ 按空数组处理，不抛。
@@ -67,7 +81,7 @@ function loreKey(loreDir) {
 //   · 以 repos 的顺序输出（这是用户登记的顺序）；servers 里没有对应仓的条目**不输出**
 //     （没有仓名就无法展示，属注册表噪音）；
 //   · 关联 = resolve(loreDir) 相等；同一 loreDir 有多条 server 条目时取**第一条**（deterministic）；
-//   · running = isAlive(pid) && Number(port) > 0（端口非法 → 不算在跑）；
+//   · running = isAlive(pid) && 端口是**正安全整数**（口径写死，见 normalizePort）；
 //   · url = running ? 'http://127.0.0.1:<port>/site/' : null；
 //   · 坏条目（缺 loreDir 字符串）跳过，不编造。
 export function buildReposView({ repos, servers, isAlive } = {}) {
@@ -89,8 +103,8 @@ export function buildReposView({ repos, servers, isAlive } = {}) {
     if (!repo || typeof repo.loreDir !== 'string' || repo.loreDir.trim() === '') continue;
     const key = loreKey(repo.loreDir);
     const server = key === null ? undefined : byLoreDir.get(key);
-    const port = server ? Number(server.port) : NaN;
-    const portOk = Number.isInteger(port) && port > 0;
+    const port = server ? normalizePort(server.port) : NaN;
+    const portOk = Number.isSafeInteger(port) && port > 0;
 
     let running = false;
     if (server && portOk) {
@@ -122,14 +136,25 @@ function pathnameOf(rawUrl) {
   }
 }
 
-// 读一个注册表：成功且是数组 → 数组；缺失 / 坏 JSON / 不是数组 → null（**不是**空数组）。
-// 区分这两者是为了让调用方知道「读不到」而不是「读到了空表」。
+// 读一个注册表。返回 { state: 'ok' | 'missing' | 'bad', data }：
+//   · ok      → 数组原样；
+//   · missing → 文件不存在（ENOENT）：**常规首启**（从未起过服务 / 还没登记仓），按空表、不提示；
+//   · bad     → 解析失败 / 顶层不是数组 / 其它 IO（EACCES / EISDIR…）：按空表并提示「读不到」。
+// 三种状态分开是为了不让「文件不存在」伪装成故障，也不让「不知道」伪装成「没有」。
 function readRegistry(path, readFile) {
+  let text;
   try {
-    const parsed = JSON.parse(readFile(path, 'utf8'));
-    return Array.isArray(parsed) ? parsed : null;
+    text = readFile(path, 'utf8');
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return { state: 'missing', data: [] };
+    return { state: 'bad', data: [] };
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) return { state: 'ok', data: parsed };
+    return { state: 'bad', data: [] };
   } catch {
-    return null;
+    return { state: 'bad', data: [] };
   }
 }
 
@@ -152,10 +177,12 @@ function sendJson(res, status, payload) {
 //   options.readFile                         (path, 'utf8') => string（测试注入用；缺省 readFileSync）
 //
 // 返回面（不抛错、不 500）：
-//   · GET 正常            → 200 { repos: [...] }
-//   · 任一注册表读不到/坏 → 200 { repos: [...], note: '注册表读不到' }（两个都坏时 repos 为空）
-//   · 非 GET              → 405 { error: 'method not allowed', allow: 'GET' }
-//   · 非本路径            → 404 { error: 'not found' }
+//   · GET 正常                     → 200 { repos: [...] }
+//   · 注册表文件不存在（ENOENT）    → 200 { repos: [...] }，**不加 note**（常规首启，不是故障）
+//   · 注册表存在但坏 / 其它 IO 失败 → 200 { repos: [...], note: '<repos|servers> 注册表读不到[；…]' }
+//                                    （逐注册表点名；两个都坏时两段用 '；' 连接，repos 自然为空）
+//   · 非 GET                       → 405 { error: 'method not allowed', allow: 'GET' }
+//   · 非本路径                     → 404 { error: 'not found' }
 export function handleReposRoute(req, res, options = {}) {
   if (pathnameOf(req?.url) !== REPOS_ROUTE_PATH) {
     sendJson(res, 404, { error: 'not found' });
@@ -174,10 +201,13 @@ export function handleReposRoute(req, res, options = {}) {
   const servers = readRegistry(options.serversPath ?? defaultServersPath(), readFile);
   const isAlive = typeof options.isAlive === 'function' ? options.isAlive : isPidAlive;
 
-  const payload = { repos: buildReposView({ repos, servers, isAlive }) };
-  // 只要有一个注册表读不到/坏，就带上提示（两个都坏时 repos 自然为空）——
-  // 不把「不知道」说成「没有」；也不 500 白屏。
-  if (repos === null || servers === null) payload.note = REGISTRY_UNREADABLE_NOTE;
+  const payload = { repos: buildReposView({ repos: repos.data, servers: servers.data, isAlive }) };
+  // 只有「文件存在但读不懂」才提示；文件不存在是常规首启（从未起过服务时 servers.json 本来就没有），
+  // 提示要**逐注册表点名**，用户才知道去修哪一个。两个都坏时两段用 '；' 连接。
+  const unreadable = [];
+  if (repos.state === 'bad') unreadable.push(REGISTRY_UNREADABLE_NOTES.repos);
+  if (servers.state === 'bad') unreadable.push(REGISTRY_UNREADABLE_NOTES.servers);
+  if (unreadable.length > 0) payload.note = unreadable.join('；');
 
   sendJson(res, 200, payload);
 }

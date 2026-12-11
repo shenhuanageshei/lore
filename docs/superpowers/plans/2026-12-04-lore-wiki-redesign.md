@@ -726,7 +726,7 @@ lore overview [--hubs N] [--json]
 | E | `extractSpawnPaths` 对所有源文件执行，只有测试文件的 `spawns` 被消费 | 非测试文件多一遍扫描 | 本仓量级可忽略（毫秒级）；等有性能实测再优化 |
 | F | `lib/docmap.js` 每篇按 (module, symbol) 排序取前 20 条：若模块 A 挤掉模块 B 的唯一一条，查 B 时该文档整体消失（截断数只留在 `truncated` 字段） | 极限情形；截断本身就是上限策略 | 已登记；如要更诚实，可在 `docsOf` 对 `truncated>0` 的文档补一句「该篇另有 N 条被上限丢弃，可能涉及本模块」 |
 | G | `lore docs` 的「命中 N 个符号」是 (文档 × 符号) 出现次数，不是去重后的符号种数 | 同一符号出现在两篇会显示 2 | 语义选择；若要改成去重计数，需同步 `test/docmap.test.js` 断言与 `--json` 形状 |
-| M（台账 **t-39**，与 J 合并）| `lore_page` 的 hint 一律用 `HINT.manifest`：degradation 可能来自 map.json 或读态写失败，提示会指去「重建页面索引」 | 与 J 同类、同文件 | 已登记；修法同 J——按来源选 hint（读态失败给独立文案或不带 hint） |
+| M（台账 **t-39**，与 J 合并）| `lore_page` 的 hint 一律用 `HINT.manifest`：degradation 可能来自 `loadManifestView`（页面索引）或 `readStateAfterFullRead`（读态读写失败），提示会指去「重建页面索引」 | 与 J 同类、同文件 | 已登记；修法同 J——按来源选 hint（读态失败给独立文案或不带 hint） |
 | N（台账 **t-41**）| `lib/migrate.js` 的 `appendMigration` 直接 `writeFileSync`，非原子；崩在写一半会让 `migrations.json` 读坏（多数资产另有存在性检测兜底） | 影响有限 | 已登记；改 tmp+rename |
 | P ✅（台账 **t-43**，已完成）| `lore_page` 页面**不可读**分支（EISDIR/EACCES）仍丢掉已收集的 manifest 降级行；`pages:[{id}]` 缺 `path` 时被报成「页面不可读（EISDIR）」而非「索引条目缺 path」 | 与 K 同类残留；归因误导 | 已登记；两件一起改（不可读分支走同一助手 + 条目级校验补 `path`），K 代码评审 #1/#4 |
 | S（台账 **t-46**）| `lore_map` 的未知模块分支直接 `throw`，把 `takeMap` 刚收集的降级行吞掉（数据源已降级时用户只看到一行 `unknown module`）；`pageItems` 在轴缺 `id` 时生成 `page:undefined/<id>` 键 | P 同类残留（模块侧）+ 键回退 | 已登记；降级存在时走降级返回、只在数据源完好时 throw；轴键用 `AXIS_NO_ID` 回退；双故障用例同步改子串断言 |
@@ -1319,15 +1319,20 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 **设计**：
 
+0. **签名写死**（评审 #8）：`hintForSources({ mapLevel, manifestLevel, readstateFailed })` → `string | null`；拼接规则：先按 level 各取一段（source 用旧文案、field 用 `HINT_FIELD.*`），两侧都有则按「整源优先、field 次之」顺序拼接，用「另外」连接；`readstateFailed` 为真时**追加** `HINT.readstate`（永远排在最后）；全部为空 → `null`（不输出 `hint` 键）。
+
 1. **给降级加「粒度」标签**（结构性，不靠文案前缀猜）：
-   - `lib/mapload.js` 的 `takeMap` 返回值增加 `level`：`map === null` → `'source'`；有降级行但 map 可用 → `'field'`；无降级 → `null`；
+   - `lib/mapload.js` 的 `takeMap` 返回值增加 `level`：`map === null` → `'source'`（**包含「过滤后 modules 为空」这条路**——它本来就返回 `map:null`，评审 #3 显式写死，不许实现方在骨架路径上返回可用 map）；有降级行但 map 可用 → `'field'`；无降级 → `null`；
    - `lib/mcp.js` 的 `loadManifestView` 返回值增加 `level`：`unavailable` → `'source'`；有降级行 → `'field'`；否则 `null`。
 2. **hint 选择扩成「来源 × 粒度」**：
    | 粒度 | 地图侧 | 页面索引侧 |
    |---|---|---|
    | source | `HINT.map`（现有文案不变） | `HINT.manifest`（现有文案不变） |
    | field | **新增** `HINT_FIELD.map`：「地图有部分字段/条目不合规——跑 `lore map` 重新生成可补齐；当前结果只是不全，不是损坏。」 | **新增** `HINT_FIELD.manifest`：「页面索引有部分条目不合规——跑 `lore sync finalize` 重建可补齐；当前结果只是不全，不是损坏。」 |
+   | 页面文件 IO（EISDIR/EACCES） | — | 沿用 `HINT.manifest`（该页拿不到内容，属页面级不可用；若索引本身是 field 级则用 `HINT_FIELD.manifest`） |
+   | glossary.json | **本期不覆盖**（`lore_glossary` 继续用 `HINT.glossary`）；条目级降级行与字段级 hint 由 **t-45** 一并做，设计见届时 §7.5-R。写明是为了让实现方知道这是**决定**不是遗漏 | — |
    - 两侧都有：source+source → `HINT_BOTH`（不变）；field+field → **新增** `HINT_FIELD.both`；混合（一侧 source 一侧 field）→ 整源文案 + 半句「另外另一侧也有部分不合规，重跑对应命令可补齐」；
+   - **`pageUnavailable` 也要按 level 选 hint**（🔴 评审 #1：这是必须改、却原设计漏掉的代码路径）：它现在把 `HINT.manifest` 硬编码进助手，改为按 `view.level` 选——`source` → `HINT.manifest`（现行文案），`field` → `HINT_FIELD.manifest`；**本条取代** §7.13 第 4 点「本处 hint 用 `HINT.manifest` 属准确用法」的结论，也取代 §7.14 代码片段里的硬编码 `HINT.manifest`；
    - **读态降级单独成类**（M）：`lore_page` 里来自读态的降级行用 **新增** `HINT.readstate`：「读态记录（`.lore/.state/reads.json`）读写有问题——删掉该文件可重置；页面内容不受影响。」；若同时还有索引降级，则两条 hint 都要出现（用「；另外」连接），不许只留一条。
 3. **不改**任何降级**行文案**（用户看到的 `degradation` 句子保持逐字不变）；本次只改 `hint` 的选择逻辑与新增文案。
 
@@ -1343,9 +1348,10 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 1. **字段级不说损坏**：`map.json` 删掉 `edges` 字段 → `lore_map` 的 `hint` 含「部分」、**不含**「损坏的 JSON」；`degradation` 文案与现状逐字一致；
 2. **整源不变**：坏 JSON → `hint` 与现状逐字相同（含「损坏的 JSON 不会自动修复」）；
-3. **读态单独成类**：构造读态写失败（把 `.lore/.state` 设为不可写或预置只读文件）→ `lore_page` 的 `hint` 提 `.lore/.state/reads.json` 且**不含** `sync finalize`；若同时有索引降级，两条都在；
-4. **混合两侧**：地图字段级 + 索引整源 → hint 同时包含「损坏」与「部分」两类语义（各出现一次）；
-5. **窄测试**：`node --test test/mapload.test.js test/mcp.test.js` 全绿（owner 令：不跑全量）。
+3. **读态单独成类**（评审 #7：Windows 上目录只读对属主不生效，不用权限构造）：把 `.lore/.state/reads.json` 位置做成**目录**（写时 EISDIR）→ `lore_page` 的 `hint` 提 `.lore/.state/reads.json` 且**不含** `sync finalize`；若同时有索引降级，两条都在；
+4. **混合两侧**（评审 #5：改为**直接对 `hintForSources` 做单测**，不依赖某个同时消费两源的工具——`toolMap` 已不读 manifest，该组合在工具层不可达）：入参 `{ mapLevel:'field', manifestLevel:'source' }` → 返回串同时含「部分」与「损坏」各一次；四种组合（source/source、field/field、mixed、none）都要有用例；
+5. **`lore_page` 的索引字段级**（评审 #2）：`pages:[null, 正常页]` + 目标页文件**正常存在** → `hint` 含「部分条目不合规」、**不含**「损坏的 JSON」（这条正是 t-43 引入的高频路径）；
+6. **窄测试**：`node --test test/mapload.test.js test/mcp.test.js` 全绿（owner 令：不跑全量）。
 
 **风险与对策**：
 

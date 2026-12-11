@@ -22,6 +22,7 @@ import {
   moduleMatches, baseFromPathname,
   syncPillText, syncPillClass,
 } from '../site/shell.mjs';
+import { sliceShellFn } from './helpers/shell-slice.js';
 // t-48：跨侧一致性用例要同时喂两个解析器——另一侧就是 lib/manifest.js 的 parseFrontmatter。
 import { parseFrontmatter as parseManifestFrontmatter } from '../lib/manifest.js';
 
@@ -167,6 +168,34 @@ test('prefs: 非法值被忽略，不静默套成别的值；序列化后可原�
   assert.equal(PREFS_STORAGE_KEY, 'lore-atlas-prefs');
   assert.deepEqual(THEMES, ['dark', 'light']);
   assert.deepEqual(ACCENTS, ['blue', 'gold', 'teal']);
+});
+
+// 计划 §7.26-1：启动顺序 = URL 参数 > 服务端 prefs > localStorage > 默认。
+// 行为锁：从 index.html 抽出真实的 startupPrefs 跑（不是断言源码字样），顺序一改就红。
+test('prefs 启动顺序：URL > 服务端 prefs > localStorage > 默认；服务端 updatedAt 为空不算存过', () => {
+  const factory = new Function(
+    'SERVER_PREFS', 'parseStoredPrefs', 'normalizePrefs', 'LS', 'location', 'PREFS_STORAGE_KEY',
+    sliceShellFn('function startupPrefs') + '\nreturn startupPrefs;',
+  );
+  const run = (serverPrefs, storedRaw, search) => factory(
+    serverPrefs,
+    parseStoredPrefs,
+    normalizePrefs,
+    { get: () => storedRaw },
+    { search: search || '' },
+    PREFS_STORAGE_KEY,
+  )();
+
+  // 什么都没有 → 默认深色 + 电光蓝
+  assert.deepEqual(run(null, null, ''), { theme: 'dark', accent: 'blue' });
+  // localStorage 次之（服务端从没存过时它是本机首选，不能被服务端默认值压掉）
+  assert.deepEqual(run({ theme: 'dark', accent: 'blue', updatedAt: null }, '{"theme":"light","accent":"gold"}', ''), { theme: 'light', accent: 'gold' });
+  // 服务端 prefs（updatedAt 非空 = 真的存过）压过 localStorage
+  assert.deepEqual(run({ theme: 'light', accent: 'teal', updatedAt: 't' }, '{"theme":"dark","accent":"gold"}', ''), { theme: 'light', accent: 'teal' });
+  // URL 参数压过两者
+  assert.deepEqual(run({ theme: 'light', accent: 'teal', updatedAt: 't' }, '{"theme":"dark","accent":"gold"}', '?theme=dark'), { theme: 'dark', accent: 'teal' });
+  // URL 里的非法值不静默套成别的用户选择：回落到下一层（服务端 light）
+  assert.deepEqual(run({ theme: 'light', accent: 'blue', updatedAt: 't' }, null, '?theme=neon'), { theme: 'light', accent: 'blue' });
 });
 
 test('theme css: 深/浅主题变量与三种强调色都在（与设计稿 atlas.css 同值）', () => {
@@ -825,7 +854,8 @@ test('tour: 每步写「路线第 M 步」+ 依赖深度；路线区说明完整
   assert.match(renderTourList(m15, MANIFEST), /完整路线 15 步，其余在第 2–3 层/);
 });
 
-test('home: 自解释文案是纯函数输出，不引入新请求（端点清单不变）', () => {
+// §7.26 新增两个端点（api/prefs 外观持久化、api/writer/options 写手下拉），锁随之更新。
+test('home: 自解释文案是纯函数输出，不引入新请求（端点清单与壳同步）', () => {
   const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
   const parts = [
     renderHomeHero(model), renderHomeTiles(model), renderHomeMap(model),
@@ -835,7 +865,8 @@ test('home: 自解释文案是纯函数输出，不引入新请求（端点清�
   const endpoints = [...new Set([...SHELL_HTML.matchAll(/'api\/[a-z/-]+'/g)].map(m => m[0]))].sort();
   assert.deepEqual(endpoints, [
     "'api/backend/probe'", "'api/config'", "'api/gates'", "'api/glossary'",
-    "'api/human/visit'", "'api/map'", "'api/sync/rewrite-requests'", "'api/sync/status'",
+    "'api/human/visit'", "'api/map'", "'api/prefs'", "'api/sync/rewrite-requests'",
+    "'api/sync/status'", "'api/writer/options'",
   ]);
 });
 
@@ -932,6 +963,41 @@ test('config: 默认值 + 五个写手（后三个未启用）/ 三档 / 预算�
     assert.match(html, new RegExp(row));
   }
   assert.match(renderConfigRail(), /账号密码在哪/);
+});
+
+// 计划 §7.26-4：设置页「模型 / 思考强度」改下拉，选项来自 GET /api/writer/options；
+// 末尾「自定义…」保证仍能手填；端点不可用（models 为空 / 没给）→ 回退文本框（与改动前一致）。
+test('config: 有模型列表 → 模型/effort 是 <select>（含自定义…兜底）；端点不可用 → 回退文本框', () => {
+  const writerOptions = {
+    models: [{ value: 'p1/m1', label: 'M1' }, { value: 'p1/m2', label: 'M2' }],
+    efforts: ['off', 'low', 'high'],
+    source: 'mcode',
+  };
+  const html = renderConfigView({ writer: 'mcode', model: 'p1/m2', effort: 'high' }, { writerOptions });
+  assert.match(html, /<select class="select" data-config="model">/);
+  assert.match(html, /<option value="p1\/m1">M1<\/option>/);
+  assert.match(html, /<option value="p1\/m2" selected>M2<\/option>/);
+  assert.match(html, /<option value="__custom__">自定义…<\/option>/);
+  assert.match(html, /data-config-custom="model"/);
+  assert.match(html, /<select class="select" data-config="effort">/);
+  assert.match(html, /<option value="high" selected>high<\/option>/);
+  assert.match(html, /data-config-custom="effort"/);
+  assert.match(html, /常用五档/);
+  assert.doesNotMatch(html, /（默认：不指定）/, '两个字段都有值时不该出现空值项');
+
+  // 已保存的值不在选项里 → 补一项（绝不静默丢掉已有配置）
+  const kept = renderConfigView({ model: 'legacy/model' }, { writerOptions });
+  assert.match(kept, /value="legacy\/model" selected>legacy\/model（当前已保存）</);
+  // 没设值的字段：空值项被选中（否则浏览器默认选第一项，保存一次就把「不指定」改成第一个模型）
+  assert.match(kept, /<option value="" selected>（默认：不指定）<\/option>/);
+
+  // 端点不可用（没给 / models 为空）→ 两个字段回到文本框
+  for (const options of [undefined, { models: [] }]) {
+    const text = renderConfigView({ model: 'p1/m1', effort: 'high' }, { writerOptions: options });
+    assert.match(text, /<input class="input" data-config="model" value="p1\/m1"/);
+    assert.match(text, /<input class="input" data-config="effort" value="high"/);
+    assert.doesNotMatch(text, /data-config-custom/);
+  }
 });
 
 test('validateConfigPatch: 合法 patch 归一化；未知字段 / 未启用写手 / 超长 / 非法档位都报错', () => {

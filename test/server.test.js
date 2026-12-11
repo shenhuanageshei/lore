@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate.js';
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
@@ -1250,6 +1250,77 @@ test('PUT /api/config: 写入 .state/sync.json（只写这一个文件）；读�
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+test('GET/PUT /api/prefs: 外观落 .state/prefs.json（原子写）；白名单外 400；缺失 → 默认值', async () => {
+  const root = p4Fixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  const get = async () => (await jsonGet(port, '/api/prefs')).json();
+  const put = body => fetch('http://127.0.0.1:' + port + '/api/prefs', {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const readFile = () => JSON.parse(readFileSync(join(root, '.state', 'prefs.json'), 'utf8'));
+  try {
+    // 从没存过 → 200 + 默认值 + updatedAt:null（不是 500，也不落盘）
+    const initial = await jsonGet(port, '/api/prefs');
+    assert.equal(initial.status, 200);
+    assert.equal(initial.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await initial.json(), { theme: 'dark', accent: 'blue', updatedAt: null });
+    assert.equal(existsSync(join(root, '.state', 'prefs.json')), false, 'GET 只读，不落盘');
+
+    // PUT 只给 theme：accent 由当前值补全；文件形状固定 {theme, accent, updatedAt}
+    const ok = await put({ theme: 'sepia' });
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).ok, true);
+    const saved = readFile();
+    assert.deepEqual(Object.keys(saved).sort(), ['accent', 'theme', 'updatedAt']);
+    assert.equal(saved.theme, 'sepia');
+    assert.equal(saved.accent, 'blue');
+    assert.equal(typeof saved.updatedAt, 'string');
+    assert.deepEqual(await get(), saved, 'GET 读回同一份（服务端才是跨 iframe 分区的真源）');
+
+    // 补丁语义：只改 accent 不动 theme
+    assert.equal((await put({ accent: 'gold' })).status, 200);
+    const patched = readFile();
+    assert.deepEqual([patched.theme, patched.accent], ['sepia', 'gold']);
+
+    // 重建 server（宿主重启 / 换端口）→ 仍是服务端那份，不依赖 localStorage
+    const restarted = createServer(root);
+    const p2 = await listen(restarted);
+    try { assert.deepEqual(await (await jsonGet(p2, '/api/prefs')).json(), patched); }
+    finally { restarted.close(); }
+
+    // 白名单外 / 非法值 / 坏 JSON → 400 且不落盘
+    for (const body of [{ theme: 'neon' }, { accent: 'pink' }, { nope: 1 }, { theme: 5 }, { theme: 'dark', nope: 1 }, []]) {
+      assert.equal((await put(body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await put('{')).status, 400);
+    assert.deepEqual(readFile(), patched, '400 一次都不改盘');
+
+    // 原子写：目录里只留 prefs.json，没有 tmp 残留
+    assert.deepEqual(readdirSync(join(root, '.state')).filter(f => f.startsWith('prefs.json')), ['prefs.json']);
+
+    // 非 localhost Host → 403（PUT 与 POST 同权，防 DNS-rebinding）
+    const status403 = await new Promise((resolve, reject) => {
+      const rq = http.request(
+        { host: '127.0.0.1', port, path: '/api/prefs', method: 'PUT',
+          headers: { 'content-type': 'application/json', host: 'evil.example' } },
+        res => { res.resume(); resolve(res.statusCode); });
+      rq.on('error', reject);
+      rq.end(JSON.stringify({ theme: 'light' }));
+    });
+    assert.equal(status403, 403);
+    assert.deepEqual(readFile(), patched);
+
+    // 非 GET/PUT → 405
+    assert.equal((await fetch('http://127.0.0.1:' + port + '/api/prefs', { method: 'DELETE' })).status, 405);
+
+    // 文件坏了 → GET 回默认值（不 500）
+    writeFileSync(join(root, '.state', 'prefs.json'), '{ broken');
+    assert.deepEqual(await get(), { theme: 'dark', accent: 'blue', updatedAt: null });
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('POST /api/backend/probe: 探活结果结构化（注入 probeFn）；未知写手 400；失败也 500 JSON', async () => {
   const root = p4Fixture();
   const calls = [];
@@ -1286,6 +1357,61 @@ test('POST /api/backend/probe: 探活结果结构化（注入 probeFn）；未�
       assert.equal(fail.status, 500);
       assert.match((await fail.json()).error, /probe exploded/);
     } finally { broken.close(); }
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；失败降级空；缓存 60s；非 GET 405', async () => {
+  const root = p4Fixture();
+  const calls = [];
+  const okExec = (cmd, opts) => {
+    calls.push({ cmd, opts });
+    return JSON.stringify({
+      providers: [
+        { providerId: 'custom_provider:x', models: [{ modelId: 'glm-5', displayName: 'GLM-5' }, { modelId: 'kimi' }] },
+        { name: 'no-id-provider', models: [{ modelId: 'ignored' }] },   // 缺 providerId → 整条跳过
+      ],
+    });
+  };
+  let clock = 1000;
+  const server = createServer(root, { writerExec: okExec, now: () => clock });
+  const port = await listen(server);
+  const get = () => jsonGet(port, '/api/writer/options');
+  try {
+    const r = await get();
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await r.json(), {
+      models: [
+        { value: 'custom_provider:x/glm-5', label: 'GLM-5' },
+        { value: 'custom_provider:x/kimi', label: 'kimi' },
+      ],
+      efforts: ['off', 'low', 'medium', 'high', 'max'],
+      source: 'mcode',
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].cmd, 'mcode provider list --json', '唯一允许执行的命令（命令字符串写死，不接用户输入）');
+    assert.equal(calls[0].opts.encoding, 'utf8');
+    assert.equal(calls[0].opts.timeout, 5000);
+
+    // 60 秒内命中缓存（每次打开设置页都 spawn 一次是浪费）；过期后重取
+    clock += 59_000;
+    await get();
+    assert.equal(calls.length, 1, '60 秒内不重复执行命令');
+    clock += 2_000;
+    await get();
+    assert.equal(calls.length, 2, '缓存过期后重新取');
+
+    // 失败（缺失 / 超时 / 非零退出）→ 降级空列表，不报错（设置页据此回退文本框）
+    const failing = createServer(root, { writerExec: () => { throw new Error('ENOENT: mcode not found'); } });
+    const p2 = await listen(failing);
+    try {
+      const f = await jsonGet(p2, '/api/writer/options');
+      assert.equal(f.status, 200);
+      assert.deepEqual(await f.json(), { models: [], efforts: ['off', 'low', 'medium', 'high', 'max'], source: 'mcode' });
+    } finally { failing.close(); }
+
+    // 非 GET → 405
+    assert.equal((await fetch('http://127.0.0.1:' + port + '/api/writer/options', { method: 'POST' })).status, 405);
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 

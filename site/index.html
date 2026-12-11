@@ -402,7 +402,7 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
         <button data-set-accent="gold" style="background:#E0A94A" title="琥珀金"></button>
         <button data-set-accent="teal" style="background:#2DD4BF" title="青绿"></button>
       </div></div>
-      <p class="note" style="margin:0">选择记在这台电脑的浏览器里；也可以用 <code>?theme=light&amp;accent=gold</code> 直接指定。</p>
+      <p class="note" style="margin:0">选择存在服务端（<code>.lore/.state/prefs.json</code>，这台电脑），浏览器里另记一份；也可以用 <code>?theme=light&amp;accent=gold</code> 直接指定。</p>
     </div>
   </div>
 </div></header>
@@ -416,7 +416,7 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
 <div class="pop" id="term-pop"></div>
 <script type="module">
 import {
-  PREFS_STORAGE_KEY, resolvePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
+  PREFS_STORAGE_KEY, resolvePrefs, normalizePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
   buildHomeModel, renderHomeHero, renderHomeMap, renderTourList, renderHomeRail,
   renderHomeStaleBanner, renderHomeFailureBanner, renderPageFailureBanner,
   renderHomeIntro, renderHomeFlows, renderHomeArchitecture, renderHomeDecisions,
@@ -426,7 +426,7 @@ import {
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
   buildGlossaryModel, renderGlossaryView, renderConfigView, renderConfigRail,
   buildCrossRepoIndex, searchManifestPages, searchGlossaryTerms, renderSearchResults,
-  validateConfigPatch, moduleMatches, escapeHtml,
+  validateConfigPatch, moduleMatches, escapeHtml, CUSTOM_OPTION_VALUE,
   syncPillText, syncPillClass,
 } from './shell.mjs';
 
@@ -460,9 +460,37 @@ let CURRENT_KEY = 'home';
 let LAST_GENERATED = null;
 let ROUTE_SEQ = 0;
 let PROBE_RESULT = null;
+// 写手下拉数据（GET /api/writer/options）：null = 端点不可用 → 设置页两个字段回退文本框。
+let WRITER_OPTIONS = null;
 let WRITER_PICK = null;
 let MODE_PICK = null;
-let PREFS = resolvePrefs({ query: location.search, stored: parseStoredPrefs(LS.get(PREFS_STORAGE_KEY)) });
+// 外观真源优先级（计划 §7.26-1）：URL 参数 > 服务端 prefs（.lore/.state/prefs.json）> localStorage > 默认。
+// 为什么服务端压过 localStorage：面板 iframe 在本机是**第三方存储分区**，分区键含 DSH 顶层端口，
+// 宿主每次重启换端口 → 壳读不到自己上次写的那份。服务端那份不随宿主端口变。
+// 服务端返回 updatedAt=null 表示「还从没存过」，此时退回 localStorage（不能拿默认值压掉本机选择）。
+let SERVER_PREFS = null;
+let PREFS = startupPrefs();
+
+function startupPrefs() {
+  const server = SERVER_PREFS && SERVER_PREFS.updatedAt ? SERVER_PREFS : null;
+  const stored = parseStoredPrefs(LS.get(PREFS_STORAGE_KEY));
+  // 每一层只提供自己有的键；非法值由 normalizePrefs 按 fallback 回落（不静默套成别的用户选择）。
+  const base = normalizePrefs(Object.assign({}, stored || {}, server || {}));
+  const query = new URLSearchParams(location.search);
+  const theme = query.get('theme');
+  const accent = query.get('accent');
+  return normalizePrefs({ theme: theme || base.theme, accent: accent || base.accent }, base);
+}
+
+async function loadServerPrefs() {
+  try {
+    const body = await fetchJson(BASE + 'api/prefs');
+    SERVER_PREFS = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  } catch (e) {
+    // 端点不可用（静态 serve / 旧服务 / 离线）→ 退回 localStorage，不挡启动。
+    SERVER_PREFS = null;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 主题 / 外观
@@ -476,12 +504,25 @@ function applyPrefs() {
   $$('[data-set-accent]').forEach(function (b) { b.classList.toggle('on', b.dataset.setAccent === PREFS.accent); });
 }
 
+// 用户改外观：本地立刻生效 + 同时写 localStorage 与 PUT /api/prefs。
+// 服务端那份是主存（跨 iframe 分区、跨宿主端口）；端点失败静默——外观不因存储故障挡住交互。
+function savePrefs(next) {
+  PREFS = next;
+  applyPrefs();
+  LS.set(PREFS_STORAGE_KEY, serializePrefs(PREFS));
+  fetchJson(BASE + 'api/prefs', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ theme: PREFS.theme, accent: PREFS.accent }),
+  }).catch(function () { /* 端点不可用：本地外观照常生效，不报错 */ });
+}
+
 function wireAppearance() {
   $$('[data-set-theme]').forEach(function (b) {
-    b.onclick = function () { PREFS = resolvePrefs({ query: { theme: b.dataset.setTheme, accent: PREFS.accent } }); applyPrefs(); LS.set(PREFS_STORAGE_KEY, serializePrefs(PREFS)); };
+    b.onclick = function () { savePrefs(resolvePrefs({ query: { theme: b.dataset.setTheme, accent: PREFS.accent } })); };
   });
   $$('[data-set-accent]').forEach(function (b) {
-    b.onclick = function () { PREFS = resolvePrefs({ query: { theme: PREFS.theme, accent: b.dataset.setAccent } }); applyPrefs(); LS.set(PREFS_STORAGE_KEY, serializePrefs(PREFS)); };
+    b.onclick = function () { savePrefs(resolvePrefs({ query: { theme: PREFS.theme, accent: b.dataset.setAccent } })); };
   });
   const btn = $('#appear-btn');
   const pop = $('#appear-pop');
@@ -753,7 +794,7 @@ function renderConfig() {
   }
   WRITER_PICK = null;
   MODE_PICK = null;
-  prose.innerHTML = renderConfigView(CONFIG, { probeResult: PROBE_RESULT })
+  prose.innerHTML = renderConfigView(CONFIG, { probeResult: PROBE_RESULT, writerOptions: WRITER_OPTIONS })
     + '<p class="note" data-config-msg style="margin-top:10px"></p>';
   rail.innerHTML = renderConfigRail();
   wireConfig();
@@ -768,14 +809,45 @@ function selectedMode() {
   return MODE_PICK || (CONFIG && CONFIG.mode) || 'notify';
 }
 
+// 模型 / 思考强度可能是 <select>（端点给了模型列表）也可能是文本框（回退态）。
+// 统一取值：select 选中「自定义…」时读旁边那个自定义输入框，否则读字段本身。
+function configFieldValue(name) {
+  const field = $('[data-config="' + name + '"]');
+  if (!field) return '';
+  if (field.tagName === 'SELECT' && field.value === CUSTOM_OPTION_VALUE) {
+    const custom = $('[data-config-custom="' + name + '"]');
+    return custom ? custom.value : '';
+  }
+  return field.value;
+}
+
+function configFieldElements(name) {
+  return [$('[data-config="' + name + '"]'), $('[data-config-custom="' + name + '"]')].filter(Boolean);
+}
+
+// 选中「自定义…」才显示输入框（其余情况藏起来），并把焦点给它。
+function syncCustomVisibility(name) {
+  const field = $('[data-config="' + name + '"]');
+  const custom = $('[data-config-custom="' + name + '"]');
+  if (!field || !custom) return;
+  const customChosen = field.tagName === 'SELECT' && field.value === CUSTOM_OPTION_VALUE;
+  custom.style.display = customChosen ? '' : 'none';
+  if (customChosen && custom.focus) custom.focus();
+}
+
 function wireConfig() {
-  const modelInput = $('[data-config="model"]');
+  const modelFields = configFieldElements('model');
   const syncModelState = function () {
-    if (!modelInput) return;
     const writer = selectedWriter();
-    modelInput.disabled = writer === 'dsh';
-    modelInput.title = writer === 'dsh' ? 'dsh 不使用自定义模型（这一项不生效）' : '';
+    modelFields.forEach(function (el) {
+      el.disabled = writer === 'dsh';
+      el.title = writer === 'dsh' ? 'dsh 不使用自定义模型（这一项不生效）' : '';
+    });
   };
+  ['model', 'effort'].forEach(function (name) {
+    const field = $('[data-config="' + name + '"]');
+    if (field && field.tagName === 'SELECT') field.onchange = function () { syncCustomVisibility(name); };
+  });
   $$('[data-writer]').forEach(function (b) {
     if (b.disabled) return;
     b.onclick = function () {
@@ -808,8 +880,8 @@ async function saveConfig() {
   const patch = {
     writer: selectedWriter(),
     mode: selectedMode(),
-    model: $('[data-config="model"]') ? $('[data-config="model"]').value : '',
-    effort: $('[data-config="effort"]') ? $('[data-config="effort"]').value : '',
+    model: configFieldValue('model'),
+    effort: configFieldValue('effort'),
     rules: $('[data-config="rules"]') ? $('[data-config="rules"]').value : '',
   };
   const checked = validateConfigPatch(patch);
@@ -1382,6 +1454,9 @@ function rebuildIndex() {
 }
 
 async function boot() {
+  applyPrefs();                  // 先用本地（URL > localStorage）无闪应用一次
+  await loadServerPrefs();       // 再按 服务端 > localStorage 覆盖（服务端权威那份）
+  PREFS = startupPrefs();
   applyPrefs();
   wireAppearance();
   wireChrome();
@@ -1441,6 +1516,12 @@ async function boot() {
     const body = await fetchJson(BASE + FAILURES_ENDPOINT);
     FAILURES = body && Array.isArray(body.entries) ? body.entries : null;
   } catch (e) { FAILURES = null; }
+  // 写手下拉数据源（计划 §7.26-4）：mcode 缺失 / 超时 → 端点回空列表 → 设置页两个字段回退文本框。
+  // 失败不写错误条：设置页仍能保存（文本框行为与改动前一致），只是没有下拉。
+  try {
+    const body = await fetchJson(BASE + 'api/writer/options');
+    WRITER_OPTIONS = body && Array.isArray(body.models) && body.models.length ? body : null;
+  } catch (e) { WRITER_OPTIONS = null; }
   await loadSyncStatus();
   wireRepoSwitch();
   window.addEventListener('hashchange', route);

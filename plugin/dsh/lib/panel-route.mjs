@@ -188,6 +188,86 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
+// ————————————————— GET /dsh-lore/selfcheck（计划 §7.27 / t-66）—————————————————
+//
+// 真机取证口：新会话里**没有** lore_* 工具，但侧栏「Lore」面板与 /dsh-lore/repos 都在工作 ——
+// 说明宿主 apply 跑过了、webServer 路线通，只有「工具注册」这条线失败（逐工具 try/catch 把异常
+// 吞成一行 console.warn，而宿主日志又读不到）。本端点把装配事实一次性摊开，用于区分三种故障面：
+//   ① toolsService.present === false → 宿主根本没给工具面（inject 语义 / 服务名不对）；
+//   ② tools[] 每条都带 error        → 注册调用被宿主拒绝（形状 / 权限）；
+//   ③ tools[] 每条 ok:true 而新会话仍看不到 → 问题在宿主「工具→会话」的可见性策略，不是我们的注册。
+//
+// 纯函数边界：buildSelfcheckPayload 只做**形状归一**（不读文件、不碰进程状态），便于单测；
+// 采集发生在 index.mjs 的 apply 期间，由它把状态注入 handler。
+// 路径与 /dsh-lore/repos 同前缀、同 GET 语义（200 / 405 / 404 口径一致）。
+export const SELFCHECK_ROUTE_PATH = '/dsh-lore/selfcheck';
+// warnings 环形缓冲的容量（计划 §7.27：最近 20 条本插件 warn）。
+export const SELFCHECK_WARN_LIMIT = 20;
+
+const stringOrNull = (value) => (typeof value === 'string' ? value : null);
+
+// buildSelfcheckPayload(state) → 端点返回的**固定形状**：
+//   { appliedAt, applyCount, tools:[{name, ok, error}], toolsService:{present, registerType},
+//     routes:[...], plugin:{name, version, entry}, warnings:[...最近 20 条...] }
+// 归一规则（写死，别在客户端再猜一遍）：
+//   · 缺字段 / 类型不对 → 给**诚实的空值**（null / 0 / 空数组 / 'undefined'），绝不编造；
+//   · tools 条目必须带字符串 name，ok 只认 true（其余 = false），error 保留**原文**（NotNull 时 String 化）；
+//   · warnings 取**末尾** SELFCHECK_WARN_LIMIT 条（环形缓冲语义：最新的在后）。
+export function buildSelfcheckPayload(state = {}) {
+  const source = state && typeof state === 'object' ? state : {};
+  const tools = (Array.isArray(source.tools) ? source.tools : [])
+    .filter((tool) => tool && typeof tool === 'object' && typeof tool.name === 'string')
+    .map((tool) => ({
+      name: tool.name,
+      ok: tool.ok === true,
+      error: tool.error == null ? null : String(tool.error),
+    }));
+  const service = source.toolsService && typeof source.toolsService === 'object' ? source.toolsService : {};
+  const routes = (Array.isArray(source.routes) ? source.routes : []).filter((route) => typeof route === 'string');
+  const plugin = source.plugin && typeof source.plugin === 'object' ? source.plugin : {};
+  const warnings = (Array.isArray(source.warnings) ? source.warnings : [])
+    .filter((line) => typeof line === 'string')
+    .slice(-SELFCHECK_WARN_LIMIT);
+  return {
+    appliedAt: stringOrNull(source.appliedAt),
+    applyCount: Number.isSafeInteger(source.applyCount) && source.applyCount >= 0 ? source.applyCount : 0,
+    tools,
+    toolsService: {
+      present: service.present === true,
+      registerType: typeof service.registerType === 'string' ? service.registerType : 'undefined',
+    },
+    routes,
+    plugin: {
+      name: stringOrNull(plugin.name),
+      version: stringOrNull(plugin.version),
+      entry: stringOrNull(plugin.entry),
+    },
+    warnings,
+  };
+}
+
+// handleSelfcheckRoute(req, res, options) —— 只认 GET /dsh-lore/selfcheck。
+//   options.state：index.mjs 的装配状态（缺省 = 空状态，返回诚实空值，不抛错）
+// 返回面（不抛错、不 500）：
+//   · GET  → 200 buildSelfcheckPayload(state)
+//   · 非 GET → 405 { error, allow: 'GET' }
+//   · 非本路径 → 404 { error: 'not found' }
+export function handleSelfcheckRoute(req, res, options = {}) {
+  if (pathnameOf(req?.url) !== SELFCHECK_ROUTE_PATH) {
+    sendJson(res, 404, { error: 'not found' });
+    return;
+  }
+
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') {
+    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'GET');
+    sendJson(res, 405, { error: 'method not allowed', allow: 'GET' });
+    return;
+  }
+
+  sendJson(res, 200, buildSelfcheckPayload(options.state));
+}
+
 // handleReposRoute(req, res, options) —— 只认 GET /dsh-lore/repos。
 //
 //   options.reposPath / options.serversPath  注册表路径（测试注入用；缺省 ~/.lore/*.json）

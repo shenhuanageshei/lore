@@ -1,10 +1,10 @@
 // server.js
 import http from 'node:http';
-import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, normalize, resolve, sep, extname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync, execSync } from 'node:child_process';
 import { writeSyncMode, writeSyncConfig, appendRewriteRequest, readRewriteRequests,
   readSyncConfig, readBudgetConfig, runnerAlive, readAutoRuns } from './lib/syncstate.js';
 import { budgetStatus, versionStamp } from './lib/cost.js';
@@ -111,6 +111,123 @@ function applyConfigPatch(stateDir, value) {
   }
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(p, JSON.stringify(next, null, 2) + '\n');
+}
+
+// --- GET/PUT /api/prefs（计划 §7.26-1）：外观偏好持久化到 <lore>/.state/prefs.json ---
+// 为什么必须落服务端（不是 localStorage）：DSH 看板用 iframe 直连本服务（计划 §7.21），
+// iframe 在本机是**第三方存储分区**，分区键含 DSH 顶层站点的端口；宿主端口每次重启都变
+// → 壳读不到自己上次写的那份、主题回默认。服务端这份不随宿主端口变，是跨会话的唯一真源。
+// 口径：只认白名单键与白名单值（theme: dark|light|sepia；accent: 既有 blue|gold|teal），非法 400；
+// 读不到 / 坏文件 → 默认值（不 500：外观端点坏掉不该让壳起不来）；写入原子（tmp + rename）。
+const PREFS_THEMES = Object.freeze(['dark', 'light', 'sepia']);
+const PREFS_ACCENTS = Object.freeze(['blue', 'gold', 'teal']);
+const DEFAULT_PREFS = Object.freeze({ theme: 'dark', accent: 'blue', updatedAt: null });
+
+function prefsPath(root) { return join(root, '.state', 'prefs.json'); }
+
+function readPrefs(root) {
+  let raw = null;
+  try { raw = JSON.parse(readFileSync(prefsPath(root), 'utf8')); } catch { raw = null; }
+  return {
+    theme: PREFS_THEMES.includes(raw?.theme) ? raw.theme : DEFAULT_PREFS.theme,
+    accent: PREFS_ACCENTS.includes(raw?.accent) ? raw.accent : DEFAULT_PREFS.accent,
+    // updatedAt 为 null = 服务端还从没存过。壳据此区分「服务端有偏好」与「只是默认值」——
+    // 否则一个从没改过主题的用户会被服务端默认值压掉自己的 localStorage 选择。
+    updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : null,
+  };
+}
+
+function validatePrefsPatch(body) {
+  const errors = [];
+  const value = {};
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { errors: ['body must be a JSON object'], value };
+  for (const key of Object.keys(body)) {
+    if (key === 'theme') {
+      if (!PREFS_THEMES.includes(body.theme)) errors.push('theme must be dark / light / sepia');
+      else value.theme = body.theme;
+    } else if (key === 'accent') {
+      if (!PREFS_ACCENTS.includes(body.accent)) errors.push('accent must be blue / gold / teal');
+      else value.accent = body.accent;
+    } else {
+      errors.push('unsupported field "' + key + '"');
+    }
+  }
+  return { errors, value };
+}
+
+function writePrefsAtomic(root, prefs) {
+  const dir = join(root, '.state');
+  mkdirSync(dir, { recursive: true });
+  const target = prefsPath(root);
+  const tmp = target + '.tmp-' + process.pid + '-' + Date.now();
+  writeFileSync(tmp, JSON.stringify(prefs, null, 2) + '\n');
+  try { renameSync(tmp, target); }
+  catch (e) {
+    try { rmSync(tmp, { force: true }); } catch { /* 清理失败不掩盖真实错误 */ }
+    throw e;
+  }
+}
+
+// --- GET /api/writer/options（计划 §7.26-4）：设置页「模型 / 思考强度」下拉的数据源 ---
+// 唯一允许执行的命令是写死的白名单 `mcode provider list --json`——**不接任何用户输入**（无 query / body）；
+// 5 秒超时、失败降级空列表（设置页据此回退文本框，不报错）；结果缓存 60 秒
+// （provider 列表很少变，而设置页每次打开都 spawn 一次是浪费）。
+// efforts 是静态五档：mcode 的 --effort 本身是自由值，这里只给常用档位，用户仍可用「自定义…」填别的。
+export const WRITER_EFFORTS = Object.freeze(['off', 'low', 'medium', 'high', 'max']);
+const WRITER_COMMAND = 'mcode provider list --json';
+const WRITER_TIMEOUT_MS = 5000;
+const WRITER_CACHE_TTL_MS = 60_000;
+
+// mcode 的形状：{ providers: [{ providerId, models: [{ modelId, displayName }] }] }。
+// 只取「值 / 标签」两样：value = '<providerId>/<modelId>'（写进 sync.json 的 model 字段就是这一形态），
+// label = displayName（缺了退回 modelId——不编造名字）。坏 JSON / 缺字段逐条跳过，不整体抛错。
+export function parseWriterModels(text) {
+  let data;
+  try { data = JSON.parse(String(text ?? '')); } catch { return []; }
+  const providers = Array.isArray(data?.providers) ? data.providers : [];
+  const models = [];
+  for (const provider of providers) {
+    if (!provider || typeof provider !== 'object') continue;
+    const providerId = typeof provider.providerId === 'string' ? provider.providerId.trim() : '';
+    if (!providerId) continue;
+    for (const model of Array.isArray(provider.models) ? provider.models : []) {
+      if (!model || typeof model !== 'object') continue;
+      const modelId = typeof model.modelId === 'string' ? model.modelId.trim() : '';
+      if (!modelId) continue;
+      const label = typeof model.displayName === 'string' && model.displayName.trim()
+        ? model.displayName.trim() : modelId;
+      models.push({ value: providerId + '/' + modelId, label });
+    }
+  }
+  return models;
+}
+
+// 跑一次白名单命令。execSync（不是 execFileSync）：Windows 上 mcode 是 .cmd 垫片，裸名必须过
+// cmd.exe 才能解析（计划 §7.20 踩过 ENOENT）；命令字符串写死，没有任何用户输入拼进去。
+// 失败（缺失 / 超时 / 非零退出 / 坏输出）一律降级为空列表——设置页据此回退文本框，不挡住保存。
+export function readWriterOptions({ exec = execSync } = {}) {
+  try {
+    const out = exec(WRITER_COMMAND, { encoding: 'utf8', timeout: WRITER_TIMEOUT_MS, windowsHide: true });
+    return { models: parseWriterModels(out), efforts: [...WRITER_EFFORTS], source: 'mcode' };
+  } catch {
+    return { models: [], efforts: [...WRITER_EFFORTS], source: 'mcode' };
+  }
+}
+
+// 缓存按 exec 函数对象分桶（与 FUEL_CACHE 同款理由）：生产里恒为 execSync（同一函数对象）→ 60s 命中；
+// 测试注入不同 stub 时互不串味，也不需要在进程里清全局缓存。
+const WRITER_CACHE = new WeakMap();   // exec → { at, value }
+
+export function writerOptions({ exec = execSync, now = Date.now(), ttlMs = WRITER_CACHE_TTL_MS } = {}) {
+  // now 有两种注入口径：createServer / handleApi 传的是**函数**（() => Date.now()，与 /api/prefs、
+  // 首页刷新同一份注入），单测可能直接传数字。这里统一归一成毫秒数——否则「函数 - 数字」得到 NaN，
+  // 缓存判定恒为 false，60 秒缓存形同虚设（设置页每次打开都 spawn 一次 mcode），且与设计 §7.26-4 不符。
+  const at = typeof now === 'function' ? now() : now;
+  const hit = WRITER_CACHE.get(exec);
+  if (hit && at - hit.at < ttlMs) return hit.value;
+  const value = readWriterOptions({ exec });
+  WRITER_CACHE.set(exec, { at, value });
+  return value;
 }
 
 // Only accept the local-loopback Host header on write APIs — blocks DNS-rebinding
@@ -342,7 +459,7 @@ function versionStampCached(repoRoot, exec, ttlMs = VERSION_STAMP_TTL_MS, now = 
   return value;
 }
 
-export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, now = () => Date.now() } = {}) {
+export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, now = () => Date.now() } = {}) {
   // 写 API 都必须过 localhost Host 检查（防 DNS-rebinding）；PUT 与 POST 同权。
   if ((req.method === 'POST' || req.method === 'PUT') && pathname.startsWith('/api/') && !localHost(req)) {
     sendJson(res, 403, { error: 'forbidden host' });
@@ -527,7 +644,39 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     return sendJson(res, 405, { error: 'method not allowed' });
   }
 
-  // --- 首页刷新（规格 §8.5 / 计划 §7.3）：**唯一新增的写端点** ---
+  // --- 外观偏好（计划 §7.26-1）---
+  // GET 永远 200（读不到 = 默认值）；PUT 只接受白名单键值，非法 400 且不碰文件。
+  if (pathname === '/api/prefs') {
+    if (req.method === 'GET') return sendJson(res, 200, readPrefs(root));
+    if (req.method === 'PUT') {
+      let body;
+      try { body = await readJson(req); }
+      catch { return sendJson(res, 400, { error: 'bad json' }); }
+      const checked = validatePrefsPatch(body);
+      if (checked.errors.length) return sendJson(res, 400, { error: checked.errors.join('; ') });
+      try {
+        const current = readPrefs(root);
+        const next = {
+          theme: 'theme' in checked.value ? checked.value.theme : current.theme,
+          accent: 'accent' in checked.value ? checked.value.accent : current.accent,
+          updatedAt: new Date(now()).toISOString(),
+        };
+        writePrefsAtomic(root, next);
+        return sendJson(res, 200, { ok: true, prefs: next });
+      } catch (e) {
+        return sendJson(res, 500, { error: publicMessage(root, e) });
+      }
+    }
+    return sendJson(res, 405, { error: 'method not allowed' });
+  }
+
+  // --- 写手下拉数据源（计划 §7.26-4）：只跑写死的白名单命令，不接任何用户输入 ---
+  if (pathname === '/api/writer/options') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    return sendJson(res, 200, writerOptions({ exec: writerExec, now, ttlMs: writerTtlMs }));
+  }
+
+  // --- 首页刷新（规格 §8.5 / 计划 §7.3）：写端点之一（另一个是上面的 /api/prefs） ---
   // 只跑本地 `lore home`（不接受参数、不能指定任意命令）；串行——同一时间只允许一个，
   // 忙时返回 { busy:true }，启动成功返回 { started:true, jobId }。非 POST → 405。
   if (pathname === '/api/home/refresh') {
@@ -623,7 +772,7 @@ function failInternal(res, req, e) {
   if (!res.writableEnded) res.end(isApi ? JSON.stringify({ error: 'internal error' }) + '\n' : 'internal error');
 }
 
-export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, now = () => Date.now() } = {}) {
+export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, now = () => Date.now() } = {}) {
   const root = normalize(rootDir).replace(/[/\\]+$/, '');
   return http.createServer(async (req, res) => {
     let pathname;
@@ -636,7 +785,7 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
     // fs 之类的意外抛错（readSyncConfig / readFileSync / readAutoRuns）会一路冒到这里。
     // 注意：既有的显式分支本来就是正常返回，走不到 catch——兜底不吞任何正常路径。
     try {
-      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, now })) return;
+      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, writerExec, writerTtlMs, now })) return;
       // 跨仓 manifest 同源路由（R4 🟡#1）：只在 per-repo server 上开——portal 自己就是聚合者，
       // 壳在 portal 形态下走 /<repo>/… 本就是同源，无需（也不该）多一条读路径。
       if (serveCrossManifest(req, res, pathname, reposPath)) return;

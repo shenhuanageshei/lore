@@ -1,13 +1,13 @@
 // test/serve.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { probeRuntime, readPid, writePid, isAlive, killPid, findPort, start, stop, stablePort, listRunning, stopAllRunning, ensureSite } from '../lib/serve.js';
+import { probeRuntime, readPid, writePid, isAlive, killPid, findPort, start, stop, stablePort, listRunning, stopAllRunning, ensureSite, readServePort, writeServePort } from '../lib/serve.js';
 import { spawn, execFileSync as exec } from 'node:child_process';
 import net from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, statSync, utimesSync, mkdirSync as mkd, writeFileSync as wf } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as pjoin } from 'node:path';
-import { registerServer } from '../lib/registry.js';
+import { registerServer, unregisterServer, listServers, sameLoreDir } from '../lib/registry.js';
 import { createServer } from '../server.js';
 
 function listen(server) {
@@ -277,6 +277,88 @@ test('stablePort: deterministic + in 7000-7999', () => {
   const a = stablePort('/repo/x');
   assert.equal(a, stablePort('/repo/x'));
   assert.ok(a >= 7000 && a <= 7999);
+});
+
+test('readServePort / writeServePort: 只认 1-65535 的十进制文本；坏文件 / 空文件 / 越界 → null', () => {
+  const state = mkdtempSync(pjoin(tmpdir(), 'lore-port-'));
+  try {
+    assert.equal(readServePort(state), null, '文件不存在 → null');
+    writeServePort(state, 7123);
+    assert.equal(readServePort(state), 7123);
+    assert.equal(readFileSync(pjoin(state, 'serve.port'), 'utf8').trim(), '7123');
+    for (const raw of ['', '0', '-1', '7123.5', 'abc', '70000', '  ', '\u0000']) {
+      writeFileSync(pjoin(state, 'serve.port'), raw);
+      assert.equal(readServePort(state), null, JSON.stringify(raw));
+    }
+  } finally { rmSync(state, { recursive: true, force: true }); }
+});
+
+// 计划 §7.26-2：端口稳定。两次 start 复用 .state/serve.port 里的同一个端口（origin 稳定）；
+// 该端口被占时顺延到新端口，并把**实际绑上的**端口写回文件（下次继续复用它）。
+test('start 复用 .state/serve.port 的端口；被占则顺延并写回新端口', async () => {
+  const root = mkdtempSync(pjoin(tmpdir(), 'lore-portrun-'));
+  const squatter = net.createServer();
+  // 等子进程真的放开端口再复用（stop 是异步杀进程；直接睡固定时长在慢机器上会假红）。
+  const waitPortFree = async (port) => {
+    for (let i = 0; i < 60; i++) {
+      const free = await new Promise((resolve) => {
+        const probe = net.createServer();
+        probe.once('error', () => resolve(false));
+        probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+      });
+      if (free) return;
+      await new Promise(res => setTimeout(res, 50));
+    }
+    throw new Error('port ' + port + ' did not free up');
+  };
+  try {
+    const loreDir = pjoin(root, '.lore');
+    const stateDir = pjoin(loreDir, '.state');
+    mkd(pjoin(loreDir, 'wiki'), { recursive: true });
+    wf(pjoin(loreDir, 'wiki', '.manifest.json'), '{"axes":[]}');
+    mkd(pjoin(loreDir, 'site'), { recursive: true });
+    wf(pjoin(loreDir, 'site', 'index.html'), 'ok');
+
+    const first = await start({ loreDir, canRun: () => false, now: 't' });
+    assert.equal(readServePort(stateDir), first.port, '第一次 start 把实际端口写进 serve.port');
+    await stop({ loreDir });
+    await waitPortFree(first.port);
+
+    const second = await start({ loreDir, canRun: () => false, now: 't' });
+    assert.equal(second.port, first.port, '第二次 start 必须复用文件里的端口（origin 稳定）');
+    assert.equal(second.reused, false, '上一次已 stop，这是新起的进程');
+    await stop({ loreDir });
+    await waitPortFree(first.port);
+
+    // 让该端口先被别人占住 → start 顺延，并把新端口写回文件。
+    await new Promise(res => squatter.listen(first.port, '127.0.0.1', res));
+    const third = await start({ loreDir, canRun: () => false, now: 't' });
+    assert.notEqual(third.port, first.port, '端口被占必须顺延');
+    assert.equal(readServePort(stateDir), third.port, '写回的是实际绑上的新端口');
+    await stop({ loreDir });
+  } finally {
+    squatter.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('registry: 按 resolve(loreDir) 去重 —— .lore 与绝对路径并存的旧条目只留一条', () => {
+  const p = pjoin(mkdtempSync(pjoin(tmpdir(), 'lore-reg2-')), 'servers.json');
+  try {
+    const abs = pjoin(process.cwd(), '.lore');
+    registerServer({ loreDir: '.lore', pid: 1, port: 7001, started: 't' }, p);
+    registerServer({ loreDir: abs, pid: 2, port: 7002, started: 't' }, p);
+    let all = listServers(p);
+    assert.equal(all.length, 1, '同一仓只留一条');
+    assert.equal(all[0].loreDir, abs, '最新的登记留下');
+    assert.equal(all[0].pid, 2);
+    // 注销也按同一判定：用相对写法能清掉绝对路径那条（否则 stop 留下僵尸条目）
+    unregisterServer('.lore', p);
+    assert.deepEqual(listServers(p), []);
+    // POSIX 大小写敏感：/Repo 与 /repo 是两个目录；Windows 不敏感
+    assert.equal(sameLoreDir('/Repo/.lore', '/repo/.lore', 'win32'), true);
+    assert.equal(sameLoreDir('/Repo/.lore', '/repo/.lore', 'linux'), false);
+  } finally { rmSync(pjoin(p, '..'), { recursive: true, force: true }); }
 });
 
 test('listRunning: keeps alive, prunes dead from registry', () => {

@@ -5,7 +5,8 @@
 //   · buildReposView：关联命中 / running 判活 / 未运行 url=null / 注册表空 / 坏输入不抛；
 //   · handleReposRoute：GET 200 / POST 405 / 文件缺失按空表无 note / 坏注册表 200+逐注册表 note /
 //     非本路径 404；
-//   · apply：inject 含 webServer、注册一次前缀路由、服务缺失只 warn 不阻断、重复 apply 幂等；
+//   · apply：inject 含 webServer、注册三条看板路由（repos / start / selfcheck）、服务缺失只 warn
+//     不阻断、重复 apply 幂等；
 //   · 面板自动启动（计划 §7.25 / t-63）：未运行 → 自动 POST、启动中 disabled、失败可重试、
 //     请求体带 loreDir、**启动请求自身超时**（t-63 确认评审 ①：挂住 → 失败态 + 可点「重试」）、
 //     **仓库列表请求自身超时**（同类缺陷：否则 loading 态永久无逃生口）。
@@ -15,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
-  START_ROUTE_PATH,
+  START_ROUTE_PATH, SELFCHECK_ROUTE_PATH,
 } from '../lib/panel-route.mjs';
 import { apply } from '../lib/index.mjs';
 
@@ -317,18 +318,21 @@ function captureWarn(fn) {
   return lines;
 }
 
-test('apply：注册八个工具 + 两条看板路由（repos 前缀 / start 精确）', () => {
+test('apply：注册八个工具 + 三条看板路由（repos 前缀 / start 精确 / selfcheck 前缀）', () => {
   const { ctx, tools, routes } = fakeApplyCtx();
   const warns = captureWarn(() => apply(ctx));
   assert.deepEqual(warns, []);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 2, '计划 §7.25：/dsh-lore/start 也要注册');
+  assert.equal(routes.length, 3, '计划 §7.25 + §7.27：start 与 selfcheck 也要注册');
   assert.equal(routes[0].kind, 'prefix');
   assert.equal(routes[0].path, REPOS_ROUTE_PATH);
   assert.equal(typeof routes[0].handler, 'function');
   assert.equal(routes[1].kind, 'exact');
   assert.equal(routes[1].path, START_ROUTE_PATH);
   assert.equal(typeof routes[1].handler, 'function');
+  assert.equal(routes[2].kind, 'prefix');
+  assert.equal(routes[2].path, SELFCHECK_ROUTE_PATH);
+  assert.equal(typeof routes[2].handler, 'function');
 });
 
 test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', () => {
@@ -343,23 +347,23 @@ test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', (
 test('apply：webServer.register 抛错 → 每条路由一行 warn，工具照常', () => {
   const { ctx, tools } = fakeApplyCtx({ routeThrows: true });
   const warns = captureWarn(() => apply(ctx));
-  assert.equal(warns.length, 2, '两条路由各一条 warn（另一条注册失败不许吞掉）');
+  assert.equal(warns.length, 3, '三条路由各一条 warn（任一条注册失败不许吞掉）');
   for (const line of warns) assert.match(line, /注册失败/);
   assert.equal(tools.length, 8);
 });
 
-test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由 2 / effect 1）', () => {
+test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由 3 / effect 1）', () => {
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = captureWarn(() => apply(ctx));
   assert.deepEqual(first, []);
   const dispose = apply(ctx);
   assert.equal(typeof dispose, 'function');
   assert.equal(tools.length, 8, '重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 2, '重复 apply 不得出现四条路由');
+  assert.equal(routes.length, 3, '重复 apply 不得出现六条路由');
   assert.equal(state.effects, 1);
 });
 
-test('apply：返回的 disposer 释放两条路由各一次（幂等）', () => {
+test('apply：返回的 disposer 释放三条路由各一次（幂等）', () => {
   const { ctx, state } = fakeApplyCtx();
   let dispose = null;
   const warns = captureWarn(() => { dispose = apply(ctx); });
@@ -367,7 +371,7 @@ test('apply：返回的 disposer 释放两条路由各一次（幂等）', () =>
   assert.equal(typeof dispose, 'function');
   dispose();
   dispose();
-  assert.equal(state.disposed, 2, '两条路由各释放一次；重复调用不再重复释放');
+  assert.equal(state.disposed, 3, '三条路由各释放一次；重复调用不再重复释放');
 });
 
 // 热重载（t-58 收口）：dispose 必须摘掉 WeakMap 条目，否则同一 ctx 上「释放后重新 apply」会拿到
@@ -376,19 +380,19 @@ test('apply：释放后同一 ctx 重新 apply → 工具与路由重新注册�
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = apply(ctx);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 2);
+  assert.equal(routes.length, 3);
   // 未释放：重复 apply 仍幂等（既有断言语义不变）
   assert.equal(apply(ctx), first);
   assert.equal(tools.length, 8, '未释放时重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 2, '未释放时重复 apply 不得出现四条路由');
+  assert.equal(routes.length, 3, '未释放时重复 apply 不得出现六条路由');
 
   first();
-  assert.equal(state.disposed, 2, '释放时两条路由的 disposer 都被调用');
+  assert.equal(state.disposed, 3, '释放时三条路由的 disposer 都被调用');
 
   const second = apply(ctx);
   assert.notEqual(second, first, '释放后必须产生新的 disposer');
   assert.equal(tools.length, 16, '释放后重新 apply 必须重新注册八个工具');
-  assert.equal(routes.length, 4, '释放后重新 apply 必须重新挂载两条路由');
+  assert.equal(routes.length, 6, '释放后重新 apply 必须重新挂载三条路由');
   assert.equal(state.effects, 2, '两次装配各注册一次清理器');
 });
 
@@ -460,11 +464,24 @@ test('client bundle：wrapper 形状照抄本机插件，注册 sidebar.panellis
 // 启动中显示「正在启动 wiki…」且按钮 disabled；成功后 iframe 换成服务端给的 url；
 // 失败显示服务端 error + 「重试」；且**不会反复发启动请求**（失败态不自动重试）。
 
-function loadClientBundle() {
+function loadClientBundle(windowExtras) {
   const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
   let loaded = null;
-  new Function('window', code)({ __ModuleLoader__: { load(def) { loaded = def; } } });
+  // windowExtras 用来注入 localStorage（计划 §7.26-3「记住所选仓」）；缺省时 window 没有它，
+  // 面板按「没有记忆」降级——与真机上隐私模式 / 配额满时同一条路径。
+  const fakeWindow = Object.assign({ __ModuleLoader__: { load(def) { loaded = def; } } }, windowExtras || {});
+  new Function('window', code)(fakeWindow);
   return loaded;
+}
+
+// 最小 localStorage 替身：只要 getItem / setItem（面板只用这两个）。
+function fakeStorage(initial) {
+  const map = new Map(Object.entries(initial || {}));
+  return {
+    getItem(key) { return map.has(key) ? map.get(key) : null; },
+    setItem(key, value) { map.set(key, String(value)); },
+    removeItem(key) { map.delete(key); },
+  };
 }
 
 // 迷你 React：useState / useEffect(deps) / useMemo 足够跑 LorePanel。
@@ -586,8 +603,8 @@ function fakeEndpoints({ list, startPayload, onStart }) {
 
 // 取出 LorePanel：走 bundle 真实的 apply(ctx, config)（槽位注册），不 import 组件内部。
 // config 只有一个可注入值 startRequestTimeoutMs（启动请求自身超时；单测传小值，不真等 15 秒）。
-function mountPanel(runtime, config) {
-  const bundle = loadClientBundle();
+function mountPanel(runtime, config, windowExtras) {
+  const bundle = loadClientBundle(windowExtras);
   const mod = bundle.factory((name) => {
     assert.equal(name, 'react', 'bundle 只允许 require("react")');
     return runtime.React;
@@ -656,7 +673,7 @@ test('面板：未运行的仓 → 自动 POST /dsh-lore/start，成功后 ifram
 
   const frames = nodesOf(tree, 'iframe');
   assert.equal(frames.length, 1, '成功后应渲染 iframe');
-  assert.equal(frames[0].props.src, 'http://127.0.0.1:7122/site/', 'iframe src = 服务端返回的 url');
+  assert.equal(frames[0].props.src, 'http://127.0.0.1:7122/site/#home', 'iframe src = 服务端返回的 url + #home（默认进主页）');
   const texts = nodeTexts(tree).join('\n');
   assert.doesNotMatch(texts, /正在启动 wiki/, '启动完成后不该还停在启动中');
 });
@@ -693,7 +710,59 @@ test('面板：缺 name 的仓（显示名回退成 loreDir）→ 启动请求�
     '缺 name 时 repo 是回退后的显示名，loreDir 必须是真路径（服务端二次匹配只认它）');
   const frames = nodesOf(tree, 'iframe');
   assert.equal(frames.length, 1, '二次匹配成功后必须真的进 iframe');
-  assert.equal(frames[0].props.src, 'http://127.0.0.1:7124/site/');
+  assert.equal(frames[0].props.src, 'http://127.0.0.1:7124/site/#home');
+});
+
+// 计划 §7.26-3：iframe 默认带 #home；「上次选的仓」存 DSH 侧 localStorage（顶层同源，
+// 不受 iframe 第三方存储分区影响），下次打开自动选中；记住的仓不可用 → 回落第一个 running。
+test('面板：#home 默认进主页；DSH 侧 localStorage 记住所选仓，下次打开仍选中', async () => {
+  const repoA = { name: 'a', loreDir: join(process.cwd(), 'a', '.lore'), running: true, url: 'http://127.0.0.1:7101/site/' };
+  const repoB = { name: 'b', loreDir: join(process.cwd(), 'b', '.lore'), running: true, url: 'http://127.0.0.1:7102/site/' };
+  const storage = fakeStorage();
+
+  // 第一次打开：没有记忆 → 第一个 running 的仓 a，且 iframe 带 #home。
+  const first = hookRuntime();
+  let tree = null;
+  try {
+    mountPanel(first, undefined, { localStorage: storage });
+    const { fetchFn } = fakeEndpoints({ list: [repoA, repoB] });
+    await withFetch(fetchFn, async () => { tree = await first.settle(); });
+  } finally { first.unmount(); }
+  assert.equal(nodesOf(tree, 'iframe')[0].props.src, 'http://127.0.0.1:7101/site/#home', '默认进主页');
+  assert.equal(nodesOf(tree, 'select')[0].props.value, repoA.loreDir, '没有记忆时选第一个 running 的仓');
+
+  // 用户切到 b：写 DSH 侧 localStorage；切换仓后仍然 #home。
+  const second = hookRuntime();
+  try {
+    mountPanel(second, undefined, { localStorage: storage });
+    const { fetchFn } = fakeEndpoints({ list: [repoA, repoB] });
+    await withFetch(fetchFn, async () => {
+      tree = await second.settle();
+      nodesOf(tree, 'select')[0].props.onChange({ target: { value: repoB.loreDir } });
+      tree = await second.settle();
+    });
+  } finally { second.unmount(); }
+  assert.equal(storage.getItem('dsh-lore-panel-repo'), repoB.loreDir, '选择存 DSH 侧 localStorage');
+  assert.equal(nodesOf(tree, 'iframe')[0].props.src, 'http://127.0.0.1:7102/site/#home', '切换仓后仍 #home');
+
+  // 再次打开（模拟宿主重启）：不重新选，仍自动选中 b。
+  const third = hookRuntime();
+  try {
+    mountPanel(third, undefined, { localStorage: storage });
+    const { fetchFn } = fakeEndpoints({ list: [repoA, repoB] });
+    await withFetch(fetchFn, async () => { tree = await third.settle(); });
+  } finally { third.unmount(); }
+  assert.equal(nodesOf(tree, 'select')[0].props.value, repoB.loreDir, '下次打开自动选中上次的仓');
+  assert.equal(nodesOf(tree, 'iframe')[0].props.src, 'http://127.0.0.1:7102/site/#home');
+
+  // 记住的仓已不在列表里 → 回落第一个 running（绝不停在一个不存在的选项上）。
+  const fourth = hookRuntime();
+  try {
+    mountPanel(fourth, undefined, { localStorage: storage });
+    const { fetchFn } = fakeEndpoints({ list: [repoA] });
+    await withFetch(fetchFn, async () => { tree = await fourth.settle(); });
+  } finally { fourth.unmount(); }
+  assert.equal(nodesOf(tree, 'select')[0].props.value, repoA.loreDir, '记住的仓不可用 → 回落第一个 running');
 });
 
 test('面板：启动中显示「正在启动 wiki…」且按钮 disabled', async () => {

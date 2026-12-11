@@ -1617,6 +1617,48 @@ export const AI_COST_ROWS = Object.freeze([
   ['检查没过 / 你点名要改', '带着原因重写那一页', '花'],
 ]);
 
+// 设置页下拉（计划 §7.26-4）：模型选项来自 GET /api/writer/options（本机 mcode），
+// effort 是静态五档；末尾恒有「自定义…」（选中后由壳显示输入框，仍可手填）。
+// 端点不可用（models 为空 / 没给）→ 两个字段都回退文本框，与改动前逐字一致（降级不报错）。
+export const WRITER_EFFORT_VALUES = Object.freeze(['off', 'low', 'medium', 'high', 'max']);
+export const CUSTOM_OPTION_VALUE = '__custom__';
+
+// 选项归一：只认非空的 value；当前值不在列表里就补一项（绝不悄悄丢掉已保存的值）。
+function configSelectOptions(options, current) {
+  const list = [];
+  const seen = new Set();
+  for (const option of Array.isArray(options) ? options : []) {
+    if (!option || typeof option !== 'object') continue;
+    const value = typeof option.value === 'string' ? option.value.trim() : '';
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    const label = typeof option.label === 'string' && option.label.trim() ? option.label.trim() : value;
+    list.push({ value, label });
+  }
+  if (current && !seen.has(current)) list.push({ value: current, label: current + '（当前已保存）' });
+  return list;
+}
+
+// 一个字段：options 为 null → 文本框（旧行为）；否则 <select> + 隐藏的自定义输入框。
+function renderConfigField(key, current, options, hint, placeholder) {
+  if (!options) {
+    return '<input class="input" data-config="' + key + '" value="' + escapeHtml(current ?? '')
+      + '" placeholder="' + escapeHtml(placeholder) + '">'
+      + '<div class="hint">' + hint + '</div>';
+  }
+  const list = configSelectOptions(options, current);
+  // 当前没设值（空 =「用默认」）：补一个空值选项并让它被选中，否则浏览器会默认选中第一项，
+  // 用户什么都没改、一点保存就把「不指定模型」静默变成第一个模型。空值仍落成 null（validateConfigPatch）。
+  if (!current) list.unshift({ value: '', label: '（默认：不指定）' });
+  const opts = list.map(o => '<option value="' + escapeHtml(o.value) + '"'
+    + (o.value === current ? ' selected' : '') + '>' + escapeHtml(o.label) + '</option>').join('');
+  return '<select class="select" data-config="' + key + '">' + opts
+    + '<option value="' + CUSTOM_OPTION_VALUE + '">自定义…</option></select>'
+    + '<input class="input" data-config-custom="' + key + '" value="" placeholder="' + escapeHtml(placeholder)
+    + '" style="display:none">'
+    + '<div class="hint">' + hint + '</div>';
+}
+
 export function normalizeConfig(config = null) {
   const raw = config && typeof config === 'object' ? config : {};
   const writer = ENABLED_WRITERS.includes(raw.writer) ? raw.writer : ENABLED_WRITERS[0];
@@ -1663,8 +1705,20 @@ export function validateConfigPatch(patch = {}) {
   return { ok: errors.length === 0, errors, value };
 }
 
-export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null } = {}) {
+export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null, writerOptions = null } = {}) {
   const cfg = normalizeConfig(config);
+  // 下拉数据（计划 §7.26-4）：只有拿到**非空 models** 才换成 <select>；否则两个字段都是文本框。
+  const modelOptions = writerOptions && Array.isArray(writerOptions.models) && writerOptions.models.length
+    ? writerOptions.models.map(m => ({ value: m && m.value, label: m && m.label })) : null;
+  const effortValues = writerOptions && Array.isArray(writerOptions.efforts) && writerOptions.efforts.length
+    ? writerOptions.efforts : WRITER_EFFORT_VALUES;
+  const effortOptions = modelOptions ? effortValues.map(v => ({ value: v, label: v })) : null;
+  const modelHint = modelOptions
+    ? 'mcode 支持；下拉选项来自本机 mcode，没有你要的选「自定义…」。选 dsh 时这一项会灰掉，不会假装生效。'
+    : 'mcode 支持；选 dsh 时这一项会灰掉，不会假装生效。';
+  const effortHint = effortOptions
+    ? '下拉是常用五档；mcode 的 --effort 本身是自由值，没有你要的选「自定义…」。填了不合法会在开跑前直接报错，不会悄悄降级。'
+    : '留空 = 用模型默认。填了不合法会在开跑前直接报错，不会悄悄降级。';
   const writerButtons = cfg.writers.map(w => '<button data-writer="' + w.name + '"'
     + (w.selected ? ' class="on"' : '') + (w.enabled ? '' : ' class="off" disabled')
     + '>' + escapeHtml(w.name) + (w.enabled ? '' : '（未启用）') + '</button>').join('');
@@ -1686,10 +1740,10 @@ export function renderConfigView(config = null, { stateFile = '.lore/.state/sync
     + '<div class="form" data-config-form>'
     + '<div class="field"><label>写手</label><div class="seg">' + writerButtons + '</div>'
     + '<div class="hint">后三个先留着不启用——它们按同一套接口写，哪天要开只是点一下。</div></div>'
-    + '<div class="field"><label>模型</label><input class="input" data-config="model" value="' + escapeHtml(cfg.model ?? '') + '" placeholder="例如 minimax-cn/MiniMax-M4">'
-    + '<div class="hint">mcode 支持；选 dsh 时这一项会灰掉，不会假装生效。</div></div>'
-    + '<div class="field"><label>思考强度</label><input class="input" data-config="effort" value="' + escapeHtml(cfg.effort ?? '') + '" placeholder="high">'
-    + '<div class="hint">留空 = 用模型默认。填了不合法会在开跑前直接报错，不会悄悄降级。</div></div>'
+    + '<div class="field"><label>模型</label>'
+    + renderConfigField('model', cfg.model ?? '', modelOptions, modelHint, '例如 minimax-cn/MiniMax-M4') + '</div>'
+    + '<div class="field"><label>思考强度</label>'
+    + renderConfigField('effort', cfg.effort ?? '', effortOptions, effortHint, 'high') + '</div>'
     + '<div class="field"><label>额外规则（可选）</label><textarea class="input" rows="3" data-config="rules" placeholder="例：所有页面里的例子都用中文变量名…">'
     + escapeHtml(cfg.rules ?? '') + '</textarea><div class="hint">会附在每次写页的要求后面。</div></div>'
     + '<div class="row"><button class="btn primary" data-config-save>保存</button>'

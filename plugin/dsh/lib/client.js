@@ -19,6 +19,11 @@
 //   · **启动请求自带超时**（t-63 确认评审 ①）：默认 15 秒，略大于服务端 ≤10 秒的有界等待。宿主迟迟
 //     不回应（路由卡住 / 连接半开）也按失败态收场——人话原因 + 可点的「重试」，绝不永久停在启动中。
 //   · iframe 加载失败 / 8 秒未 load → 覆盖提示（「启动可能失败」）+ 「重试」。
+//   · **默认进主页**（计划 §7.26-3）：iframe src = <该仓 url>#home——壳支持 hash 路由，
+//     不带 hash 时落到哪由壳内部状态决定，面板不该每次从上次滚动位置/旧视图开始。
+//   · **记住所选仓**（计划 §7.26-3）：选择存 DSH 侧的 localStorage（顶层同源，**不受** iframe
+//     第三方存储分区影响——分区键含宿主端口，宿主每次重启都变）。键名 STORAGE_KEY；
+//     下次打开优先选中它；仓不在列表里（被移除）→ 回落第一个 running 的仓。
 //
 // 样式只用内联 style（不引入构建、不读主题 token）：颜色用 currentColor / 半透明灰，
 // 深色与浅色主题都能看。
@@ -39,6 +44,12 @@ window.__ModuleLoader__.load({
     var PANEL_ID = 'lore'
     // 计划 §7.21 评审 #5：iframe 8 秒没 load 就覆盖提示 + 重试；判定只在客户端（服务端不参与，避免假阳性）。
     var LOAD_TIMEOUT_MS = 8000
+    // 默认进主页：壳的 hash 路由（site/index.html 的 currentHash 默认 home，但 iframe 不带 hash 时
+    // 落到哪由壳内部状态决定）。
+    var HOME_HASH = '#home'
+    // 「上次选的仓」的存储键。存 DSH 侧（顶层同源）而不是 iframe 里：iframe 的 localStorage 是
+    // 第三方分区（键含宿主端口），宿主一重启就读不到，等于没记。
+    var STORAGE_KEY = 'dsh-lore-panel-repo'
 
     // 启动请求**自身**的超时（t-63 确认评审 ①）。服务端的有界等待 ≤10s，客户端比它略长（15s）：
     // 宿主路由若迟迟不回应（路由卡住 / 连接半开 / 宿主正在重启），没有自身超时的话面板会**永久**停在
@@ -95,6 +106,30 @@ window.__ModuleLoader__.load({
       for (var i = 0; i < list.length; i++) {
         var repo = list[i]
         if (repo && repo.running && repo.url) return repo
+      }
+      return null
+    }
+
+    // DSH 侧 localStorage：Node 单测里 window 是注入的假对象（没有 localStorage）→ 一律安全降级。
+    // 读写都包 try/catch：隐私模式 / 配额满只该让「记住仓」失效，不该让整个面板崩掉。
+    function readRememberedRepo() {
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return null
+        var value = window.localStorage.getItem(STORAGE_KEY)
+        return typeof value === 'string' && value ? value : null
+      } catch (e) { return null }
+    }
+
+    function rememberRepo(loreDir) {
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return
+        if (typeof loreDir === 'string' && loreDir) window.localStorage.setItem(STORAGE_KEY, loreDir)
+      } catch (e) { /* 记住仓失败：下次回落到第一个 running 的仓 */ }
+    }
+
+    function findRepo(list, loreDir) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].loreDir === loreDir) return list[i]
       }
       return null
     }
@@ -257,11 +292,12 @@ window.__ModuleLoader__.load({
             setRepos(list)
             setNote(data && typeof data.note === 'string' ? data.note : '')
             // 已有选择时保持不动（自动启动成功后的重读不得把用户踢到别的仓）；
-            // 没有选择时才默认第一个 running 的仓，再退到第一个仓——好让「没在跑」的启动面板可见。
+            // 没有选择时：上次选的仓（DSH 侧 localStorage）> 第一个 running 的仓 > 第一个仓。
+            // 记住的仓不在列表里（被移除 / 换了注册表）= 不可用 → 回落，绝不停在一个不存在的选项上。
             setSelected(function keepSelection(previous) {
-              for (var i = 0; i < list.length; i++) {
-                if (list[i].loreDir === previous) return previous
-              }
+              if (previous && findRepo(list, previous)) return previous
+              var remembered = findRepo(list, readRememberedRepo())
+              if (remembered) return remembered.loreDir
               var running = firstRunning(list)
               return running ? running.loreDir : (list.length ? list[0].loreDir : null)
             })
@@ -372,7 +408,11 @@ window.__ModuleLoader__.load({
         h('span', { style: { fontWeight: 600 } }, '仓库：'),
         h('select', {
           value: selected == null ? '' : selected,
-          onChange: function onSelect(event) { setSelected(event.target.value) },
+          onChange: function onSelect(event) {
+            // 用户主动选的仓才写「上次选的仓」（自动选择不写，避免把默认值固化成用户选择）。
+            setSelected(event.target.value)
+            rememberRepo(event.target.value)
+          },
           disabled: repos.length === 0,
           style: SELECT,
         }, options),
@@ -426,10 +466,12 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', disabled: true, style: BUTTON_DISABLED }, '重试')))
         }
       } else {
+        // 默认进主页（计划 §7.26-3）：url 是服务端给的裸 origin 路径，统一补 #home。
+        var frameSrc = active.url + HOME_HASH
         body = h('div', { style: BODY },
           h('iframe', {
-            key: active.url + '#' + frameSeq,
-            src: active.url,
+            key: frameSrc + '#' + frameSeq,
+            src: frameSrc,
             title: 'Lore wiki · ' + active.name,
             referrerPolicy: 'no-referrer',
             onLoad: function onFrameLoad() { setFramePhase('loaded') },

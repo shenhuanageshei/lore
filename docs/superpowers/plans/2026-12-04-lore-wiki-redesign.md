@@ -1486,6 +1486,11 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 
 **需求（owner 原话）**：「lore应该默认原生支持dsh插件……最理想的效果就是dsh想看项目的某一个代码，除了grep等方法之外，可以直接使用lore的graph来快速检查」；经弹窗确认：**六个工具全原生**、**只读不写盘**。
 
+> **取代声明（🔴 评审 #1，本节为 DSH 的唯一安装入口）**
+> - **DSH 侧**：只有本节这一条路——Cordis 插件 + `ctx.tools.register` + 手搓 `{name, description, parameters, execute}`。**DSH 不走** `lib/hostadapter.js`。
+> - **`lib/hostadapter.js`（t-29）的去留**：**保留**，但定位改为「**通用鸭式适配面**」——给非 DSH 宿主（或未来别的宿主）用，契约是 `host.tools.register` + 工具对象字段 `inputSchema`；它的 fake-host 用例继续有效。**两份不是同一机制的两种写法，而是两个宿主面**：DSH 用原生插件（字段名 `parameters`），其它宿主用 hostadapter（字段名 `inputSchema`）。
+> - **§7.10 验收 7「不碰生产」**由本节覆盖：owner 已在 2026-12-11 弹窗中明确要求「做成 dsh 的插件」，安装步骤属已批准的 owner 决策；`notes/2026-12-09-lore-graph-host-wiring.md` 里「DSH 最小装配片段」改为指向本节（真机改为 Cordis 插件）。
+
 #### 7.19.1 现状与机制（实测取证，非推测）
 
 - DSH 插件 = 装进 `~/.dsh/profiles/desktop/node_modules/` 的 npm 包，profile `package.json` 里以 `link:<本地路径>` 引本地包（本机已有先例：`@dsh-external/dsh-thincoder-suite`）；
@@ -1498,6 +1503,7 @@ lore context <module>         # 新增一行「相关文档」：列 ≤3 篇 + 
 **为什么**：`lore_page` / `lore_ask` / `lore_map` / `lore_tour` / `lore_glossary` 的业务实现现在都在 `lib/mcp.js` 里（与 stdio JSON-RPC 混在一起），插件**不能 import mcp.js**（它一被 import 就挂 readline 监听）。
 
 **做法**：抽出 `lib/payloads.js`（宿主无关、纯读、零 stdio）：
+- **依赖契约（评审 #4）**：`lib/payloads.js` **import `lib/mapload.js`**（`readJsonSource` / `takeMap` / 降级文案的唯一实现），**不复制**地图读取或降级逻辑；验收加一条 grep 断言：`takeMap` / `readJsonSource` 在全仓仍各只有 `mapload.js` 一处定义；
 - 迁入：`loadManifestView`、`findPage`、`pageItems`、`NOTICE`/`FIX`/`HINT*`/`hintForSources`、以及五个工具的**载荷构建**（`mapPayload(loreDir, args)`、`tourPayload(loreDir)`、`glossaryPayload(loreDir, args)`、`pagePayload(loreDir, args)`、`askPayload(loreDir, args)`）；
 - 语义不变：输入错误（未知模块/页/节、越界路径）仍**抛错**；数据源坏仍返回 `degradation`/`notice`/`truncated`；预算闸仍在 `lib/outcap.js`；
 - `lib/mcp.js` 只留：readline + JSON-RPC 框架、`TOOLS` 描述、`isError` 映射，调 `lib/payloads.js`；
@@ -1514,7 +1520,11 @@ plugin/dsh/
   test/*.test.mjs   假 ctx + 假 tool registry 的单测
 ```
 
+> **范围决定（评审 #2，写成决定而非遗漏）**：本期**六个**工具；`lore_context` / `lore_impact` / `lore_symbol` / `lore_tests` / `lore_docs` **不在本期**——它们属「影响面 / 上下文包 / 符号反查」，与「查图」不同层，且 CLI 已可用（`context` / `impact` / `symbol` / `tests` / `docs`）；另立 **t-52** 排期。owner 若想把 `lore_context` 提到本期，一句话即可改。
+
 **六个工具（全部只读）**：`lore_graph`（图查询，走 `lib/loregraph.js`）、`lore_map`、`lore_tour`、`lore_page`、`lore_ask`、`lore_glossary`（后五个走 `lib/payloads.js`）。
+
+**模块解析（评审 #3，写死）**：插件用**相对 import** 回仓根：`plugin/dsh/lib/index.mjs` → `../../../lib/payloads.js`、`../../../lib/loregraph.js`。**前置条件**：插件必须从 lore 仓库**以 `link:` 方式安装**（`node_modules/@dsh-external/dsh-lore` 指向 `G:/Code/lore/plugin/dsh`，Node 会 realpath 回来，相对路径才成立）；若将来发包到 npm 单独分发，需把 `lib/` 一并打包或改为显式 `loreRoot` 配置——**本期不做**，`G:/Code/lore` 是本机示例路径、安装时按实际路径替换。
 
 **每个工具的执行序**：
 1. 解析仓库根：显式参数 `repo`（可选，绝对或相对 cwd）→ 否则 `exec.agent.session.header.cwd`；都拿不到 → 返回**一句人话**（「无法确定当前项目目录：请传 repo=<项目根>」），**不回落 `process.cwd()`**；
@@ -1522,6 +1532,8 @@ plugin/dsh/
 3. 调对应载荷 → `JSON.stringify` 作为工具文本返回（已过 6000 字符预算闸，`truncated` 自带报数）。
 
 **失败面**：插件自身错误（拿不到 lore 库、工具名冲突）→ 注册期 `console.warn` **一行**、不抛错、不阻断宿主装配；单次调用错误 → 返回错误文本（不做 `isError` 语义，因为宿主工具层自己判定）。
+
+**测试位置决定（评审 #6）**：插件测试放 `plugin/dsh/test/*.test.mjs`，**用显式路径跑**（`node --test plugin/dsh/test`）；它们**不进** lore 根 `node --test` 的窄测试清单，也**不进**地图 `tests[]` 边（地图抽取只认仓库既有测试目录约定）——这是决定，不是遗漏。
 
 #### 7.19.4 设计 C：安装与回滚（生产变更，先备份）
 
@@ -1535,10 +1547,23 @@ plugin/dsh/
 #### 7.19.5 验收
 
 1. **不改变既有行为**：`test/mcp.test.js`、`test/mapload.test.js`、`test/loregraph.test.js` 一行不改全绿（payloads 抽取是纯搬迁）；
-2. **插件单测**：假 ctx 注册出**恰好六个**工具、名字与描述齐全；只读（源码 grep 无写盘 API + 单测写盘探针零调用）；缺 ⓐ 工作区 cwd ⓑ `.lore/map.json` 两种情形各返回人话提示、不抛错；
-3. **真机**：安装后宿主工具列表出现六个 `lore_*`；在**本仓**调 `lore_map` 返回本仓图（≤6000 字符、`truncated` 报数）；调 `lore_page lib/hook.js` 返回页面；调 `lore_graph` 返回图载荷；在**没有 `.lore` 的项目**调任一工具 → 返回「先跑 lore map」提示；
+2. **插件单测**：假 ctx 注册出**恰好六个**工具、名字与描述齐全；**执行级**（评审 #5）：假 ctx + 假 `exec.agent.session.header.cwd` + 夹具 `.lore/` → 逐个调六个工具的 `execute({})`，断言返回文本非空且含预期形状（有 `truncated` / `notice` / `hits` 等）；再补一条「显式 `repo` 参数优先于 cwd」；只读以**写盘探针零调用为主证据**（评审 #8），grep 无 `writeFile` / `mkdir` 等为辅助；缺工作区 cwd、缺 `.lore/map.json` 两种情形各返回人话提示、不抛错；
+3. **真机（owner 执行，本批交付契约+单测为准；评审 #9，口径同 §7.10 验收 7）**：安装后宿主工具列表出现六个 `lore_*`；在**本仓**调 `lore_map` 返回本仓图（≤6000 字符、`truncated` 报数）；调 `lore_page lib/hook.js` 返回页面；调 `lore_graph` 返回图载荷；在**没有 `.lore` 的项目**调任一工具 → 返回「先跑 lore map」提示；
 4. **回滚**：按 7.19.4 回滚后六个工具消失；
 5. owner 令：**不跑全量**，只跑受影响测试文件。
+
+#### 7.19.5b 影响文件与文档同步（评审 #7，沿用全文纪律）
+
+| 文件 | 改动 |
+|---|---|
+| `lib/payloads.js`（新） | 从 `mcp.js` 迁出五个载荷 + 视图加载；import `lib/mapload.js` |
+| `lib/mcp.js` | 变薄：只留 stdio/JSON-RPC/TOOLS/isError 映射 |
+| `plugin/dsh/**`（新） | 插件包：`package.json`、`lib/index.mjs`、`lib/tools.mjs`、`lib/resolve.mjs`、`test/*.test.mjs` |
+| `package.json`（lore 根） | `files` 是否纳入 `plugin/`（若发布用）；补充 `bin` 说明不改 |
+| `docs/superpowers/notes/2026-12-09-lore-graph-host-wiring.md` | DSH 装配片段改为「指向 §7.19」，真机改为 Cordis 插件 |
+| `README.md` | 新增「在 DSH 里装 lore 插件」三行安装说明 |
+| `CHANGELOG.md` | 新增条目：六个只读工具 + payloads 抽取 + 安装/回滚 |
+| 规格 §11 | 补「DSH 原生插件（六个只读工具）」摘要并指向 §7.19 |
 
 #### 7.19.6 风险
 

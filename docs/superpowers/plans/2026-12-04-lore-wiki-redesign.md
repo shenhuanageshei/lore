@@ -2176,6 +2176,33 @@ for await (const chunk of llm.stream({
 2. 浏览器：首页出现失败横幅（原因 + 片段 + 三个动作 + 下次自动重试时间），点「重试（换写手）」会真的再跑一次（cost.ndjson 新增一行）。
 3. 单测：① `recordFailure` 存 `lastMessage`（截断）；② `/api/home/failure` 有/无失败两态；③ 手动 refresh 带 `backend` 参数透传；④ 页面渲染含原因/片段/动作（断言 DOM 关键属性，不做文案锁）。
 4. 窄测试全绿；报告写明「没有跑全量」。
+### 7.42 t-82 首页防编造：owner 裁决 A+B+C（prompt 复用原句 / 中文闸放宽 / 人工放行）
+
+**owner 裁决（2026-12-12，弹窗多选 A+B+C 全选）**
+实测证据：两条 mcode 回答 **零假标识符**（拉丁闸全过），被拒全是中文改写——答案1 painPoint 未覆盖 **44%**（片段：手上 / 师缺一条可复现 / 取证 / 只 / 跑 / 人又 / 懂 / 常卡 / 之间；users[1]「取证人员」31%）；答案2 painPoint **35%**（手上 / 陌生 / 时 / 无 / 下手 / 凑 / 这套 / 既 / 又难复现）。机制原文：`lib/homeseg.js` 中文按 2–6 字 n-gram 查材料，字段 ≥12 字且未覆盖率 >12% 即整次作废（`CJK_UNCOVERED_MAX=0.12`、`CJK_MIN_FIELD_CHARS=12`）。prompt 要求「写人话」与该闸互斥，这是**设计冲突**，不是模型编造。
+
+**A. prompt 改「复用材料原句」**（`buildHomePrompt`）
+- 明确要求：**优先摘取/拼接 README 原句**，不改写专有名词；painPoint 允许「从 README 两句里摘」，宁可短、不要换说法；
+- 保留「不得出现材料里没有的产品名、数字、人名」，并把「为什么」写清：校验按 2–6 字 n-gram 比对材料。
+
+**B. 中文闸放宽（拉丁闸不动）**（`lib/homeseg.js`）
+- `painPoint` 与 `users[]` 的**逐字段**阈值 12% → **25%**（`CJK_FIELD_MAX` 按字段类型给：prose 字段 25%，其余仍 12%）；**整体未覆盖率仍 12%**（总兜底不变）；
+- `ALLOWED_TOKENS` 增补**通用中文词**（≤ 60 条，全部是非领域词：手上 / 陌生 / 凑 / 下手 / 这套 / 既 / 常卡 / 之间 / 只 / 跑 / 时 / 无 等），**禁止**加入任何领域名词（样本 / 反编译 / 恶意 / 壳 …）；每条加注释说明「为什么算通用」；
+- 以**这两条真实回答为 fixture**：放宽后两条都必须**通过**（若某条仍不过，逐条说明是哪个片段、为什么不给放行——不为了过测试而无限加词）。
+
+**C. 人工放行（记审计）**
+- 拒收时把候选段落到 `.lore/.state/home-reject.json`（`{segments, issues, materialHash, at, backend}`）；
+- `POST /api/home/accept {materialHash, note?}`：仅当 reject 文件的 materialHash 与**当前**材料哈希一致才允许（材料变了必须重新生成）；把候选写入 `.home.json`（`fallback:false`、`manualAccept:{at, issues, note}`）并**追加一行** `.lore/.state/home-accepts.ndjson`（谁看/何时/放行了几条 issue）；
+- 页面失败横幅在列出片段后给按钮「仍然采用这次结果（记审计）」，点击前明写「会把 AI 文案当正式版本，并记一行审计」。
+
+**影响文件**：`lib/homeseg.js`、`lib/sync.js`、`server.js`、`site/index.html`、`site/shell.mjs` + 测试（含上面两条真实回答的 fixture）。
+
+**验收**
+1. 两条真实 fixture：放宽后 `antiFabricationIssues` 返回 0 条（逐条留证据）；未加词前的旧行为有对照测试。
+2. 拉丁闸不变：造一个假标识符（如 `fake_module_xyz`）仍必须拒收。
+3. 人工放行：API 只对当前 materialHash 生效；重复调用幂等；审计行恰好一行；材料变化后拒绝并给出「请重新生成」。
+4. 页面：失败横幅出现「仍然采用」按钮，点击后首页变为 AI 段并显示「人工放行」标记。
+5. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

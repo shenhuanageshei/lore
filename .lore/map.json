@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T02:09:52.627Z",
-    "sha": "499a108",
+    "at": "2026-12-12T02:12:26.905Z",
+    "sha": "652c502",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -9871,7 +9871,7 @@
       "sources": [
         "lib/payloads.js"
       ],
-      "loc": 833,
+      "loc": 836,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -9937,6 +9937,10 @@
         },
         {
           "name": "contextPayload",
+          "kind": "function"
+        },
+        {
+          "name": "entryReasonsOf",
           "kind": "function"
         },
         {
@@ -10032,7 +10036,7 @@
           "kind": "function"
         },
         {
-          "name": "withEntryWhy",
+          "name": "withEntryFields",
           "kind": "function"
         }
       ],
@@ -10216,6 +10220,11 @@
           "kind": "call"
         },
         {
+          "name": "entryReasonsOf",
+          "localName": "entryReasonsOf",
+          "kind": "call"
+        },
+        {
           "name": "extractSections",
           "localName": "extractSections",
           "kind": "call"
@@ -10376,8 +10385,8 @@
           "kind": "call"
         },
         {
-          "name": "withEntryWhy",
-          "localName": "withEntryWhy",
+          "name": "withEntryFields",
+          "localName": "withEntryFields",
           "kind": "call"
         }
       ],

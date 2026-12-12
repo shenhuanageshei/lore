@@ -1877,6 +1877,28 @@ output: {
 **验收**：① 插件单测全绿且新断言覆盖八个工具；② 重启 DSH 后 `/dsh-lore/selfcheck` 的 `tools` 全部 `ok:true`；③ 新会话出现八个 `lore_*` 工具。
 
 > **状态（2026-12-12 真机）**：三条全中 —— selfcheck 八工具 `ok:true`；本会话工具表出现八个 `lore_*` 并实际调用成功（`lore_context` 返回 layer/fanIn/upstream/page，`lore_map` 返回上下游）。
+### 7.30 t-69 地图永不过期：提交即刷新 + 插件侧兜底（owner 裁决：两个都要）
+
+**现象（2026-12-12 真机）**：`lore_map {module:'lib/remind.js'}` 返回 `unknown module`，因为 `lib/remind.js` 是后加的文件，而 `.lore/map.json` 停在旧版本（49 模块）；手动 `node lib/cli.js map` 后变 56 模块 / 146 边，同一调用立刻返回 upstream/downstream。根因：**仓库没有装 post-commit hook**，地图不随提交更新。
+
+**可用的判新旧依据（实测）**：`map.json` 顶层有 `generated: { at, sha, extractor, cache }`，其中 `sha` 就是生成时的 HEAD 提交号（当前 `b135a65`）。因此「地图是否过期」= `generated.sha !== 当前 HEAD`，判定是**常数成本**，不需要扫描源码 mtime。
+
+**设计 A —— 提交即刷新（hook）**
+- 注入点：`lib/hook.js`（post-commit 运行体，`.git/hooks/post-commit` 只是壳，由 `lib/migrate.js` 的 `alignHookStub` 对齐）。在既有「捕获 commit 原子」之后追加一步 **刷新地图**：直接调用引擎的确定性抽取器写 `.lore/map.json`（**不走 AI、不上网**）。
+- 语义：**best-effort**——刷新失败只打一行警告，绝不阻断提交、不改退出码；`LORE_NO_MAP_HOOK=1` 可关（CI/大仓可选）。
+- 已经装了旧 hook 的仓库：`alignHookStub` 的期望态比对会自动把壳更新到新版本（既有对齐机制，不新增迁移）。
+
+**设计 B —— 插件侧兜底（工具调用前）**
+- `plugin/dsh/lib/tools.mjs` 在构建 payload 之前做一次**带缓存的过期检查**：`git rev-parse HEAD`（≤10ms）与 `map.generated.sha` 比对；结果缓存 5 秒，避免每工具调用都起子进程。
+- 判定过期 → **单飞**（并发调用只跑一次）执行引擎的地图重建（`node <引擎根>/lib/cli.js map`，10 秒超时），成功则本次调用用新地图；失败/超时则**照常返回旧地图**（绝不因为刷新失败让工具报错）。
+- 与 A 的关系：A 保证「提交后就新」，B 兜「钩子没装/别的机器/钩子失败」。两条都开时 B 几乎不会触发（sha 相同），成本为零。
+
+**影响文件**：`lib/hook.js`、`lib/migrate.js`（若需带开关文案）、`plugin/dsh/lib/tools.mjs`、`plugin/dsh/lib/index.mjs`（注入引擎根/子进程能力，如尚未注入）+ 对应测试（`test/hook.test.js`、`plugin/dsh/test/*.test.mjs`）。**不动 docs 之外的既有语义**。
+
+**验收**
+1. A：在测试仓里提交一次 → hook 跑完 `.lore/map.json` 的 `generated.sha` 等于新 HEAD；刷新失败（注入抛错的假抽取器）→ 退出码仍 0 且只多一行警告；`LORE_NO_MAP_HOOK=1` → 不刷新。
+2. B：插件单测三态——sha 相同 → **零**子进程；sha 不同 → 恰好一次重建并返回新数据；重建失败 → 返回旧数据且不抛错。
+3. 真机：本仓库装/更新 hook 后提交一次，`generated.sha` 跟随 HEAD；新会话 `lore_map{module:'lib/remind.js'}` 直接命中（无需人工重建）。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

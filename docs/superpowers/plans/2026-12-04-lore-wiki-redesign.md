@@ -249,6 +249,7 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P10 t-65 | 已交付（待重启验证） | 外观持久化 `/api/prefs`（服务端为准，换端口/顶层站点不丢）、端口稳定+注册去重、面板 `#home` 与记住仓、写手模型/effort 下拉 `/api/writer/options` | 提交 `d5f28a2`；shell+server+serve **153/153** |
 | P10 t-66 | 已交付（待重启验证） | 自检端点 `/dsh-lore/selfcheck`（apply 次数、逐工具 ok/error、toolsService 形态、warn 环形缓冲） | 提交 `d5f28a2`；插件 **90/90** |
 | P10 t-67 | 已交付（待重启验证） | 自报名对齐 patch id（`dsh-lore` → `lore`）+ 防漂移测试 | 提交见下一行；插件 **91/91** |
+| P11 t-68 | **已交付 · 真机已验证** | 工具补 `output{schema,render}`（宿主原文证明的根因）；重启后 selfcheck 八工具全 `ok:true`，本会话真实调用 lore_context/lore_map 均返回数据 | 提交 `b135a65`；插件 92/92；`lore_context lib/backend.js` → layer=编排层/fanIn=5/upstream 5 个 |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 
@@ -1874,6 +1875,8 @@ output: {
 **影响文件**：`plugin/dsh/lib/tools.mjs`、`plugin/dsh/test/*.test.mjs`。
 
 **验收**：① 插件单测全绿且新断言覆盖八个工具；② 重启 DSH 后 `/dsh-lore/selfcheck` 的 `tools` 全部 `ok:true`；③ 新会话出现八个 `lore_*` 工具。
+
+> **状态（2026-12-12 真机）**：三条全中 —— selfcheck 八工具 `ok:true`；本会话工具表出现八个 `lore_*` 并实际调用成功（`lore_context` 返回 layer/fanIn/upstream/page，`lore_map` 返回上下游）。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

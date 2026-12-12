@@ -3,19 +3,19 @@ title: lib/coldreader.js
 summary: 让冷读者复述页面，判红只按确定性规则，不靠人眼。
 last_updated: 2026-12-12
 code_sha: 8afcd10
-atoms: 0
-commits: 0
-map_fp: fc6a51fff5a8f6a2424ea5b218d67b15daf5474db7178744b88f9176566b71bc
+atoms: 1
+commits: 1
+map_fp: dfa81792e66e44e4c23e9bdcf7bd870563d35c9d3224bd1f3da1925cf020337b
 glossary_fp: d518ccc65c19feafec9b5e8ee9f1fb006cd095e4b3b23fde3e413b95bc33607b
 module: lib/coldreader.js
 layer: 1
 layer_name: 编排层
-tour_step: 13
+tour_step: 14
 ---
 
 # lib/coldreader.js
 
-> 编排层 · 路线第 13 步 · 扇入 2 / 扇出 5
+> 编排层 · 路线第 14 步 · 扇入 2 / 扇出 6
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ lib/coldreader.js 是编排层的冷读者小测。它把框架切片和页面�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 5
-- 路线：第 13 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：2 / 6
+- 路线：第 14 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/assemble.js` · `lib/config.js` · `lib/lint.js` · `lib/manifest.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/assemble.js` · `lib/config.js` · `lib/lint.js` · `lib/manifest.js` · `lib/mapload.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/cli.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -66,7 +66,7 @@ lib/coldreader.js 是编排层的冷读者小测。它把框架切片和页面�
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
-暂无 journal 原子（跑 /lore:mine 补全）。
+- **fix(t-83): 旧 map tour 归一化（mapload.normalizeMapTour 唯一实现，对象→id、空项丢弃）+ 壳/负载同口径；写手桥 finish-only 修复（无 model 自动取宿主默认、no-model 指路、stopReason 透出）** — shell 86/86、mapload 24/24、插件 163/163。真机：normalizeMapTour({module:{id}}) → a/b.py；ask/ai 仍 empty-answer（插件需 DSH 重启）。 (17e5dcc, 2026-12-12)
 <!-- LORE_JOURNAL:END -->
 
 ## 08 本页用到的词

@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: 22c60c9
 atoms: 1
 commits: 1
-map_fp: c445b46e7e65f3918d9722fbcbd3d8ae1c331f0aaed297213720c904191dd1fd
+map_fp: 340c8648998b69f343eff85bd58f204c3495fa54fadf269a0d58a30f23764bf1
 glossary_fp: fded3c44c9134f49eb62e156a44edebbe308afa72e079090708629b18cb8aa65
 module: lib/map.js
 layer: 1
 layer_name: 编排层
-tour_step: 11
+tour_step: 12
 ---
 
 # lib/map.js
 
-> 编排层 · 路线第 11 步 · 扇入 3 / 扇出 4
+> 编排层 · 路线第 12 步 · 扇入 3 / 扇出 4
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/map.js 是不调大模型、不引第三方包的 Node 编排层：把源码
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：3 / 4
-- 路线：第 11 步（编排层 · 扇入 3 · 依赖深度第 2 层）
+- 路线：第 12 步（编排层 · 扇入 3 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

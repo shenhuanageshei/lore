@@ -3,9 +3,9 @@ title: lib/cli.js
 summary: 唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发
 last_updated: 2026-12-12
 code_sha: 22c60c9
-atoms: 12
-commits: 12
-map_fp: a8243e6900fe9e1b99a41074e7bc434d560957b7cdfa56035bd4a587a10e25f6
+atoms: 13
+commits: 13
+map_fp: f457c83e95c57409075e07949261fa04348bfa8b80c494418dde86f07991d6be
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/cli.js
 layer: 0
@@ -15,7 +15,7 @@ tour_step: 1
 
 # lib/cli.js
 
-> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 19
+> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 20
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ lib/cli.js 是命令行入口，只做分发：解析参数、把动词转给对
 ## 04 它在全局里的位置
 
 - 层：入口层（依赖深度第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 19
+- 深度：0 · 扇入 / 扇出：0 / 20
 - 路线：第 1 步（入口层 · 扇入 0 · 从这里顺着依赖读）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/docmap.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/impact.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/symbols.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/testmap.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/docmap.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/impact.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/mapload.js` · `lib/note.js` · `lib/symbols.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/testmap.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | 无 | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -75,6 +75,7 @@ lib/cli.js 是命令行入口，只做分发：解析参数、把动词转给对
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-83): 旧 map tour 归一化（mapload.normalizeMapTour 唯一实现，对象→id、空项丢弃）+ 壳/负载同口径；写手桥 finish-only 修复（无 model 自动取宿主默认、no-model 指路、stopReason 透出）** — shell 86/86、mapload 24/24、插件 163/163。真机：normalizeMapTour({module:{id}}) → a/b.py；ask/ai 仍 empty-answer（插件需 DSH 重启）。 (17e5dcc, 2026-12-12)
 - **feat(t-81): 首页刷新失败可见化 —— failures 存 lastMessage、新增 GET /api/home/failure、refresh 支持 ?backend= 透传；页面失败横幅（人话原因+无法溯源片段+换写手重试/确定性版本/去设置+下次自动重试时间）** — failures+server+shell 175/175；真机：/api/home/failure 返回 anti-fabrication+lastMessage；ego 实测 mal 首页横幅渲染完整。 (b4ec266, 2026-12-12)
 - **feat(cli): doctor --now 注入时钟 —— 断流天数不再依赖当天日期** — 问题：doctor 的断流天数用真实时钟算，而测试夹具把「现在」写死在 2026-09-10。 (9d71771, 2026-10-19)
 - **fix(atom,confirm,doctor,journal,note,hook,cli): ① 期遗留清零** — 审计 D5：deriveStatus 遇未知 verdict 回退内联 status（实测 {status:'draft',from:'inline'}）， (2464e8f, 2026-09-10)

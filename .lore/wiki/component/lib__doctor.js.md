@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 10
 commits: 10
-map_fp: 5a85232c50a63e9f6c9f9664c2fd3769255f746eabbec39fe9f551e201370d77
+map_fp: c5cb21f9dc530a61fb75134f1a33705810b77316a2b2d3581cff9407c2c44f45
 glossary_fp: 7bfceeb531c8533235c10e730ce88893a70bd3549f4168e30c99378d6cf850cd
 module: lib/doctor.js
 layer: 1
 layer_name: 编排层
-tour_step: 15
+tour_step: 0
 ---
 
 # lib/doctor.js
 
-> 编排层 · 路线第 15 步 · 扇入 2 / 扇出 6
+> 编排层 · 不在路线里 · 扇入 2 / 扇出 6
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/doctor.js 是 lore 的只读体检工具，位于编排层第 2 层。它把
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 6
-- 路线：第 15 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

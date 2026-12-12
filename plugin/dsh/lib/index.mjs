@@ -46,6 +46,11 @@
 //     同一个 ctx 只注册一次（WeakMap 守卫），不会出现「两份路由 / 十六个工具」。
 //   · 释放（disposer 被调用）时摘掉 WeakMap 条目：热重载后在同一 ctx 上重新 apply 会**重新**注册
 //     工具与路由；未释放时仍幂等（既有行为不变）。
+//   · **桥端口记忆**（计划 §7.43 / t-84）：apply 末尾调一次 scheduleBridgeReconcile（内部 = 一次
+//     bridgeReconcileTick，带 ≤10 秒的有界就绪等待）—— 按 servers.json 的 bridgePort 记录对账
+//     「注入端口 vs 当前宿主端口」，只在桥可用（宿主有 llm）且端口可知时动手，每个进程生命周期只跑
+//     一次（对账失败不重试）；跳过/失败的原因进 warn 环缓冲，重启记录进自检的 bridgeRestarts。
+//     GET /dsh-lore/repos 的每仓 bridge{port,stale} 也由同一份读数支撑。
 //
 // apply 的 config 参数（计划 §7.32-A 起支持 loreRoot）：
 //   受支持字段集 = { loreRoot }。**loreRoot 已启用**（原 §7.23.1 的「本期不启用」告警已删除）：
@@ -64,7 +69,7 @@ import { fileURLToPath } from 'node:url';
 import { makeLoreTools } from './tools.mjs';
 import {
   handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute, handleWriteRoute,
-  handleLlmModelsRoute,
+  handleLlmModelsRoute, hostPortOf, reconcileBridgePorts,
   headerValue, REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
   WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
 } from './panel-route.mjs';
@@ -155,6 +160,9 @@ const SELFCHECK = {
   routes: [],
   plugin: PLUGIN_INFO,
   warnings: WARN_RING,
+  // 桥端口记忆（计划 §7.43 / S3）：**本进程**做过的重启记录；只报事实，没做过就是空数组。
+  // 由 bridgeReconcileTick 在对账完成后 push；apply 重装配时**不清空**（这是进程级事实，不是本轮读数）。
+  bridgeRestarts: [],
 };
 
 // 既照常打 console（宿主日志 / 测试 captureWarn 都照旧），也进环形缓冲。
@@ -163,6 +171,90 @@ function warn(message) {
   WARN_RING.push(line);
   if (WARN_RING.length > SELFCHECK_WARN_LIMIT) WARN_RING.splice(0, WARN_RING.length - SELFCHECK_WARN_LIMIT);
   console.warn(line);
+}
+
+// ————————————— 桥端口对账（计划 §7.43 / t-84，S2 + S3）—————————————
+//
+// 真机：DSH 重启后宿主端口变了，而上一实例起的 wiki 子进程还活着、env 里的 LORE_WRITER_BRIDGE 指向旧端口
+// → POST /api/ask/ai 得到 {ok:false, reason:'unreachable'}。手动重启后立刻恢复。
+//
+// 这里的一次性对账 **每个进程生命周期只跑一次**（设计写死：失败不重试）：
+//   · 桥不可用（宿主没有 llm 服务）→ 一律不动；
+//   · 当前宿主端口不可知（webServer 还没 listen）→ 不动（**不猜端口**）；
+//   · 以上两种「没做成」**不消耗**一次性标记——宿主服务就绪/热重载后再 apply 仍有机会跑；
+//   · 真的开始对账就先把标记置 true（后面的失败也不重试，避免每轮 apply 都杀一遍进程）。
+const BRIDGE_RECONCILE = { reconciled: false };
+
+// 测试用：把一次性标记复位（生产代码不得调用；与 impact.js 的 resetBfsBuildCount 同款用途）。
+export function resetBridgeReconcileState() {
+  BRIDGE_RECONCILE.reconciled = false;
+  SELFCHECK.bridgeRestarts.length = 0;
+}
+
+// 只读快照（自检端点的形状基础 + 测试取证）。
+export function bridgeReconcileState() {
+  return {
+    reconciled: BRIDGE_RECONCILE.reconciled,
+    restarts: SELFCHECK.bridgeRestarts.slice(),
+  };
+}
+
+// bridgeReconcileTick(ctx, deps?) —— apply 时调用一次。
+//   deps：测试注入面（serversPath / reposPath / readFile / writeFile / mkdir / rename / isAlive /
+//         kill / probe / spawnFn / timeoutMs / pollMs / killTimeoutMs / now），生产不传。
+// 返回 reconcileBridgePorts 的 promise（测试可 await；apply 里**不 await**——装配期不能被一个
+// 最多 10s/仓的重启拖住），或 null（= 本次没有对账）。
+// 所有失败都收敛成一行 warn：不抛给宿主、不阻断工具与看板端点。
+export function bridgeReconcileTick(ctx, deps = {}) {
+  if (BRIDGE_RECONCILE.reconciled) return null;
+  if (!hostLlm(ctx)) return null;                 // 桥不可用 → 一律不动
+  const hostPort = hostPortOf(ctx);
+  if (hostPort === null) return null;             // 端口不可知 → 不猜、不动
+  BRIDGE_RECONCILE.reconciled = true;             // 从这里起算「跑过一次」，失败不重试
+  const promise = reconcileBridgePorts(Object.assign({ hostPort, token: WRITER_TOKEN }, deps));
+  promise.then((result) => {
+    if (result && Array.isArray(result.restarted)) SELFCHECK.bridgeRestarts.push(...result.restarted);
+    if (result && Array.isArray(result.skipped)) {
+      // 跳过的原因必须可见（pid-not-owner / kill-failed / restart-failed …），否则「为什么没重启」
+      // 只能靠猜（宿主日志读不到时尤其致命——自检端点的 warnings 环缓冲会收下这几行）。
+      for (const item of result.skipped) {
+        warn('[dsh-lore] 桥端口对账跳过 ' + item.repo + '：' + item.reason
+          + (item.detail ? '/' + item.detail : '')
+          + (item.error ? '（' + item.error + '）' : ''));
+      }
+    }
+  }, (e) => {
+    warn('[dsh-lore] 桥端口对账异常（已忽略，不重试）：' + String(e?.message ?? e));
+  });
+  return promise;
+}
+
+// 就绪等待（实现细节，非设计新增语义）：apply 跑得很早时，宿主可能**还没注册** llm 服务
+// （或 webServer 还没 listen），此时 tick 会返回 null（设计口径：桥不可用/端口不可知就不动）。
+// 若就这么算了，重启后的一次性对账可能永远不跑（apply 之后没有第二次 attach）——真机验收
+// 「重启 DSH 后 bridge.stale 全 false」就会静默失败。所以这里做**有界就绪等待**：
+// 每 500ms 重试一次、最多 20 次（10 秒），到点放弃（不刷屏、不无限重试）。
+// 语义仍与设计一致：对账本体每进程只跑一次、失败不重试；等待只是「还没就绪」不是「失败」。
+// 计时器 unref：绝不因为一次对账等待拖住宿主退出（测试进程也不会被它挂住）。
+const BRIDGE_READY_RETRY_MS = 500;
+const BRIDGE_READY_ATTEMPTS = 20;
+
+function scheduleBridgeReconcile(ctx, attempt = 0) {
+  if (BRIDGE_RECONCILE.reconciled) return;
+  let started = null;
+  try {
+    started = bridgeReconcileTick(ctx);
+  } catch (e) {
+    // 定时器回调里抛出的异常会变成未捕获异常（宿主直接崩）——这里必须收敛。
+    // 已经「尝试过」就置标记，避免每 500ms 重复撞同一个错误。
+    BRIDGE_RECONCILE.reconciled = true;
+    warn('[dsh-lore] 桥端口对账启动异常（已忽略，不重试）：' + String(e?.message ?? e));
+    return;
+  }
+  if (started !== null) return;                           // 已经开始对账
+  if (BRIDGE_RECONCILE.reconciled || attempt >= BRIDGE_READY_ATTEMPTS) return;
+  const timer = setTimeout(() => scheduleBridgeReconcile(ctx, attempt + 1), BRIDGE_READY_RETRY_MS);
+  if (timer && typeof timer.unref === 'function') timer.unref();
 }
 
 // 重复 apply 守卫：同一个 ctx 只装配一次（值是 apply 的幂等 disposer）；该 disposer 被调用后
@@ -180,7 +272,8 @@ function ignoredConfigKeys(config) {
 // tools 面缺失时它照常注册六个端点（t-63：端点注册独立于 tools）。
 //
 // 六个端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36 + §7.37）：
-//   · GET  /dsh-lore/repos      —— 已登记仓与运行状态（prefix：容忍 query string 与子路径 404）；
+//   · GET  /dsh-lore/repos      —— 已登记仓与运行状态 + 每仓桥端口读数 bridge{port,stale}
+//                                    （prefix：容忍 query string 与子路径 404；§7.43 / S3）；
 //   · POST /dsh-lore/start      —— 面板自动启动该仓 wiki（exact：只认这一个路径）；
 //   · GET  /dsh-lore/selfcheck  —— 装配自检（prefix：只读 SELFCHECK 状态，纯函数形状）；
 //   · POST /dsh-lore/sync/*     —— 写页控制（prefix：四个精确子路径由 handleSyncRoute 分派）；
@@ -210,10 +303,14 @@ function registerPanelRoutes(ctx) {
   };
   // 写手桥环境（计划 §7.36 / t-76）：只在这个请求里算（端口来自请求的 host 头，llm 来自宿主服务）。
   const writerEnv = (request) => writerBridgeEnvFor(ctx, request);
+  // 每仓的桥读数（计划 §7.43 / S3）：available = 宿主 llm 可用（桥能写页），hostPort = 当前宿主端口
+  // （WebServer 服务的 listening port）。读不到端口时 stale 恒为 false（不制造假警报）。
   register({
     kind: 'prefix',
     path: REPOS_ROUTE_PATH,
-    handler: (req, res) => handleReposRoute(req, res),
+    handler: (req, res) => handleReposRoute(req, res, {
+      bridge: { available: Boolean(hostLlm(ctx)), hostPort: hostPortOf(ctx) },
+    }),
   }, REPOS_ROUTE_PATH);
   // 启动端点**永不用 5xx、永不抛**（失败以 200 + error 文本回报，面板据此显示「重试」）。
   // 起 wiki 时把写手桥环境注入子进程（只在宿主 llm 可用时注；拿不到就不注，引擎回落 CLI）。
@@ -345,6 +442,11 @@ export function apply(ctx, config = {}) {
 
   // **无条件**挂看板端点（不依赖 tools 面是否可用）；它自己缺 webServer 时只打自己那一行 warn。
   const routeDisposers = registerPanelRoutes(ctx);
+
+  // 桥端口对账（计划 §7.43 / S2）：attach 时一次性核对「记录端口 vs 当前宿主端口」。
+  // 不 await（装配期不能被慢重启拖住）；内部把一切失败收敛成一行 warn，不阻断装配。
+  // 桥不可用 / 端口不可知时先不动、并在有界窗口内等宿主服务就绪（见 scheduleBridgeReconcile）。
+  scheduleBridgeReconcile(ctx);
 
   let disposed = false;
   const dispose = () => {

@@ -401,6 +401,10 @@ test('handleStartRoute：writerEnv 注入到 serve.js 子进程环境；没配�
     timeoutMs: 200,
     pollMs: 5,
     flights: new Map(),
+    // 桥端口记忆（§7.43 / S1）会给 servers.json 记账：本例注入**内存写**，绝不落真实磁盘。
+    writeFile: (path, text) => { reg.writes = (reg.writes || []).concat([[path, text]]); },
+    mkdir: () => {},
+    rename: (from, to) => { reg.writes = (reg.writes || []).concat([['rename', to]]); },
     spawnFn: (cmd, args, options) => {
       calls.push({ cmd, args, options });
       // 真 serve.js 会自己把该仓写进 servers.json 并把端口起起来：这里模拟那一步。

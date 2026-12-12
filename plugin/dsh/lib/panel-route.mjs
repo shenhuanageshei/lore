@@ -3,7 +3,10 @@
 // 回答六件事：「本机登记了哪些 lore 仓、哪个在跑、它的 wiki 地址是什么」（GET /dsh-lore/repos）、
 // 「把这个仓的 wiki 启动起来」（POST /dsh-lore/start）、「登记/摘掉一个仓」（/dsh-lore/repos/add|remove）、
 // 「看 stale 清单 / 排队改写 / 跑写手 / 读运行状态」（/dsh-lore/sync/*，t-72 / S3）。
-//   GET  /dsh-lore/repos → 200 { repos: [{ name, loreDir, running, port, url }], note? }
+//   GET  /dsh-lore/repos → 200 { repos: [{ name, loreDir, running, port, url,
+//                                              bridge: { port, stale } }], note? }
+//                           bridge 是桥端口记忆的读数（计划 §7.43 / S3）：记录端口 + 是否已过时；
+//                           只有宿主（index.mjs）传了 bridge 选项才出现（旧形状逐字不变）
 //   POST /dsh-lore/repos/add    请求体 { path: <项目根绝对路径> }（t-72 / S2）
 //                               → 200 { ok, loreDir, name, hook, discovered, initialized }
 //                               | 400（路径非法 / 非绝对 / 不存在 / 非目录；**零 spawn**）
@@ -12,7 +15,8 @@
 //                               → 200 { ok:true, removed:true, entry }（**只摘登记，绝不删文件**）
 //                               | 400（不在册 / 请求体坏）
 //   POST /dsh-lore/start  请求体 { repo: <仓名>, loreDir?: <绝对路径> }（t-63：缺 name 的仓靠 loreDir 兜底）
-//                        → 200 { running: true, port, url }
+//                        → 200 { running: true, port, url, bridge?: { port, recorded, error } }
+//                          bridge 只在这次启动**真的注入了桥 env** 时出现（§7.43 / S1 的记账结果）
 //                        | 200 { running: false, error }（启动失败/超时；**不用 5xx**，面板据 error 显示）
 //                        | 400 { error }（请求体坏 / 缺 repo / 仓不在注册表：仓名与 loreDir 都匹配不上
 //                                        / content-type 不是 application/json / Origin 不是宿主自身源）
@@ -61,8 +65,9 @@ import {
 import net from 'node:net';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-// 写手令牌头名与引擎（lib/backend.js）**同一份常量**——插件校验、引擎发送，字面量绝不各写一份。
-import { WRITER_TOKEN_HEADER } from '../../../lib/backend.js';
+// 写手令牌头名与环境变量名与引擎（lib/backend.js）**同一份常量**——插件校验/写入、引擎发送/读取，
+// 字面量绝不各写一份（桥端口记忆 §7.43 也要从 env 里读回自己注入的端口）。
+import { WRITER_TOKEN_HEADER, WRITER_BRIDGE_ENV, WRITER_TOKEN_ENV } from '../../../lib/backend.js';
 import { parseConfigCodeRoots } from '../../../lib/config.js';
 import { HOOK_MARKER } from '../../../lib/migrate.js';
 // 路径**单一真源**（计划 §7.33 #10）：两个注册表路径不再在本文件里写第三份，
@@ -131,11 +136,16 @@ export function normalizePort(raw) {
   return Number.isSafeInteger(port) ? port : NaN;
 }
 
-// buildReposView({ repos, servers, isAlive }) → [{ name, loreDir, running, port, url }]
+// buildReposView({ repos, servers, isAlive, bridge }) → [{ name, loreDir, running, port, url, bridge? }]
 //
 //   repos    repos.json 的内容（[{name,loreDir}]）；不是数组（读不到/坏）→ 按空数组处理，不抛。
-//   servers  servers.json 的内容（[{loreDir,pid,port,started}]）；同上。
+//   servers  servers.json 的内容（[{loreDir,pid,port,started,bridgePort?,bridgeInjectedAt?}]）；同上。
 //   isAlive  (pid) => boolean；缺省用 isPidAlive（纯函数边界可注入假实现）。
+//   bridge   { available: boolean, hostPort: number|null }（计划 §7.43 / S3）。**给了才**给每仓加
+//            bridge:{port,stale}——不给时输出形状与 §7.21 的五个字段逐字一致（旧调用方零影响）：
+//              · port  = 注册表里记的注入端口（缺失/非法 → null，不编造）；
+//              · stale = 桥可用 && 当前宿主端口可知 && 记录端口 !== 当前端口（设计原式）。
+//            当前端口不可知时**不判 stale**（宁可不说，也不制造假警报）。
 //
 // 规则（写死，别在客户端再猜一遍）：
 //   · 以 repos 的顺序输出（这是用户登记的顺序）；servers 里没有对应仓的条目**不输出**
@@ -145,10 +155,15 @@ export function normalizePort(raw) {
 //     这里只再要求 port > 0（0 / 负数是安全整数，但不是可用端口）；
 //   · url = running ? 'http://127.0.0.1:<port>/site/' : null；
 //   · 坏条目（缺 loreDir 字符串）跳过，不编造。
-export function buildReposView({ repos, servers, isAlive } = {}) {
+export function buildReposView({ repos, servers, isAlive, bridge } = {}) {
   const repoList = Array.isArray(repos) ? repos : [];
   const serverList = Array.isArray(servers) ? servers : [];
   const alive = typeof isAlive === 'function' ? isAlive : isPidAlive;
+  // 桥读数（§7.43 / S3）：只有调用方明确给出 bridge 才输出该字段（旧形状逐字不变）。
+  const bridgeInfo = bridge && typeof bridge === 'object' ? bridge : null;
+  const bridgeAvailable = bridgeInfo !== null && bridgeInfo.available === true;
+  const hostPort = bridgeInfo === null ? NaN : normalizePort(bridgeInfo.hostPort);
+  const hostPortKnown = hostPort > 0 && hostPort <= 65535;
 
   // loreDir → 第一条 server 条目
   const byLoreDir = new Map();
@@ -177,7 +192,7 @@ export function buildReposView({ repos, servers, isAlive } = {}) {
       }
     }
 
-    view.push({
+    const entry = {
       // 缺 name 时用 loreDir 兜底成**显示名**（不编造）：客户端因此会把这段文本当仓名发给
       // POST /dsh-lore/start，所以那边必须同时带 loreDir 才能被 resolveRequestedRepo 二次匹配到（t-63）。
       name: typeof repo.name === 'string' && repo.name.trim() !== '' ? repo.name : repo.loreDir,
@@ -185,7 +200,17 @@ export function buildReposView({ repos, servers, isAlive } = {}) {
       running,
       port: portOk ? port : null,
       url: running ? 'http://127.0.0.1:' + port + '/site/' : null,
-    });
+    };
+    if (bridgeInfo !== null) {
+      // 记录端口是「插件上次注入的宿主端口」，与 running 无关（没在跑的仓也可能留有记录）。
+      const recorded = server ? bridgePortOf(server) : NaN;
+      entry.bridge = {
+        port: recorded > 0 && recorded <= 65535 ? recorded : null,
+        // 零动作的判据同对账：相等即不 stale。缺记录（NaN）算 stale（含缺失，设计 §7.43-2）。
+        stale: bridgeAvailable && hostPortKnown && recorded !== hostPort,
+      };
+    }
+    view.push(entry);
   }
   return view;
 }
@@ -281,9 +306,9 @@ async function readJsonBody(req, options = {}) {
 // **原子写**（计划 §7.33 #11）：同目录 tmp 文件写完后 rename 覆盖——崩在写一半不会把
 // ~/.lore/repos.json 写成半截 JSON（那等于把用户所有登记一次抹掉）。失败时清掉 tmp 再抛。
 // 与 lib/readstate.js / lib/migrate.js 的写法同款（tmp + rename）。
-function writeRegistryFile(path, entries, writeFile = writeFileSync, { rename = renameSync } = {}) {
+function writeRegistryFile(path, entries, writeFile = writeFileSync, { rename = renameSync, mkdir = mkdirSync } = {}) {
   const dir = dirname(path);
-  mkdirSync(dir, { recursive: true });
+  mkdir(dir, { recursive: true });
   const tmp = join(dir, '.' + basename(path) + '.tmp-' + process.pid + '-' + Date.now().toString(36)
     + '-' + Math.random().toString(36).slice(2, 8));
   try {
@@ -1275,11 +1300,13 @@ const stringOrNull = (value) => (typeof value === 'string' ? value : null);
 
 // buildSelfcheckPayload(state) → 端点返回的**固定形状**：
 //   { appliedAt, applyCount, tools:[{name, ok, error}], toolsService:{present, registerType},
-//     routes:[...], plugin:{name, version, entry}, warnings:[...最近 20 条...] }
+//     routes:[...], plugin:{name, version, entry}, warnings:[...最近 20 条...],
+//     bridgeRestarts:[{repo, from, to, at}] }
 // 归一规则（写死，别在客户端再猜一遍）：
 //   · 缺字段 / 类型不对 → 给**诚实的空值**（null / 0 / 空数组 / 'undefined'），绝不编造；
 //   · tools 条目必须带字符串 name，ok 只认 true（其余 = false），error 保留**原文**（NotNull 时 String 化）；
-//   · warnings 取**末尾** SELFCHECK_WARN_LIMIT 条（环形缓冲语义：最新的在后）。
+//   · warnings 取**末尾** SELFCHECK_WARN_LIMIT 条（环形缓冲语义：最新的在后）；
+//   · bridgeRestarts（§7.43 / S3）只报**本进程做过的**重启；没做过就是 []（不猜、不补历史）。
 export function buildSelfcheckPayload(state = {}) {
   const source = state && typeof state === 'object' ? state : {};
   const tools = (Array.isArray(source.tools) ? source.tools : [])
@@ -1295,6 +1322,17 @@ export function buildSelfcheckPayload(state = {}) {
   const warnings = (Array.isArray(source.warnings) ? source.warnings : [])
     .filter((line) => typeof line === 'string')
     .slice(-SELFCHECK_WARN_LIMIT);
+  // 桥端口重启记录（§7.43 / S3）：形状固定 {repo, from, to, at}；坏条目跳过而不是塞假数据。
+  // from 可以是 null（原来是「没记录过端口」），to 必须是端口号（记录时本来就是合法端口）。
+  const bridgeRestarts = (Array.isArray(source.bridgeRestarts) ? source.bridgeRestarts : [])
+    .filter((item) => item && typeof item === 'object'
+      && typeof item.repo === 'string' && item.repo !== '')
+    .map((item) => ({
+      repo: item.repo,
+      from: Number.isSafeInteger(item.from) && item.from > 0 ? item.from : null,
+      to: Number.isSafeInteger(item.to) && item.to > 0 ? item.to : null,
+      at: typeof item.at === 'string' && item.at !== '' ? item.at : null,
+    }));
   return {
     appliedAt: stringOrNull(source.appliedAt),
     applyCount: Number.isSafeInteger(source.applyCount) && source.applyCount >= 0 ? source.applyCount : 0,
@@ -1310,6 +1348,7 @@ export function buildSelfcheckPayload(state = {}) {
       entry: stringOrNull(plugin.entry),
     },
     warnings,
+    bridgeRestarts,
   };
 }
 
@@ -1340,6 +1379,8 @@ export function handleSelfcheckRoute(req, res, options = {}) {
 //   options.reposPath / options.serversPath  注册表路径（测试注入用；缺省 ~/.lore/*.json）
 //   options.isAlive                          (pid) => boolean（测试注入用）
 //   options.readFile                         (path, 'utf8') => string（测试注入用；缺省 readFileSync）
+//   options.bridge                           { available, hostPort }（§7.43 / S3：每仓 bridge{port,stale}）；
+//                                            缺省 = 不输出 bridge 字段（旧形状逐字不变）
 //
 // 返回面（不抛错、不 500）：
 //   · GET 正常                     → 200 { repos: [...] }
@@ -1378,7 +1419,10 @@ export async function handleReposRoute(req, res, options = {}) {
   const servers = readRegistry(options.serversPath ?? defaultServersPath(), readFile);
   const isAlive = typeof options.isAlive === 'function' ? options.isAlive : isPidAlive;
 
-  const payload = { repos: buildReposView({ repos: repos.data, servers: servers.data, isAlive }) };
+  const bridge = options.bridge && typeof options.bridge === 'object' ? options.bridge : null;
+  const payload = {
+    repos: buildReposView({ repos: repos.data, servers: servers.data, isAlive, bridge }),
+  };
   // 只有「文件存在但读不懂」才提示；文件不存在是常规首启（从未起过服务时 servers.json 本来就没有），
   // 提示要**逐注册表点名**，用户才知道去修哪一个。两个都坏时两段用 '；' 连接。
   const unreadable = [];
@@ -1461,6 +1505,314 @@ export function probePort(port, { timeoutMs = 500 } = {}) {
 
 function sleep(ms) {
   return new Promise((done) => setTimeout(done, ms));
+}
+
+// ————————————————— 桥端口记忆（计划 §7.43 / t-84）—————————————————
+//
+// 真机坑（2026-12-12）：DSH 重启后宿主端口从 61294 变成 54551；上一实例启动的 wiki 子进程**还活着**，
+// env 里的 LORE_WRITER_BRIDGE 仍指向旧端口 → 引擎写页得到 {ok:false, reason:'unreachable'}。
+// 手动重启（CLI stop + 插件 start）立刻恢复（via:'plugin-bridge'）。
+//
+// 因此这里落三件事：
+//   S1 记：插件启动 wiki 时把**注入的宿主端口**记进 servers.json 该条目（bridgePort / bridgeInjectedAt）；
+//   S2 对账：attach（apply）时一次性核对「记录端口 vs 当前宿主端口」，不匹配才 kill + 重启 + 重记；
+//   S3 可观测：GET /dsh-lore/repos 的 bridge{port,stale} 与 /dsh-lore/selfcheck 的 bridgeRestarts。
+//
+// 纪律写死（与设计 §7.43 逐条对齐）：
+//   · **只记真的注入了桥的那次启动**；没注入就不写这两个字段（旧格式完全兼容）；
+//   · 「已经在跑」的启动请求**不记**——请求里的 env 并没有注入到那个已有进程，记下来是假读数；
+//   · 对账只在桥可用（宿主有 llm）且当前宿主端口可知时动手；否则**一律不动**（不猜端口）；
+//   · 只有在 entry.port 上探活成功**且** isAlive(entry.pid) 时才 kill（避免误杀复用 pid 的无关进程）；
+//   · kill 抛错 → 捕获、如实记录，不崩、不影响其它仓；重启失败同样只记录；
+//   · 幂等：bridgePort 已等于当前端口 → 零动作零写入（连 skipped 都不记）。
+export const BRIDGE_PORT_KEY = 'bridgePort';
+export const BRIDGE_INJECTED_AT_KEY = 'bridgeInjectedAt';
+export const BRIDGE_RESTARTED_AT_KEY = 'bridgeRestartedAt';
+
+// 对账时等待被 kill 的进程**真正消失**的上限。不等待会撞出 startRepo 的 already-running 分支
+// （旧进程还活着、旧端口还可连）——那会把旧 env 的服务当成「重启完成」，于是记下一个假的 bridgePort。
+export const BRIDGE_KILL_TIMEOUT_MS = 2000;
+
+// 一次注入记录的时间戳（Date 或函数，都收敛成 ISO 串）。
+function stampTime(now) {
+  const value = typeof now === 'function' ? now() : now;
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+// 一条 servers 记录的桥端口读数：缺失 / 非法 → NaN（调用方据此判「未记录」）。
+export function bridgePortOf(entry) {
+  return normalizePort(entry && typeof entry === 'object' ? entry[BRIDGE_PORT_KEY] : undefined);
+}
+
+// 从**注入给子进程的 env** 里读回桥端口（唯一真源：我们写进去的那条 URL）。
+// 没有该 env / 不是合法 URL / 没有端口 → null（= 这次启动没有注入桥，不该记）。
+export function bridgePortOfEnv(env) {
+  const url = env && typeof env === 'object' ? env[WRITER_BRIDGE_ENV] : null;
+  if (typeof url !== 'string' || url.trim() === '') return null;
+  let parsed = null;
+  try { parsed = new URL(url.trim()); } catch { return null; }
+  const port = Number(parsed.port);
+  return Number.isSafeInteger(port) && port > 0 && port <= 65535 ? port : null;
+}
+
+// 当前宿主端口。宿主的 WebServer 服务（@deepseek-ai/dsh-host-webserver）暴露 `get port()`
+// ——listen 成功后 listenedPort 才有值，而本插件 inject 了 'webServer'，apply 时服务已就绪。
+// 拿不到（服务缺失 / 还没 listen / 形状不认识）→ null：**绝不猜端口**（猜错就会杀掉本不该动的服务）。
+export function hostPortOf(ctx) {
+  let service = null;
+  if (typeof ctx?.get === 'function') {
+    try { service = ctx.get('webServer'); } catch { service = null; }
+  }
+  if (!service && ctx && typeof ctx === 'object') service = ctx.webServer ?? null;
+  if (!service) return null;
+  // 服务代理在未激活时读属性也可能抛——属性访问也必须在闸内，否则一次装配期读端口就能把 apply 带崩。
+  let direct = NaN;
+  try { direct = normalizePort(service.port); } catch { direct = NaN; }
+  if (direct > 0 && direct <= 65535) return direct;
+  if (typeof service.getOrigin === 'function') {
+    try {
+      const parsed = new URL(String(service.getOrigin()));
+      const port = Number(parsed.port);
+      if (Number.isSafeInteger(port) && port > 0 && port <= 65535) return port;
+    } catch { /* 还没 listen / 地址不可表达 → 当作拿不到 */ }
+  }
+  return null;
+}
+
+// 由「宿主端口 + 共享令牌」拼出要注入的桥 env（形状与请求期 writerEnvOf 完全一致）。
+// 对账发生在 apply，没有请求可以借 host 头，所以端口必须显式给出；给不出来 → null（不注入）。
+export function writerBridgeEnvForPort(port, token) {
+  const value = normalizePort(port);
+  if (!(value > 0 && value <= 65535)) return null;
+  if (typeof token !== 'string' || token === '') return null;
+  return {
+    [WRITER_BRIDGE_ENV]: 'http://127.0.0.1:' + value + WRITE_ROUTE_PATH,
+    [WRITER_TOKEN_ENV]: token,
+  };
+}
+
+// 纯函数：把一次注入记录写进 servers 条目（返回**新数组** + 是否命中）。
+// 只改**第一条**匹配条目（与 findServer / buildReposView 的「同 loreDir 取第一条」同口径）；
+// 匹配用 resolve(loreDir) 相等（与注册登记去重同一口径）。
+export function bridgeStampPatch(entries, loreDir, { bridgePort, at, restarted = false } = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const key = loreKey(loreDir);
+  let updated = false;
+  let entry = null;
+  const next = list.map((raw) => {
+    if (updated || !raw || typeof raw !== 'object' || typeof raw.loreDir !== 'string') return raw;
+    if (key === null || loreKey(raw.loreDir) !== key) return raw;
+    updated = true;
+    entry = Object.assign({}, raw, {
+      [BRIDGE_PORT_KEY]: bridgePort,
+      // 这次**确实**又注入了一遍 env（重启 = 重新注入），两个时间戳都刷新；
+      // bridgeRestartedAt 只是「这次是插件在对账里重启的」的额外证据（设计 §7.43-2 的字段）。
+      [BRIDGE_INJECTED_AT_KEY]: at,
+    });
+    if (restarted) entry[BRIDGE_RESTARTED_AT_KEY] = at;
+    return entry;
+  });
+  return { entries: next, updated, entry };
+}
+
+// 把一次注入记录落盘（原子写：tmp + rename，与 repos.json 同一份实现）。
+// 永不抛：失败收敛成 { ok:false, error }，调用方（startRepo / 对账）如实带回，不静默吞。
+export function recordBridgeStamp({
+  serversPath = defaultServersPath(),
+  loreDir,
+  bridgePort,
+  at = new Date().toISOString(),
+  restarted = false,
+  readFile = readFileSync,
+  writeFile = writeFileSync,
+  mkdir = mkdirSync,
+  rename = renameSync,
+} = {}) {
+  const port = normalizePort(bridgePort);
+  if (!(port > 0 && port <= 65535)) return { ok: false, error: 'invalid-port' };
+  if (typeof loreDir !== 'string' || loreDir.trim() === '') return { ok: false, error: 'invalid-loreDir' };
+  const registry = readRegistry(serversPath, readFile);
+  if (registry.state !== 'ok') {
+    return { ok: false, error: registry.state === 'missing' ? 'no-entry' : 'servers-unreadable' };
+  }
+  const patched = bridgeStampPatch(registry.data, loreDir, { bridgePort: port, at, restarted });
+  if (!patched.updated) return { ok: false, error: 'no-entry' };
+  try {
+    writeRegistryFile(serversPath, patched.entries, writeFile, { mkdir, rename });
+  } catch (e) {
+    return { ok: false, error: 'write-failed: ' + String(e?.message ?? e) };
+  }
+  return { ok: true, entry: patched.entry };
+}
+
+// 默认 kill：SIGTERM（serve 的 server 没有父窗口依赖，信号即可退出）。测试注入假实现。
+function killProcess(pid) {
+  process.kill(pid, 'SIGTERM');
+}
+
+// reconcileBridgePorts({ hostPort, token, ...注入项 }) → 对账结果
+//
+//   { ran, hostPort, checked, unchanged, restarted:[{repo,from,to,at}],
+//     skipped:[{repo,reason,detail?,from?,error?}], note?, reason? }
+//
+// 语义（设计 §7.43-2，逐条写死）：
+//   · hostPort 不可知 / 令牌缺失 → ran:false + reason（**零副作用**）；
+//   · servers.json 读不到（坏）→ checked:0 + note（照 repos 端点同款提示），不抛；
+//   · 对每个条目：bridgePort 等于当前端口 → 零动作（unchanged++）；
+//     不匹配（含缺失）→ 先核对（探活 entry.port **且** isAlive(entry.pid)）→ 通过才 kill、等它消失、
+//     再 startRepo 重启（注入新端口的桥 env）、写新 bridgePort/bridgeInjectedAt/bridgeRestartedAt；
+//   · 核对不过 → **不 kill、不重启**，记 skipped（reason:'pid-not-owner'，detail 再分
+//     'pid-not-alive' / 'port-unreachable'；条目本身没有 pid/端口时 reason:'not-running'）；
+//   · kill 抛错 → skipped reason:'kill-failed' + 原文，**继续下一个仓**（绝不崩）；
+//   · 重启失败 / 超时 → skipped reason:'restart-failed' + 人话原文，继续下一个仓；
+//     为了让「仓库启动后立刻可见」，条目更新由 startRepo 自己完成（同一份注入项），这里只补 bridgeRestartedAt。
+export async function reconcileBridgePorts({
+  hostPort,
+  token = '',
+  serversPath = defaultServersPath(),
+  reposPath = null,
+  readFile = readFileSync,
+  writeFile = writeFileSync,
+  mkdir = mkdirSync,
+  rename = renameSync,
+  isAlive = isPidAlive,
+  kill = killProcess,
+  probe = probePort,
+  spawnFn = spawn,
+  engineRoot = ENGINE_ROOT,
+  timeoutMs = START_TIMEOUT_MS,
+  pollMs = START_POLL_MS,
+  killTimeoutMs = BRIDGE_KILL_TIMEOUT_MS,
+  now = () => new Date(),
+} = {}) {
+  const port = normalizePort(hostPort);
+  const result = {
+    ran: false,
+    hostPort: port > 0 && port <= 65535 ? port : null,
+    checked: 0,
+    unchanged: 0,
+    restarted: [],
+    skipped: [],
+  };
+  if (!(result.hostPort > 0)) { result.reason = 'no-host-port'; return result; }
+  const env = writerBridgeEnvForPort(result.hostPort, token);
+  if (!env) { result.reason = 'no-bridge-env'; return result; }
+  result.ran = true;
+
+  const registry = readRegistry(serversPath, readFile);
+  if (registry.state === 'bad') {
+    result.note = REGISTRY_UNREADABLE_NOTES.servers;
+    return result;
+  }
+  result.checked = registry.data.length;
+
+  // 仓名（可选，只为 restarted 记录里给人看的 label；读不到就退回 loreDir，不编造）。
+  const names = new Map();
+  if (typeof reposPath === 'string' && reposPath !== '') {
+    const repos = readRegistry(reposPath, readFile);
+    for (const repo of repos.state === 'ok' ? repos.data : []) {
+      if (!repo || typeof repo.loreDir !== 'string' || repo.loreDir.trim() === '') continue;
+      const key = loreKey(repo.loreDir);
+      if (key === null || names.has(key)) continue;
+      names.set(key, typeof repo.name === 'string' && repo.name.trim() !== '' ? repo.name : repo.loreDir);
+    }
+  }
+
+  for (const entry of registry.data) {
+    if (!entry || typeof entry !== 'object' || typeof entry.loreDir !== 'string' || entry.loreDir.trim() === '') continue;
+    const key = loreKey(entry.loreDir);
+    const label = (key !== null && names.get(key)) || entry.loreDir;
+    const recorded = bridgePortOf(entry);
+    if (recorded === result.hostPort) { result.unchanged += 1; continue; }   // 幂等：零动作零写入
+    const from = Number.isNaN(recorded) ? null : recorded;
+
+    const serverPort = normalizePort(entry.port);
+    const pid = Number.isSafeInteger(entry.pid) && entry.pid > 0 ? entry.pid : null;
+    if (!(serverPort > 0) || pid === null) {
+      result.skipped.push({ repo: label, reason: 'not-running', from });
+      continue;
+    }
+    let alive = false;
+    try { alive = Boolean(isAlive(pid)); } catch { alive = false; }
+    if (!alive) {
+      // 核对不过：pid 不在 → 无法确认这个端口现在是「我们记录的那个服务」，不 kill。
+      // reason 沿用设计 §7.43-2 的名（pid-not-owner = 归属未核实），detail 保留可诊断的细分。
+      result.skipped.push({ repo: label, reason: 'pid-not-owner', detail: 'pid-not-alive', from });
+      continue;
+    }
+    let open = false;
+    try { open = Boolean(await probe(serverPort)); } catch { open = false; }
+    if (!open) {
+      result.skipped.push({ repo: label, reason: 'pid-not-owner', detail: 'port-unreachable', from });
+      continue;
+    }
+
+    // 核对通过（这个端口上的服务确实属于我们记录的 pid）才动手。
+    try {
+      kill(pid);
+    } catch (e) {
+      result.skipped.push({ repo: label, reason: 'kill-failed', from, error: shortText(e?.message ?? e) });
+      continue;
+    }
+    const deadline = Date.now() + Math.max(0, killTimeoutMs);
+    let stillAlive = true;
+    for (;;) {
+      try { stillAlive = Boolean(isAlive(pid)); } catch { stillAlive = true; }
+      if (!stillAlive) break;
+      if (Date.now() >= deadline) break;
+      await sleep(pollMs);
+    }
+    if (stillAlive) {
+      // kill 发出去了但进程还在：不硬起第二个（那会出现两个服务抢同一份注册表）——如实记下。
+      result.skipped.push({ repo: label, reason: 'kill-ineffective', from });
+      continue;
+    }
+
+    let started = null;
+    try {
+      started = await startRepo({
+        repo: { loreDir: entry.loreDir },
+        readFile,
+        isAlive,
+        probe,
+        spawnFn,
+        engineRoot,
+        serversPath,
+        timeoutMs,
+        pollMs,
+        env,
+        writeFile,
+        mkdir,
+        rename,
+        now,
+      });
+    } catch (e) {
+      result.skipped.push({ repo: label, reason: 'restart-failed', from, error: shortText(e?.message ?? e) });
+      continue;
+    }
+    if (!started || started.running !== true) {
+      result.skipped.push({
+        repo: label,
+        reason: 'restart-failed',
+        from,
+        error: shortText(started?.error ?? '启动没有返回 running:true'),
+      });
+      continue;
+    }
+
+    // 重启成功：startRepo 已写 bridgeInjectedAt；这里补 bridgeRestartedAt（设计 §7.43-2），
+    // 并把最终值钉在**本次端口**上。写失败不谎报成功——记一条 skipped 但 restarted 照记（重启是事实）。
+    const at = stampTime(now);
+    const stamp = recordBridgeStamp({
+      serversPath, loreDir: entry.loreDir, bridgePort: result.hostPort, at, restarted: true,
+      readFile, writeFile, mkdir, rename,
+    });
+    if (!stamp || stamp.ok !== true) {
+      result.skipped.push({ repo: label, reason: 'stamp-failed', from, error: shortText(stamp?.error ?? '未知') });
+    }
+    result.restarted.push({ repo: label, from, to: result.hostPort, at });
+  }
+  return result;
 }
 
 // 读请求体（node IncomingMessage 是 async iterable；大小有上限，不无界吃内存）。
@@ -1652,7 +2004,7 @@ function startTimeoutError({ loreDir, timeoutMs }) {
     + '（该命令要求 .lore/map.json 或 .lore/wiki/.manifest.json 至少存在一个，否则会直接退出）。';
 }
 
-// startRepo({ repo, ...注入项 }) → { running:true, port, url } | { running:false, error }
+// startRepo({ repo, ...注入项 }) → { running:true, port, url, bridge? } | { running:false, error }
 //
 // 注入项（测试用假实现，生产用缺省）：
 //   readFile   (path, 'utf8') => string        注册表读取
@@ -1661,9 +2013,13 @@ function startTimeoutError({ loreDir, timeoutMs }) {
 //   spawnFn    (cmd, args, options) => child   起子进程
 //   engineRoot 引擎根（**缺省 = 从 import.meta.url 推**；注入只为单测断言）
 //   timeoutMs / pollMs                         有界等待
+//   env        bridge env（注入给子进程；null = 不注入）
+//   writeFile / mkdir / rename / now           桥端口记账的写入面（§7.43 / S1）
 //
-// 语义写死：**已运行 → 零 spawn**；未运行 → **恰好一次** spawn；完成后轮询注册表 + 端口；
-// 超时 → 人话 error（不抛）；**绝不 kill、绝不写注册表**。
+// 语义写死：**已运行 → 零 spawn、也不记账**（请求里的 env 没有注入到那个已有进程）；
+// 未运行 → **恰好一次** spawn；完成后轮询注册表 + 端口；超时 → 人话 error（不抛）；**绝不 kill**；
+// **只在真的注入了桥 env 的成功启动上**写 servers.json 该条目的 bridgePort / bridgeInjectedAt
+// （没注入就一个字节都不写 → 旧格式完全兼容）；记账失败不改变启动结果，只把原因带回 bridge.error。
 export async function startRepo({
   repo,
   readFile = readFileSync,
@@ -1677,6 +2033,11 @@ export async function startRepo({
   // 写手桥环境（计划 §7.36 / t-76）：起 wiki 时把它注入子进程（serve.js → server.js 逐级继承）。
   // null = 不注入（继承宿主环境）——没配桥时行为逐字不变。
   env = null,
+  // 桥端口记忆（计划 §7.43 / S1）需要的写入面（测试注入假实现；缺省走真实原子写）。
+  writeFile = writeFileSync,
+  mkdir = mkdirSync,
+  rename = renameSync,
+  now = () => new Date(),
 } = {}) {
   const loreDir = repo?.loreDir;
   const readServers = () => readRegistry(serversPath, readFile).data;
@@ -1702,15 +2063,42 @@ export async function startRepo({
 
   // 3) 有界等待：轮询注册表 + 端口可连。
   const deadline = Date.now() + timeoutMs;
+  let started = null;
   for (;;) {
-    const state = await runningStateOf({ loreDir, servers: readServers(), isAlive, probe });
-    if (state) return state;
+    started = await runningStateOf({ loreDir, servers: readServers(), isAlive, probe });
+    if (started) break;
     if (Date.now() >= deadline) break;
     await sleep(pollMs);
   }
 
-  // 超时 → 人话 error（**不含 stderr**：stdio:'ignore' 下根本没有它；面板据 error 显示「重试」）。
-  return { running: false, error: startTimeoutError({ loreDir, timeoutMs }) };
+  if (!started) {
+    // 超时 → 人话 error（**不含 stderr**：stdio:'ignore' 下根本没有它；面板据 error 显示「重试」）。
+    return { running: false, error: startTimeoutError({ loreDir, timeoutMs }) };
+  }
+
+  // 4) 桥端口记忆（计划 §7.43 / S1）：**只有真注入了桥 env 的那次启动**才记。
+  // 记在「刚起成功」这条路上——上面「已经在跑」的分支直接 return，因为这次请求的 env 并没有
+  // 注入到那个已有进程；把它的端口记成新端口就是假读数（旧 env 的坑会被掩盖）。
+  const bridgePort = bridgePortOfEnv(env);
+  if (bridgePort === null) return started;
+  const stamp = recordBridgeStamp({
+    serversPath,
+    loreDir,
+    bridgePort,
+    at: stampTime(now),
+    restarted: false,
+    readFile,
+    writeFile,
+    mkdir,
+    rename,
+  });
+  return Object.assign({}, started, {
+    bridge: {
+      port: bridgePort,
+      recorded: stamp.ok === true,
+      error: stamp.ok === true ? null : (stamp.error ?? '未知'),
+    },
+  });
 }
 
 // 单飞表：同一仓的并发启动请求合并成一个 Promise（完成即清除）。进程级共享——两次点击/两个面板
@@ -1725,7 +2113,8 @@ const START_FLIGHTS = new Map();
 //   options.flights                          Map<repoName, Promise>（测试注入用；缺省进程级单飞表）
 //
 // 返回面（**不抛错、不 500**）：
-//   · 启动成功 / 已在跑   → 200 { running:true, port, url }
+//   · 启动成功 / 已在跑   → 200 { running:true, port, url, bridge? }
+//                          bridge 只在这次启动真的注入了桥 env 时出现（§7.43 / S1 的记账结果）
 //   · 超时 / 启动失败     → 200 { running:false, error }（面板据 error 显示；不含 stderr，见 t-63）
 //   · 路径不是本端点      → 404 { error: 'not found' }
 //   · 非 POST             → 405 { error, allow: 'POST' }
@@ -1820,6 +2209,12 @@ export async function handleStartRoute(req, res, options = {}) {
       // 写手桥环境（计划 §7.36 / t-76）：只在这个请求里算一次，注入给即将起的 wiki 子进程
       // （serve.js 再 spawn server.js 时继承同一份环境，引擎在那里读 LORE_WRITER_BRIDGE）。
       env: writerEnvOf(options, req),
+      // 桥端口记忆（计划 §7.43 / S1）：起成功后把**注入的宿主端口**记进 servers.json 该条目。
+      // 写入面可注入（测试用假 readFile/writeFile/mkdir/rename）；缺省走真实原子写。
+      writeFile: typeof options.writeFile === 'function' ? options.writeFile : writeFileSync,
+      mkdir: typeof options.mkdir === 'function' ? options.mkdir : mkdirSync,
+      rename: typeof options.rename === 'function' ? options.rename : renameSync,
+      now: typeof options.now === 'function' ? options.now : () => new Date(),
     };
 
     // 单飞：同一仓并发合并。键用**解析后的注册表条目**（resolve(loreDir)），不用请求里的字符串：

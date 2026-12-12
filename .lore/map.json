@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T09:23:25.786Z",
-    "sha": "c8a7b36",
+    "at": "2026-12-12T09:31:34.869Z",
+    "sha": "c38c567",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -97,7 +97,7 @@
       "sources": [
         "lib/assemble.js"
       ],
-      "loc": 308,
+      "loc": 311,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -234,6 +234,12 @@
       "defaultExport": null,
       "imports": [
         {
+          "from": "lib/mapload.js",
+          "specifier": "normalizeMapTour",
+          "localName": "normalizeMapTour",
+          "kind": "named"
+        },
+        {
           "from": "lib/section.js",
           "specifier": "extractSections",
           "localName": "extractSections",
@@ -304,6 +310,11 @@
           "kind": "call"
         },
         {
+          "name": "normalizeMapTour",
+          "localName": "normalizeMapTour",
+          "kind": "call"
+        },
+        {
           "name": "pageSlug",
           "localName": "pageSlug",
           "kind": "call"
@@ -353,7 +364,7 @@
       "layerName": "编排层",
       "depth": 2,
       "fanIn": 6,
-      "fanOut": 2,
+      "fanOut": 3,
       "upstream": [
         "lib/coldreader.js",
         "lib/impact.js",
@@ -363,6 +374,7 @@
         "lib/sync.js"
       ],
       "downstream": [
+        "lib/mapload.js",
         "lib/section.js",
         "lib/write.js"
       ],
@@ -999,7 +1011,7 @@
       "sources": [
         "lib/cli.js"
       ],
-      "loc": 1433,
+      "loc": 1438,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -1481,6 +1493,12 @@
           "kind": "named"
         },
         {
+          "from": "lib/mapload.js",
+          "specifier": "normalizeMapTour",
+          "localName": "normalizeMapTour",
+          "kind": "named"
+        },
+        {
           "from": "lib/note.js",
           "specifier": "appendNote",
           "localName": "appendNote",
@@ -1777,6 +1795,11 @@
           "kind": "call"
         },
         {
+          "name": "normalizeMapTour",
+          "localName": "normalizeMapTour",
+          "kind": "call"
+        },
+        {
           "name": "overviewOf",
           "localName": "overviewOf",
           "kind": "call"
@@ -1916,7 +1939,7 @@
       "layerName": "入口层",
       "depth": 0,
       "fanIn": 0,
-      "fanOut": 19,
+      "fanOut": 20,
       "upstream": [],
       "downstream": [
         "lib/backend.js",
@@ -1932,6 +1955,7 @@
         "lib/journal.js",
         "lib/lint.js",
         "lib/map.js",
+        "lib/mapload.js",
         "lib/note.js",
         "lib/symbols.js",
         "lib/sync.js",
@@ -1958,7 +1982,7 @@
       "sources": [
         "lib/coldreader.js"
       ],
-      "loc": 548,
+      "loc": 551,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -2157,6 +2181,12 @@
           "kind": "named"
         },
         {
+          "from": "lib/mapload.js",
+          "specifier": "normalizeMapTour",
+          "localName": "normalizeMapTour",
+          "kind": "named"
+        },
+        {
           "from": "lib/write.js",
           "specifier": "isRetryableSchemaFailure",
           "localName": "isRetryableSchemaFailure",
@@ -2223,6 +2253,11 @@
         {
           "name": "moduleNameIndex",
           "localName": "moduleNameIndex",
+          "kind": "call"
+        },
+        {
+          "name": "normalizeMapTour",
+          "localName": "normalizeMapTour",
           "kind": "call"
         },
         {
@@ -2320,7 +2355,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 2,
-      "fanOut": 5,
+      "fanOut": 6,
       "upstream": [
         "lib/cli.js",
         "lib/sync.js"
@@ -2330,6 +2365,7 @@
         "lib/config.js",
         "lib/lint.js",
         "lib/manifest.js",
+        "lib/mapload.js",
         "lib/write.js"
       ],
       "external": [
@@ -8887,7 +8923,7 @@
       "sources": [
         "lib/mapload.js"
       ],
-      "loc": 153,
+      "loc": 195,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -8940,6 +8976,10 @@
           "kind": "function"
         },
         {
+          "name": "normalizeMapTour",
+          "kind": "function"
+        },
+        {
           "name": "readJsonSource",
           "kind": "function"
         },
@@ -8972,6 +9012,7 @@
         "isModuleEntry",
         "isTourEntry",
         "mapSkeleton",
+        "normalizeMapTour",
         "readJsonSource",
         "sourceDegradation",
         "takeEntries",
@@ -8997,6 +9038,11 @@
           "kind": "call"
         },
         {
+          "name": "normalizeMapTour",
+          "localName": "normalizeMapTour",
+          "kind": "call"
+        },
+        {
           "name": "takeEntries",
           "localName": "takeEntries",
           "kind": "call"
@@ -9004,10 +9050,13 @@
       ],
       "layer": 1,
       "layerName": "编排层",
-      "depth": 2,
-      "fanIn": 2,
+      "depth": 1,
+      "fanIn": 5,
       "fanOut": 0,
       "upstream": [
+        "lib/assemble.js",
+        "lib/cli.js",
+        "lib/coldreader.js",
         "lib/loregraph.js",
         "lib/payloads.js"
       ],
@@ -10145,7 +10194,7 @@
       "sources": [
         "lib/payloads.js"
       ],
-      "loc": 839,
+      "loc": 841,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -15573,6 +15622,14 @@
     },
     {
       "from": "lib/assemble.js",
+      "to": "lib/mapload.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/assemble.js"
+      ]
+    },
+    {
+      "from": "lib/assemble.js",
       "to": "lib/section.js",
       "kind": "import",
       "evidence": [
@@ -15693,6 +15750,14 @@
     },
     {
       "from": "lib/cli.js",
+      "to": "lib/mapload.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/cli.js"
+      ]
+    },
+    {
+      "from": "lib/cli.js",
       "to": "lib/note.js",
       "kind": "import",
       "evidence": [
@@ -15766,6 +15831,14 @@
     {
       "from": "lib/coldreader.js",
       "to": "lib/manifest.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/coldreader.js"
+      ]
+    },
+    {
+      "from": "lib/coldreader.js",
+      "to": "lib/mapload.js",
       "kind": "import",
       "evidence": [
         "import @ lib/coldreader.js"
@@ -17205,47 +17278,47 @@
     },
     {
       "step": 7,
-      "module": "lib/syncstate.js",
+      "module": "lib/mapload.js",
       "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
     },
     {
       "step": 8,
+      "module": "lib/syncstate.js",
+      "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
+    },
+    {
+      "step": 9,
       "module": "lib/glossary.js",
       "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
     },
     {
-      "step": 9,
+      "step": 10,
       "module": "lib/impact.js",
       "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
     },
     {
-      "step": 10,
+      "step": 11,
       "module": "lib/lint.js",
       "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
     },
     {
-      "step": 11,
+      "step": 12,
       "module": "lib/map.js",
       "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
     },
     {
-      "step": 12,
+      "step": 13,
       "module": "lib/sync.js",
       "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
     },
     {
-      "step": 13,
+      "step": 14,
       "module": "lib/coldreader.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
-      "step": 14,
-      "module": "lib/docmap.js",
-      "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
-    },
-    {
       "step": 15,
-      "module": "lib/doctor.js",
+      "module": "lib/docmap.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     }
   ],

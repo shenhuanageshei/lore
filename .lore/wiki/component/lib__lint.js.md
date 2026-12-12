@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 15
 commits: 15
-map_fp: 9dc5809b34d762c9f744e0965e87efc28a669392d5a145aa0df8f4f5b59517b0
+map_fp: 27431e43327ffd80e6c7a798627c6ca15deface38b232d45d2999b60247fcf7f
 glossary_fp: a40d0db3c65fb68ac03911bf302849f6a3ab1504400b6e7b2fba77c50754ea6a
 module: lib/lint.js
 layer: 1
 layer_name: 编排层
-tour_step: 10
+tour_step: 11
 ---
 
 # lib/lint.js
 
-> 编排层 · 路线第 10 步 · 扇入 4 / 扇出 8
+> 编排层 · 路线第 11 步 · 扇入 4 / 扇出 8
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lint 是 lore 的质量闸门。输入 lore 目录和 config.yml，输出漂移�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：4 / 8
-- 路线：第 10 步（编排层 · 扇入 4 · 依赖深度第 2 层）
+- 路线：第 11 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

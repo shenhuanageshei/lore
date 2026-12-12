@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 13
 commits: 13
-map_fp: 141b18673ccf4d9db4dccb731506fc41275b15d3811b47e1b6b7980fd86f91bb
+map_fp: fe61287c0f28882b0d41d80f32951f8883dba6be4f26263f707672e2ebc7ada3
 glossary_fp: 9e628779de294c99a3397ae93c4d1d60d62afd50301a3a0888a840f7ab1df064
 module: lib/syncstate.js
 layer: 1
 layer_name: 编排层
-tour_step: 7
+tour_step: 8
 ---
 
 # lib/syncstate.js
 
-> 编排层 · 路线第 7 步 · 扇入 5 / 扇出 1
+> 编排层 · 路线第 8 步 · 扇入 5 / 扇出 1
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：5 / 1
-- 路线：第 7 步（编排层 · 扇入 5 · 依赖深度第 2 层）
+- 路线：第 8 步（编排层 · 扇入 5 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

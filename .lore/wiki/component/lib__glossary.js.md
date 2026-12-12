@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 0
 commits: 0
-map_fp: 55c9ba2862bee0cd1e455e10f05fb1f6a580e7b230ec737d9464c33396bc348f
+map_fp: bbd2bfbcfed4570dd8c2b13465956798ab90b94ca57972570c6b432a32469f67
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/glossary.js
 layer: 1
 layer_name: 编排层
-tour_step: 8
+tour_step: 9
 ---
 
 # lib/glossary.js
 
-> 编排层 · 路线第 8 步 · 扇入 4 / 扇出 3
+> 编排层 · 路线第 9 步 · 扇入 4 / 扇出 3
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ tour_step: 8
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：4 / 3
-- 路线：第 8 步（编排层 · 扇入 4 · 依赖深度第 2 层）
+- 路线：第 9 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

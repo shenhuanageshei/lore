@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: 8afcd10
 atoms: 54
 commits: 54
-map_fp: 432f71fc67163b037bc8eb8f816b3ca3d63583e8b4ef73cbb111cc0a24f8631f
+map_fp: 030e8d469f01fcf1b5690a1dd5c48d5b21451c4da641ff8090a12dcbc2ea9b4f
 glossary_fp: ae13f4b0996ffa645d2ae2144fdd80d6eada2b5df05da57bc91e6688dc45823e
 module: lib/sync.js
 layer: 1
 layer_name: 编排层
-tour_step: 12
+tour_step: 13
 ---
 
 # lib/sync.js
 
-> 编排层 · 路线第 12 步 · 扇入 3 / 扇出 17
+> 编排层 · 路线第 13 步 · 扇入 3 / 扇出 17
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ tour_step: 12
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：3 / 17
-- 路线：第 12 步（编排层 · 扇入 3 · 依赖深度第 2 层）
+- 路线：第 13 步（编排层 · 扇入 3 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

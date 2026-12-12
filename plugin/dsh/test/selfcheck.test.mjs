@@ -146,6 +146,8 @@ test('buildSelfcheckPayload：空状态给诚实空值；warnings 只留最近 2
     routes: [],
     plugin: { name: null, version: null, entry: null },
     warnings: [],
+    // 计划 §7.43 / S3：本进程没重启过 wiki → 诚实空数组（不补历史、不猜）。
+    bridgeRestarts: [],
   });
 
   const many = Array.from({ length: SELFCHECK_WARN_LIMIT + 5 }, (_, i) => 'w' + i);

@@ -2,9 +2,9 @@
 title: Home
 summary: 五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成
 last_updated: 2026-12-12
-code_sha: c8a7b36
-atoms: 592
-commits: 571
+code_sha: c38c567
+atoms: 594
+commits: 573
 ---
 
 # lore
@@ -68,15 +68,15 @@ commits: 571
 4. [[lib/cost.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
 5. [[lib/backend.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
 6. [[lib/confirm.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
-7. [[lib/syncstate.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
-8. [[lib/glossary.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
-9. [[lib/impact.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
-10. [[lib/lint.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
-11. [[lib/map.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
-12. [[lib/sync.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
-13. [[lib/coldreader.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-14. [[lib/docmap.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-15. [[lib/doctor.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+7. [[lib/mapload.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
+8. [[lib/syncstate.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
+9. [[lib/glossary.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
+10. [[lib/impact.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
+11. [[lib/lint.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
+12. [[lib/map.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
+13. [[lib/sync.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
+14. [[lib/coldreader.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+15. [[lib/docmap.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
 
 ## 4 为什么这么设计
 
@@ -101,5 +101,5 @@ commits: 571
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `c8a7b36` · 最后更新 `2026-12-12` · 模块 `56` · 依赖边 `149`
+- 代码版本 `c38c567` · 最后更新 `2026-12-12` · 模块 `56` · 依赖边 `152`
 <!-- LORE_HOME_STATUS:END -->

@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: 22c60c9
 atoms: 0
 commits: 0
-map_fp: 99b6c0f83bf3d2dcc2826d04d38c9ecae5a3a8340ee145b7abf92037863e9792
+map_fp: 4b10ea893a264945aed64379e973aae850ec63e5b94ed07952c8dfa03ca3a1c8
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/impact.js
 layer: 1
 layer_name: 编排层
-tour_step: 9
+tour_step: 10
 ---
 
 # lib/impact.js
 
-> 编排层 · 路线第 9 步 · 扇入 4 / 扇出 1
+> 编排层 · 路线第 10 步 · 扇入 4 / 扇出 1
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ impact.js 是纯函数层，不碰磁盘。输入 map.js 产出的地图，输�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：4 / 1
-- 路线：第 9 步（编排层 · 扇入 4 · 依赖深度第 2 层）
+- 路线：第 10 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

@@ -3,9 +3,9 @@ title: lib/assemble.js
 summary: 把四段写稿、地图切片和术语表拼成一页 wiki
 last_updated: 2026-12-12
 code_sha: 05ea1c2
-atoms: 2
-commits: 2
-map_fp: 3446eda796200a64f04ff68a7d246a3b2fc891847d6b34f96ba5f282cdd3d057
+atoms: 3
+commits: 3
+map_fp: 602f3cf6e5615d4b48d3be8a5704f960458c43f97c0325079eceba3439c97b89
 glossary_fp: e8e237c92fa195b915b0f3efcd73f1883bb79b88d399f435e8e1113d87425924
 module: lib/assemble.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/assemble.js
 
-> 编排层 · 不在路线里 · 扇入 6 / 扇出 2
+> 编排层 · 不在路线里 · 扇入 6 / 扇出 3
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：2 · 扇入 / 扇出：6 / 2
+- 深度：2 · 扇入 / 扇出：6 / 3
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/section.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/mapload.js` · `lib/section.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/coldreader.js` · `lib/impact.js` · `lib/lint.js` · `lib/manifest.js` · `lib/runner.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
@@ -65,6 +65,7 @@ assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表�
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-83): 旧 map tour 归一化（mapload.normalizeMapTour 唯一实现，对象→id、空项丢弃）+ 壳/负载同口径；写手桥 finish-only 修复（无 model 自动取宿主默认、no-model 指路、stopReason 透出）** — shell 86/86、mapload 24/24、插件 163/163。真机：normalizeMapTour({module:{id}}) → a/b.py；ask/ai 仍 empty-answer（插件需 DSH 重启）。 (17e5dcc, 2026-12-12)
 - **fix(t-71): 评审打磨批 —— 地图原子写(tmp+rename)、lore_map 描述补 entryScore/reasons/routeNote、04 节 tour.why 缺失不渲染 undefined、闸门读数失败给柔和提示、/api/map 404 改空态、刷新错误节点不堆叠** — map+assemble+shell 131/131；插件 98/98。 (1fcc82b, 2026-12-12)
 - **feat(t-70): 05 入口与约定 补实料（exports/入口分/符号规模/外部依赖，全部有界）+ 45 页零 AI 重新物化** — assemble+payloads 测试 32/32；真机 lore_page section=05 已返回 19 个出口/28 符号/4 外部包。 (499a108, 2026-12-12)
 <!-- LORE_JOURNAL:END -->

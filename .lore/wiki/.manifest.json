@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T09:23:22.287Z",
-  "current_code_sha": "c8a7b36",
+  "generated": "2026-12-12T09:31:34.910Z",
+  "current_code_sha": "c38c567",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "c8a7b36",
+          "code_sha": "c38c567",
           "synthesized_from": {
-            "atoms": 592,
-            "commits": 571
+            "atoms": 594,
+            "commits": 573
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "c8a7b36",
+          "code_sha": "c38c567",
           "synthesized_from": {
-            "atoms": 592,
-            "commits": 571
+            "atoms": 594,
+            "commits": 573
           },
           "group": "",
           "paired_plan": "",
@@ -279,11 +279,11 @@
           "summary": "把四段写稿、地图切片和术语表拼成一页 wiki",
           "last_updated": "2026-12-12",
           "path": "component/lib__assemble.js.md",
-          "stale": 2,
+          "stale": 3,
           "code_sha": "05ea1c2",
           "synthesized_from": {
-            "atoms": 2,
-            "commits": 2
+            "atoms": 3,
+            "commits": 3
           },
           "group": "",
           "paired_plan": "",
@@ -341,7 +341,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 57,
+              "line": 58,
               "kind": "md"
             }
           ],
@@ -531,11 +531,11 @@
           "summary": "唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发",
           "last_updated": "2026-12-12",
           "path": "component/lib__cli.js.md",
-          "stale": 6,
+          "stale": 7,
           "code_sha": "22c60c9",
           "synthesized_from": {
-            "atoms": 12,
-            "commits": 12
+            "atoms": 13,
+            "commits": 13
           },
           "group": "",
           "paired_plan": "",
@@ -637,11 +637,11 @@
           "summary": "让冷读者复述页面，判红只按确定性规则，不靠人眼。",
           "last_updated": "2026-12-12",
           "path": "component/lib__coldreader.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "8afcd10",
           "synthesized_from": {
-            "atoms": 0,
-            "commits": 0
+            "atoms": 1,
+            "commits": 1
           },
           "group": "",
           "paired_plan": "",
@@ -1839,7 +1839,7 @@
           ],
           "module": "lib/impact.js",
           "layer": 1,
-          "tour_step": 9,
+          "tour_step": 10,
           "gates": {
             "warnings": {
               "terminology:lib/impact.js:term:BFS": {
@@ -3648,7 +3648,7 @@
           ],
           "module": "lib/sync.js",
           "layer": 1,
-          "tour_step": 12,
+          "tour_step": 13,
           "gates": {
             "cold_reader": "failed",
             "failures": 1,

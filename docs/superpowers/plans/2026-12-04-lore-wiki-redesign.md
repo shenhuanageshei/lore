@@ -2079,6 +2079,29 @@ for await (const chunk of llm.stream({
 1. 单测：① 桥可达 → `dsh` 探测返回可用且 `via:'plugin-bridge'`；② 桥不可达 → 回落 CLI 行为（有 CLI 就 spawn、没有就如实失败）；③ 无令牌/跨源/大 body → 400，且**零 llm 调用**。
 2. 真机：设置里选 `dsh` → 测试连接**通过**（文案含「插件桥」）；点首页「现在刷新」→ 生成出 AI 段（或明确失败原因）。
 3. 窄测试全绿；报告写明「没有跑全量」。
+### 7.37 t-78 设置页交互修复 + dsh 模型候选（浏览器实测三缺陷）
+
+**实测（2026-12-12，ego 驱动 7511 设置页，逐字节读 DOM）**
+| 现象 | 读数 |
+|---|---|
+| 选 `dsh` 后点「测试连接」→ 打回 `mcode` | 点击后 `writers=[mcode,dsh*]`；测试后 `[mcode*]`（`WRITER_PICK` 被丢弃） |
+| 选 `auto` 档后点测试 → 打回 `notify` | 点击后 `modes=[manual,notify,auto*]`；测试后 `[manual,notify*,auto]`（`MODE_PICK` 被丢弃） |
+| 探测失败文案乱码 | `'dsh' �����ڲ����ⲿ���??`（Windows cmd 输出为 GBK/OEM，被按 UTF-8 解码） |
+
+**根因**：`renderConfig()` 每次重渲染只按 `CONFIG`（**已保存值**）画选中态；`WRITER_PICK` / `MODE_PICK`（用户未保存的选择）没有参与渲染。点「测试连接」会 `renderConfig()` → 界面回到磁盘状态，而内存里的 PICK 仍在——表现就是「跳回 mcode」。
+
+**设计**
+1. **渲染必须认「未保存选择」**：`renderConfigView(config, { probeResult, writerOptions, writerPick, modePick })` 新增两个可选入参；`selected = pick || config.<field>`；`index.html` 的 `renderConfig()` 把 `WRITER_PICK/MODE_PICK` 传进去。保存成功后清空两个 PICK（此时磁盘值就是用户选择）。
+2. **状态消息不被重渲染吞**：`configMessage()` 的文本存入 `CONFIG_MSG = {text, isError}`，`renderConfig()` 之后重新写回（现测：保存成功提示保存后立刻消失）。
+3. **探测错误不乱码、不说黑话**：`lib/backend.js` 的子进程输出解码改「UTF-8 失败则按本机 OEM 代码页解码」（Windows 用 `chcp` 对应，常见 936/GBK；可用 `Buffer` + `TextDecoder('gbk')`）；且 `bin-missing` 判定**不依赖本地化文案**——spawn `ENOENT`、或「exit≠0 且 stdout/stderr 无可识别输出」都归 `bin-missing`；最终文案用我们自己的话（含 `dsh` 与「PATH」），不回显乱码原文。
+4. **dsh 的模型候选用宿主清单**：插件新增 `GET /dsh-lore/llm/models`（同源+令牌；用 `ctx.get('llm').listProviders()` 与 `listModels(provider)`，失败返 `{ok:false, reason}`）；引擎 `/api/writer/options` 增加来源③：当 `LORE_WRITER_BRIDGE` 可用时拉该端点，合并为 `provider/model` 候选；设置页在 writer=dsh 时优先展示这部分（带来源标注）。拉不到就退回现有两源，不报错。
+
+**影响文件**：`site/shell.mjs`、`site/index.html`、`server.js`、`lib/backend.js`、`plugin/dsh/lib/panel-route.mjs` + 对应测试。
+
+**验收**
+1. 单测：① `renderConfigView` 传入 `writerPick/modePick` 时选中态跟随 pick（不传时行为不变）；② 保存成功消息在重渲染后仍可见；③ `bin-missing` 在「本地化错误文案」与「空输出 exit 1」两种输入下都判对；④ `/dsh-lore/llm/models` 的令牌/同源/失败降级三态。
+2. **浏览器实测（ego，写进报告）**：选 dsh → 点测试 → **仍选中 dsh**；选 auto → 点测试 → **仍选中 auto**；探测失败文案**无乱码**且含 `dsh`/`PATH`；dsh 时模型下拉出现宿主 provider 项。
+3. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

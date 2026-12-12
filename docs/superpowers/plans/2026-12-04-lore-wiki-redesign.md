@@ -1970,6 +1970,26 @@ output: {
 2. **仓库管理**：`repos/add` 对临时目录执行后注册表出现该条、`.lore/config.yml` 生成、钩子已装；重复 add 幂等；`repos/remove` 只摘登记（`.lore/` 仍在）。
 3. **写页控制**：`sync/plan` 返回 stale 清单；`rewrite` 排队后该页在 plan 里变 `user-requested`；`sync/run write` 无 `confirm` → 400 且零子进程；带 `confirm` → 恰好一次单飞、status 可读。
 4. 全部窄测试；报告写明「没有跑全量」。
+### 7.33 t-73 §7.32 评审整改（advisor-dsh-4b7edc47a8d148ed，VERDICT PASS：0 🔴 / 5 🟡 / 7 🔵）
+
+**已按严重度逐条整改**（全部落在 `plugin/dsh` 与 `lib/payloads.js` 的导出上）：
+
+| # | 级别 | 事实 | 整改 |
+|---|---|---|---|
+| 1 | 🟡 | 寻仓第②档只查 `cwd/.lore`、未逐级向上，与 §7.32-A 第 2 条「向上找」矛盾（注释还声称逐条对齐） | 实现逐级向上；删掉错误表述；补「cwd 在子目录 → 向上命中」用例 |
+| 2 | 🟡 | 面板加仓 15s 超时 < 服务端 init 60s → 面板报超时但实际稍后成功 | add 单独 60s+ 超时；超时文案说明「init 可能仍在后台」 |
+| 3 | 🟡 | `GET /dsh-lore/sync/plan` 会 spawn 却无同源闸（本机任意网页简单 GET 可反复触发） | 加 `isSameOriginRequest` + 同仓 15s 单飞缓存 |
+| 4 | 🟡 | write 单飞有时间窗（先 await plan 后占位）→ 并发各自 spawn 且互截日志 | 占位提前到 await plan 之前，失败清除 |
+| 5 | 🟡 | `withResolvedBy` 固定按 6000 判，`lore_page` 预算 20000 → 6k–20k 页面白丢诊断字段 | 导出 `PAGE_LIMIT`，按各工具预算判定 |
+| 6 | 🔵 | stdout 逐块 `String()` 解码，中文跨 chunk 乱码 → plan JSON 解析失败 | `setEncoding('utf8')` |
+| 7 | 🔵 | stdout 只留最后 64 KiB 且截断不告警 → 大仓 plan 静默变 502 | 提高上限/改取计数；截断时文案明说 |
+| 8 | 🔵 | `startSyncWrite` spawn 抛错时日志 fd 泄漏 | try/catch 内先 closeLog |
+| 9 | 🔵 | 写手跑完面板不刷新 stale 清单 | `done` 补一次 loadPlan |
+| 10 | 🔵 | `defaultReposPath`/`defaultServersPath` 第三份实现 | 复用 `lib/repos.js` / `lib/registry.js` 导出 |
+| 11 | 🔵 | 注册表 `writeFileSync` 非原子，崩一半会写坏 `~/.lore/repos.json` | tmp+rename |
+| 12 | 🔵 | 第⑤档文案在「有登记但 .lore 已删」时也说「还没登记任何仓」 | 区分「没登记」与「登记已失效」 |
+
+**验收**：插件窄测试全绿且上述至少 10 条有对应用例名；#7/#8 若仅代码改动需在交付报告里说明理由。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

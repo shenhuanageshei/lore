@@ -144,7 +144,7 @@ test('宿主工具面缺失：一行 tools warn，看板端点**照常注册**�
     assert.equal(warns.length, 1, '这里只该有「工具面缺失」那一行（webServer 在，不该多一行）');
     assert.match(warns[0], /dsh-lore/);
     assert.match(warns[0], /工具面缺失/);
-    assert.equal(routes.length, 3, 't-63 / t-66：tools 缺失时看板三个端点仍必须注册');
+    assert.equal(routes.length, 4, 't-63 / t-66 / t-72：tools 缺失时看板四个端点仍必须注册');
   }
 });
 
@@ -164,7 +164,7 @@ test('幂等：tools 缺失时同一 ctx 重复 apply 只告警一次（早退�
   assert.equal(first.length, 1, '第一次 apply：一行 tools warn');
   const second = captureWarn(() => apply(ctx));
   assert.deepEqual(second, [], '第二次 apply 必须幂等命中，不得再 warn（旧 bug：重复 warn）');
-  assert.equal(routes.length, 3, '幂等命中不得再次注册端点');
+  assert.equal(routes.length, 4, '幂等命中不得再次注册端点');
 });
 
 test('单个注册抛错：捕获 + 一行 warn，其余七个继续注册', () => {
@@ -176,17 +176,30 @@ test('单个注册抛错：捕获 + 一行 warn，其余七个继续注册', () 
   assert.equal(registered.some(t => t.name === 'lore_map'), false);
 });
 
-test('apply(ctx, config)：config 本期不使用；未支持字段一行 warn 后忽略，注册照常', () => {
+// 计划 §7.32-A（t-72）：loreRoot **已启用**（工具体系第④档），不再走「本期忽略」告警；
+// 其它未支持字段仍逐条报告，loreRoot 类型不对时给恰一行可诊断 warn（不静默吞）。
+test('apply(ctx, config)：loreRoot 受支持（零告警）；未支持字段与错误类型逐条 warn 后忽略', () => {
   const { ctx, registered } = fakeCtx();
   const warns = captureWarn(() => apply(ctx, { loreRoot: 'G:/Code/lore' }));
-  assert.equal(warns.length, 1, '恰好一行 warn（不抛错、不重复）');
-  assert.match(warns[0], /dsh-lore/);
-  assert.match(warns[0], /loreRoot/, '提示要点名被忽略的字段');
-  assert.match(warns[0], /忽略/);
-  // 计划 §7.23.1：loreRoot 本期明确不启用，文案与 makeLoreTools 的形参告警同源（t-60 是延期台账）。
-  assert.match(warns[0], /本期忽略 loreRoot/);
-  assert.match(warns[0], /t-60/);
-  assert.equal(registered.length, 8, '未支持的 config 字段不得阻断八个工具注册');
+  assert.deepEqual(warns, [], 'loreRoot 启用后不得再有告警（旧「本期忽略」文案已删）');
+  assert.equal(registered.length, 8, '受支持的 config 字段不得阻断八个工具注册');
+
+  // 类型不对：必须有一行可诊断 warn（不静默当没配置），且注册照常。
+  const typed = fakeCtx();
+  const typedWarns = captureWarn(() => apply(typed.ctx, { loreRoot: 42 }));
+  assert.equal(typedWarns.length, 1);
+  assert.match(typedWarns[0], /loreRoot/);
+  assert.match(typedWarns[0], /字符串/);
+  assert.equal(typed.registered.length, 8);
+
+  // 其它未支持字段：一行整句报告（逐字段点名），注册照常。
+  const other = fakeCtx();
+  const otherWarns = captureWarn(() => apply(other.ctx, { nope: 1, alsoNope: 2 }));
+  assert.equal(otherWarns.length, 1);
+  assert.match(otherWarns[0], /nope/);
+  assert.match(otherWarns[0], /alsoNope/);
+  assert.match(otherWarns[0], /loreRoot/, '提示要写清受支持字段是 loreRoot');
+  assert.equal(other.registered.length, 8);
 
   const clean = fakeCtx();
   const cleanWarns = captureWarn(() => apply(clean.ctx, {}));

@@ -1,18 +1,35 @@
-// plugin/dsh/lib/panel-route.mjs —— 工作台看板（计划 §7.21 / §7.25）宿主侧的两个 HTTP 端点。
+// plugin/dsh/lib/panel-route.mjs —— 工作台看板（计划 §7.21 / §7.25）与写页控制（§7.32）的宿主侧 HTTP 端点。
 //
-// 只回答两件事：「本机登记了哪些 lore 仓、哪个在跑、它的 wiki 地址是什么」（GET /dsh-lore/repos），
-// 以及「把这个仓的 wiki 启动起来」（POST /dsh-lore/start）。
+// 回答六件事：「本机登记了哪些 lore 仓、哪个在跑、它的 wiki 地址是什么」（GET /dsh-lore/repos）、
+// 「把这个仓的 wiki 启动起来」（POST /dsh-lore/start）、「登记/摘掉一个仓」（/dsh-lore/repos/add|remove）、
+// 「看 stale 清单 / 排队改写 / 跑写手 / 读运行状态」（/dsh-lore/sync/*，t-72 / S3）。
 //   GET  /dsh-lore/repos → 200 { repos: [{ name, loreDir, running, port, url }], note? }
+//   POST /dsh-lore/repos/add    请求体 { path: <项目根绝对路径> }（t-72 / S2）
+//                               → 200 { ok, loreDir, name, hook, discovered, initialized }
+//                               | 400（路径非法 / 非绝对 / 不存在 / 非目录；**零 spawn**）
+//                               | 200 { ok:false, error }（init 超时 / 非零退出；人话错误，不用 5xx）
+//   POST /dsh-lore/repos/remove 请求体 { loreDir }（t-72 / S2）
+//                               → 200 { ok:true, removed:true, entry }（**只摘登记，绝不删文件**）
+//                               | 400（不在册 / 请求体坏）
 //   POST /dsh-lore/start  请求体 { repo: <仓名>, loreDir?: <绝对路径> }（t-63：缺 name 的仓靠 loreDir 兜底）
 //                        → 200 { running: true, port, url }
 //                        | 200 { running: false, error }（启动失败/超时；**不用 5xx**，面板据 error 显示）
 //                        | 400 { error }（请求体坏 / 缺 repo / 仓不在注册表：仓名与 loreDir 都匹配不上
 //                                        / content-type 不是 application/json / Origin 不是宿主自身源）
 //                        | 405 { error, allow: 'POST' }（非 POST）
+//   GET  /dsh-lore/sync/plan?repo=                → 200 plan JSON（stale 清单）
+//   POST /dsh-lore/sync/rewrite { repo, page, instruction? }
+//                                                → 200 该仓 server 的回包（代理 POST /api/sync/rewrite-requests）
+//                                                | 400（仓未运行 / 参数坏）| 502（代理失败）
+//   POST /dsh-lore/sync/run { repo, mode, confirm? }
+//                                                → 200（plan/finalize 同步结果；write 先 plan 再单飞后台）
+//                                                | 400（mode 非法 / write 无 confirm:true：**零 spawn**）
+//   GET  /dsh-lore/sync/run/status?repo=          → { running, pid, tail, startedAt }
 //
-// 设计约束（计划 §7.21，评审 #1 修订后）：
-//   · **不代理任何内容**：iframe 直连各仓自己的 lore 服务器（壳是根绝对路径 SPA，
+// 设计约束（计划 §7.21，评审 #1 修订后；§7.32-C 的代理是唯一的例外）：
+//   · **wiki 内容不代理**：iframe 直连各仓自己的 lore 服务器（壳是根绝对路径 SPA，
 //     前缀代理会让 fetch('/api/...') 打到宿主自己 → 404 → 面板只剩空骨架）；
+//     t-72 / S3 的 /dsh-lore/sync/rewrite 是**显式代理**（只转发一个排队请求，不代理页面/静态资源）；
 //   · 本端点只回仓名 / loreDir / 运行状态 / 端口 / url，**不回任何文件内容**（评审 #6 暴露面）；
 //     注册表与 url 都指向 127.0.0.1；
 //   · 注册表（~/.lore/repos.json / ~/.lore/servers.json）**不存在（ENOENT）→ 按空表且不提示**
@@ -23,11 +40,14 @@
 // 纯函数边界：buildReposView 不碰文件系统、不读进程状态（isAlive 由调用方注入），便于单测；
 //   I/O 只发生在 handleReposRoute 的边界上。
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseConfigCodeRoots } from '../../../lib/config.js';
+import { HOOK_MARKER } from '../../../lib/migrate.js';
+import { registerRepo } from '../../../lib/repos.js';
 
 // 端点路径。客户端 bundle（lib/client.js）里有同一个字面量（两个 bundle 无法共享模块）——
 // 改这里必须同步改 client.js 的 REPOS_ENDPOINT。
@@ -159,7 +179,7 @@ function pathnameOf(rawUrl) {
 //   · missing → 文件不存在（ENOENT）：**常规首启**（从未起过服务 / 还没登记仓），按空表、不提示；
 //   · bad     → 解析失败 / 顶层不是数组 / 其它 IO（EACCES / EISDIR…）：按空表并提示「读不到」。
 // 三种状态分开是为了不让「文件不存在」伪装成故障，也不让「不知道」伪装成「没有」。
-function readRegistry(path, readFile) {
+function readRegistry(path, readFile = readFileSync) {
   let text;
   try {
     text = readFile(path, 'utf8');
@@ -186,6 +206,837 @@ function sendJson(res, status, payload) {
     res.setHeader('cache-control', 'no-store');
   }
   res.end(body);
+}
+
+// ——————————————— 仓库管理：POST /dsh-lore/repos/add | /dsh-lore/repos/remove（t-72 / S2）———————————————
+//
+// 面板「＋ 加仓 / 移除登记」的服务端。安全边界（计划 §7.32-B）：
+//   · add 的 path 必须是**绝对路径且存在**（还必须是目录）——不合法一律 400，**零 spawn**；
+//   · 已含 .lore → 只登记（不跑 init，不覆盖任何既有 config.yml）；否则 spawn 引擎自己的
+//     node lib/init.js <path>（60 秒超时、shell:false），退出后**重读注册表**再回报；
+//   · add 幂等：registerRepo 按 resolve(loreDir) 去重，重复 add 不会出现第二条登记；
+//   · remove 只按 resolve(loreDir) 从 ~/.lore/repos.json 摘**一条**，**绝不删任何文件**；
+//   · 两个端点都会 spawn / 写注册表，因此沿用 /dsh-lore/start 的请求闸（content-type=application/json
+//     + Origin 同源）——判定在读请求体 / 写盘 / spawn 之前（400 = 零副作用）。
+//   · 运行期失败一律 200 + 人话 error（不 5xx）：面板据 error 显示，不会因为一次失败白屏。
+export const REPOS_ADD_ROUTE_PATH = '/dsh-lore/repos/add';
+export const REPOS_REMOVE_ROUTE_PATH = '/dsh-lore/repos/remove';
+export const REPOS_ADD_TIMEOUT_MS = 60000;
+
+const MAX_CHILD_OUTPUT_BYTES = 64 * 1024;
+const MAX_ERROR_TEXT = 500;
+
+// 子进程输出 / 错误文本的有界摘要（stderr 优先，诊断别被 stdout 噪音淹没）。
+function shortText(text, limit = MAX_ERROR_TEXT) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > limit ? flat.slice(0, limit) + '…' : flat;
+}
+
+// 读请求体 + 解析 JSON。返回 { body } 或 { error }（error 是**人话**，调用方补自己的形状提示后 400）。
+async function readJsonBody(req, options = {}) {
+  const readBody = typeof options.readBody === 'function' ? options.readBody : readStartBody;
+  let text = '';
+  try {
+    text = await readBody(req);
+  } catch (e) {
+    return { error: '请求体读取失败：' + String(e?.message ?? e) };
+  }
+  try {
+    return { body: JSON.parse(typeof text === 'string' && text.trim() !== '' ? text : '{}') };
+  } catch {
+    return { error: '请求体不是合法 JSON' };
+  }
+}
+
+// 注册表整写（仅 remove 用）：保留其余条目原样，缩进/尾换行与 lib/repos.js 一致。
+function writeRegistryFile(path, entries, writeFile = writeFileSync) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFile(path, JSON.stringify(entries, null, 2) + '\n');
+}
+
+// 跑一个**有界**子进程并收集输出（add 的 init / sync 的 plan|finalize 共用）。
+// 永不 reject：启动失败 / 超时 / 非零退出都收敛成结构化结果（调用方决定人话文案）。
+//   { ok, code, timedOut, stdout, stderr, error }
+export function runProcess({
+  command,
+  args = [],
+  cwd,
+  timeoutMs = 15000,
+  spawnFn = spawn,
+} = {}) {
+  return new Promise((settleProcess) => {
+    let child = null;
+    let timer = null;
+    let settled = false;
+    let stdout = '';
+    let stderr = '';
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      settleProcess(result);
+    };
+    const collect = (stream, target) => {
+      const chunk = String(stream);
+      const next = (target === 'out' ? stdout : stderr) + chunk;
+      const bounded = next.length > MAX_CHILD_OUTPUT_BYTES ? next.slice(-MAX_CHILD_OUTPUT_BYTES) : next;
+      if (target === 'out') stdout = bounded;
+      else stderr = bounded;
+    };
+    try {
+      child = spawnFn(command, args, {
+        cwd,
+        windowsHide: true,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (e) {
+      finish({ ok: false, code: null, timedOut: false, stdout: '', stderr: '', error: String(e?.message ?? e) });
+      return;
+    }
+    if (!child || typeof child.once !== 'function') {
+      finish({ ok: false, code: null, timedOut: false, stdout: '', stderr: '', error: '子进程没有返回可监听的句柄' });
+      return;
+    }
+    if (child.stdout && typeof child.stdout.on === 'function') child.stdout.on('data', (chunk) => collect(chunk, 'out'));
+    if (child.stderr && typeof child.stderr.on === 'function') child.stderr.on('data', (chunk) => collect(chunk, 'err'));
+    // 不用 unref：这是一次**有界等待**（调用方在等这个 promise），计时器必须撑着，否则等待方可能误判。
+    timer = setTimeout(() => {
+      try { child.kill(); } catch { /* 已退出 */ }
+      finish({ ok: false, code: null, timedOut: true, stdout, stderr, error: '超时' });
+    }, timeoutMs);
+    child.once('error', (e) => finish({
+      ok: false, code: null, timedOut: false, stdout, stderr, error: String(e?.message ?? e),
+    }));
+    child.once('exit', (code) => finish({
+      ok: code === 0, code: typeof code === 'number' ? code : null, timedOut: false, stdout, stderr, error: null,
+    }));
+  });
+}
+
+// post-commit 钩子现状（只读探测，不写盘、不起同步子进程——web 请求里不阻塞事件循环）：
+//   present / foreign（文件存在但不是 lore 的 stub）/ absent / no-git / unknown（worktree 指针读不懂）。
+// 判定与 lib/migrate.js 的 alignHookStub 同口径（同一 HOOK_MARKER；core.hooksPath 指向别处时这里可能
+// 报 absent——那是**只读探测**的已知边界，init 自己会按 git 的真实 hooksPath 装）。
+function hookStatusOf(repoRoot, options = {}) {
+  const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
+  const statOf = typeof options.statSync === 'function' ? options.statSync : statSync;
+  const gitPath = join(repoRoot, '.git');
+  let hooksDir = null;
+  let stat = null;
+  try { stat = statOf(gitPath); } catch { return 'no-git'; }
+  if (stat && typeof stat.isDirectory === 'function' && stat.isDirectory()) {
+    hooksDir = join(gitPath, 'hooks');
+  } else if (stat && typeof stat.isFile === 'function' && stat.isFile()) {
+    try {
+      const pointer = String(readFile(gitPath, 'utf8')).match(/^gitdir:\s*(.+)$/m);
+      if (!pointer) return 'unknown';
+      const worktreeGit = resolve(repoRoot, pointer[1].trim());
+      let common = worktreeGit;
+      try { common = resolve(worktreeGit, String(readFile(join(worktreeGit, 'commondir'), 'utf8')).trim()); }
+      catch { /* 没有 commondir：gitdir 就是公共目录 */ }
+      hooksDir = join(common, 'hooks');
+    } catch {
+      return 'unknown';
+    }
+  } else {
+    return 'unknown';
+  }
+  try {
+    const text = String(readFile(join(hooksDir, 'post-commit'), 'utf8'));
+    return text.includes(HOOK_MARKER) ? 'present' : 'foreign';
+  } catch {
+    return 'absent';
+  }
+}
+
+// init 自动发现的 code_roots（读 .lore/config.yml；读不到 → []，绝不编造）。
+function discoveredOf(loreDir, readFile) {
+  try {
+    return parseConfigCodeRoots(String(readFile(join(loreDir, 'config.yml'), 'utf8')));
+  } catch {
+    return [];
+  }
+}
+
+async function handleReposAdd(req, res, options = {}) {
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method !== 'POST') {
+    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'POST');
+    sendJson(res, 405, { error: 'method not allowed', allow: 'POST' });
+    return;
+  }
+  const guardError = startRequestGuardError(req);
+  if (guardError !== null) {
+    sendJson(res, 400, { error: guardError });
+    return;
+  }
+  const parsed = await readJsonBody(req, options);
+  if (parsed.error) {
+    sendJson(res, 400, { error: parsed.error + '（形如 {"path":"<项目根绝对路径>"}）' });
+    return;
+  }
+  const body = parsed.body && typeof parsed.body === 'object' && !Array.isArray(parsed.body) ? parsed.body : {};
+  const raw = typeof body.path === 'string' ? body.path.trim() : '';
+  if (raw === '') {
+    sendJson(res, 400, { error: '请求体缺少 path 字段（形如 {"path":"<项目根绝对路径>"}）' });
+    return;
+  }
+  if (!isAbsolute(raw)) {
+    sendJson(res, 400, { error: 'path 必须是绝对路径（收到：' + raw + '）' });
+    return;
+  }
+  let repoRoot;
+  try { repoRoot = resolve(raw); } catch {
+    sendJson(res, 400, { error: 'path 不是可用路径：' + raw });
+    return;
+  }
+  const statOf = typeof options.statSync === 'function' ? options.statSync : statSync;
+  let stat = null;
+  try { stat = statOf(repoRoot); } catch {
+    sendJson(res, 400, { error: '路径不存在：' + repoRoot });
+    return;
+  }
+  if (!stat || typeof stat.isDirectory !== 'function' || !stat.isDirectory()) {
+    sendJson(res, 400, { error: 'path 不是目录：' + repoRoot });
+    return;
+  }
+
+  const exists = typeof options.existsSync === 'function' ? options.existsSync : existsSync;
+  const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
+  const reposPath = options.reposPath ?? defaultReposPath();
+  const register = typeof options.registerRepo === 'function' ? options.registerRepo : registerRepo;
+  const loreDir = join(repoRoot, '.lore');
+  const reply = (entry, extra) => sendJson(res, 200, Object.assign({
+    ok: true,
+    loreDir: entry && typeof entry.loreDir === 'string' && entry.loreDir !== '' ? entry.loreDir : loreDir,
+    name: entry && typeof entry.name === 'string' ? entry.name : null,
+    hook: hookStatusOf(repoRoot, options),
+    discovered: discoveredOf(loreDir, readFile),
+  }, extra || {}));
+
+  // 已含 .lore：只登记（绝不覆盖既有 config.yml / 绝不重跑 init）。
+  if (exists(loreDir)) {
+    let entry = null;
+    try {
+      entry = register(reposPath, { loreDir });
+    } catch (e) {
+      sendJson(res, 200, { ok: false, error: '登记失败（' + reposPath + '）：' + String(e?.message ?? e) });
+      return;
+    }
+    reply(entry, { initialized: false });
+    return;
+  }
+
+  // 没有 .lore：spawn 引擎自己的 init（60 秒超时；shell:false，Windows 上直接跑 node 脚本路径）。
+  const engineRoot = typeof options.engineRoot === 'string' && options.engineRoot !== ''
+    ? options.engineRoot
+    : ENGINE_ROOT;
+  const timeoutMs = Number.isSafeInteger(options.addTimeoutMs) && options.addTimeoutMs > 0
+    ? options.addTimeoutMs
+    : REPOS_ADD_TIMEOUT_MS;
+  const result = await runProcess({
+    command: process.execPath,
+    args: [join(engineRoot, 'lib', 'init.js'), repoRoot],
+    cwd: repoRoot,
+    timeoutMs,
+    spawnFn: typeof options.spawnFn === 'function' ? options.spawnFn : spawn,
+  });
+  if (result.timedOut) {
+    sendJson(res, 200, {
+      ok: false,
+      error: 'init 超时：' + waitHuman(timeoutMs) + '内没有跑完（可能卡在 git 探测）。路径已校验但未登记；'
+        + '可手动跑 node lib/init.js ' + repoRoot + ' 看输出',
+    });
+    return;
+  }
+  if (!result.ok) {
+    sendJson(res, 200, {
+      ok: false,
+      error: 'init 失败（退出码 ' + String(result.code) + '）：'
+        + shortText(result.stderr || result.stdout || result.error || '没有输出'),
+    });
+    return;
+  }
+
+  // 退出后**重读注册表**（init 的 CLI 自己会登记；这里再兜一次 registerRepo，保证幂等且口径一致）。
+  let entry = null;
+  try {
+    const registry = readRegistry(reposPath, readFile);
+    entry = (registry.data || []).find((candidate) => candidate
+      && typeof candidate.loreDir === 'string'
+      && loreKey(candidate.loreDir) === loreKey(loreDir)) ?? null;
+    if (!entry) entry = register(reposPath, { loreDir });
+  } catch (e) {
+    sendJson(res, 200, { ok: false, error: 'init 成功但登记失败（' + reposPath + '）：' + String(e?.message ?? e) });
+    return;
+  }
+  reply(entry, { initialized: true });
+}
+
+async function handleReposRemove(req, res, options = {}) {
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method !== 'POST') {
+    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'POST');
+    sendJson(res, 405, { error: 'method not allowed', allow: 'POST' });
+    return;
+  }
+  const guardError = startRequestGuardError(req);
+  if (guardError !== null) {
+    sendJson(res, 400, { error: guardError });
+    return;
+  }
+  const parsed = await readJsonBody(req, options);
+  if (parsed.error) {
+    sendJson(res, 400, { error: parsed.error + '（形如 {"loreDir":"<绝对路径>"}）' });
+    return;
+  }
+  const body = parsed.body && typeof parsed.body === 'object' && !Array.isArray(parsed.body) ? parsed.body : {};
+  const loreDirRaw = typeof body.loreDir === 'string' ? body.loreDir.trim() : '';
+  if (loreDirRaw === '') {
+    sendJson(res, 400, { error: '请求体缺少 loreDir 字段（形如 {"loreDir":"<绝对路径>"}）' });
+    return;
+  }
+  const targetKey = loreKey(loreDirRaw);
+  if (targetKey === null) {
+    sendJson(res, 400, { error: 'loreDir 不是可用路径：' + loreDirRaw });
+    return;
+  }
+
+  const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
+  const reposPath = options.reposPath ?? defaultReposPath();
+  const registry = readRegistry(reposPath, readFile);
+  if (registry.state === 'bad') {
+    sendJson(res, 400, {
+      error: 'repos 注册表读不到（~/.lore/repos.json 存在但解析失败 / 结构不合规 / 其它 IO 失败）'
+        + '——修好它（或重新登记这个仓）后再试',
+    });
+    return;
+  }
+  const entries = registry.data;
+  const index = entries.findIndex((entry) => entry
+    && typeof entry.loreDir === 'string'
+    && entry.loreDir.trim() !== ''
+    && loreKey(entry.loreDir) === targetKey);
+  if (index < 0) {
+    sendJson(res, 400, {
+      error: '不在登记表里：' + loreDirRaw + '（移除登记只摘 ~/.lore/repos.json 的一条，不会删任何文件）',
+    });
+    return;
+  }
+  const removed = entries[index];
+  const remaining = entries.slice(0, index).concat(entries.slice(index + 1));
+  try {
+    writeRegistryFile(reposPath, remaining, typeof options.writeFile === 'function' ? options.writeFile : writeFileSync);
+  } catch (e) {
+    sendJson(res, 200, { ok: false, error: '写注册表失败（' + reposPath + '）：' + String(e?.message ?? e) });
+    return;
+  }
+  sendJson(res, 200, { ok: true, removed: true, entry: removed });
+}
+
+// ————————————————— 写页控制：/dsh-lore/sync/*（t-72 / S3）—————————————————
+//
+// 四个端点（计划 §7.32-C），全部**用户点击才发生**，没有任何自动同步：
+//   GET  /dsh-lore/sync/plan?repo=<仓名|loreDir>   spawn node lib/sync.js plan <loreDir>（15s 超时）
+//                                                  → 200 原样返回 plan JSON（stale 清单 + reason）
+//   POST /dsh-lore/sync/rewrite {repo, page, instruction?}
+//                                                  代理到该仓 server 的 POST /api/sync/rewrite-requests；
+//                                                  仓未运行 → 400 提示先启动（零 fetch）
+//   POST /dsh-lore/sync/run {repo, mode, confirm?}
+//                                                  plan|finalize 同步跑（零 AI）；write **必须 confirm:true**
+//                                                  → 先跑 plan 取页数，再**单飞后台** spawn write，日志落
+//                                                  <lore>/.state/sync-run.log；无 confirm → 400 **零 spawn**
+//   GET  /dsh-lore/sync/run/status?repo=          {running, pid, tail, startedAt}（轮询用）
+//
+// 安全边界：plan/finalize 是确定性零 AI；write 会花钱，所以 confirm 是服务端硬门（绝不相信前端文案）。
+// spawn 的脚本路径只从插件自身位置推（ENGINE_ROOT），仓必须命中 ~/.lore/repos.json，loreDir 只用于选中。
+export const SYNC_ROUTE_PATH = '/dsh-lore/sync';
+export const SYNC_PLAN_ROUTE_PATH = '/dsh-lore/sync/plan';
+export const SYNC_REWRITE_ROUTE_PATH = '/dsh-lore/sync/rewrite';
+export const SYNC_RUN_ROUTE_PATH = '/dsh-lore/sync/run';
+export const SYNC_RUN_STATUS_ROUTE_PATH = '/dsh-lore/sync/run/status';
+
+export const SYNC_PLAN_TIMEOUT_MS = 15000;
+export const SYNC_FINALIZE_TIMEOUT_MS = 60000;
+export const REWRITE_PROXY_TIMEOUT_MS = 10000;
+export const SYNC_RUN_TAIL_LINES = 20;
+const SYNC_TAIL_MAX_LINES = 200;
+const SYNC_TAIL_MAX_BYTES = 64 * 1024;
+
+// 单飞表：loreDir(resolve) → 最近一次后台 write 的 {child, pid, startedAt, logPath, exited, exitCode, pages}。
+// 进程级共享（同一宿主里的所有面板请求）；跑完不删条目——status 要继续能读到「已结束 + 尾巴」。
+const SYNC_RUNS = new Map();
+
+function queryParam(rawUrl, name) {
+  const raw = typeof rawUrl === 'string' && rawUrl !== '' ? rawUrl : '/';
+  try {
+    const url = new URL(raw, 'http://127.0.0.1');
+    const value = url.searchParams.get(name);
+    return typeof value === 'string' ? value : '';
+  } catch {
+    return '';
+  }
+}
+
+// 仓参数 → 注册表条目（与 /dsh-lore/start 同一白名单：只认 repos.json 里的仓；repo 可写仓名或 loreDir）。
+function resolveSyncTarget(options = {}, repoParam, loreDirParam = '') {
+  const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
+  const registry = readRegistry(options.reposPath ?? defaultReposPath(), readFile);
+  if (registry.state === 'bad') {
+    return {
+      error: 'repos 注册表读不到（~/.lore/repos.json 存在但解析失败 / 结构不合规 / 其它 IO 失败）'
+        + '——修好它（或重新登记这个仓）后再试',
+    };
+  }
+  const name = typeof repoParam === 'string' ? repoParam.trim() : '';
+  if (name === '') {
+    return { error: '缺少 repo 参数（仓名或 loreDir；GET /dsh-lore/repos 可看已登记仓）' };
+  }
+  // repo 参数按既有两步匹配（先仓名、再 loreDir）；两步都落空时把 repo 本身也当 loreDir 试一次——
+  // 面板发的就是 active.loreDir（客户端不保证知道仓名），与 /dsh-lore/start 的二次匹配同一口径。
+  const fallbackLoreDir = typeof loreDirParam === 'string' && loreDirParam.trim() !== '' ? loreDirParam : name;
+  const entry = resolveRequestedRepo(registry.data, name, fallbackLoreDir);
+  if (!entry) {
+    return {
+      error: '未登记的仓：' + name + '（只允许 ~/.lore/repos.json 里登记过的仓；'
+        + 'GET /dsh-lore/repos 可看列表）',
+    };
+  }
+  return {
+    repo: entry,
+    name: typeof entry.name === 'string' && entry.name !== '' ? entry.name : entry.loreDir,
+    loreDir: entry.loreDir,
+    repoRoot: dirname(resolve(entry.loreDir)),
+  };
+}
+
+function syncScriptPath(engineRoot = ENGINE_ROOT) {
+  return join(engineRoot, 'lib', 'sync.js');
+}
+
+// 同步跑一次 sync.js 子命令（plan / finalize / write 的前置 plan）。永不 reject。
+async function runSyncCli({ mode, loreDir, repoRoot, options = {}, timeoutMs }) {
+  const engineRoot = typeof options.engineRoot === 'string' && options.engineRoot !== ''
+    ? options.engineRoot
+    : ENGINE_ROOT;
+  return runProcess({
+    command: process.execPath,
+    args: [syncScriptPath(engineRoot), mode, loreDir],
+    cwd: repoRoot,
+    timeoutMs,
+    spawnFn: typeof options.spawnFn === 'function' ? options.spawnFn : spawn,
+  });
+}
+
+function parseJsonText(text) {
+  try { return JSON.parse(String(text)); } catch { return null; }
+}
+
+function syncFailureText({ mode, timeoutMs, target, result }) {
+  if (result.timedOut) {
+    return 'sync ' + mode + ' 超时：' + waitHuman(timeoutMs) + '内没有返回（仓：' + target.name + '）'
+      + '——页面多时先在引擎目录跑 node lib/sync.js ' + mode + ' ' + target.loreDir + ' 看输出。';
+  }
+  return 'sync ' + mode + ' 失败（退出码 ' + String(result.code) + '，仓：' + target.name + '）：'
+    + shortText(result.stderr || result.stdout || result.error || '没有输出');
+}
+
+// 后台 write 的日志文件：截断式（每次 run 一份，tail 就是本轮）；fd 直接交给子进程，插件不持有流。
+function defaultOpenLog(logPath) {
+  const fd = openSync(logPath, 'w');
+  return {
+    fd,
+    close() {
+      try { closeSync(fd); } catch { /* 已关闭 */ }
+    },
+  };
+}
+
+// 起后台 write（detached + unref）：返回条目放进 SYNC_RUNS。语义与 /dsh-lore/start 的子进程一致：
+// 不 kill、不写注册表；忙等由 status 轮询。
+function startSyncWrite({
+  loreDir,
+  repoRoot,
+  engineRoot,
+  spawnFn = spawn,
+  openLog = defaultOpenLog,
+  mkdir = mkdirSync,
+  now = () => new Date(),
+}) {
+  const stateDir = join(loreDir, '.state');
+  mkdir(stateDir, { recursive: true });
+  const logPath = join(stateDir, 'sync-run.log');
+  const log = openLog(logPath);
+  const child = spawnFn(process.execPath, [syncScriptPath(engineRoot), 'write', loreDir], {
+    cwd: repoRoot,
+    detached: true,
+    stdio: ['ignore', log.fd, log.fd],
+    windowsHide: true,
+  });
+  const at = typeof now === 'function' ? now() : now;
+  const entry = {
+    child,
+    pid: child && Number.isSafeInteger(child.pid) ? child.pid : null,
+    startedAt: at instanceof Date ? at.toISOString() : String(at),
+    logPath,
+    exited: false,
+    exitCode: null,
+    pages: null,
+  };
+  const closeLog = () => { try { log.close(); } catch { /* 已关闭 */ } };
+  if (child && typeof child.once === 'function') {
+    child.once('error', () => { entry.exited = true; closeLog(); });
+    child.once('exit', (code) => {
+      entry.exited = true;
+      entry.exitCode = typeof code === 'number' ? code : null;
+      closeLog();
+    });
+  }
+  try { child?.unref?.(); } catch { /* 假 spawn / 已回收 */ }
+  return entry;
+}
+
+function clampTailLines(raw) {
+  const parsed = Number.parseInt(String(raw ?? ''), 10);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return SYNC_RUN_TAIL_LINES;
+  return Math.min(parsed, SYNC_TAIL_MAX_LINES);
+}
+
+// 读日志尾（有界）：只取最后 N 行；文件不存在 / 读失败 → ''（status 不因日志缺失报错）。
+function readRunTail(logPath, lineCount, options = {}) {
+  const readLog = typeof options.readLog === 'function'
+    ? options.readLog
+    : (path) => readFileSync(path, 'utf8');
+  let text = '';
+  try { text = String(readLog(logPath)); } catch { return ''; }
+  if (text.length > SYNC_TAIL_MAX_BYTES) text = text.slice(-SYNC_TAIL_MAX_BYTES);
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  return lines.slice(-lineCount).join('\n');
+}
+
+async function handleSyncPlanRoute(req, res, options = {}) {
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') {
+    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'GET');
+    sendJson(res, 405, { error: 'method not allowed', allow: 'GET' });
+    return;
+  }
+  const target = resolveSyncTarget(options, queryParam(req?.url, 'repo'), queryParam(req?.url, 'loreDir'));
+  if (target.error) {
+    sendJson(res, 400, { error: target.error });
+    return;
+  }
+  const timeoutMs = Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
+    ? options.planTimeoutMs
+    : SYNC_PLAN_TIMEOUT_MS;
+  const result = await runSyncCli({
+    mode: 'plan', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs,
+  });
+  if (!result.ok) {
+    sendJson(res, 502, { error: syncFailureText({ mode: 'plan', timeoutMs, target, result }) });
+    return;
+  }
+  const plan = parseJsonText(result.stdout);
+  if (!plan || typeof plan !== 'object') {
+    sendJson(res, 502, {
+      error: 'sync plan 的输出不是 JSON（仓：' + target.name + '）：'
+        + shortText(result.stdout || result.stderr || '没有输出'),
+    });
+    return;
+  }
+  sendJson(res, 200, plan);
+}
+
+async function handleSyncRewriteRoute(req, res, options = {}) {
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method !== 'POST') {
+    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'POST');
+    sendJson(res, 405, { error: 'method not allowed', allow: 'POST' });
+    return;
+  }
+  const guardError = startRequestGuardError(req);
+  if (guardError !== null) {
+    sendJson(res, 400, { error: guardError });
+    return;
+  }
+  const parsed = await readJsonBody(req, options);
+  if (parsed.error) {
+    sendJson(res, 400, { error: parsed.error + '（形如 {"repo":"<仓名>","page":"<模块 id>","instruction":"可选"}）' });
+    return;
+  }
+  const body = parsed.body && typeof parsed.body === 'object' && !Array.isArray(parsed.body) ? parsed.body : {};
+  const page = typeof body.page === 'string' ? body.page.trim() : '';
+  if (page === '') {
+    sendJson(res, 400, { error: '请求体缺少 page 字段（形如 {"repo":"<仓名>","page":"<模块 id>"}）' });
+    return;
+  }
+  const target = resolveSyncTarget(
+    options,
+    typeof body.repo === 'string' ? body.repo : '',
+    typeof body.loreDir === 'string' ? body.loreDir : '',
+  );
+  if (target.error) {
+    sendJson(res, 400, { error: target.error });
+    return;
+  }
+  // 仓的 wiki 服务没在跑 → 没有可代理的目标：400 + 「先启动」（**零 fetch**）。
+  const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
+  const servers = readRegistry(options.serversPath ?? defaultServersPath(), readFile);
+  const state = await runningStateOf({
+    loreDir: target.loreDir,
+    servers: servers.data,
+    isAlive: typeof options.isAlive === 'function' ? options.isAlive : isPidAlive,
+    probe: typeof options.probe === 'function' ? options.probe : probePort,
+  });
+  if (!state) {
+    sendJson(res, 400, {
+      error: '「' + target.name + '」的 wiki 服务没有在运行：请先在面板启动它（或 POST /dsh-lore/start），'
+        + '再排队改写',
+    });
+    return;
+  }
+  const instruction = body.instruction != null && String(body.instruction).trim() !== ''
+    ? String(body.instruction).trim().slice(0, 500)
+    : '';
+  const url = 'http://127.0.0.1:' + state.port + '/api/sync/rewrite-requests';
+  const timeoutMs = Number.isSafeInteger(options.rewriteTimeoutMs) && options.rewriteTimeoutMs > 0
+    ? options.rewriteTimeoutMs
+    : REWRITE_PROXY_TIMEOUT_MS;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const fetchFn = typeof options.fetchFn === 'function' ? options.fetchFn : fetch;
+  const payload = instruction ? { page, instruction } : { page };
+  const init = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(payload),
+  };
+  if (controller) init.signal = controller.signal;
+  let response;
+  let text = '';
+  let proxyTimer = null;
+  try {
+    response = await Promise.race([
+      fetchFn(url, init),
+      new Promise((_, reject) => {
+        proxyTimer = setTimeout(() => {
+          try { controller?.abort?.(); } catch { /* 已结束 */ }
+          reject(new Error('代理超时：' + waitHuman(timeoutMs) + '内没有等到该仓 server 回应'));
+        }, timeoutMs);
+      }),
+    ]);
+    text = await response.text();
+  } catch (e) {
+    sendJson(res, 502, {
+      error: '代理到该仓 server 失败（' + target.name + '）：' + shortText(e?.message ?? e),
+    });
+    return;
+  } finally {
+    if (proxyTimer) clearTimeout(proxyTimer);   // 请求先回来就把计时器收掉，别让进程多等 10 秒
+  }
+  const upstream = parseJsonText(text);
+  if (response.ok) {
+    if (upstream && typeof upstream === 'object') {
+      sendJson(res, 200, upstream);
+      return;
+    }
+    sendJson(res, 502, {
+      error: '该仓 server 返回了非 JSON（HTTP ' + response.status + '）：' + shortText(text || '没有输出'),
+    });
+    return;
+  }
+  if (upstream && typeof upstream === 'object') {
+    sendJson(res, response.status, upstream);
+    return;
+  }
+  sendJson(res, 502, {
+    error: '该仓 server 返回 HTTP ' + response.status + '：' + shortText(text || '没有输出'),
+  });
+}
+
+async function handleSyncRunRoute(req, res, options = {}) {
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method !== 'POST') {
+    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'POST');
+    sendJson(res, 405, { error: 'method not allowed', allow: 'POST' });
+    return;
+  }
+  const guardError = startRequestGuardError(req);
+  if (guardError !== null) {
+    sendJson(res, 400, { error: guardError });
+    return;
+  }
+  const parsed = await readJsonBody(req, options);
+  if (parsed.error) {
+    sendJson(res, 400, { error: parsed.error + '（形如 {"repo":"<仓名>","mode":"plan|write|finalize"}）' });
+    return;
+  }
+  const body = parsed.body && typeof parsed.body === 'object' && !Array.isArray(parsed.body) ? parsed.body : {};
+  const mode = typeof body.mode === 'string' ? body.mode.trim() : '';
+  if (mode !== 'plan' && mode !== 'write' && mode !== 'finalize') {
+    sendJson(res, 400, { error: 'mode 必须是 plan / write / finalize（收到：' + (mode || '（缺失）') + '）' });
+    return;
+  }
+  const target = resolveSyncTarget(
+    options,
+    typeof body.repo === 'string' ? body.repo : '',
+    typeof body.loreDir === 'string' ? body.loreDir : '',
+  );
+  if (target.error) {
+    sendJson(res, 400, { error: target.error });
+    return;
+  }
+
+  // —— 写手：先确认、先 plan、再单飞后台。任何一步不满足都**零写手 spawn**。——
+  if (mode === 'write') {
+    if (body.confirm !== true) {
+      sendJson(res, 400, {
+        error: '写手会花钱：write 必须显式 confirm:true（本请求没有启动任何子进程）。'
+          + '先 GET /dsh-lore/sync/plan?repo=… 看 stale 页数，再二次确认。',
+      });
+      return;
+    }
+    const runs = options.syncRuns instanceof Map ? options.syncRuns : SYNC_RUNS;
+    const key = loreKey(target.loreDir);
+    const existing = key === null ? null : runs.get(key);
+    if (existing && existing.exited !== true) {
+      sendJson(res, 200, {
+        ok: true,
+        started: false,
+        alreadyRunning: true,
+        running: true,
+        pid: existing.pid ?? null,
+        startedAt: existing.startedAt,
+      });
+      return;
+    }
+
+    // 先跑 plan 得到「将重写多少页」（AI 工单）。失败 → 不启动写手（人话错误）。
+    const planTimeoutMs = Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
+      ? options.planTimeoutMs
+      : SYNC_PLAN_TIMEOUT_MS;
+    const planResult = await runSyncCli({
+      mode: 'plan', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs: planTimeoutMs,
+    });
+    if (!planResult.ok) {
+      sendJson(res, 502, {
+        error: '启动写手前先跑 plan 失败，未启动写手：'
+          + syncFailureText({ mode: 'plan', timeoutMs: planTimeoutMs, target, result: planResult }),
+      });
+      return;
+    }
+    const plan = parseJsonText(planResult.stdout);
+    if (!plan || !Array.isArray(plan.worklist)) {
+      sendJson(res, 502, {
+        error: '启动写手前先跑 plan 失败，未启动写手：sync plan 的输出不是可用的 JSON（仓：' + target.name + '）',
+      });
+      return;
+    }
+    const pages = plan.worklist.filter((item) => item && item.ai === true).length;
+
+    const engineRoot = typeof options.engineRoot === 'string' && options.engineRoot !== ''
+      ? options.engineRoot
+      : ENGINE_ROOT;
+    let started = null;
+    try {
+      started = startSyncWrite({
+        loreDir: target.loreDir,
+        repoRoot: target.repoRoot,
+        engineRoot,
+        spawnFn: typeof options.spawnFn === 'function' ? options.spawnFn : spawn,
+        openLog: typeof options.openLog === 'function' ? options.openLog : defaultOpenLog,
+        mkdir: typeof options.mkdirSync === 'function' ? options.mkdirSync : mkdirSync,
+        now: typeof options.now === 'function' ? options.now : () => new Date(),
+      });
+    } catch (e) {
+      sendJson(res, 200, { ok: false, error: '启动写手失败：' + String(e?.message ?? e) });
+      return;
+    }
+    started.pages = pages;
+    if (key !== null) runs.set(key, started);
+    sendJson(res, 200, {
+      ok: true,
+      started: true,
+      running: true,
+      pages,
+      ai: pages,
+      pid: started.pid,
+      startedAt: started.startedAt,
+      logPath: started.logPath,
+    });
+    return;
+  }
+
+  // —— plan / finalize：确定性、同步跑（零 AI）。——
+  const timeoutMs = mode === 'plan'
+    ? (Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
+      ? options.planTimeoutMs
+      : SYNC_PLAN_TIMEOUT_MS)
+    : (Number.isSafeInteger(options.finalizeTimeoutMs) && options.finalizeTimeoutMs > 0
+      ? options.finalizeTimeoutMs
+      : SYNC_FINALIZE_TIMEOUT_MS);
+  const result = await runSyncCli({ mode, loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs });
+  if (!result.ok) {
+    sendJson(res, 502, { error: syncFailureText({ mode, timeoutMs, target, result }) });
+    return;
+  }
+  const output = parseJsonText(result.stdout);
+  sendJson(res, 200, {
+    ok: true,
+    mode,
+    result: output ?? shortText(result.stdout || result.stderr || '没有输出', 4000),
+  });
+}
+
+async function handleSyncStatusRoute(req, res, options = {}) {
+  const method = String(req?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') {
+    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'GET');
+    sendJson(res, 405, { error: 'method not allowed', allow: 'GET' });
+    return;
+  }
+  const target = resolveSyncTarget(options, queryParam(req?.url, 'repo'), queryParam(req?.url, 'loreDir'));
+  if (target.error) {
+    sendJson(res, 400, { error: target.error });
+    return;
+  }
+  const runs = options.syncRuns instanceof Map ? options.syncRuns : SYNC_RUNS;
+  const key = loreKey(target.loreDir);
+  const entry = key === null ? null : runs.get(key);
+  if (!entry) {
+    sendJson(res, 200, { running: false, pid: null, tail: '', startedAt: null });
+    return;
+  }
+  let running = entry.exited !== true;
+  if (running && entry.pid !== null && entry.pid !== undefined) {
+    try {
+      running = Boolean((typeof options.isAlive === 'function' ? options.isAlive : isPidAlive)(entry.pid));
+    } catch {
+      running = false;
+    }
+  }
+  const lineCount = clampTailLines(queryParam(req?.url, 'lines'));
+  sendJson(res, 200, {
+    running,
+    pid: entry.pid ?? null,
+    tail: readRunTail(entry.logPath, lineCount, options),
+    startedAt: entry.startedAt,
+  });
+}
+
+// 前缀分派：/dsh-lore/sync 下四个精确路径；其余 404（与既有端点同一口径）。
+export async function handleSyncRoute(req, res, options = {}) {
+  try {
+    const pathname = pathnameOf(req?.url);
+    if (pathname === SYNC_PLAN_ROUTE_PATH) { await handleSyncPlanRoute(req, res, options); return; }
+    if (pathname === SYNC_REWRITE_ROUTE_PATH) { await handleSyncRewriteRoute(req, res, options); return; }
+    if (pathname === SYNC_RUN_STATUS_ROUTE_PATH) { await handleSyncStatusRoute(req, res, options); return; }
+    if (pathname === SYNC_RUN_ROUTE_PATH) { await handleSyncRunRoute(req, res, options); return; }
+    sendJson(res, 404, { error: 'not found' });
+  } catch (e) {
+    sendJson(res, 200, { ok: false, error: '同步端点异常：' + String(e?.message ?? e) });
+  }
 }
 
 // ————————————————— GET /dsh-lore/selfcheck（计划 §7.27 / t-66）—————————————————
@@ -281,18 +1132,30 @@ export function handleSelfcheckRoute(req, res, options = {}) {
 //                                    （逐注册表点名；两个都坏时两段用 '；' 连接，repos 自然为空）
 //   · 非 GET                       → 405 { error: 'method not allowed', allow: 'GET' }
 //   · 非本路径                     → 404 { error: 'not found' }
-export function handleReposRoute(req, res, options = {}) {
-  if (pathnameOf(req?.url) !== REPOS_ROUTE_PATH) {
-    sendJson(res, 404, { error: 'not found' });
-    return;
-  }
+export async function handleReposRoute(req, res, options = {}) {
+  try {
+    const pathname = pathnameOf(req?.url);
+    // 前缀路由（kind:'prefix'）会把 /dsh-lore/repos/* 一并送进来：两个写端点是它的子路径（t-72 / S2），
+    // 其余子路径仍是 404（既有语义不变）。
+    if (pathname === REPOS_ADD_ROUTE_PATH) {
+      await handleReposAdd(req, res, options);
+      return;
+    }
+    if (pathname === REPOS_REMOVE_ROUTE_PATH) {
+      await handleReposRemove(req, res, options);
+      return;
+    }
+    if (pathname !== REPOS_ROUTE_PATH) {
+      sendJson(res, 404, { error: 'not found' });
+      return;
+    }
 
-  const method = String(req?.method ?? 'GET').toUpperCase();
-  if (method !== 'GET') {
-    if (typeof res?.setHeader === 'function') res.setHeader('allow', 'GET');
-    sendJson(res, 405, { error: 'method not allowed', allow: 'GET' });
-    return;
-  }
+    const method = String(req?.method ?? 'GET').toUpperCase();
+    if (method !== 'GET') {
+      if (typeof res?.setHeader === 'function') res.setHeader('allow', 'GET');
+      sendJson(res, 405, { error: 'method not allowed', allow: 'GET' });
+      return;
+    }
 
   const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
   const repos = readRegistry(options.reposPath ?? defaultReposPath(), readFile);
@@ -307,7 +1170,15 @@ export function handleReposRoute(req, res, options = {}) {
   if (servers.state === 'bad') unreadable.push(REGISTRY_UNREADABLE_NOTES.servers);
   if (unreadable.length > 0) payload.note = unreadable.join('；');
 
-  sendJson(res, 200, payload);
+    sendJson(res, 200, payload);
+  } catch (e) {
+    // 永不把异常抛给宿主（GET 白屏 / 未处理 rejection）：读端点降级成「空列表 + 一句提示」，
+    // 写端点收敛成人话 error——两者都不用 5xx（面板据字段显示，不会因为一次异常白屏）。
+    const message = String(e?.message ?? e);
+    const method = String(req?.method ?? 'GET').toUpperCase();
+    if (method === 'GET') sendJson(res, 200, { repos: [], note: '看板端点异常：' + message });
+    else sendJson(res, 200, { ok: false, error: '看板端点异常：' + message });
+  }
 }
 
 // ——————————————————————— POST /dsh-lore/start（计划 §7.25 / t-63）———————————————————————

@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T02:21:16.872Z",
-    "sha": "3e8fc04",
+    "at": "2026-12-12T03:39:55.718Z",
+    "sha": "5b97cf0",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -96,7 +96,7 @@
       "sources": [
         "lib/assemble.js"
       ],
-      "loc": 305,
+      "loc": 308,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -7947,7 +7947,7 @@
       "sources": [
         "lib/map.js"
       ],
-      "loc": 1509,
+      "loc": 1521,
       "extracted": true,
       "language": "js",
       "symbols": [

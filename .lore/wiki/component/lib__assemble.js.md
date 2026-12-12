@@ -3,8 +3,8 @@ title: lib/assemble.js
 summary: 把四段写稿、地图切片和术语表拼成一页 wiki
 last_updated: 2026-12-12
 code_sha: 05ea1c2
-atoms: 1
-commits: 1
+atoms: 2
+commits: 2
 map_fp: 3446eda796200a64f04ff68a7d246a3b2fc891847d6b34f96ba5f282cdd3d057
 glossary_fp: e8e237c92fa195b915b0f3efcd73f1883bb79b88d399f435e8e1113d87425924
 module: lib/assemble.js
@@ -65,6 +65,7 @@ assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表�
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-71): 评审打磨批 —— 地图原子写(tmp+rename)、lore_map 描述补 entryScore/reasons/routeNote、04 节 tour.why 缺失不渲染 undefined、闸门读数失败给柔和提示、/api/map 404 改空态、刷新错误节点不堆叠** — map+assemble+shell 131/131；插件 98/98。 (1fcc82b, 2026-12-12)
 - **feat(t-70): 05 入口与约定 补实料（exports/入口分/符号规模/外部依赖，全部有界）+ 45 页零 AI 重新物化** — assemble+payloads 测试 32/32；真机 lore_page section=05 已返回 19 个出口/28 符号/4 外部包。 (499a108, 2026-12-12)
 <!-- LORE_JOURNAL:END -->
 

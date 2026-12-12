@@ -35,15 +35,17 @@
 //   共用同一份地图夹具工厂；**MCP 面仍是五工具**（工具面允许不同，README / 规格分别陈述）。
 //   **非法 repo 判定单一实现**：复用 resolve.mjs 的 isRepoArgInvalid / isRepoArgMissing，本文件不再自写。
 import { execFile, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { buildGraphPayload } from '../../../lib/loregraph.js';
 import {
   mapPayload, tourPayload, glossaryPayload, pagePayload, askPayload,
   contextPayload, impactPayload, isInputError,
 } from '../../../lib/payloads.js';
 import { DEFAULT_IMPACT_DEPTH, DEFAULT_IMPACT_LIMIT } from '../../../lib/impact.js';
+import { DEFAULT_LIMIT } from '../../../lib/outcap.js';
 import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.mjs';
+import { defaultReposPath, listRepos } from '../../../lib/repos.js';
 import { ENGINE_ROOT } from './panel-route.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
@@ -56,7 +58,8 @@ export const REPO_MISSING_MESSAGE = '无法确定当前项目目录：请传 rep
 export const REPO_INVALID_MESSAGE = 'repo 必须是字符串路径：请传 repo=<项目根>（字符串，绝对路径或相对宿主会话 cwd）';
 
 // **显式 repo 解析不出**（给了相对路径，但拿不到宿主会话 cwd）的**可区分**提示。
-//   它不是「未提供」：绝不静默改用别的项目根（loreRoot 本期不启用、进程目录更不允许）——那可能是完全不同的项目。
+//   它不是「未提供」：绝不静默改用别的项目根（注册表 / loreRoot 都只在「repo 未提供」时才参与，
+//   进程目录更是永远不允许）——那可能是完全不同的项目。
 export const REPO_UNRESOLVED_MESSAGE = 'repo 是相对路径且拿不到宿主会话 cwd：请传绝对路径 repo=<项目根>';
 
 const repoParam = {
@@ -247,46 +250,203 @@ export function createMapFreshnessGuard({
   };
 }
 
-// loreRoot 本期不启用的**唯一文案**（makeLoreTools 的形参与 index.mjs 的 config 字段共用这一份，
-// 避免两处措辞漂移；计划 §7.23.1 / 延期登记 t-60）。
-export const LORE_ROOT_IGNORED_WARNING = '本期忽略 loreRoot（工作区只认宿主会话 cwd 或显式 repo；自动发现见 t-60）';
+// ——————————————————— t-72 / S1：自动寻仓链（计划 §7.32-A）———————————————————
+//
+// 解析顺序（后者只在前者全落空时使用；逐条与计划 §7.32-A 对齐）：
+//   ① 工具参数 repo           —— 既有三种错误文案**逐字不变**（非法 / 相对路径无 cwd / 解析不出）；
+//   ② 会话 cwd 自带 .lore     —— cwd/.lore 真实存在才算命中（resolvedBy:'updir'；不在父目录链上乱猜，
+//                                否则「cwd 落在已登记仓的子目录」会被误判成这里，第③档永远轮不到）；
+//   ③ 已登记仓目录内           —— cwd 落在某个 ~/.lore/repos.json 条目的项目根内 → **最长前缀**命中
+//                                （resolvedBy:'registry'；嵌套仓取更深的那个，避免外层仓抢答）；
+//   ④ 配置 loreRoot            —— 目录含 .lore 直接用；否则找**一层**子目录的 .lore；值本身是 .lore
+//                                路径时直接用（resolvedBy:'loreRoot'）；
+//   ⑤ 全落空                   —— 错误文案列出已登记仓（最多 8 条含名字）并提示传 repo 或先 init。
+//
+// 注册表坏 JSON / 不存在 → **当空表**（lib/repos.js 的 listRepos 是唯一读取实现：ENOENT / 坏 JSON 都返回
+// 空数组、且过滤掉 loreDir 已不存在的失效条目），绝不因此抛错。命中时返回里带 resolvedBy，
+// 供调用方/自检诊断「这次读的是哪个仓、为什么是它」。
+export const MAX_REPO_CANDIDATES = 8;
 
-// makeLoreTools({ loreRoot, mapFreshness }) → 恰好八个工具对象（前六个顺序与计划 §7.19.3 一致，t-52 的两个追加在后）。
-//   loreRoot：**本期明确不启用**（计划 §7.23.1）：签名保留给后续接入，但传入非空值只打**恰一行**
-//   warn 并忽略——工作区根只认宿主会话 cwd 或显式 repo 参数。不收 loreRoot 的理由：它大概率指向
-//   **另一个项目**（自动发现仓库登记为台账 t-60，不在本期）。它**不是** process.cwd()：绝不把进程目录当项目根。
+export const RESOLVED_BY = Object.freeze({
+  arg: 'arg',
+  updir: 'updir',
+  registry: 'registry',
+  loreRoot: 'loreRoot',
+});
+
+// parent 是否包含 child（含相等）。用 path.relative 判定，天然处理分隔符与盘符；
+// 只排除 '..' 与 '../…'，绝不把「同名前缀目录」（repo 与 repo2）误判成包含。
+function containsPath(parent, child) {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
+}
+
+// 注册表条目 → 候选清单（{name, loreDir}）。名字缺省时用 loreDir 的父目录名兜底（不编造）。
+export function registryCandidates(reposPath = defaultReposPath()) {
+  let entries = [];
+  try { entries = listRepos(reposPath); } catch { entries = []; }
+  return entries
+    .filter((entry) => entry && typeof entry.loreDir === 'string' && entry.loreDir.trim() !== '')
+    .map((entry) => ({
+      name: typeof entry.name === 'string' && entry.name.trim() !== ''
+        ? entry.name.trim()
+        : (basename(dirname(entry.loreDir)) || entry.loreDir),
+      loreDir: entry.loreDir,
+    }));
+}
+
+// 第⑤档的错误文案：基础句（三条固定文案之一）保持不变，后面补「已登记仓」候选与下一步动作。
+// 候选最多 8 条（计划 §7.32-A 写死），超出时给出总数，绝不静默截断。
+export function repoMissingMessage(candidates = []) {
+  const list = Array.isArray(candidates) ? candidates.filter((c) => c && typeof c.name === 'string') : [];
+  if (list.length === 0) {
+    return REPO_MISSING_MESSAGE + '；本机还没有登记任何 lore 仓：先在项目里跑一次 init（如 /lore:init）登记，'
+      + '或直接传 repo=<项目根>。';
+  }
+  const shown = list.slice(0, MAX_REPO_CANDIDATES).map((c) => c.name + '（' + c.loreDir + '）');
+  const rest = list.length > MAX_REPO_CANDIDATES ? ' 等 ' + list.length + ' 个' : '';
+  return REPO_MISSING_MESSAGE + '；已登记的仓（最多列 ' + MAX_REPO_CANDIDATES + ' 个）：'
+    + shown.join('、') + rest + '。可传 repo=<项目根> 指定，或先在项目里跑一次 init 登记新仓。';
+}
+
+// 第④档：loreRoot 值的三种形态（目录含 .lore / 目录下一层子目录含 .lore / 直接是 .lore 路径）。
+// 只扫一层（计划写死）：再深就是在猜项目边界；多个子目录命中时按名字排序取第一个（确定性）。
+function loreDirUnderRoot(value, { exists = existsSync, readDir = readdirSync } = {}) {
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const abs = resolve(value.trim());
+  if (!exists(abs)) return null;
+  if (basename(abs) === '.lore') return abs;
+  const direct = join(abs, '.lore');
+  if (exists(direct)) return direct;
+  let entries = [];
+  try { entries = readDir(abs, { withFileTypes: true }); } catch { return null; }
+  const dirs = entries
+    .filter((entry) => entry && typeof entry.isDirectory === 'function' && entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  for (const name of dirs) {
+    const candidate = join(abs, name, '.lore');
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+// resolveLoreTarget({ repoArg, agentCwd, loreRoot, reposPath, ... }) → { loreDir, resolvedBy } | { error, candidates? }
+//
+// 纯边界：只做路径归一与 exists 判定（exists / readDir / list 都可注入，单测零真实注册表）。
+// 返回的 error 只有三种（与 runTool 的三条固定文案一一对应）：repo-invalid / repo-unresolved / repo-missing。
+// repo-missing 带 candidates（第⑤档的错误文案要用它列已登记仓）。
+export function resolveLoreTarget({
+  repoArg,
+  agentCwd,
+  loreRoot = null,
+  reposPath = defaultReposPath(),
+  exists = existsSync,
+  readDir = readdirSync,
+  list = registryCandidates,
+} = {}) {
+  if (isRepoArgInvalid(repoArg)) return { error: 'repo-invalid' };
+
+  // ① 显式 repo：既有语义逐字不变（绝对路径直接归一；相对路径要求有 cwd）。
+  if (!isRepoArgMissing(repoArg)) {
+    const root = resolveRepoRoot({ repoArg, agentCwd });
+    if (!root) return { error: 'repo-unresolved' };
+    return { loreDir: join(root, '.lore'), resolvedBy: RESOLVED_BY.arg };
+  }
+
+  const cwd = typeof agentCwd === 'string' && agentCwd.trim() !== '' ? resolve(agentCwd.trim()) : null;
+
+  // ② 会话 cwd 自带 .lore（必须真实存在——否则第③档的「仓子目录」永远到达不了）。
+  if (cwd) {
+    const local = join(cwd, '.lore');
+    if (exists(local)) return { loreDir: local, resolvedBy: RESOLVED_BY.updir };
+  }
+
+  // ③ 已登记仓目录内 → 最长前缀。注册表坏/缺 → list 返回空数组（绝不抛）。
+  let candidates = [];
+  try { candidates = list(reposPath); } catch { candidates = []; }
+  if (cwd) {
+    let best = null;
+    let bestLength = -1;
+    for (const entry of Array.isArray(candidates) ? candidates : []) {
+      if (!entry || typeof entry.loreDir !== 'string' || entry.loreDir.trim() === '') continue;
+      let loreDir;
+      try { loreDir = resolve(entry.loreDir); } catch { continue; }
+      const repoRoot = dirname(loreDir);
+      if (!containsPath(repoRoot, cwd)) continue;
+      if (repoRoot.length > bestLength) {
+        best = { loreDir, resolvedBy: RESOLVED_BY.registry };
+        bestLength = repoRoot.length;
+      }
+    }
+    if (best) return best;
+  }
+
+  // ④ 配置 loreRoot（index.mjs 的 config 字段；显式 repo 未给时才参与）。
+  const viaRoot = loreDirUnderRoot(loreRoot, { exists, readDir });
+  if (viaRoot) return { loreDir: viaRoot, resolvedBy: RESOLVED_BY.loreRoot };
+
+  // ⑤ 全落空：把候选带回去，文案由 repoMissingMessage 组装。
+  return { error: 'repo-missing', candidates };
+}
+
+// 命中时把 resolvedBy 并进载荷（所有载荷都是 JSON 对象；数组/原始值保持原样，不硬塞字段）。
+//
+// **先量后并**（t-72 / 计划 §7.32-A）：预算在 build 内部就已经用掉了——各载荷在 `lib/payloads.js` 里
+// 已过 `capPayload`（6,000 字符），而 resolvedBy 是**截断之后**才补进来的。直接并进去会把本就贴着
+// 预算的输出顶破：2026-12-12 实测 lore_impact 大图用例 5,995 字符，加上 resolvedBy 变 6,016，宿主用例红。
+// 所以这里把**合并后的对象**序列化后再量一次：
+//   · 放得下（≤ limit）→ 用合并版（诊断字段照常带）；
+//   · 放不下 → **放弃 resolvedBy**、原样返回 build 的载荷。诊断字段可丢，预算不可破——绝不为它顶破 6,000。
+// 注：lore_page 自身的上限是 20,000（`lib/payloads.js` 的 PAGE_LIMIT，未导出），本守卫统一按**聚合工具的**
+// 6,000 预算判定 ⇒ 6,000–20,000 的页面会丢诊断（页面内容不受影响）。要与页面预算对齐需把 PAGE_LIMIT 导出，
+// 属另外一条（本条只收「不为诊断顶破预算」这一个失败点）。
+function withResolvedBy(value, resolvedBy, limit = DEFAULT_LIMIT) {
+  if (resolvedBy == null) return value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const merged = Object.assign({}, value, { resolvedBy });
+  return JSON.stringify(merged).length <= limit ? merged : value;
+}
+
+// makeLoreTools({ loreRoot, mapFreshness, reposPath }) → 恰好八个工具对象（前六个顺序与计划 §7.19.3 一致，
+// t-52 的两个追加在后）。
+//   loreRoot：**已启用**（计划 §7.32-A 第④档）：目录含 .lore / 目录下一层子目录含 .lore / 直接 .lore 路径。
+//   仅当显式 repo 与 cwd 两条路都落空时才使用——优先级见 resolveLoreTarget 的注释（配置说明同源）。
 //   mapFreshness：t-69 / S2 的地图新鲜度守卫（缺省 createMapFreshnessGuard()；测试注入假实现，
 //   生产不传——引擎根与子进程能力都由守卫自己解析，index.mjs 无需注入任何东西）。
-export function makeLoreTools({ loreRoot = null, mapFreshness = null } = {}) {
-  if (loreRoot !== null && loreRoot !== undefined && String(loreRoot).trim() !== '') {
-    console.warn('[dsh-lore] ' + LORE_ROOT_IGNORED_WARNING);
-  }
+//   reposPath：~/.lore/repos.json 的路径（测试注入；生产不传，用引擎的 defaultReposPath()）。
+export function makeLoreTools({
+  loreRoot = null,
+  mapFreshness = null,
+  reposPath = defaultReposPath(),
+  exists = existsSync,
+  readDir = readdirSync,
+  list = registryCandidates,
+} = {}) {
   const mapGuard = mapFreshness ?? createMapFreshnessGuard();
 
-  // 每次调用的解析结果：{ loreDir } 或 { error }。三条失败路径必须可区分：
+  // 每次调用的解析结果：{ loreDir, resolvedBy } 或 { error, candidates? }。三条失败路径必须可区分：
   //   repo-invalid    显式 repo 类型非法；
   //   repo-unresolved 显式 repo 无法解析（相对路径 + 无 cwd）——**绝不**静默换项目；
-  //   repo-missing    repo 缺省且没有 cwd（不再有 loreRoot 兜底）。
+  //   repo-missing    四档全落空 → 文案列出已登记仓（第⑤档，可操作）。
   //   ★ 显式但解析不出的 repo 不等于「没传 repo」：静默换项目会让调用方以为 repo 生效了。
-  const loreDirOf = (args, exec) => {
-    const repoArg = args?.repo;
-    if (isRepoArgInvalid(repoArg)) return { error: 'repo-invalid' };
-    const root = resolveRepoRoot({
-      repoArg,
-      agentCwd: exec?.agent?.session?.header?.cwd,
-    });
-    if (root) return { loreDir: join(root, '.lore') };
-    if (!isRepoArgMissing(repoArg)) return { error: 'repo-unresolved' };
-    return { error: 'repo-missing' };
-  };
+  const resolveTarget = (args, exec) => resolveLoreTarget({
+    repoArg: args?.repo,
+    agentCwd: exec?.agent?.session?.header?.cwd,
+    loreRoot,
+    reposPath,
+    exists,
+    readDir,
+    list,
+  });
 
   // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → 地图新鲜度 → asText）；工具名用于错误文本前缀与 warn。
   // 守卫文案也带前缀：三条常量本身逐字不变，前缀只在本渲染层加（与载荷错误同一口径）。
   const runTool = async (name, args, exec, build) => {
-    const resolved = loreDirOf(args, exec);
+    const resolved = resolveTarget(args, exec);
     if (resolved.error === 'repo-invalid') return name + ': ' + REPO_INVALID_MESSAGE;
     if (resolved.error === 'repo-unresolved') return name + ': ' + REPO_UNRESOLVED_MESSAGE;
-    if (resolved.error === 'repo-missing') return name + ': ' + REPO_MISSING_MESSAGE;
+    if (resolved.error === 'repo-missing') return name + ': ' + repoMissingMessage(resolved.candidates);
     // t-69 / S2：构建 payload 之前做一次带 5 秒缓存的过期检查。守卫内部已把失败降级成「返回旧地图」，
     // 这里再兜一层：任何异常（含注入的假守卫）都不得让工具调用失败——最多一行 warn。
     try {
@@ -294,7 +454,9 @@ export function makeLoreTools({ loreRoot = null, mapFreshness = null } = {}) {
     } catch (e) {
       console.warn('[dsh-lore] ' + name + ' 前的地图新鲜度检查异常（忽略，返回旧地图）：' + String(e?.message ?? e));
     }
-    return asText(name, () => build(resolved.loreDir, args ?? {}));
+    // t-72：命中路径写进返回（resolvedBy），便于诊断「这次读的是哪个仓、走的是哪一档」。
+    // 先量后并（withResolvedBy 内部按 DEFAULT_LIMIT 判定）：诊断只在不顶破 6,000 字符预算时才带。
+    return asText(name, () => withResolvedBy(build(resolved.loreDir, args ?? {}), resolved.resolvedBy));
   };
 
   // 单个工具 = 声明 name / description / parameters / output + build 闭包；execute 统一由 runTool 驱动。

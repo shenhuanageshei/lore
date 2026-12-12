@@ -41,6 +41,14 @@ window.__ModuleLoader__.load({
     // ——改一边要同步另一边。
     var REPOS_ENDPOINT = '/dsh-lore/repos'
     var START_ENDPOINT = '/dsh-lore/start'
+    // t-72：仓库管理（S2）与写页控制（S3）的端点；与 lib/panel-route.mjs 的字面量必须相等
+    // （两个 bundle 无法共享模块）——改一边要同步另一边。
+    var REPOS_ADD_ENDPOINT = '/dsh-lore/repos/add'
+    var REPOS_REMOVE_ENDPOINT = '/dsh-lore/repos/remove'
+    var SYNC_PLAN_ENDPOINT = '/dsh-lore/sync/plan'
+    var SYNC_REWRITE_ENDPOINT = '/dsh-lore/sync/rewrite'
+    var SYNC_RUN_ENDPOINT = '/dsh-lore/sync/run'
+    var SYNC_RUN_STATUS_ENDPOINT = '/dsh-lore/sync/run/status'
     var PANEL_ID = 'lore'
     // 计划 §7.21 评审 #5：iframe 8 秒没 load 就覆盖提示 + 重试；判定只在客户端（服务端不参与，避免假阳性）。
     var LOAD_TIMEOUT_MS = 8000
@@ -59,10 +67,16 @@ window.__ModuleLoader__.load({
     // 而 loading 态把「刷新状态」也禁用了——没有逃生口）。10 秒足够本地回环，超时后落进既有的 error 分支
     // （带可点的「重试」）。
     var LIST_REQUEST_TIMEOUT_MS = 10000
+    // t-72：sync 端点（plan / rewrite / run）自身的请求超时与轮询间隔。服务端 plan 的 spawn 上限是 15s，
+    // 客户端给同样的余量；写手轮询默认 2s（本地回环，够快也不打满宿主）。
+    var SYNC_REQUEST_TIMEOUT_MS = 15000
+    var SYNC_POLL_MS = 2000
     // 可注入（apply 的第二个参数）：单测传小值，不真等 15 秒 / 10 秒；生产永远走缺省。
     var panelConfig = {
       startRequestTimeoutMs: START_REQUEST_TIMEOUT_MS,
       listRequestTimeoutMs: LIST_REQUEST_TIMEOUT_MS,
+      syncRequestTimeoutMs: SYNC_REQUEST_TIMEOUT_MS,
+      syncPollMs: SYNC_POLL_MS,
     }
 
     var BLOCK = { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, color: 'inherit', fontFamily: 'inherit' }
@@ -81,6 +95,16 @@ window.__ModuleLoader__.load({
     var ROW = { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }
     var OVERLAY = { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '24px', textAlign: 'center', fontSize: '13px', background: 'rgba(127,127,127,.08)' }
     var FRAME = { width: '100%', height: '100%', border: 0, display: 'block', background: 'transparent' }
+    // t-72 面板控件（仓库管理 + 写页控制）——全部内联样式，深色/浅色都靠 currentColor 与半透明灰。
+    var CONTROLS = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 12px', borderBottom: '1px solid rgba(127,127,127,.18)', fontSize: '13px' }
+    var INPUT = { flex: '1 1 260px', minWidth: '200px', padding: '4px 8px', fontSize: '13px', color: 'inherit', background: 'transparent', border: '1px solid rgba(127,127,127,.45)', borderRadius: '4px' }
+    var ERROR_LINE = { padding: '4px 12px', fontSize: '12px', color: '#c0392b', wordBreak: 'break-word' }
+    var WRITE_PANEL = { flex: '0 0 auto', maxHeight: '46%', overflow: 'auto', padding: '6px 12px', borderBottom: '1px solid rgba(127,127,127,.28)', fontSize: '12px' }
+    var WRITE_BODY = { display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '4px' }
+    var PLAN_ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', padding: '3px 0' }
+    var PLAN_PAGE = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', minWidth: '150px' }
+    var PLAN_REASON = { opacity: 0.72, minWidth: '120px' }
+    var PLAN_NOTE = { opacity: 0.8 }
 
     // 侧栏图标：一本翻开的图册（内联 SVG，不用 emoji）。
     function LoreIcon(props) {
@@ -191,6 +215,56 @@ window.__ModuleLoader__.load({
       })
     }
 
+    // 响应 → 数据：非 2xx 一律 throw 服务端的 error 文本（面板只处理成功 / 失败两条路）。
+    function readJsonResponse(response) {
+      return response.text().then(function parseJsonBody(text) {
+        var data = null
+        try { data = text ? JSON.parse(text) : null } catch (e) { data = null }
+        if (!response.ok) {
+          var message = data && typeof data.error === 'string' && data.error
+            ? data.error
+            : 'HTTP ' + response.status
+          throw new Error(message)
+        }
+        return data
+      })
+    }
+
+    // t-72：sync 端点统一走「自带超时 + AbortController」的包装（与启动请求同一套收尾语义）。
+    function fetchJsonWithTimeout(url, init, label) {
+      var timeoutMs = panelConfig.syncRequestTimeoutMs
+      var controller = typeof AbortController === 'function' ? new AbortController() : null
+      var requestInit = init
+      if (controller) requestInit.signal = controller.signal
+      var request = fetch(url, requestInit).then(readJsonResponse)
+      return withStartTimeout(request, timeoutMs, function onSyncTimeout() {
+        try { if (controller) controller.abort() } catch (e) { /* 已结束 */ }
+        return new Error(label + '超时：' + waitText(timeoutMs) + '内没有等到宿主回应——点「重试」再来一次。')
+      })
+    }
+
+    function getJson(url, label) {
+      return fetchJsonWithTimeout(url, { headers: { accept: 'application/json' } }, label || '请求')
+    }
+
+    function postJson(url, payload, label) {
+      return fetchJsonWithTimeout(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify(payload),
+      }, label || '请求')
+    }
+
+    // 不可变地写一个键（bundle 里保持 ES5 风格，不引 Object.assign）。
+    function withKey(source, key, value) {
+      var next = {}
+      for (var k in source) {
+        if (Object.prototype.hasOwnProperty.call(source, k)) next[k] = source[k]
+      }
+      next[key] = value
+      return next
+    }
+
     // POST /dsh-lore/start（计划 §7.25）。服务端成功后回 { running:true, port, url }；
     // 失败回 200 + { running:false, error }（不用 5xx）；400 是「请求闸没过 / 仓没登记 / 请求体坏」。
     // **自身超时**（t-63 确认评审 ①）：默认 15 秒，见上面的 START_REQUEST_TIMEOUT_MS。
@@ -261,6 +335,64 @@ window.__ModuleLoader__.load({
       var frameSeq = frameSeqState[0]
       var setFrameSeq = frameSeqState[1]
 
+      // —— t-72 / S2：仓库管理（＋ 加仓 / 移除登记）——
+      // 两个写动作都是**点击触发**：没有自动扫描、没有默认 init、移除登记要二次确认（文案写明不删文件）。
+      var addOpenState = React.useState(false)
+      var addOpen = addOpenState[0]
+      var setAddOpen = addOpenState[1]
+      var addPathState = React.useState('')
+      var addPath = addPathState[0]
+      var setAddPath = addPathState[1]
+      var addPhaseState = React.useState('idle')
+      var addPhase = addPhaseState[0]
+      var setAddPhase = addPhaseState[1]
+      var addErrorState = React.useState('')
+      var addError = addErrorState[0]
+      var setAddError = addErrorState[1]
+
+      var removePhaseState = React.useState('idle')
+      var removePhase = removePhaseState[0]
+      var setRemovePhase = removePhaseState[1]
+      var removeErrorState = React.useState('')
+      var removeError = removeErrorState[0]
+      var setRemoveError = removeErrorState[1]
+
+      // —— t-72 / S3：写页控制（stale 清单 / 排队改写 / 跑写手）——
+      // 写手会花钱：runPhase 的 'confirm' 是**第二次**确认，只有它之后的按钮才发 confirm:true。
+      var writeOpenState = React.useState(false)
+      var writeOpen = writeOpenState[0]
+      var setWriteOpen = writeOpenState[1]
+      var planPhaseState = React.useState('idle')
+      var planPhase = planPhaseState[0]
+      var setPlanPhase = planPhaseState[1]
+      var planDataState = React.useState(null)
+      var planData = planDataState[0]
+      var setPlanData = planDataState[1]
+      var planErrorState = React.useState('')
+      var planError = planErrorState[0]
+      var setPlanError = planErrorState[1]
+      var instructionsState = React.useState({})
+      var instructions = instructionsState[0]
+      var setInstructions = instructionsState[1]
+      var queueNotesState = React.useState({})
+      var queueNotes = queueNotesState[0]
+      var setQueueNotes = queueNotesState[1]
+      var runPhaseState = React.useState('idle')
+      var runPhase = runPhaseState[0]
+      var setRunPhase = runPhaseState[1]
+      var runInfoState = React.useState(null)
+      var runInfo = runInfoState[0]
+      var setRunInfo = runInfoState[1]
+      var runErrorState = React.useState('')
+      var runError = runErrorState[0]
+      var setRunError = runErrorState[1]
+      var runStatusState = React.useState(null)
+      var runStatus = runStatusState[0]
+      var setRunStatus = runStatusState[1]
+
+      var addBusy = addPhase === 'busy'
+      var removeBusy = removePhase === 'busy'
+
       var active = React.useMemo(function findActive() {
         for (var i = 0; i < repos.length; i++) {
           if (repos[i] && repos[i].loreDir === selected) return repos[i]
@@ -321,6 +453,20 @@ window.__ModuleLoader__.load({
         setFramePhase('loading')
       }, [selected, frameSeq])
 
+      // 换仓：写页面板的所有读数都属于上一个仓，必须清空（否则会把 A 仓的 stale 页展示成 B 仓的、
+      // 或让轮询继续读旧仓的 status）。selected 不变时（列表刷新）本 effect 不重跑。
+      React.useEffect(function resetSyncPanelsOnRepoChange() {
+        setPlanPhase('idle')
+        setPlanData(null)
+        setPlanError('')
+        setInstructions({})
+        setQueueNotes({})
+        setRunPhase('idle')
+        setRunInfo(null)
+        setRunError('')
+        setRunStatus(null)
+      }, [selected])
+
       var activeUrl = active && active.running && active.url ? active.url : ''
 
       // 8 秒未 load → failed。onLoad 之后本计时器到点也是 no-op（phase 已不是 loading）。
@@ -377,6 +523,37 @@ window.__ModuleLoader__.load({
         return function cleanup() { cancelled = true }
       }, [selected, listPhase, startSeq])
 
+      // t-72 / S3：写手运行中 → 轮询 GET /dsh-lore/sync/run/status（running:false 即收场）。
+      // 依赖只有 [runPhase, selected]：轮询只在「用户确认开跑后」启动，不会自己变成后台定时任务。
+      React.useEffect(function pollSyncRun() {
+        if (runPhase !== 'running') return undefined
+        if (!active) return undefined
+        var cancelled = false
+        var timer = null
+        function tick() {
+          getJson(SYNC_RUN_STATUS_ENDPOINT + '?repo=' + encodeURIComponent(active.loreDir), '读取写手状态')
+            .then(function onStatus(status) {
+              if (cancelled) return
+              setRunStatus(status)
+              if (status && status.running === false) {
+                setRunPhase('done')
+                return
+              }
+              timer = setTimeout(tick, panelConfig.syncPollMs)
+            })
+            .catch(function onStatusFailed(error) {
+              if (cancelled) return
+              setRunPhase('error')
+              setRunError('读取写手状态失败：' + String((error && error.message) || error))
+            })
+        }
+        tick()
+        return function cleanup() {
+          cancelled = true
+          if (timer) clearTimeout(timer)
+        }
+      }, [runPhase, selected])
+
       function retryFrame() {
         setFramePhase('loading')
         setFrameSeq(function next(n) { return n + 1 })
@@ -392,6 +569,161 @@ window.__ModuleLoader__.load({
         setStartSeq(function next(n) { return n + 1 })
       }
 
+      // —— t-72 / S2：加仓 / 移除登记（都只在用户点击后发生；没有自动扫描）——
+      function confirmAdd() {
+        var target = addPath.trim()
+        if (!target || addBusy) return
+        setAddPhase('busy')
+        setAddError('')
+        postJson(REPOS_ADD_ENDPOINT, { path: target }, '加仓')
+          .then(function onAdded(data) {
+            if (data && data.ok === true) {
+              setAddPhase('idle')
+              setAddOpen(false)
+              setAddPath('')
+              reloadList()
+              return
+            }
+            setAddPhase('error')
+            setAddError(data && typeof data.error === 'string' && data.error
+              ? data.error
+              : '加仓失败：服务端没有返回原因')
+          })
+          .catch(function onAddFailed(error) {
+            setAddPhase('error')
+            setAddError(String((error && error.message) || error))
+          })
+      }
+
+      function confirmRemove() {
+        if (!active || removeBusy) return
+        var target = active
+        setRemovePhase('busy')
+        setRemoveError('')
+        postJson(REPOS_REMOVE_ENDPOINT, { loreDir: target.loreDir }, '移除登记')
+          .then(function onRemoved(data) {
+            if (data && data.ok === true) {
+              setRemovePhase('idle')
+              setRemoveError('')
+              // 选中的仓已被摘掉：清空选择，让列表重读后按既有优先级重新选（绝不停在已移除的项上）。
+              setSelected(null)
+              reloadList()
+              return
+            }
+            setRemovePhase('error')
+            setRemoveError(data && typeof data.error === 'string' && data.error
+              ? data.error
+              : '移除登记失败：服务端没有返回原因')
+          })
+          .catch(function onRemoveFailed(error) {
+            setRemovePhase('error')
+            setRemoveError(String((error && error.message) || error))
+          })
+      }
+
+      // —— t-72 / S3：stale 清单 / 排队改写 / 跑写手（写手必须二次确认）——
+      function loadPlan() {
+        if (!active) return
+        var target = active
+        setPlanPhase('loading')
+        setPlanError('')
+        getJson(SYNC_PLAN_ENDPOINT + '?repo=' + encodeURIComponent(target.loreDir), '读取 stale 清单')
+          .then(function onPlan(data) {
+            setPlanData(data || null)
+            setPlanPhase('ready')
+          })
+          .catch(function onPlanFailed(error) {
+            setPlanPhase('error')
+            setPlanError(String((error && error.message) || error))
+          })
+      }
+
+      function toggleWritePanel() {
+        if (writeOpen) {
+          setWriteOpen(false)
+          return
+        }
+        setWriteOpen(true)
+        loadPlan()
+      }
+
+      function queueRewrite(page) {
+        if (!active) return
+        var target = active
+        var instruction = (instructions && instructions[page]) || ''
+        setQueueNotes(function markBusy(previous) { return withKey(previous, page, '排队中…') })
+        var payload = instruction
+          ? { repo: target.loreDir, page: page, instruction: instruction }
+          : { repo: target.loreDir, page: page }
+        postJson(SYNC_REWRITE_ENDPOINT, payload, '排队改写')
+          .then(function onQueued(data) {
+            if (data && data.ok === false) {
+              setQueueNotes(function markFailed(previous) {
+                return withKey(previous, page, '排队失败：' + ((data && data.error) || '服务端没有返回原因'))
+              })
+              return
+            }
+            setQueueNotes(function markQueued(previous) { return withKey(previous, page, '已排队') })
+            loadPlan()
+          })
+          .catch(function onQueueFailed(error) {
+            setQueueNotes(function markError(previous) {
+              return withKey(previous, page, '排队失败：' + String((error && error.message) || error))
+            })
+          })
+      }
+
+      // 第一次点「跑写手」：先读 plan 并**展示**页数（不 spawn 写手）；第二次点「确认开跑」才发 confirm:true。
+      function beginRunConfirm() {
+        if (!active) return
+        var target = active
+        setRunPhase('planning')
+        setRunError('')
+        setRunInfo(null)
+        getJson(SYNC_PLAN_ENDPOINT + '?repo=' + encodeURIComponent(target.loreDir), '读取 stale 清单')
+          .then(function onPlanForRun(plan) {
+            var list = plan && Array.isArray(plan.worklist)
+              ? plan.worklist.filter(function (item) { return item && item.ai === true })
+              : []
+            setPlanData(plan || null)
+            setPlanPhase('ready')
+            setRunInfo({
+              pages: list.length,
+              ai: list.length,
+              pagesList: list.map(function (item) { return item.page }),
+            })
+            setRunPhase('confirm')
+          })
+          .catch(function onPlanForRunFailed(error) {
+            setRunPhase('error')
+            setRunError(String((error && error.message) || error))
+          })
+      }
+
+      function confirmRun() {
+        if (!active || !runInfo) return
+        var target = active
+        setRunPhase('starting')
+        setRunError('')
+        postJson(SYNC_RUN_ENDPOINT, { repo: target.loreDir, mode: 'write', confirm: true }, '启动写手')
+          .then(function onStarted(data) {
+            if (data && data.ok === true) {
+              setRunInfo({ pages: data.pages, ai: data.ai, pagesList: (runInfo && runInfo.pagesList) || [] })
+              setRunStatus({ running: true, pid: data.pid, startedAt: data.startedAt, tail: '' })
+              setRunPhase('running')
+              return
+            }
+            setRunPhase('error')
+            setRunError(data && typeof data.error === 'string' && data.error
+              ? data.error
+              : '启动写手失败：服务端没有返回原因')
+          })
+          .catch(function onRunFailed(error) {
+            setRunPhase('error')
+            setRunError(String((error && error.message) || error))
+          })
+      }
+
       var options = repos.map(function toOption(repo) {
         return h('option', { key: repo.loreDir, value: repo.loreDir },
           repo.name + (repo.running ? '' : '（未运行）'))
@@ -403,6 +735,11 @@ window.__ModuleLoader__.load({
       // 启动中 = 选中仓没在跑、列表已就绪、且该仓没有报错（报错时按钮要能点，好让用户重试/刷新）。
       var startBusy = Boolean(active && !active.running && listPhase === 'ready'
         && (!startState || startState.loreDir !== active.loreDir || startState.phase !== 'error'))
+      // 任何「正在写」的动作都禁用会改注册表 / 起进程的按钮（启动中也不许加仓/移除，避免和自动启动打架）。
+      var busy = listPhase === 'loading' || startBusy || addBusy || removeBusy
+      var worklist = planData && Array.isArray(planData.worklist) ? planData.worklist : []
+      var aiWorklist = worklist.filter(function onlyAi(item) { return item && item.ai === true })
+      var aiCount = aiWorklist.length
 
       var toolbar = h('div', { style: TOOLBAR },
         h('span', { style: { fontWeight: 600 } }, '仓库：'),
@@ -416,6 +753,26 @@ window.__ModuleLoader__.load({
           disabled: repos.length === 0,
           style: SELECT,
         }, options),
+        h('button', {
+          type: 'button',
+          onClick: function toggleAdd() {
+            setAddOpen(function flip(open) { return !open })
+            setAddError('')
+          },
+          disabled: busy || listPhase !== 'ready',
+          style: (busy || listPhase !== 'ready') ? BUTTON_DISABLED : BUTTON,
+        }, '＋ 加仓'),
+        active
+          ? h('button', {
+            type: 'button',
+            onClick: function openRemoveConfirm() {
+              setRemovePhase('confirm')
+              setRemoveError('')
+            },
+            disabled: busy,
+            style: busy ? BUTTON_DISABLED : BUTTON,
+          }, '移除登记')
+          : null,
         h('button', {
           type: 'button',
           onClick: reloadList,
@@ -486,15 +843,172 @@ window.__ModuleLoader__.load({
             : null)
       }
 
+      // —— t-72 / S2：加仓行 / 移除确认行（都只在用户点击后出现）——
+      var addRow = addOpen
+        ? h('div', { style: CONTROLS },
+          h('input', {
+            type: 'text',
+            value: addPath,
+            placeholder: '项目根绝对路径（如 G:/Code/my-repo）',
+            onChange: function onAddPath(event) { setAddPath(event.target.value) },
+            style: INPUT,
+          }),
+          h('button', {
+            type: 'button',
+            onClick: confirmAdd,
+            disabled: addBusy || addPath.trim() === '',
+            style: (addBusy || addPath.trim() === '') ? BUTTON_DISABLED : BUTTON,
+          }, addBusy ? '正在加仓…' : '确认加仓'),
+          h('button', {
+            type: 'button',
+            onClick: function cancelAdd() {
+              setAddOpen(false)
+              setAddError('')
+            },
+            disabled: addBusy,
+            style: addBusy ? BUTTON_DISABLED : BUTTON,
+          }, '取消'))
+        : null
+      var removeRow = removePhase === 'confirm' && active
+        ? h('div', { style: CONTROLS },
+          h('span', { style: { opacity: 0.85 } },
+            '移除登记「' + active.name + '」？只会从 ~/.lore/repos.json 摘掉这条登记，不会删任何文件。'),
+          h('button', {
+            type: 'button',
+            onClick: confirmRemove,
+            disabled: removeBusy,
+            style: removeBusy ? BUTTON_DISABLED : BUTTON,
+          }, removeBusy ? '正在移除…' : '确认移除'),
+          h('button', {
+            type: 'button',
+            onClick: function cancelRemove() {
+              setRemovePhase('idle')
+              setRemoveError('')
+            },
+            disabled: removeBusy,
+            style: removeBusy ? BUTTON_DISABLED : BUTTON,
+          }, '取消'))
+        : null
+      var addErrorLine = addError ? h('div', { style: ERROR_LINE }, addError) : null
+      var removeErrorLine = removeError ? h('div', { style: ERROR_LINE }, removeError) : null
+
+      // —— t-72 / S3：写页控制（只在仓的 wiki 正在运行时出现；写手必须二次确认）——
+      var writePanel = null
+      if (active && active.running && active.url) {
+        var planRows = worklist.map(function toPlanRow(item) {
+          var page = item.page
+          var noteText = queueNotes[page]
+          return h('div', { key: 'plan-' + page, style: PLAN_ROW },
+            h('span', { style: PLAN_PAGE }, page),
+            h('span', { style: PLAN_REASON }, (item.reason || 'stale') + (item.ai ? ' · AI' : ' · 机械')),
+            h('input', {
+              type: 'text',
+              value: (instructions && instructions[page]) || '',
+              placeholder: '改写要求（可选）',
+              onChange: function onInstruction(event) {
+                var value = event.target.value
+                setInstructions(function keepInstruction(previous) { return withKey(previous, page, value) })
+              },
+              style: INPUT,
+            }),
+            h('button', {
+              type: 'button',
+              onClick: function onQueue() { queueRewrite(page) },
+              style: BUTTON,
+            }, '排队改写'),
+            noteText ? h('span', { style: PLAN_NOTE }, noteText) : null)
+        })
+        var runConfirm = runPhase === 'confirm' && runInfo
+          ? h('div', { style: { paddingTop: '4px' } },
+            h('div', null, '将重写 ' + runInfo.pages + ' 页（AI 工单）：'
+              + (runInfo.pagesList || []).slice(0, 8).join('、')
+              + ((runInfo.pagesList || []).length > 8 ? ' 等' : '')),
+            h('div', { style: ROW },
+              h('button', {
+                type: 'button',
+                onClick: confirmRun,
+                style: BUTTON,
+              }, '确认开跑（' + runInfo.pages + ' 页）'),
+              h('button', {
+                type: 'button',
+                onClick: function cancelRun() {
+                  setRunPhase('idle')
+                  setRunInfo(null)
+                },
+                style: BUTTON,
+              }, '取消')))
+          : null
+        var runLine = null
+        if (runPhase === 'planning') {
+          runLine = h('div', null, '正在读取 stale 清单并计算页数…')
+        } else if (runPhase === 'running') {
+          runLine = h('div', null, '写手运行中…' + (runStatus && runStatus.pid ? '（pid ' + runStatus.pid + '）' : ''))
+        } else if (runPhase === 'done') {
+          var tailText = runStatus && typeof runStatus.tail === 'string' && runStatus.tail
+            ? '：' + runStatus.tail.split('\n').slice(-3).join(' / ')
+            : ''
+          runLine = h('div', null, '写手已结束' + tailText)
+        } else if (runPhase === 'error') {
+          runLine = h('div', { style: { color: '#c0392b' } }, runError)
+        }
+
+        writePanel = h('div', { style: WRITE_PANEL },
+          h('div', { style: ROW },
+            h('button', {
+              type: 'button',
+              onClick: toggleWritePanel,
+              style: BUTTON,
+            }, writeOpen ? '收起写页' : '写页…'),
+            writeOpen && planPhase === 'ready'
+              ? h('span', { style: PLAN_NOTE }, 'stale：' + worklist.length + ' 页（AI ' + aiCount + ' 页）')
+              : null),
+          writeOpen
+            ? h('div', { style: WRITE_BODY },
+              planPhase === 'loading' ? h('div', null, '正在读取 stale 清单…') : null,
+              planPhase === 'error' ? h('div', { style: { color: '#c0392b' } }, planError) : null,
+              planPhase === 'error'
+                ? h('button', { type: 'button', onClick: loadPlan, style: BUTTON }, '重试')
+                : null,
+              planPhase === 'ready' && worklist.length === 0
+                ? h('div', { style: PLAN_NOTE }, '没有 stale 页')
+                : null,
+              planRows,
+              h('div', { style: ROW },
+                h('button', {
+                  type: 'button',
+                  onClick: beginRunConfirm,
+                  disabled: runPhase === 'planning' || runPhase === 'starting' || runPhase === 'running',
+                  style: (runPhase === 'planning' || runPhase === 'starting' || runPhase === 'running')
+                    ? BUTTON_DISABLED
+                    : BUTTON,
+                }, runPhase === 'planning' ? '正在算页数…' : ('跑写手（' + aiCount + ' 页）')),
+                h('button', {
+                  type: 'button',
+                  onClick: loadPlan,
+                  disabled: planPhase === 'loading',
+                  style: planPhase === 'loading' ? BUTTON_DISABLED : BUTTON,
+                }, '刷新 stale')),
+              runConfirm,
+              runLine)
+            : null)
+      }
+
       return h('div', { style: BLOCK },
         toolbar,
+        addRow,
+        addErrorLine,
+        removeRow,
+        removeErrorLine,
         note ? h('div', { style: NOTE }, note) : null,
+        writePanel,
         body)
     }
 
-    // apply(ctx, config)：config 只有两个可注入超时——startRequestTimeoutMs（启动请求自身，默认
-    // 15000ms）与 listRequestTimeoutMs（仓库列表请求，默认 10000ms）。它们主要为**可测性**存在：
-    // 单测传小值（如 200ms），不真等 10/15 秒；生产宿主不传，走缺省。
+    // apply(ctx, config)：config 只有四个可注入值（全为**可测性**存在，生产宿主不传、走缺省）：
+    //   startRequestTimeoutMs（启动请求自身，默认 15000ms）
+    //   listRequestTimeoutMs（仓库列表请求，默认 10000ms）
+    //   syncRequestTimeoutMs（t-72：sync plan/rewrite/run 请求，默认 15000ms）
+    //   syncPollMs（t-72：写手状态轮询间隔，默认 2000ms）
     function apply(ctx, config) {
       var injected = config && typeof config === 'object' ? config : {}
       var validTimeout = function validTimeout(value) {
@@ -506,6 +1020,12 @@ window.__ModuleLoader__.load({
       panelConfig.listRequestTimeoutMs = validTimeout(injected.listRequestTimeoutMs)
         ? injected.listRequestTimeoutMs
         : LIST_REQUEST_TIMEOUT_MS
+      panelConfig.syncRequestTimeoutMs = validTimeout(injected.syncRequestTimeoutMs)
+        ? injected.syncRequestTimeoutMs
+        : SYNC_REQUEST_TIMEOUT_MS
+      panelConfig.syncPollMs = validTimeout(injected.syncPollMs)
+        ? injected.syncPollMs
+        : SYNC_POLL_MS
       ctx.slots.inject('sidebar.panellist', function registerSidebar() {
         return ctx.slots.register({
           name: 'sidebar.panellist',

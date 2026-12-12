@@ -3,8 +3,8 @@ title: lib/map.js
 summary: 把源码抽成依赖地图：定层、选入口、排一条最多 15 步的阅读路线
 last_updated: 2026-12-12
 code_sha: 22c60c9
-atoms: 0
-commits: 0
+atoms: 1
+commits: 1
 map_fp: c445b46e7e65f3918d9722fbcbd3d8ae1c331f0aaed297213720c904191dd1fd
 glossary_fp: fded3c44c9134f49eb62e156a44edebbe308afa72e079090708629b18cb8aa65
 module: lib/map.js
@@ -72,7 +72,7 @@ lib/map.js 是不调大模型、不引第三方包的 Node 编排层：把源码
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
-暂无 journal 原子（跑 /lore:mine 补全）。
+- **fix(t-71): 评审打磨批 —— 地图原子写(tmp+rename)、lore_map 描述补 entryScore/reasons/routeNote、04 节 tour.why 缺失不渲染 undefined、闸门读数失败给柔和提示、/api/map 404 改空态、刷新错误节点不堆叠** — map+assemble+shell 131/131；插件 98/98。 (1fcc82b, 2026-12-12)
 <!-- LORE_JOURNAL:END -->
 
 ## 08 本页用到的词

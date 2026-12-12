@@ -1,5 +1,5 @@
 // plugin/dsh/lib/index.mjs —— Cordis 插件入口：把 lore 的八个只读工具注册进 DSH，
-// 并在宿主 webServer 上挂三个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66）。
+// 并在宿主 webServer 上挂四个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66 · §7.32 / t-72）。
 //
 // 依据：计划 §7.19.3（设计 B）+ §7.21（工作台看板）。插件契约（读真实插件源码确认）：
 // 包导出 name / inject / apply(ctx, config)，工具注册为 ctx.tools.register(tool)，
@@ -11,7 +11,8 @@
 // ★ 模块解析前置条件（写死）：插件必须从 lore 仓库**以 link: 方式安装**
 //   （~/.dsh/profiles/<profile>/node_modules/@dsh-external/dsh-lore → <lore>/plugin/dsh，
 //   Node 会 realpath 回真实目录），下面的相对 import 才成立：
-//     lib/tools.mjs → ../../../lib/payloads.js、../../../lib/loregraph.js
+//     lib/tools.mjs → ../../../lib/payloads.js、../../../lib/loregraph.js、../../../lib/repos.js
+//     lib/panel-route.mjs → ../../../lib/config.js、../../../lib/migrate.js、../../../lib/repos.js
 //   若将来发包到 npm 单独分发，需把 lore 的 lib/ 一并打包或改为显式 loreRoot 配置——本期不做。
 //
 // 注册失败面（计划 §7.19.3 + t-63 收口）：
@@ -19,15 +20,18 @@
 //     端点一起带走，与下面「八个工具与其余端点都不受牵连」自相矛盾）；其余流程照常走完，
 //     APPLIED 条目照常写——同一 ctx 重复 apply 只告警一次；
 //   · 单个工具注册抛错 → 捕获 + 一行 warn，其余工具继续注册（一个坏名字不许带走另外五个）。
-//   · **两条装配线互相独立**：tools 缺失只缺八个工具、webServer 缺失只缺三个端点；各自缺服务时
+//   · **两条装配线互相独立**：tools 缺失只缺八个工具、webServer 缺失只缺四个端点；各自缺服务时
 //     各自打自己的一行 warn，互不阻断、互不吞。
 //
-// 看板端点（计划 §7.21 + §7.25 + §7.27）：
-//   · inject 追加 'webServer'；注册**三个**路由（纯函数在 panel-route.mjs）：
-//       GET  /dsh-lore/repos     —— 前缀路由，列已登记仓与运行状态；
+// 看板端点（计划 §7.21 + §7.25 + §7.27 + §7.32）：
+//   · inject 追加 'webServer'；注册**四个**路由（纯函数在 panel-route.mjs）：
+//       GET/POST /dsh-lore/repos[/add|/remove] —— 前缀路由，列已登记仓与运行状态；两个写端点是子路径
+//                                  （t-72 / S2：加仓 = 只登记或跑 init；移除登记 = 只摘注册表、绝不删文件）；
 //       POST /dsh-lore/start     —— 精确路由，面板自动启动该仓 wiki（只允许注册表内的仓）；
 //       GET  /dsh-lore/selfcheck —— 前缀路由，装配自检（计划 §7.27 / t-66：apply 次数、
 //                                  逐工具注册结果与异常原文、工具服务面形状、已注册路由、warn 环缓冲）；
+//       *    /dsh-lore/sync/*    —— 前缀路由，写页控制（t-72 / S3：plan / rewrite / run / run/status；
+//                                  write 必须 confirm:true，否则 400 且零 spawn）；
 //   · webServer 服务缺失 → **一行 warn 跳过**；单个路由注册抛错 → 该路由一行 warn，其余端点照常——
 //     八个工具与其余端点都不受牵连（不阻断装配）；
 //   · disposer 交给 ctx.effect（宿主有该面时）并同时作为 apply 的返回值，重复 apply 幂等：
@@ -35,18 +39,23 @@
 //   · 释放（disposer 被调用）时摘掉 WeakMap 条目：热重载后在同一 ctx 上重新 apply 会**重新**注册
 //     工具与路由；未释放时仍幂等（既有行为不变）。
 //
-// apply 的 config 参数（本次确认评审 🔵 收口）：签名与插件契约一致（apply(ctx, config = {})），
-//   但**本期不使用** config——受支持字段集为空。**loreRoot 本期明确不启用**（计划 §7.23.1）：
-//   工作区根只认宿主会话 cwd 或显式 repo 参数（自动发现仓库登记为台账 t-60，不在本期）。
-//   若调用方提供了未支持的字段：注册期逐字段 warn（console.warn + 自检环缓冲）说明被忽略（loreRoot 用 §7.23.1 的
-//   唯一文案），绝不抛错、不阻断装配。
+// apply 的 config 参数（计划 §7.32-A 起支持 loreRoot）：
+//   受支持字段集 = { loreRoot }。**loreRoot 已启用**（原 §7.23.1 的「本期不启用」告警已删除）：
+//   工具寻仓的优先级（写死，与 tools.mjs 的 resolveLoreTarget 同源）：
+//     ① 显式 repo 参数（绝对路径 / 相对宿主会话 cwd 的路径；非法或解析不出照旧报错，不静默换项目）
+//     ② 宿主会话 cwd 自带的 .lore
+//     ③ cwd 落在 ~/.lore/repos.json 已登记仓目录内（最长前缀匹配）
+//     ④ 本字段 loreRoot：目录含 .lore 直接用；否则找该目录**一层**子目录的 .lore；值本身是 .lore 路径时直接用
+//     ⑤ 全落空 → 错误文案列出已登记仓（最多 8 条含名字）并提示传 repo 或先 init。
+//   若调用方提供其它未支持字段：注册期逐字段 warn（console.warn + 自检环缓冲）说明被忽略，
+//   绝不抛错、不阻断装配；loreRoot 类型不是字符串时同样给**恰一行** warn（不静默吞）。
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeLoreTools, LORE_ROOT_IGNORED_WARNING } from './tools.mjs';
+import { makeLoreTools } from './tools.mjs';
 import {
-  handleReposRoute, handleStartRoute, handleSelfcheckRoute,
-  REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
+  handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute,
+  REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
 } from './panel-route.mjs';
 
 // ★ 自报名必须与 plugin/dsh/cordis.patch.yml 的 id 一致（计划 §7.28 / t-67），否则宿主按 id
@@ -55,8 +64,8 @@ import {
 export const name = 'lore';
 export const inject = ['tools', 'webServer'];
 
-// 本期受支持的 config 字段：一个都没有（config 参数只为契约预留；loreRoot 本期不启用，见 §7.23.1）。
-const SUPPORTED_CONFIG_KEYS = new Set();
+// 本期受支持的 config 字段：loreRoot（工具寻仓第④档；优先级见文件头）。
+const SUPPORTED_CONFIG_KEYS = new Set(['loreRoot']);
 
 // —— 装配自检状态（计划 §7.27 / t-66）——
 // 端点只**读**这份状态（不现场采集）：看到的就是「本进程最近一次 apply 的结果」。
@@ -118,9 +127,9 @@ function ignoredConfigKeys(config) {
 
 // 挂看板端点：返回 disposer 数组（webServer.register 的返回值；不可用 / 抛错时为空数组）。
 // 服务缺失只 warn 一行——八个工具不依赖 webServer，绝不能被它拖下水；反过来本函数**无条件被调用**，
-// tools 面缺失时它照常注册三个端点（t-63：端点注册独立于 tools）。
+// tools 面缺失时它照常注册四个端点（t-63：端点注册独立于 tools）。
 //
-// 三个端点（计划 §7.21 + §7.25 + §7.27）：
+// 四个端点（计划 §7.21 + §7.25 + §7.27 + §7.32）：
 //   · GET  /dsh-lore/repos     —— 已登记仓与运行状态（prefix：容忍 query string 与子路径 404）；
 //   · POST /dsh-lore/start     —— 面板自动启动该仓 wiki（exact：只认这一个路径）；
 //   · GET  /dsh-lore/selfcheck —— 装配自检（prefix：只读 SELFCHECK 状态，纯函数形状）。
@@ -169,6 +178,17 @@ function registerPanelRoutes(ctx) {
     path: SELFCHECK_ROUTE_PATH,
     handler: (req, res) => handleSelfcheckRoute(req, res, { state: SELFCHECK }),
   }, SELFCHECK_ROUTE_PATH);
+  // 写页控制（t-72 / S3）：前缀路由下四个精确路径由 handleSyncRoute 分派。handler 内部已兜底
+  // （永不 reject），这里再吞一层，免得一个未处理的 rejection 把宿主装配带下水。
+  register({
+    kind: 'prefix',
+    path: SYNC_ROUTE_PATH,
+    handler: (req, res) => {
+      handleSyncRoute(req, res).catch((e) => {
+        warn('[dsh-lore] 同步端点异常（已忽略）：' + String(e?.message ?? e));
+      });
+    },
+  }, SYNC_ROUTE_PATH);
   return disposers;
 }
 
@@ -193,19 +213,19 @@ export function apply(ctx, config = {}) {
 
   const ignored = ignoredConfigKeys(config);
   if (ignored.length > 0) {
-    // loreRoot 走**唯一文案**（与 makeLoreTools 的形参告警同一份，计划 §7.23.1）：本期明确不启用。
-    // 其余未支持字段仍按既有整句报告——每条被忽略的字段都可见，不静默吞。
-    if (ignored.includes('loreRoot')) {
-      warn('[dsh-lore] ' + LORE_ROOT_IGNORED_WARNING);
-    }
-    const others = ignored.filter((key) => key !== 'loreRoot');
-    if (others.length > 0) {
-      warn('[dsh-lore] config 字段本期不支持，已忽略：' + others.join(', ') + '（受支持字段集为空）');
-    }
+    // 未支持字段逐条报告——每条被忽略的字段都可见，不静默吞。
+    warn('[dsh-lore] config 字段本期不支持，已忽略：' + ignored.join(', ') + '（受支持字段：loreRoot）');
+  }
+  // loreRoot 已启用（§7.32-A 第④档）。类型不对时给**恰一行**可诊断的 warn（不静默当没配置），
+  // 空串 / null 视为「未配置」（与既有 config 口径一致）。
+  let loreRoot = null;
+  if (config && typeof config === 'object' && config.loreRoot != null && String(config.loreRoot).trim() !== '') {
+    if (typeof config.loreRoot === 'string') loreRoot = config.loreRoot.trim();
+    else warn('[dsh-lore] config.loreRoot 必须是字符串目录路径，已忽略（收到类型：' + typeof config.loreRoot + '）');
   }
 
   // 工具面与看板端点是**两条独立的装配线**（t-63 收口）：工具面缺失只缺八个工具——这里**不再早退**，
-  // 免得把三个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
+  // 免得把四个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
   const register = ctx?.tools?.register;
   // 工具服务面形状（自检字段）：present = ctx.tools 这个服务对象**存在**（不管形状对不对），
   // registerType = typeof ctx.tools.register。两者分开才能区分「宿主没给工具面」与「给了但形状不对」。
@@ -216,7 +236,7 @@ export function apply(ctx, config = {}) {
   if (typeof register !== 'function') {
     warn('[dsh-lore] 宿主工具面缺失（ctx.tools.register 不是函数）：八个 lore 只读工具未注册');
   } else {
-    const tools = makeLoreTools({});
+    const tools = makeLoreTools({ loreRoot });
     for (const tool of tools) {
       try {
         register.call(ctx.tools, tool);

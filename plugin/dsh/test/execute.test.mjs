@@ -6,10 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  makeLoreTools, REPO_INVALID_MESSAGE, REPO_MISSING_MESSAGE, REPO_UNRESOLVED_MESSAGE,
+  makeLoreTools, repoMissingMessage, REPO_INVALID_MESSAGE, REPO_UNRESOLVED_MESSAGE,
 } from '../lib/tools.mjs';
 import { createEmptyRepo, createFixture } from './helpers/fixture.mjs';
 
@@ -138,19 +139,25 @@ test('非法 repo（数字 / 对象）→ 「repo 必须是字符串路径」提
   }
 });
 
-test('缺 cwd（且没有 repo）→ 一句人话提示，不抛错', async () => {
-  const tools = makeLoreTools({});
+// 计划 §7.32-A 第⑤档：四档全落空时不再只是一句固定提示，而是**列出已登记仓**（最多 8 条含名字）
+// 并提示可传 repo 或先 init。这里用空注册表（reposPath 指向不存在文件）保持确定性，
+// 「有登记仓时列出候选」的用例在 repo-resolve.test.mjs。
+test('缺 cwd（且没有 repo）→ 可操作提示（带候选清单格式），不抛错', async () => {
+  const reposPath = join(tmpdir(), 'dsh-lore-no-registry-' + process.pid + '.json');
+  const tools = makeLoreTools({ reposPath });
+  const expected = repoMissingMessage([]);
   for (const tool of tools) {
     const text = await tool.execute({}, {});
-    assert.equal(text, tool.name + ': ' + REPO_MISSING_MESSAGE, tool.name + ' 必须返回固定提示（带工具名前缀）');
+    assert.equal(text, tool.name + ': ' + expected, tool.name + ' 必须返回固定提示（带工具名前缀）');
     assert.match(text, /repo=<项目根>/);
-    assert.equal(await tool.execute({}, undefined), tool.name + ': ' + REPO_MISSING_MESSAGE);
+    assert.match(text, /本机还没有登记任何 lore 仓/);
+    assert.equal(await tool.execute({}, undefined), tool.name + ': ' + expected);
   }
 });
 
-// 计划 §7.23.1（t-53）①：loreRoot 本期**明确不启用**——传入非空值只打恰一行 warn，且**不切换工作区**
-// （自动发现仓库登记为台账 t-60）。旧语义「无 repo / 无 cwd 时兜底到 loreRoot」已被本用例取代。
-test('makeLoreTools({loreRoot}) 本期忽略：恰一行 warn，仍用宿主会话 cwd、且不作为无 cwd 时的兜底', async () => {
+// 计划 §7.32-A（t-72）：loreRoot **已启用**（第④档；原 §7.23.1 的「本期忽略」告警删除）。
+// 优先级写死：显式 repo > cwd 自带 .lore > 已登记仓 > loreRoot > 报错；本用例锁「cwd 优先」与「无 cwd 时兜底」。
+test('makeLoreTools({loreRoot}) 已启用：零告警；cwd 自带 .lore 优先，无 cwd 时按 loreRoot 命中（resolvedBy=loreRoot）', async () => {
   const rooted = createFixture({ moduleId: 'lib/rooted.js' });
   const cwded = createFixture({ moduleId: 'lib/cwded.js' });
   try {
@@ -158,13 +165,13 @@ test('makeLoreTools({loreRoot}) 本期忽略：恰一行 warn，仍用宿主会�
     const warns = await captureWarn(async () => {
       t = byName(makeLoreTools({ loreRoot: rooted.root }));
     });
-    assert.equal(warns.length, 1, '恰一行 warn');
-    assert.match(warns[0], /本期忽略 loreRoot/);
-    assert.match(warns[0], /工作区只认宿主会话 cwd 或显式 repo/);
+    assert.deepEqual(warns, [], 'loreRoot 启用后不得再有「本期忽略 loreRoot」告警');
     const map = JSON.parse(await t.lore_map.execute({}, execIn(cwded.root)));
-    assert.deepEqual(map.modules.map(m => m.id), ['lib/cwded.js'], '工作区只认宿主会话 cwd，不切到 loreRoot 的仓');
-    const text = await t.lore_map.execute({}, {});
-    assert.equal(text, 'lore_map: ' + REPO_MISSING_MESSAGE, 'loreRoot 本期不得作为「无 cwd」时的兜底');
+    assert.deepEqual(map.modules.map(m => m.id), ['lib/cwded.js'], 'cwd 自带 .lore 先命中（第②档优先于第④档）');
+    assert.equal(map.resolvedBy, 'updir');
+    const fallback = JSON.parse(await t.lore_map.execute({}, {}));
+    assert.deepEqual(fallback.modules.map(m => m.id), ['lib/rooted.js'], '无 cwd 时按 loreRoot 命中（第④档）');
+    assert.equal(fallback.resolvedBy, 'loreRoot');
 
     const cleanWarns = await captureWarn(async () => { makeLoreTools({}); });
     assert.deepEqual(cleanWarns, [], '不传 loreRoot 不该有 warn（生产调用 makeLoreTools({}) 行为不变）');
@@ -197,19 +204,23 @@ test('显式相对 repo + 无 cwd → 可区分提示（不静默换成别的项
   }
 });
 
-test('缺索引：返回既有 notice 文本，不抛错、不自动建索引', async () => {
+// 寻仓第②档要求 .lore **真实存在**才命中，所以「缺索引」= .lore 存在但没有索引文件
+// （不是「项目根没有 .lore」——那属于第⑤档的候选清单错误）。
+test('缺索引（.lore 存在但没有索引文件）：返回既有 notice 文本，不抛错、不自动建索引', async () => {
   const empty = createEmptyRepo();
+  mkdirSync(empty.lore, { recursive: true });
   try {
     const t = byName(makeLoreTools({}));
     const exec = execIn(empty.root);
     for (const name of ['lore_graph', 'lore_map', 'lore_tour']) {
       const payload = JSON.parse(await t[name].execute({}, exec));
       assert.match(payload.notice, /map\.json 还没生成/, name);
+      assert.equal(payload.resolvedBy, 'updir');
     }
     assert.match(JSON.parse(await t.lore_glossary.execute({}, exec)).notice, /glossary\.json 还没生成/);
     assert.match(JSON.parse(await t.lore_page.execute({ id: 'lib/a.js' }, exec)).notice, /\.manifest\.json 还没生成/);
     assert.deepEqual(JSON.parse(await t.lore_ask.execute({ query: 'x' }, exec)).hits, []);
-    assert.equal(existsSync(join(empty.root, '.lore')), false, '插件不得自动建索引目录');
+    assert.deepEqual(readdirSync(empty.lore), [], '插件不得往 .lore 里写任何索引/缓存');
   } finally {
     rmSync(empty.root, { recursive: true, force: true });
   }

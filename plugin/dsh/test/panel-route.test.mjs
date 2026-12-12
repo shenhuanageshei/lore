@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
-  START_ROUTE_PATH, SELFCHECK_ROUTE_PATH,
+  START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
 } from '../lib/panel-route.mjs';
 import { apply } from '../lib/index.mjs';
 
@@ -318,12 +318,12 @@ function captureWarn(fn) {
   return lines;
 }
 
-test('apply：注册八个工具 + 三条看板路由（repos 前缀 / start 精确 / selfcheck 前缀）', () => {
+test('apply：注册八个工具 + 四条看板路由（repos / start / selfcheck / sync）', () => {
   const { ctx, tools, routes } = fakeApplyCtx();
   const warns = captureWarn(() => apply(ctx));
   assert.deepEqual(warns, []);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 3, '计划 §7.25 + §7.27：start 与 selfcheck 也要注册');
+  assert.equal(routes.length, 4, '计划 §7.25 + §7.27 + §7.32：start / selfcheck / sync 都要注册');
   assert.equal(routes[0].kind, 'prefix');
   assert.equal(routes[0].path, REPOS_ROUTE_PATH);
   assert.equal(typeof routes[0].handler, 'function');
@@ -333,6 +333,9 @@ test('apply：注册八个工具 + 三条看板路由（repos 前缀 / start 精
   assert.equal(routes[2].kind, 'prefix');
   assert.equal(routes[2].path, SELFCHECK_ROUTE_PATH);
   assert.equal(typeof routes[2].handler, 'function');
+  assert.equal(routes[3].kind, 'prefix');
+  assert.equal(routes[3].path, SYNC_ROUTE_PATH);
+  assert.equal(typeof routes[3].handler, 'function');
 });
 
 test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', () => {
@@ -347,23 +350,23 @@ test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', (
 test('apply：webServer.register 抛错 → 每条路由一行 warn，工具照常', () => {
   const { ctx, tools } = fakeApplyCtx({ routeThrows: true });
   const warns = captureWarn(() => apply(ctx));
-  assert.equal(warns.length, 3, '三条路由各一条 warn（任一条注册失败不许吞掉）');
+  assert.equal(warns.length, 4, '四条路由各一条 warn（任一条注册失败不许吞掉）');
   for (const line of warns) assert.match(line, /注册失败/);
   assert.equal(tools.length, 8);
 });
 
-test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由 3 / effect 1）', () => {
+test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由 4 / effect 1）', () => {
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = captureWarn(() => apply(ctx));
   assert.deepEqual(first, []);
   const dispose = apply(ctx);
   assert.equal(typeof dispose, 'function');
   assert.equal(tools.length, 8, '重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 3, '重复 apply 不得出现六条路由');
+  assert.equal(routes.length, 4, '重复 apply 不得出现八条路由');
   assert.equal(state.effects, 1);
 });
 
-test('apply：返回的 disposer 释放三条路由各一次（幂等）', () => {
+test('apply：返回的 disposer 释放四条路由各一次（幂等）', () => {
   const { ctx, state } = fakeApplyCtx();
   let dispose = null;
   const warns = captureWarn(() => { dispose = apply(ctx); });
@@ -371,7 +374,7 @@ test('apply：返回的 disposer 释放三条路由各一次（幂等）', () =>
   assert.equal(typeof dispose, 'function');
   dispose();
   dispose();
-  assert.equal(state.disposed, 3, '三条路由各释放一次；重复调用不再重复释放');
+  assert.equal(state.disposed, 4, '四条路由各释放一次；重复调用不再重复释放');
 });
 
 // 热重载（t-58 收口）：dispose 必须摘掉 WeakMap 条目，否则同一 ctx 上「释放后重新 apply」会拿到
@@ -380,19 +383,19 @@ test('apply：释放后同一 ctx 重新 apply → 工具与路由重新注册�
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = apply(ctx);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 3);
+  assert.equal(routes.length, 4);
   // 未释放：重复 apply 仍幂等（既有断言语义不变）
   assert.equal(apply(ctx), first);
   assert.equal(tools.length, 8, '未释放时重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 3, '未释放时重复 apply 不得出现六条路由');
+  assert.equal(routes.length, 4, '未释放时重复 apply 不得出现八条路由');
 
   first();
-  assert.equal(state.disposed, 3, '释放时三条路由的 disposer 都被调用');
+  assert.equal(state.disposed, 4, '释放时四条路由的 disposer 都被调用');
 
   const second = apply(ctx);
   assert.notEqual(second, first, '释放后必须产生新的 disposer');
   assert.equal(tools.length, 16, '释放后重新 apply 必须重新注册八个工具');
-  assert.equal(routes.length, 6, '释放后重新 apply 必须重新挂载三条路由');
+  assert.equal(routes.length, 8, '释放后重新 apply 必须重新挂载四条路由');
   assert.equal(state.effects, 2, '两次装配各注册一次清理器');
 });
 
@@ -911,5 +914,205 @@ test('面板：仓库列表请求悬挂 → 列表请求自身超时，落进可
   } finally {
     runtime.unmount();
   }
+});
+
+// ——— t-72（S2/S3）：面板控件接线 ——
+// 目的：验证**点击后真的打端点**（不是画了按钮就算），以及「写手必须二次确认」在客户端也成立。
+// 与上面的自动启动用例共用 hookRuntime / mountPanel / nodesOf / nodeTexts / settleUntil。
+
+test('面板：＋ 加仓 → 输入路径 → POST /dsh-lore/repos/add {path}，成功后刷新列表', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime);
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
+    }
+    if (url === '/dsh-lore/repos/add') {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, loreDir: '/new/.lore' }) };
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => {
+      tree = await runtime.settle();
+      const addButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '＋ 加仓')[0];
+      assert.ok(addButton, '工具栏必须有「＋ 加仓」');
+      addButton.props.onClick();
+      tree = await runtime.settle();
+      const input = nodesOf(tree, 'input')[0];
+      assert.ok(input, '点开加仓后必须有路径输入框');
+      input.props.onChange({ target: { value: 'G:/Code/new-repo' } });
+      tree = await runtime.settle();
+      const confirm = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '确认加仓')[0];
+      assert.ok(confirm, '必须有「确认加仓」（写操作要显式触发）');
+      confirm.props.onClick();
+      tree = await settleUntil(runtime, () => calls.some((call) => call.url === '/dsh-lore/repos/add')
+        && calls.filter((call) => call.url === '/dsh-lore/repos').length >= 2);
+    });
+  } finally {
+    runtime.unmount();
+  }
+
+  const addCall = calls.find((call) => call.url === '/dsh-lore/repos/add');
+  assert.ok(addCall, '点击确认后必须 POST 加仓端点');
+  assert.equal(addCall.init.method, 'POST');
+  assert.deepEqual(JSON.parse(addCall.init.body), { path: 'G:/Code/new-repo' });
+  assert.equal(
+    calls.filter((call) => call.url === '/dsh-lore/repos').length >= 2,
+    true,
+    '加仓成功后必须刷新仓库列表',
+  );
+});
+
+test('面板：移除登记二次确认写明「不会删文件」，确认后才 POST /dsh-lore/repos/remove', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime);
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
+    }
+    if (url === '/dsh-lore/repos/remove') {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, removed: true }) };
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => {
+      tree = await runtime.settle();
+      const remove = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '移除登记')[0];
+      assert.ok(remove, '每条仓旁必须有「移除登记」');
+      remove.props.onClick();
+      tree = await runtime.settle();
+      const texts = nodeTexts(tree).join('\n');
+      assert.match(texts, /不会删任何文件/, '二次确认文案必须写明不会删文件');
+      assert.equal(calls.some((call) => call.url === '/dsh-lore/repos/remove'), false, '确认前不得发请求');
+
+      const confirm = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '确认移除')[0];
+      assert.ok(confirm, '必须有「确认移除」');
+      confirm.props.onClick();
+      tree = await settleUntil(runtime, () => calls.some((call) => call.url === '/dsh-lore/repos/remove'));
+    });
+  } finally {
+    runtime.unmount();
+  }
+
+  const removeCall = calls.find((call) => call.url === '/dsh-lore/repos/remove');
+  assert.ok(removeCall, '确认后必须 POST 移除登记端点');
+  assert.deepEqual(JSON.parse(removeCall.init.body), { loreDir: repo.loreDir });
+});
+
+// 写页用例需要短轮询 / 短请求超时（不真等 2s / 15s）。
+function mountPanelConfig() {
+  const runtime = hookRuntime();
+  mountPanel(runtime, { syncPollMs: 10, syncRequestTimeoutMs: 1000 });
+  return runtime;
+}
+
+test('面板：写页控制展示 stale 清单、排队改写；跑写手需二次确认才 POST confirm:true，status 可读', async () => {
+  const runtime = mountPanelConfig();
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
+  const plan = {
+    worklist: [{ page: 'lib/a.js', reason: 'source-changed', ai: true }],
+    ai: 1,
+    mechanical: 0,
+    blocked: [],
+    issues: [],
+  };
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
+    }
+    if (url.indexOf('/dsh-lore/sync/plan') === 0) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(plan) };
+    }
+    if (url === '/dsh-lore/sync/rewrite') {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, queued: true }) };
+    }
+    if (url === '/dsh-lore/sync/run') {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          ok: true, started: true, running: true, pages: 1, ai: 1, pid: 4242, startedAt: '2026-12-12T00:00:00.000Z',
+        }),
+      };
+    }
+    if (url.indexOf('/dsh-lore/sync/run/status') === 0) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          running: false, pid: 4242, tail: 'done', startedAt: '2026-12-12T00:00:00.000Z',
+        }),
+      };
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => {
+      tree = await runtime.settle();
+      const open = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '写页…')[0];
+      assert.ok(open, 'running 的仓必须有「写页…」');
+      open.props.onClick();
+      tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('lib/a.js') >= 0);
+      const texts = nodeTexts(tree).join('\n');
+      assert.match(texts, /source-changed/, 'stale 清单必须显示原因');
+
+      const input = nodesOf(tree, 'input')[0];
+      assert.ok(input, '每页必须有改写要求输入框');
+      input.props.onChange({ target: { value: '讲清调度' } });
+      tree = await runtime.settle();
+      const queue = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '排队改写')[0];
+      assert.ok(queue, '每页必须有「排队改写」');
+      queue.props.onClick();
+      tree = await settleUntil(runtime, () => calls.some((call) => call.url === '/dsh-lore/sync/rewrite'));
+    });
+
+    const rewriteCall = calls.find((call) => call.url === '/dsh-lore/sync/rewrite');
+    assert.ok(rewriteCall, '排队改写必须打代理端点');
+    assert.deepEqual(JSON.parse(rewriteCall.init.body), {
+      repo: repo.loreDir, page: 'lib/a.js', instruction: '讲清调度',
+    });
+
+    await withFetch(fetchFn, async () => {
+      tree = await runtime.settle();
+      const runButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '跑写手（1 页）')[0];
+      assert.ok(runButton, '底部必须有「跑写手（N 页）」');
+      runButton.props.onClick();
+      // 第一次点击只展示 plan 结果 + 页数，**不得**已发 confirm:true。
+      tree = await settleUntil(runtime, (frame) => /确认开跑/.test(nodeTexts(frame).join('\n')));
+      assert.equal(calls.some((call) => call.url === '/dsh-lore/sync/run'), false, '二次确认前不得启动写手');
+
+      const confirm = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '确认开跑（1 页）')[0];
+      assert.ok(confirm, '必须有「确认开跑（N 页）」');
+      confirm.props.onClick();
+      tree = await settleUntil(runtime, (frame) => /写手已结束/.test(nodeTexts(frame).join('\n')));
+    });
+  } finally {
+    runtime.unmount();
+  }
+
+  const runCall = calls.find((call) => call.url === '/dsh-lore/sync/run');
+  assert.ok(runCall, '确认后必须 POST /dsh-lore/sync/run');
+  assert.deepEqual(JSON.parse(runCall.init.body), { repo: repo.loreDir, mode: 'write', confirm: true });
+  assert.equal(
+    calls.some((call) => call.url.indexOf('/dsh-lore/sync/run/status') === 0),
+    true,
+    '开跑后必须轮询 status',
+  );
 });
 

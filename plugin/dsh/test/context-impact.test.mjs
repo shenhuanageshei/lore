@@ -102,3 +102,41 @@ test('lore_impact：大图触发预算 → truncated 含 hits 条目（插件面
     fx.cleanup();
   }
 });
+
+// ---------------------------------------------------------------------------
+// t-72（计划 §7.32-A）：resolvedBy 是**先量后并**的诊断字段——绝不为它顶破 6,000 字符预算。
+// 预算在载荷构建内部（lib/outcap.js 的 capPayload）就用掉了，resolvedBy 是截断之后才补的；
+// 直接并进去会把本就贴着预算的输出顶超（本文件上面那条用例的回归原因）。
+// ---------------------------------------------------------------------------
+
+test('t-72：贴边不超预算 —— 合并会顶破 6,000 的大图载荷 → 输出仍 ≤ 6000、不抛错，resolvedBy 让位', async () => {
+  const dependents = Array.from({ length: 300 }, (_, i) => ({ id: 'lib/m' + String(i).padStart(3, '0') + '.js', layer: 2 }));
+  const fx = createMapFixture({
+    modules: [{ id: 'lib/hub.js', layer: 1 }, ...dependents],
+    edges: dependents.map((m) => ({ from: m.id, to: 'lib/hub.js' })),
+  });
+  try {
+    const t = byName(makeLoreTools({}));
+    const text = await t.lore_impact.execute({ module: 'lib/hub.js', limit: 1000 }, execIn(fx.root));
+    assert.equal(typeof text, 'string');
+    const out = JSON.parse(text);   // 仍是 JSON 载荷（不是错误文本）⇒ 没抛给宿主
+    assert.ok(JSON.stringify(out).length <= 6000, '预算不可破：输出必须 ≤ 6000 字符');
+    assert.equal(out.resolvedBy, undefined, '合并版会超预算 ⇒ 诊断字段让位');
+    // 「不是无脑丢」的反向证据：这条载荷确实贴着预算——把它自己的诊断塞回去就顶破了。
+    assert.ok(JSON.stringify({ ...out, resolvedBy: 'updir' }).length > 6000, '该载荷必须贴着预算（否则本用例没有覆盖到让位分支）');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('t-72：正常小载荷照常带 resolvedBy（不是无脑丢诊断）', async () => {
+  const fx = fixture();
+  try {
+    const t = byName(makeLoreTools({}));
+    const out = JSON.parse(await t.lore_impact.execute({ module: 'lib/hub.js' }, execIn(fx.root)));
+    assert.equal(out.resolvedBy, 'updir', '放得下就必须带诊断（寻仓档位仍然可读）');
+    assert.ok(JSON.stringify(out).length <= 6000);
+  } finally {
+    fx.cleanup();
+  }
+});

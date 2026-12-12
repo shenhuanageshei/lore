@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T02:21:16.912Z",
-  "current_code_sha": "3e8fc04",
+  "generated": "2026-12-12T03:39:55.780Z",
+  "current_code_sha": "5b97cf0",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "3e8fc04",
+          "code_sha": "5b97cf0",
           "synthesized_from": {
-            "atoms": 566,
-            "commits": 545
+            "atoms": 568,
+            "commits": 547
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "3e8fc04",
+          "code_sha": "5b97cf0",
           "synthesized_from": {
-            "atoms": 566,
-            "commits": 545
+            "atoms": 568,
+            "commits": 547
           },
           "group": "",
           "paired_plan": "",
@@ -279,11 +279,11 @@
           "summary": "把四段写稿、地图切片和术语表拼成一页 wiki",
           "last_updated": "2026-12-12",
           "path": "component/lib__assemble.js.md",
-          "stale": 1,
+          "stale": 2,
           "code_sha": "05ea1c2",
           "synthesized_from": {
-            "atoms": 1,
-            "commits": 1
+            "atoms": 2,
+            "commits": 2
           },
           "group": "",
           "paired_plan": "",
@@ -341,7 +341,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 56,
+              "line": 57,
               "kind": "md"
             }
           ],
@@ -2316,11 +2316,11 @@
           "summary": "把源码抽成依赖地图：定层、选入口、排一条最多 15 步的阅读路线",
           "last_updated": "2026-12-12",
           "path": "component/lib__map.js.md",
-          "stale": 3,
+          "stale": 4,
           "code_sha": "22c60c9",
           "synthesized_from": {
-            "atoms": 0,
-            "commits": 0
+            "atoms": 1,
+            "commits": 1
           },
           "group": "",
           "paired_plan": "",

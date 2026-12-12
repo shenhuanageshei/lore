@@ -4,7 +4,7 @@
 // 区分三种故障面（宿主没给工具面 / 注册被拒 / 注册成功但宿主不可见），而不是翻读不到宿主日志。
 //
 // 覆盖（假 ctx，零网络 / 零真实注册表）：
-//   · 全成功          → tools 全 ok、toolsService.registerType='function'、三条路由、插件信息齐全；
+//   · 全成功          → tools 全 ok、toolsService.registerType='function'、四条路由、插件信息齐全；
 //   · 某工具 register 抛错 → 该条 ok:false 且**异常原文**保留，其余仍 ok，warn 环缓冲里也有原文；
 //   · ctx.tools 缺失  → toolsService.present:false，tools 为空数组，自检端点仍注册；
 //   · applyCount 每次 apply 调用都记账（含幂等命中）；
@@ -16,7 +16,7 @@ import { isAbsolute } from 'node:path';
 import { apply } from '../lib/index.mjs';
 import {
   buildSelfcheckPayload, handleSelfcheckRoute,
-  REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
+  REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
 } from '../lib/panel-route.mjs';
 
 const EIGHT = ['lore_ask', 'lore_context', 'lore_glossary', 'lore_graph', 'lore_impact', 'lore_map', 'lore_page', 'lore_tour'];
@@ -81,7 +81,7 @@ test('全成功：八个工具全 ok；toolsService.present=true / registerType=
   }
 
   assert.deepEqual(payload.toolsService, { present: true, registerType: 'function' });
-  assert.deepEqual(payload.routes, [REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH]);
+  assert.deepEqual(payload.routes, [REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH]);
 
   assert.equal(payload.plugin.name, '@dsh-external/dsh-lore');
   assert.equal(typeof payload.plugin.version, 'string');
@@ -122,8 +122,8 @@ test('ctx.tools 缺失：toolsService.present:false / registerType="undefined"�
 
   assert.deepEqual(payload.toolsService, { present: false, registerType: 'undefined' });
   assert.deepEqual(payload.tools, [], '没有工具面就没有可报告的注册结果（不编造失败条目）');
-  assert.deepEqual(payload.routes, [REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH],
-    '工具面缺失不影响看板三条路由');
+  assert.deepEqual(payload.routes, [REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH],
+    '工具面缺失不影响看板四条路由');
 });
 
 test('applyCount：每次 apply 调用都记账（含幂等命中）；appliedAt 同步刷新', () => {

@@ -2151,6 +2151,31 @@ for await (const chunk of llm.stream({
 1. 浏览器实测：**只点 dsh** → 模型下拉立刻出现宿主模型（无需先点测试）；点回 mcode → 宿主项消失。
 2. 真机：`POST /api/ask/ai` 在桥返回空文本时给出 `ok:false + 可操作文案`；正常时应返回非空 answer（**若仍空，报告必须贴出 detail 里的块类型计数**，不许再报 ok:true）。
 3. 窄测试全绿；报告写明「没有跑全量」。
+### 7.41 t-81 首页刷新失败必须「说清为什么 + 给下一步」（真机：mcode 写了两次都被防编造拒收，页面静默不变）
+
+**真机取证（mal-analyze-cli，2026-12-12）**
+- `.lore/.state/failures.json`：`home:eb9d…` → `failures:2`、`reasonKind:"anti-fabrication"`、`tier:"structural"`、`firstAt 07:58:54Z`、`lastAt 08:36:01Z`（= owner 点了两次）。
+- `.lore/.state/cost.ndjson` 两条 `page:"home", backend:"mcode", ms 28444 / 14468, ok:false` → **写手被调用过、拿到了文本**。
+- 根因一（校验）：`lib/homeseg.js:913` 抛 `anti-fabrication`（untraceable token(s) / uncovered fragment(s)）；AI 文案里有材料里找不到出处的说法，被拒收是**设计如此**。
+- 根因二（体验）：`/api/home/refresh` 只 `spawn` 一个 `lib/cli.js home` 后台子进程并立刻返回 `{started:true}`；失败的 `reasonKind/advice` 只落 `failures.json`，页面只轮询首页状态 → **用户看不到「为什么没更新」**。
+
+**设计**
+1. **失败细节落盘可读**（`lib/failures.js` + `lib/sync.js`）：`recordFailure` 增存 `lastMessage`（截 500 字，含 untraceable 片段清单）与 `nextEligibleAt`（已有）；`/api/failures` 原样返回（已存在的只读端点）。
+2. **首页专用的失败快照**（`server.js`）：`GET /api/home/failure?repo=` → `{ entry, home:{fallback,stale,staleReason} }`（只读，取当前 materialHash 对应的那条）；无失败返回 `{entry:null}`。
+3. **页面必须显示**（`site/index.html` + `shell.mjs`）：首页在「确定性回退版本」旁边渲染一条**失败横幅**：
+   - 人话原因（`anti-fabrication` → 「AI 文案里有材料里查不到出处的说法，被防编造校验拒收」）；
+   - 列出 ≤5 条无法溯源片段（来自 `lastMessage`）；
+   - 给三个可点动作：**重试（换写手）**（`POST /api/home/refresh?backend=<另一个>`）、**用确定性版本**（说明：正是当前展示的版本，零 AI）、**去设置改模型**（跳 `#config`）；
+   - 显示「自动重试将在此时间后再试」（`nextEligibleAt`，本地时间）。
+4. **手动重试不受退避挡**：`POST /api/home/refresh` 支持可选 `?backend=mcode|dsh` 并透传给 `lore home --backend`；手动点击**不读** `shouldAttempt` 退避（退避只约束自动路径），但每次尝试照旧记账。
+
+**影响文件**：`lib/failures.js`、`lib/sync.js`、`server.js`、`site/index.html`、`site/shell.mjs`、`cli.js`（透传 `--backend`）+ 测试。
+
+**验收（宿主真机 + 浏览器）**
+1. `GET /api/home/failure` 在 mal 仓返回 `reasonKind:'anti-fabrication'` 与 `lastMessage`（含无法溯源片段）。
+2. 浏览器：首页出现失败横幅（原因 + 片段 + 三个动作 + 下次自动重试时间），点「重试（换写手）」会真的再跑一次（cost.ndjson 新增一行）。
+3. 单测：① `recordFailure` 存 `lastMessage`（截断）；② `/api/home/failure` 有/无失败两态；③ 手动 refresh 带 `backend` 参数透传；④ 页面渲染含原因/片段/动作（断言 DOM 关键属性，不做文案锁）。
+4. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

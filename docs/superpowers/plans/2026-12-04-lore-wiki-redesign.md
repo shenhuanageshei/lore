@@ -1990,6 +1990,12 @@ output: {
 | 12 | 🔵 | 第⑤档文案在「有登记但 .lore 已删」时也说「还没登记任何仓」 | 区分「没登记」与「登记已失效」 |
 
 **验收**：插件窄测试全绿且上述至少 10 条有对应用例名；#7/#8 若仅代码改动需在交付报告里说明理由。
+
+> **真机回归（2026-12-12，重启后 curl 立即暴露）**：`GET /dsh-lore/repos` 返回 `{"repos":[],"note":"看板端点异常：defaultServersPath is not defined"}` —— 第 10 条整改时把 helper 换成引擎导出的同时，只写了一个 **re-export**（`export { registryPath as defaultServersPath }`），而 re-export **不产生本地绑定**，文件内 `defaultServersPath(...)` 四处调用在运行时抛 `ReferenceError`。单测全注入路径所以全绿。
+>
+> **修复**：`import { registryPath } from '../../../lib/registry.js'` + 本地 `const defaultServersPath = registryPath;`（导出面不变），并补一条「用**真实默认路径**（USERPROFILE 指临时目录）调用 repos 路由」的用例——它会在回归时立刻红。提交 `75f2de7`，插件 135/135。
+>
+> **验证方式（不依赖重启）**：在 node 里直接 import `panel-route.mjs`，用真实默认路径调用 handler —— 返回 3 条仓与正确 running 状态；再把 handler 挂到临时 HTTP 服务上做 add→幂等 add→remove：注册表 4→4→3、`.lore/config.yml` 生成、`discovered:["lib"]`、**移除后 `.lore` 与源文件都还在**、跨源 Origin 被 400 拒绝。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

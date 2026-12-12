@@ -427,7 +427,7 @@ import {
   buildGlossaryModel, renderGlossaryView, renderConfigView, renderConfigRail,
   buildCrossRepoIndex, searchManifestPages, searchGlossaryTerms, renderSearchResults,
   validateConfigPatch, moduleMatches, escapeHtml, CUSTOM_OPTION_VALUE,
-  probeFailureText, sectionRewriteInstruction,
+  probeFailureText, writerAvailabilityText, sectionRewriteInstruction,
   syncPillText, syncPillClass,
 } from './shell.mjs';
 
@@ -872,11 +872,15 @@ function syncCustomVisibility(name) {
 
 function wireConfig() {
   const modelFields = configFieldElements('model');
+  // 计划 §7.36（t-76）：dsh 写手改走「插件桥」（宿主的 llm 服务），桥接受 provider/model——
+  // 这一项对 dsh **不再禁用**（以前灰掉是因为 dsh CLI 不接受模型覆盖）。
   const syncModelState = function () {
     const writer = selectedWriter();
     modelFields.forEach(function (el) {
-      el.disabled = writer === 'dsh';
-      el.title = writer === 'dsh' ? 'dsh 不使用自定义模型（这一项不生效）' : '';
+      el.disabled = false;
+      el.title = writer === 'dsh'
+        ? 'dsh 经 DSH 插件桥写页：模型形如 provider/model，留空 = 用宿主默认模型'
+        : '';
     });
   };
   ['model', 'effort'].forEach(function (name) {
@@ -959,11 +963,13 @@ async function probeBackend() {
       available: body.available || [],
       backends: body.backends || {},
       reasons: body.reasons || {},
+      // via（计划 §7.36）：dsh 经插件桥可用时要说出来——「可用（经 DSH 插件桥）」。
+      via: body.via || {},
       elapsedMs: Date.now() - t0,
     };
     renderConfig();
     configMessage(PROBE_RESULT.ok
-      ? '测试通过：' + (PROBE_RESULT.available.join(' / ') || '无可用写手')
+      ? '测试通过：' + writerAvailabilityText(PROBE_RESULT)
       : '测试失败：' + probeFailureText(PROBE_RESULT), !PROBE_RESULT.ok);
   } catch (e) {
     PROBE_RESULT = { ok: false, available: [], error: e.message || String(e), elapsedMs: Date.now() - t0 };

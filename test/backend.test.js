@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
-import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, probeBackends, resolveBackendChain, BackendError, needsShell } from '../lib/backend.js';
+import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, probeBackends, resolveBackendChain, BackendError, needsShell, postWriterBridge, resolveWriterModel, writerBridgeConfig, WRITER_BRIDGE_VIA, WRITER_TOKEN_HEADER } from '../lib/backend.js';
 import { EventEmitter } from 'node:events';
 
 const okExec = (stdout = 'v1.0.0') => (cmd, args, opts, cb) => cb(null, stdout, '');
@@ -712,6 +712,216 @@ test('resolveBackendChain: platform / dshBin 透传给探活（win32 裸名 mcod
   const dshChain = await resolveBackendChain('auto', { exec: dshExec, enabled: ['dsh'], dshBin: '/opt/dsh' });
   assert.deepEqual(dshChain.map(b => b.name), ['dsh']);
   assert.equal(dshCalls[0], '/opt/dsh');
+});
+
+// ---------------------------------------------------------------------------
+// 插件桥（计划 §7.36 / t-76）：dsh 写手不再依赖 PATH 里的 CLI，改由宿主 llm 服务出文本。
+// 本组用例只注入假 fetch（零网络、零真进程），逐条钉住 S2 的验收：
+//   ① 桥可达 → dsh 可用且 via:'plugin-bridge'；
+//   ② 桥不可达 → 回落 CLI（无 CLI 时 bin-missing；有 CLI 就照旧可用，且不谎报 via）；
+//   ③ 桥模式写页**不 spawn**，prompt / 令牌 / Origin 都到位，回来文本走既有切点与质量门；
+//   ④ 桥失败 → BackendError（no-llm 可 failover；timeout 判超时），绝不假装写成功。
+// ---------------------------------------------------------------------------
+
+const BRIDGE_URL = 'http://127.0.0.1:57968/dsh-lore/write';
+const BRIDGE_TOKEN = 'tok-abc123';
+const bridgeEnv = (over = {}) => Object.assign({
+  LORE_WRITER_BRIDGE: BRIDGE_URL,
+  LORE_WRITER_TOKEN: BRIDGE_TOKEN,
+}, over);
+
+// 假插件桥：replies 按序消费（只剩一条就一直用它）；payload 为对象时序列化成 JSON 文本。
+// 每一项可以是：{ payload, status } 或一个 Error（模拟不可达 / 网络失败）。
+function fakeBridgeFetch(replies = []) {
+  const calls = [];
+  const fetchFn = async (url, init = {}) => {
+    let parsedBody = null;
+    try { parsedBody = init.body ? JSON.parse(init.body) : null; } catch { parsedBody = init.body ?? null; }
+    calls.push({ url, init, headers: init.headers ?? {}, body: parsedBody });
+    const reply = replies.length > 1 ? replies.shift() : replies[0];
+    if (reply instanceof Error) throw reply;
+    const status = Number.isFinite(reply?.status) ? reply.status : 200;
+    const payload = reply?.payload === undefined ? { ok: true, probe: true } : reply.payload;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => (typeof payload === 'string' ? payload : JSON.stringify(payload)),
+    };
+  };
+  return { fetchFn, calls };
+}
+
+test('probeBackends: 插件桥可达 → dsh 可用且 via=plugin-bridge（零 spawn、探活零 llm）', async () => {
+  const { fetchFn, calls } = fakeBridgeFetch([{ payload: { ok: true, probe: true } }]);
+  let spawned = 0;
+  const exec = (cmd, args, opts, cb) => { spawned += 1; cb(null, 'v1', ''); };
+
+  const probe = await probeBackends({ exec, order: ['dsh'], env: bridgeEnv(), fetchFn });
+
+  assert.deepEqual(probe.available, ['dsh']);
+  assert.equal(probe.via.dsh, WRITER_BRIDGE_VIA);
+  assert.equal(probe.via.dsh, 'plugin-bridge');
+  assert.deepEqual(probe.reasons, {}, '可用时不编原因');
+  assert.equal(spawned, 0, '桥可达就不该再 spawn CLI 探测');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, BRIDGE_URL);
+  assert.deepEqual(calls[0].body, { probe: true }, '探活是零 llm 的 probe 请求');
+  assert.equal(calls[0].headers[WRITER_TOKEN_HEADER], BRIDGE_TOKEN);
+  assert.equal(calls[0].headers.origin, 'http://127.0.0.1:57968',
+    '引擎自己带 Origin（插件侧写手桥的同源闸要求 Origin 等于宿主源）');
+});
+
+test('probeBackends: 桥不可达 → 回落 CLI 判定（无 CLI 时 bin-missing，不冒充可用）', async () => {
+  const { fetchFn } = fakeBridgeFetch([new Error('connect ECONNREFUSED 127.0.0.1:57968')]);
+  const probe = await probeBackends({ exec: missingExec(), order: ['dsh'], env: bridgeEnv(), fetchFn });
+  assert.deepEqual(probe.available, []);
+  assert.equal(probe.reasons.dsh.kind, 'bin-missing');
+  assert.deepEqual(probe.via, {}, '没走桥就不该有 via（也不该谎报 plugin-bridge）');
+});
+
+test('probeBackends: 桥不可达但 CLI 在 → 仍可用，但 via 为空（不谎报插件桥）', async () => {
+  const { fetchFn } = fakeBridgeFetch([new Error('boom')]);
+  const probe = await probeBackends({ exec: okExec(), order: ['dsh'], env: bridgeEnv(), fetchFn });
+  assert.deepEqual(probe.available, ['dsh']);
+  assert.deepEqual(probe.via, {});
+});
+
+test('probeBackends: 桥在但拒绝探活（令牌不对）→ 视为不可达 → 回落 CLI', async () => {
+  const { fetchFn } = fakeBridgeFetch([{ status: 400, payload: { ok: false, reason: 'bad-request', error: '写手令牌不匹配' } }]);
+  let spawned = 0;
+  const exec = (cmd, args, opts, cb) => { spawned += 1; cb(null, 'v1', ''); };
+  const probe = await probeBackends({ exec, order: ['dsh'], env: bridgeEnv(), fetchFn });
+  assert.deepEqual(probe.available, ['dsh'], 'CLI 在 → 仍可用（回落判定）');
+  assert.deepEqual(probe.via, {}, '令牌都不对就不能说「经插件桥可用」');
+  assert.equal(spawned, 1, '桥判不通时必须真的去探 CLI');
+});
+
+test('writerBridgeConfig: 两件套缺一 / URL 非法 → null（回落 CLI，不假装可用）', () => {
+  assert.equal(writerBridgeConfig({}), null);
+  assert.equal(writerBridgeConfig(null), null);
+  assert.equal(writerBridgeConfig({ LORE_WRITER_BRIDGE: BRIDGE_URL }), null, '缺令牌 = 没配桥');
+  assert.equal(writerBridgeConfig({ LORE_WRITER_TOKEN: BRIDGE_TOKEN }), null, '缺 URL = 没配桥');
+  assert.equal(writerBridgeConfig({ LORE_WRITER_BRIDGE: 'not a url', LORE_WRITER_TOKEN: BRIDGE_TOKEN }), null);
+  assert.equal(writerBridgeConfig({ LORE_WRITER_BRIDGE: 'ftp://127.0.0.1/x', LORE_WRITER_TOKEN: BRIDGE_TOKEN }), null);
+  assert.deepEqual(
+    writerBridgeConfig({ LORE_WRITER_BRIDGE: '  ' + BRIDGE_URL + '  ', LORE_WRITER_TOKEN: '  ' + BRIDGE_TOKEN + '  ' }),
+    { url: BRIDGE_URL, token: BRIDGE_TOKEN, origin: 'http://127.0.0.1:57968' },
+  );
+});
+
+test('dshBackend: 桥模式不 spawn；prompt/令牌/Origin 到位，文本走同一套 === summary 切点', async () => {
+  let spawned = 0;
+  const spawnFn = () => { spawned += 1; throw new Error('桥模式绝不该 spawn'); };
+  const { fetchFn, calls } = fakeBridgeFetch([{
+    payload: { ok: true, text: 'dsh: reasoning…\n=== summary\n一句话\n=== analogy\nmetaphor: 管道' },
+  }]);
+  // model: null 显式声明「没配模型」，避免宿主环境里的 LORE_DSH_MODEL 影响本用例。
+  const b = dshBackend({ spawnFn, env: bridgeEnv(), model: null, fetchFn });
+
+  assert.equal(b.name, 'dsh');
+  assert.equal(b.via, WRITER_BRIDGE_VIA, '构造期就能看出它是桥模式');
+
+  const res = await b.rewriteSegments({ prompt: '写四段', repoRoot: '/r', timeoutMs: 5000 });
+
+  assert.equal(spawned, 0, '桥模式零 spawn（这正是 t-76 的目的：不依赖 PATH 里的 dsh）');
+  assert.equal(res.text, '=== summary\n一句话\n=== analogy\nmetaphor: 管道', 'reasoning 必须在切点之前被切掉');
+  assert.deepEqual(calls[0].body, { prompt: '写四段' }, '没配模型时省略 model 字段（由宿主默认决定）');
+  assert.equal(calls[0].headers[WRITER_TOKEN_HEADER], BRIDGE_TOKEN);
+  assert.equal(calls[0].headers['content-type'], 'application/json');
+});
+
+test('dshBackend: 桥模式把模型（形如 provider/model）一起发过去并回报 requestedModel', async () => {
+  const { fetchFn, calls } = fakeBridgeFetch([{ payload: { ok: true, text: '=== summary\n好' } }]);
+  const b = dshBackend({ env: bridgeEnv(), model: 'minimax/MiniMax-M4', fetchFn });
+  const res = await b.rewriteSegments({ prompt: '写四段', repoRoot: '/r', timeoutMs: 5000 });
+  assert.deepEqual(calls[0].body, { prompt: '写四段', model: 'minimax/MiniMax-M4' });
+  assert.equal(res.requestedModel, 'minimax/MiniMax-M4', '请求的模型要回报（writer 溯源用），actual 由宿主决定、不编造');
+  assert.equal('actualModel' in res, false);
+});
+
+test('resolveWriterModel: 显式入参 > LORE_DSH_MODEL 缺省 > .lore/.state/sync.json；都拿不到 → null', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lore-bridge-model-'));
+  try {
+    assert.equal(resolveWriterModel('p/explicit', dir), 'p/explicit');
+    mkdirSync(join(dir, '.lore', '.state'), { recursive: true });
+    writeFileSync(join(dir, '.lore', '.state', 'sync.json'), JSON.stringify({ model: ' minimax/MiniMax-M3 ' }));
+    assert.equal(resolveWriterModel(null, dir), 'minimax/MiniMax-M3', '设置页的模型要真的到得了桥');
+    assert.equal(resolveWriterModel('p/explicit', dir), 'p/explicit', '显式入参永远优先');
+
+    // 坏 JSON / 空 model / 没目录 → null（省略 provider/model，不编造）
+    writeFileSync(join(dir, '.lore', '.state', 'sync.json'), '{broken');
+    assert.equal(resolveWriterModel(null, dir), null);
+    writeFileSync(join(dir, '.lore', '.state', 'sync.json'), JSON.stringify({ model: '   ' }));
+    assert.equal(resolveWriterModel(null, dir), null);
+    assert.equal(resolveWriterModel(undefined, join(dir, 'no-such-repo')), null);
+    assert.equal(resolveWriterModel(undefined, null), null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('dshBackend: 桥失败 → BackendError（no-llm / no-model 可 failover；超时判 timeout）', async () => {
+  const noLlm = fakeBridgeFetch([{ payload: { ok: false, reason: 'no-llm', message: '宿主没有 llm 服务' } }]);
+  await assert.rejects(
+    dshBackend({ env: bridgeEnv(), fetchFn: noLlm.fetchFn }).rewriteSegments({ prompt: 'x', repoRoot: '/r' }),
+    (e) => e instanceof BackendError && e.unavailable === true
+      && e.reasonKind === 'backend-unavailable' && /no-llm/.test(e.message) && /宿主没有 llm 服务/.test(e.message),
+  );
+
+  const noModel = fakeBridgeFetch([{ payload: { ok: false, reason: 'no-model', message: '请去设置页选模型' } }]);
+  await assert.rejects(
+    dshBackend({ env: bridgeEnv(), fetchFn: noModel.fetchFn }).rewriteSegments({ prompt: 'x', repoRoot: '/r' }),
+    (e) => e instanceof BackendError && e.unavailable === true && /no-model/.test(e.message),
+  );
+
+  // 挂住的桥：有界等待 → timeout（structural，不 failover、不挂死写页）
+  const hung = () => new Promise(() => {});
+  await assert.rejects(
+    dshBackend({ env: bridgeEnv(), fetchFn: hung }).rewriteSegments({ prompt: 'x', repoRoot: '/r', timeoutMs: 20 }),
+    (e) => e instanceof BackendError && e.unavailable === false && e.reasonKind === 'timeout' && /timeout/.test(e.message),
+  );
+});
+
+test('postWriterBridge: 不可达 / 非 JSON / 拒绝 都收敛成结构化结果（永不抛）', async () => {
+  const unreachable = await postWriterBridge({
+    url: BRIDGE_URL, token: BRIDGE_TOKEN, body: { probe: true },
+    fetchFn: async () => { throw new Error('ECONNREFUSED'); },
+  });
+  assert.equal(unreachable.ok, false);
+  assert.equal(unreachable.reason, 'unreachable');
+  assert.match(unreachable.message, /ECONNREFUSED/);
+
+  const notJson = await postWriterBridge({
+    url: BRIDGE_URL, token: BRIDGE_TOKEN, body: { probe: true },
+    fetchFn: async () => ({ ok: true, status: 200, text: async () => '<html>nope</html>' }),
+  });
+  assert.equal(notJson.ok, false);
+  assert.equal(notJson.reason, 'bridge-bad-response');
+
+  const rejected = await postWriterBridge({
+    url: BRIDGE_URL, token: BRIDGE_TOKEN, body: { prompt: 'x' },
+    fetchFn: async () => ({
+      ok: false, status: 400,
+      text: async () => JSON.stringify({ ok: false, reason: 'bad-request', error: '令牌不对' }),
+    }),
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.reason, 'bad-request');
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.message, '令牌不对');
+});
+
+test('resolveBackendChain: 桥模式下显式 dsh 与 auto 都带回 via=plugin-bridge', async () => {
+  const { fetchFn } = fakeBridgeFetch([{ payload: { ok: true, probe: true } }]);
+
+  const explicit = await resolveBackendChain('dsh', { env: bridgeEnv(), fetchFn });
+  assert.equal(explicit.length, 1);
+  assert.equal(explicit[0].name, 'dsh');
+  assert.equal(explicit[0].via, 'plugin-bridge');
+
+  const auto = await resolveBackendChain('auto', {
+    exec: missingExec(), enabled: ['dsh'], env: bridgeEnv(), fetchFn,
+  });
+  assert.deepEqual(auto.map(b => b.name), ['dsh'], '桥可用 → 默认链里就有 dsh');
+  assert.equal(auto[0].via, 'plugin-bridge');
 });
 
 test('POST /api/backend/probe: backend=auto 等价 enabled 全档（不再 400）；未知值仍 400', async () => {

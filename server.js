@@ -457,14 +457,16 @@ export function homeRefreshKey(root, platform = process.platform) {
 }
 // --- 写手可用性（刷新端点的失败文案必须点名「哪个写手、为什么」，计划 §7.35-A）---
 // 探测器有两种形状：
-//   ① lib/backend.js 的 probeBackends → { available: [...], reasons: { name: { kind, message } } }；
+//   ① lib/backend.js 的 probeBackends → { available: [...], reasons: { name: { kind, message } }, via }；
 //   ② 老注入口径 / 既有测试桩 → 直接一个可用名单数组。
 // 两种都认（normalizeProbe），绝不让「注入口径」决定文案精度。
+// via（计划 §7.36）：写手「怎么可用的」——目前唯一取值 'plugin-bridge'（dsh 经 DSH 插件桥）。
 export function normalizeProbe(result) {
-  if (Array.isArray(result)) return { available: result, reasons: {} };
+  if (Array.isArray(result)) return { available: result, reasons: {}, via: {} };
   const available = Array.isArray(result?.available) ? result.available : [];
   const reasons = result && typeof result.reasons === 'object' && result.reasons ? result.reasons : {};
-  return { available, reasons };
+  const via = result && typeof result.via === 'object' && result.via ? result.via : {};
+  return { available, reasons, via };
 }
 
 // 没有可用写手时的失败文案：逐个点名 enabled 写手与它的原因（bin-missing / timeout / other 原文）。
@@ -846,12 +848,15 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
       for (const name of ALL_WRITERS) {
         backends[name] = { enabled: ENABLED_WRITERS.includes(name), ok: list.includes(name) };
         if (probed.reasons[name]) backends[name].reason = probed.reasons[name];
+        // via（计划 §7.36）：dsh 经插件桥可用时告诉设置页「可用（经 DSH 插件桥）」，不只说 ok。
+        if (probed.via[name]) backends[name].via = probed.via[name];
       }
       return sendJson(res, 200, {
         ok: list.length > 0,
         requested,
         available: list,
         reasons: probed.reasons,
+        via: probed.via,
         backends,
         elapsedMs: Date.now() - started,
       });

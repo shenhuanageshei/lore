@@ -25,6 +25,11 @@
 //                                                → 200（plan/finalize 同步结果；write 先 plan 再单飞后台）
 //                                                | 400（mode 非法 / write 无 confirm:true：**零 spawn**）
 //   GET  /dsh-lore/sync/run/status?repo=          → { running, pid, tail, startedAt }
+//   POST /dsh-lore/write  请求体 { prompt, system?, model? }（计划 §7.36 / t-76 写手桥）
+//                        → 200 { ok:true, text }（宿主 llm 服务出的文本）
+//                        | 200 { ok:false, reason }（no-llm / no-model / llm-error；**永不 5xx 裸抛**）
+//                        | 400 { ok:false, reason:'bad-request' | 'body-too-large' }
+//                          （缺令牌 / 跨源 / content-type 不是 JSON / 请求体 > 256 KiB：**零 llm 调用**）
 //
 // 设计约束（计划 §7.21，评审 #1 修订后；§7.32-C 的代理是唯一的例外）：
 //   · **wiki 内容不代理**：iframe 直连各仓自己的 lore 服务器（壳是根绝对路径 SPA，
@@ -40,12 +45,15 @@
 // 纯函数边界：buildReposView 不碰文件系统、不读进程状态（isAlive 由调用方注入），便于单测；
 //   I/O 只发生在 handleReposRoute 的边界上。
 import { spawn } from 'node:child_process';
+import { timingSafeEqual } from 'node:crypto';
 import {
   closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import net from 'node:net';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// 写手令牌头名与引擎（lib/backend.js）**同一份常量**——插件校验、引擎发送，字面量绝不各写一份。
+import { WRITER_TOKEN_HEADER } from '../../../lib/backend.js';
 import { parseConfigCodeRoots } from '../../../lib/config.js';
 import { HOOK_MARKER } from '../../../lib/migrate.js';
 // 路径**单一真源**（计划 §7.33 #10）：两个注册表路径不再在本文件里写第三份，
@@ -764,6 +772,9 @@ export function startSyncWrite({
   openLog = defaultOpenLog,
   mkdir = mkdirSync,
   now = () => new Date(),
+  // 写手桥环境（计划 §7.36 / t-76）：插件注入的 LORE_WRITER_BRIDGE + LORE_WRITER_TOKEN。
+  // 缺省 null = 不注入（继承宿主环境）——没配桥时行为与改动前逐字一致。
+  env = null,
 }) {
   const stateDir = join(loreDir, '.state');
   mkdir(stateDir, { recursive: true });
@@ -772,12 +783,14 @@ export function startSyncWrite({
   const closeLog = () => { try { log.close(); } catch { /* 已关闭 */ } };
   let child = null;
   try {
-    child = spawnFn(process.execPath, [syncScriptPath(engineRoot), 'write', loreDir], {
+    const spawnOptions = {
       cwd: repoRoot,
       detached: true,
       stdio: ['ignore', log.fd, log.fd],
       windowsHide: true,
-    });
+    };
+    if (env) spawnOptions.env = { ...process.env, ...env };
+    child = spawnFn(process.execPath, [syncScriptPath(engineRoot), 'write', loreDir], spawnOptions);
   } catch (e) {
     closeLog();                                      // ★ 先关 fd，再回报
     return { ok: false, error: String(e?.message ?? e) };
@@ -1132,6 +1145,9 @@ async function handleSyncRunRoute(req, res, options = {}) {
         openLog: typeof options.openLog === 'function' ? options.openLog : defaultOpenLog,
         mkdir: typeof options.mkdirSync === 'function' ? options.mkdirSync : mkdirSync,
         now: clock,
+        // 写手桥环境（计划 §7.36 / t-76）：后台写手进程**同样**要能走桥——它不经过 wiki 服务，
+        // 是插件直接 spawn 的 node lib/sync.js write，不给这份 env 就会回落 CLI（本机必然不可用）。
+        env: writerEnvOf(options, req),
       });
     } catch (e) {
       dropPlaceholder();
@@ -1439,6 +1455,7 @@ function sleep(ms) {
 }
 
 // 读请求体（node IncomingMessage 是 async iterable；大小有上限，不无界吃内存）。
+// 超限的错误**带 code**（写入桥端点据此回 reason:'body-too-large'，而不是靠匹配中文文案）。
 async function readStartBody(req, limit = MAX_START_BODY_BYTES) {
   if (!req || typeof req[Symbol.asyncIterator] !== 'function') return '';
   const chunks = [];
@@ -1446,7 +1463,11 @@ async function readStartBody(req, limit = MAX_START_BODY_BYTES) {
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += buf.length;
-    if (size > limit) throw new Error('请求体过大（> ' + limit + ' 字节）');
+    if (size > limit) {
+      const error = new Error('请求体过大（> ' + limit + ' 字节）');
+      error.code = 'BODY_TOO_LARGE';
+      throw error;
+    }
     chunks.push(buf);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -1519,6 +1540,19 @@ export function originGuardError(req) {
   const origin = headerValue(req, 'origin');
   return 'Origin 不是宿主自身源（收到：' + (origin === null ? '（缺失）' : origin)
     + '）——本端点只接受宿主页面自己的请求';
+}
+
+// 写手桥环境（计划 §7.36 / t-76）：由宿主（index.mjs）注入的 `writerEnv(req)` 决定。
+// 返回 { LORE_WRITER_BRIDGE, LORE_WRITER_TOKEN } 或 null（null = 不注入，子进程继承宿主环境，
+// 引擎回落既有 CLI 行为——绝不会拿一个假的环境变量假装可用）。键值都必须是字符串。
+export function writerEnvOf(options, req) {
+  if (typeof options?.writerEnv !== 'function') return null;
+  let env = null;
+  try { env = options.writerEnv(req); } catch { return null; }
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return null;
+  const entries = Object.entries(env)
+    .filter(([key, value]) => typeof key === 'string' && key !== '' && typeof value === 'string' && value !== '');
+  return entries.length ? Object.fromEntries(entries) : null;
 }
 
 // 两道闸的合并判定：null = 放行；否则是**人话**错误文本（调用方直接 400 回出去）。逐字固定，测试按此断言。
@@ -1631,6 +1665,9 @@ export async function startRepo({
   serversPath = defaultServersPath(),
   timeoutMs = START_TIMEOUT_MS,
   pollMs = START_POLL_MS,
+  // 写手桥环境（计划 §7.36 / t-76）：起 wiki 时把它注入子进程（serve.js → server.js 逐级继承）。
+  // null = 不注入（继承宿主环境）——没配桥时行为逐字不变。
+  env = null,
 } = {}) {
   const loreDir = repo?.loreDir;
   const readServers = () => readRegistry(serversPath, readFile).data;
@@ -1642,11 +1679,9 @@ export async function startRepo({
   // 2) 起子进程：detached + unref，让它活得比宿主请求长（Windows 上宿主 job object 仍可能带走整棵
   //    进程树——那是宿主行为，本端点只负责「打开面板时把它拉起来」，见计划 §7.25 真机事实）。
   const script = serveScriptPath(engineRoot);
-  const child = spawnFn(process.execPath, [script, 'start', '--lore', loreDir], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
+  const spawnOptions = { detached: true, stdio: 'ignore', windowsHide: true };
+  if (env) spawnOptions.env = { ...process.env, ...env };
+  const child = spawnFn(process.execPath, [script, 'start', '--lore', loreDir], spawnOptions);
   // 起不来（serve.js 缺失 / 不可执行 / EMFILE…）是**异步 'error' 事件**，不在 spawn 的返回值里：
   // 没有监听器时 Node 会把它当未捕获异常抛到进程上——宿主直接崩，而本端点的契约是「不抛错、不 500」。
   // 挂一个空监听器把失败收敛成「子进程没起来」：下面的有界等待照常超时，返回既有的人话超时错误。
@@ -1773,6 +1808,9 @@ export async function handleStartRoute(req, res, options = {}) {
         ? options.timeoutMs
         : START_TIMEOUT_MS,
       pollMs: Number.isSafeInteger(options.pollMs) && options.pollMs > 0 ? options.pollMs : START_POLL_MS,
+      // 写手桥环境（计划 §7.36 / t-76）：只在这个请求里算一次，注入给即将起的 wiki 子进程
+      // （serve.js 再 spawn server.js 时继承同一份环境，引擎在那里读 LORE_WRITER_BRIDGE）。
+      env: writerEnvOf(options, req),
     };
 
     // 单飞：同一仓并发合并。键用**解析后的注册表条目**（resolve(loreDir)），不用请求里的字符串：
@@ -1796,5 +1834,257 @@ export async function handleStartRoute(req, res, options = {}) {
   } catch (e) {
     // 兜底：本端点**永不用 5xx**（面板据 error 文本显示，不会因为一个异常白屏）。
     sendJson(res, 200, { running: false, error: '启动失败：' + String(e?.message ?? e) });
+  }
+}
+
+// ————————————————— 写手桥：POST /dsh-lore/write（计划 §7.36 / t-76）—————————————————
+//
+// 为什么要有它：本机 PATH 里没有 dsh（实测：全局 npm 与安装目录都没有可执行入口），所以「dsh 写手」
+// 以前必然探测失败。但插件就住在 DSH 进程里，能直接拿宿主的模型服务（ctx.get('llm')）——于是写页
+// 不再需要 CLI：引擎（lib/backend.js 的 dsh 写手）在 `LORE_WRITER_BRIDGE` 有值时把 prompt POST 到
+// 这里，插件替它调一次 llm.stream 再把文本拼回去。
+//
+// 安全边界（计划 §7.36「安全边界」，逐条落成闸门；判定全在**读请求体 / 调 llm 之前**）：
+//   ① 同源：Origin **必须存在**且等于宿主自身源（host 头）。引擎自己会带上 bridge URL 的 origin，
+//      浏览器里的第三方页面则必然被挡（且它们还拿不到令牌）；
+//   ② content-type 必须是 application/json（挡表单 / 图片式「简单请求」）；
+//   ③ 共享令牌：请求头 x-lore-writer-token 必须等于 `LORE_WRITER_TOKEN`——令牌由插件生成并只注入给它
+//      自己启动的 wiki 子进程，页面 / 别的网页都拿不到；令牌缺失（插件未启用桥）或不等 → 400；
+//   ④ 请求体 ≤ 256 KiB；
+//   ⑤ 不写文件、不起子进程、不把 prompt 落盘（纯转发）。
+//
+// 返回面（**永不 5xx 裸抛**——引擎据 ok/reason 决定失败文案，端点崩了只会让失败原因变成一句 HTTP）：
+//   · 200 { ok:true, text }                       成功（所有 type:'text' 块按序拼接）
+//   · 200 { ok:true, probe:true }                 探活（**零 llm 调用**；探测端点据此判「桥可达」）
+//   · 200 { ok:false, reason:'no-llm' }           宿主没有 llm 服务（或没有 stream）
+//   · 200 { ok:false, reason:'no-model' }         没给 model 且省略 provider/model 也失败（去设置里选模型）
+//   · 200 { ok:false, reason:'llm-error', message }  llm.stream 抛错（模型名不对 / 宿主拒绝等）
+//   · 400 { ok:false, reason:'bad-request' | 'body-too-large', error }  闸门 / 请求体坏（零 llm 调用）
+export const WRITE_ROUTE_PATH = '/dsh-lore/write';
+// 令牌头名：从引擎侧原样再导出（单一真源），插件内部的校验与引擎的发送必须同一个名字。
+export { WRITER_TOKEN_HEADER };
+export const WRITE_BODY_LIMIT_BYTES = 256 * 1024;
+export const WRITE_LLM_SESSION_ID = 'dsh-lore-writer';
+export const WRITE_LLM_PURPOSE = 'lore-write';
+export const NO_LLM_MESSAGE = '宿主没有可用的 llm 服务（ctx.get("llm") 拿不到 stream）——插件桥无法写页；'
+  + '请在 DSH 里确认模型服务可用，或改选 mcode 写手。';
+
+// model 参数形如 `provider/model`（与 /api/writer/options 的候选同形）。退化形态（没有斜杠 /
+// 斜杠在首尾）按「只给模型名、provider 交给宿主默认」处理——不猜、不编造 provider。
+export function parseWriterModel(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (text === '') return {};
+  const at = text.indexOf('/');
+  if (at <= 0 || at >= text.length - 1) return { model: text };
+  return { provider: text.slice(0, at), model: text.slice(at + 1) };
+}
+
+// 共享令牌的比较：等长才逐字节比（timingSafeEqual 对不等长会抛）。**空令牌一律不通过**——
+// 它等于「桥没启用」，绝不能因为插件忘了生成令牌就变成「人人可写」。
+export function writerTokenMatches(expected, received) {
+  if (typeof expected !== 'string' || expected === '') return false;
+  if (typeof received !== 'string' || received === '') return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(received, 'utf8');
+  if (a.length !== b.length) return false;
+  try { return timingSafeEqual(a, b); } catch { return false; }
+}
+
+// 写手桥的同源闸：**Origin 必须存在且等于 host 头**（比 /dsh-lore/start 更严：那边没有 Origin 头就只做
+// content-type；这里引擎自己会带 Origin，所以缺头也算不可信）。
+export function writerOriginGuardError(req) {
+  const origin = headerValue(req, 'origin');
+  if (origin === null || origin.trim() === '') {
+    return '缺少 Origin 头——写手桥只接受宿主自己发起的请求（引擎侧应带上 bridge URL 的 origin）';
+  }
+  const ownHost = headerValue(req, 'host');
+  if (ownHost === null || ownHost.trim() === '') {
+    return '缺少 host 头——无法判定请求是否同源，已拒绝';
+  }
+  let parsed = null;
+  try { parsed = new URL(origin); } catch {
+    return 'Origin 不是合法 URL（收到：' + origin + '）——写手桥只接受宿主自己发起的请求';
+  }
+  if (parsed.host.toLowerCase() !== ownHost.trim().toLowerCase()) {
+    return 'Origin 不是宿主自身源（收到：' + origin + '）——写手桥只接受宿主自己发起的请求';
+  }
+  return null;
+}
+
+// 三道闸的合并判定：null = 放行；否则是**人话**错误文本（调用方 400 回出去）。逐字固定，测试按此断言。
+export function writerBridgeGuardError(req, token) {
+  const contentType = headerValue(req, 'content-type');
+  if (!isJsonContentType(contentType)) {
+    return 'content-type 必须是 application/json（收到：'
+      + (contentType === null ? '（缺失）' : contentType) + '）——写手桥只接受 JSON 请求';
+  }
+  const originError = writerOriginGuardError(req);
+  if (originError !== null) return originError;
+  if (typeof token !== 'string' || token === '') {
+    return '写手桥未启用：宿主没有生成共享令牌（插件未注入 ' + WRITER_TOKEN_HEADER + '，引擎应回落 CLI 行为）';
+  }
+  const received = headerValue(req, WRITER_TOKEN_HEADER);
+  if (!writerTokenMatches(token, received)) {
+    return '写手令牌不匹配（' + WRITER_TOKEN_HEADER + ' 缺失或不对）——本端点只接受插件自己启动的 wiki 子进程';
+  }
+  return null;
+}
+
+// 宿主 llm 服务的取用：注入面两种都认（getLlm 函数 = ctx.get('llm') 的包装；llm 对象 = 直接注入）。
+// 拿不到 / 形状不对（没有 stream）→ null（调用方回 no-llm，**不假装可用**）。
+function resolveLlmService(options = {}) {
+  if (options.llm && typeof options.llm.stream === 'function') return options.llm;
+  if (typeof options.getLlm === 'function') {
+    try {
+      const service = options.getLlm();
+      if (service && typeof service.stream === 'function') return service;
+    } catch { return null; }
+  }
+  return null;
+}
+
+// 一次 llm.stream 调用：请求形状与同机插件（dsh-pet）逐字一致——
+//   { provider, model, sessionId, purpose, system, messages: [{ role:'user', content:[{type:'text',text}], source:{kind:'user'} }] }
+// 只收 type === 'text' 的块（reasoning / tool 之类的块不拼进页面文本）。
+export async function collectLlmText(llm, { provider, model, system, prompt } = {}) {
+  const request = {
+    sessionId: WRITE_LLM_SESSION_ID,
+    purpose: WRITE_LLM_PURPOSE,
+    messages: [{ role: 'user', content: [{ type: 'text', text: String(prompt ?? '') }], source: { kind: 'user' } }],
+  };
+  if (typeof system === 'string' && system.trim() !== '') request.system = system;
+  if (typeof provider === 'string' && provider !== '') request.provider = provider;
+  if (typeof model === 'string' && model !== '') request.model = model;
+  const parts = [];
+  for await (const chunk of llm.stream(request)) {
+    if (!chunk || typeof chunk !== 'object') continue;
+    if (chunk.type === 'text' && typeof chunk.text === 'string') parts.push(chunk.text);
+  }
+  return parts.join('');
+}
+
+// handleWriteRoute(req, res, options) —— 只认 POST /dsh-lore/write。
+//
+//   options.token          共享令牌（**必需**；空 = 桥未启用，一律 400）
+//   options.getLlm         () => 宿主 llm 服务（index.mjs 传 ctx.get('llm') 的包装）
+//   options.llm            直接注入 llm 对象（等价；测试用）
+//   options.readBody       (req, limit) => Promise<string>（测试注入口；缺省读 req 流并限长）
+//   options.maxBodyBytes   请求体上限（缺省 WRITE_BODY_LIMIT_BYTES = 256 KiB）
+export async function handleWriteRoute(req, res, options = {}) {
+  try {
+    if (pathnameOf(req?.url) !== WRITE_ROUTE_PATH) {
+      sendJson(res, 404, { ok: false, error: 'not found' });
+      return;
+    }
+
+    const method = String(req?.method ?? 'GET').toUpperCase();
+    if (method !== 'POST') {
+      if (typeof res?.setHeader === 'function') res.setHeader('allow', 'POST');
+      sendJson(res, 405, { ok: false, error: 'method not allowed', allow: 'POST' });
+      return;
+    }
+
+    // 三道闸：判定在读请求体 / 调 llm **之前**——400 就是零 llm 调用。
+    const token = typeof options.token === 'string' ? options.token : '';
+    const guardError = writerBridgeGuardError(req, token);
+    if (guardError !== null) {
+      sendJson(res, 400, { ok: false, reason: 'bad-request', error: guardError });
+      return;
+    }
+
+    const limit = Number.isSafeInteger(options.maxBodyBytes) && options.maxBodyBytes > 0
+      ? options.maxBodyBytes
+      : WRITE_BODY_LIMIT_BYTES;
+    const readBody = typeof options.readBody === 'function'
+      ? options.readBody
+      : (request) => readStartBody(request, limit);
+    let text = '';
+    try {
+      text = await readBody(req, limit);
+    } catch (e) {
+      const tooLarge = e?.code === 'BODY_TOO_LARGE' || /请求体过大/.test(String(e?.message ?? e));
+      sendJson(res, 400, {
+        ok: false,
+        reason: tooLarge ? 'body-too-large' : 'bad-request',
+        error: tooLarge
+          ? '请求体过大（上限 ' + limit + ' 字节 = ' + Math.round(limit / 1024) + ' KiB）——写手桥不接超大 prompt'
+          : '请求体读取失败：' + String(e?.message ?? e),
+      });
+      return;
+    }
+
+    let body = {};
+    try {
+      body = JSON.parse(typeof text === 'string' && text.trim() !== '' ? text : '{}');
+    } catch {
+      sendJson(res, 400, {
+        ok: false,
+        reason: 'bad-request',
+        error: '请求体不是合法 JSON（形如 {"prompt":"…","model":"provider/model"}）',
+      });
+      return;
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      sendJson(res, 400, { ok: false, reason: 'bad-request', error: '请求体必须是一个 JSON 对象' });
+      return;
+    }
+
+    const llm = resolveLlmService(options);
+
+    // 探活（零 llm 调用）：引擎的探测端点据此判「桥可达 = dsh 写手可用（via:'plugin-bridge'）」。
+    if (body.probe === true) {
+      if (!llm) {
+        sendJson(res, 200, { ok: false, reason: 'no-llm', message: NO_LLM_MESSAGE });
+        return;
+      }
+      sendJson(res, 200, { ok: true, probe: true });
+      return;
+    }
+
+    const prompt = typeof body.prompt === 'string' ? body.prompt : '';
+    if (prompt.trim() === '') {
+      sendJson(res, 400, {
+        ok: false,
+        reason: 'bad-request',
+        error: '请求体缺少 prompt 字段（形如 {"prompt":"…","model":"provider/model"}）',
+      });
+      return;
+    }
+    const system = typeof body.system === 'string' && body.system.trim() !== '' ? body.system : null;
+    const modelSpec = parseWriterModel(body.model);
+
+    if (!llm) {
+      sendJson(res, 200, { ok: false, reason: 'no-llm', message: NO_LLM_MESSAGE });
+      return;
+    }
+
+    let generated = '';
+    try {
+      generated = await collectLlmText(llm, {
+        provider: modelSpec.provider,
+        model: modelSpec.model,
+        system,
+        prompt,
+      });
+    } catch (e) {
+      const message = String(e?.message ?? e);
+      if (!modelSpec.model) {
+        // 没给模型 → 省略 provider/model 先试了一次；宿主不接受缺省时**明确**指路去设置里选模型
+        // （计划 §7.36：{ok:false, reason:'no-model'} + 文案）。
+        sendJson(res, 200, {
+          ok: false,
+          reason: 'no-model',
+          message: '宿主不接受省略 provider/model 的调用，请去 lore 设置页选一个模型（形如 provider/model）：' + message,
+        });
+        return;
+      }
+      sendJson(res, 200, { ok: false, reason: 'llm-error', message });
+      return;
+    }
+
+    sendJson(res, 200, { ok: true, text: generated });
+  } catch (e) {
+    // 兜底：桥端点**永不 5xx 裸抛**（引擎拿到的永远是一个可读的失败原因）。
+    sendJson(res, 200, { ok: false, reason: 'bridge-error', message: String(e?.message ?? e) });
   }
 }

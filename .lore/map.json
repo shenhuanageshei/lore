@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T07:39:32.617Z",
-    "sha": "0b250b2",
+    "at": "2026-12-12T07:44:53.878Z",
+    "sha": "92a3b9b",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -567,7 +567,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 568,
+      "loc": 623,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -592,6 +592,10 @@
           "kind": "const"
         },
         {
+          "name": "PROBE_REASON_KINDS",
+          "kind": "const"
+        },
+        {
           "name": "SHELL_MISSING_RE",
           "kind": "const"
         },
@@ -605,6 +609,10 @@
         },
         {
           "name": "classify",
+          "kind": "function"
+        },
+        {
+          "name": "classifyProbe",
           "kind": "function"
         },
         {
@@ -656,6 +664,14 @@
           "kind": "function"
         },
         {
+          "name": "probeBackends",
+          "kind": "function"
+        },
+        {
+          "name": "probeMessage",
+          "kind": "function"
+        },
+        {
           "name": "pruneDiagnosticDirs",
           "kind": "function"
         },
@@ -689,6 +705,7 @@
         "BackendError",
         "DEFAULT_ENABLED",
         "DIAG_KEEP",
+        "PROBE_REASON_KINDS",
         "axisPrompt",
         "backendFor",
         "claudeBackend",
@@ -699,6 +716,7 @@
         "needsShell",
         "opencodeBackend",
         "parseMcodeOutput",
+        "probeBackends",
         "resolveBackendChain",
         "shellQuote",
         "staleDiagnosticDirs",
@@ -726,6 +744,11 @@
         {
           "name": "classify",
           "localName": "classify",
+          "kind": "call"
+        },
+        {
+          "name": "classifyProbe",
+          "localName": "classifyProbe",
           "kind": "call"
         },
         {
@@ -761,6 +784,16 @@
         {
           "name": "probe",
           "localName": "probe",
+          "kind": "call"
+        },
+        {
+          "name": "probeBackends",
+          "localName": "probeBackends",
+          "kind": "call"
+        },
+        {
+          "name": "probeMessage",
+          "localName": "probeMessage",
           "kind": "call"
         },
         {
@@ -14292,7 +14325,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 902,
+      "loc": 1009,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -14397,6 +14430,10 @@
           "kind": "function"
         },
         {
+          "name": "defaultMinimaxConfigPath",
+          "kind": "function"
+        },
+        {
           "name": "escHtml",
           "kind": "const"
         },
@@ -14421,6 +14458,18 @@
           "kind": "function"
         },
         {
+          "name": "mergeWriterModels",
+          "kind": "function"
+        },
+        {
+          "name": "normalizeProbe",
+          "kind": "function"
+        },
+        {
+          "name": "parseMinimaxModels",
+          "kind": "function"
+        },
+        {
           "name": "parseWriterModels",
           "kind": "function"
         },
@@ -14438,6 +14487,10 @@
         },
         {
           "name": "readJson",
+          "kind": "function"
+        },
+        {
+          "name": "readMinimaxModels",
           "kind": "function"
         },
         {
@@ -14503,6 +14556,10 @@
         {
           "name": "writerOptions",
           "kind": "function"
+        },
+        {
+          "name": "writerUnavailableMessage",
+          "kind": "function"
         }
       ],
       "exports": [
@@ -14510,20 +14567,26 @@
         "WRITER_EFFORTS",
         "createPortalServer",
         "createServer",
+        "defaultMinimaxConfigPath",
         "handleApi",
         "homeRefreshKey",
+        "mergeWriterModels",
+        "normalizeProbe",
+        "parseMinimaxModels",
         "parseWriterModels",
+        "readMinimaxModels",
         "readWriterOptions",
         "serveCrossManifest",
         "serveStatic",
-        "writerOptions"
+        "writerOptions",
+        "writerUnavailableMessage"
       ],
       "defaultExport": null,
       "imports": [
         {
           "from": "lib/backend.js",
-          "specifier": "detectAvailableBackends",
-          "localName": "detectAvailableBackends",
+          "specifier": "probeBackends",
+          "localName": "probeBackends",
           "kind": "named"
         },
         {
@@ -14669,6 +14732,11 @@
           "kind": "call"
         },
         {
+          "name": "defaultMinimaxConfigPath",
+          "localName": "defaultMinimaxConfigPath",
+          "kind": "call"
+        },
+        {
           "name": "failInternal",
           "localName": "failInternal",
           "kind": "call"
@@ -14696,6 +14764,21 @@
         {
           "name": "localHost",
           "localName": "localHost",
+          "kind": "call"
+        },
+        {
+          "name": "mergeWriterModels",
+          "localName": "mergeWriterModels",
+          "kind": "call"
+        },
+        {
+          "name": "normalizeProbe",
+          "localName": "normalizeProbe",
+          "kind": "call"
+        },
+        {
+          "name": "parseMinimaxModels",
+          "localName": "parseMinimaxModels",
           "kind": "call"
         },
         {
@@ -14751,6 +14834,11 @@
         {
           "name": "readMap",
           "localName": "readMap",
+          "kind": "call"
+        },
+        {
+          "name": "readMinimaxModels",
+          "localName": "readMinimaxModels",
           "kind": "call"
         },
         {
@@ -14866,6 +14954,11 @@
         {
           "name": "writerOptions",
           "localName": "writerOptions",
+          "kind": "call"
+        },
+        {
+          "name": "writerUnavailableMessage",
+          "localName": "writerUnavailableMessage",
           "kind": "call"
         }
       ],

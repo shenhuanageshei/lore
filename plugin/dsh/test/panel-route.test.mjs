@@ -17,7 +17,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
-  START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
+  START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH,
   // t-73 / §7.33 #10：路径单一真源（与引擎既有导出逐字相同）
   defaultReposPath as panelReposPath, defaultServersPath as panelServersPath,
 } from '../lib/panel-route.mjs';
@@ -390,12 +390,12 @@ function captureWarn(fn) {
   return lines;
 }
 
-test('apply：注册八个工具 + 四条看板路由（repos / start / selfcheck / sync）', () => {
+test('apply：注册八个工具 + 五条看板路由（repos / start / selfcheck / sync / write）', () => {
   const { ctx, tools, routes } = fakeApplyCtx();
   const warns = captureWarn(() => apply(ctx));
   assert.deepEqual(warns, []);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 4, '计划 §7.25 + §7.27 + §7.32：start / selfcheck / sync 都要注册');
+  assert.equal(routes.length, 5, '计划 §7.25 + §7.27 + §7.32 + §7.36：start / selfcheck / sync / write 都要注册');
   assert.equal(routes[0].kind, 'prefix');
   assert.equal(routes[0].path, REPOS_ROUTE_PATH);
   assert.equal(typeof routes[0].handler, 'function');
@@ -408,6 +408,10 @@ test('apply：注册八个工具 + 四条看板路由（repos / start / selfchec
   assert.equal(routes[3].kind, 'prefix');
   assert.equal(routes[3].path, SYNC_ROUTE_PATH);
   assert.equal(typeof routes[3].handler, 'function');
+  // 写手桥（计划 §7.36 / t-76）：精确路由，端点内部自己兜底失败（永不 5xx）。
+  assert.equal(routes[4].kind, 'exact');
+  assert.equal(routes[4].path, WRITE_ROUTE_PATH);
+  assert.equal(typeof routes[4].handler, 'function');
 });
 
 test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', () => {
@@ -422,7 +426,7 @@ test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', (
 test('apply：webServer.register 抛错 → 每条路由一行 warn，工具照常', () => {
   const { ctx, tools } = fakeApplyCtx({ routeThrows: true });
   const warns = captureWarn(() => apply(ctx));
-  assert.equal(warns.length, 4, '四条路由各一条 warn（任一条注册失败不许吞掉）');
+  assert.equal(warns.length, 5, '五条路由各一条 warn（任一条注册失败不许吞掉）');
   for (const line of warns) assert.match(line, /注册失败/);
   assert.equal(tools.length, 8);
 });
@@ -434,11 +438,11 @@ test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由
   const dispose = apply(ctx);
   assert.equal(typeof dispose, 'function');
   assert.equal(tools.length, 8, '重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 4, '重复 apply 不得出现八条路由');
+  assert.equal(routes.length, 5, '重复 apply 不得出现十条路由');
   assert.equal(state.effects, 1);
 });
 
-test('apply：返回的 disposer 释放四条路由各一次（幂等）', () => {
+test('apply：返回的 disposer 释放五条路由各一次（幂等）', () => {
   const { ctx, state } = fakeApplyCtx();
   let dispose = null;
   const warns = captureWarn(() => { dispose = apply(ctx); });
@@ -446,7 +450,7 @@ test('apply：返回的 disposer 释放四条路由各一次（幂等）', () =>
   assert.equal(typeof dispose, 'function');
   dispose();
   dispose();
-  assert.equal(state.disposed, 4, '四条路由各释放一次；重复调用不再重复释放');
+  assert.equal(state.disposed, 5, '五条路由各释放一次；重复调用不再重复释放');
 });
 
 // 热重载（t-58 收口）：dispose 必须摘掉 WeakMap 条目，否则同一 ctx 上「释放后重新 apply」会拿到
@@ -455,19 +459,19 @@ test('apply：释放后同一 ctx 重新 apply → 工具与路由重新注册�
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = apply(ctx);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 4);
+  assert.equal(routes.length, 5);
   // 未释放：重复 apply 仍幂等（既有断言语义不变）
   assert.equal(apply(ctx), first);
   assert.equal(tools.length, 8, '未释放时重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 4, '未释放时重复 apply 不得出现八条路由');
+  assert.equal(routes.length, 5, '未释放时重复 apply 不得出现十条路由');
 
   first();
-  assert.equal(state.disposed, 4, '释放时四条路由的 disposer 都被调用');
+  assert.equal(state.disposed, 5, '释放时五条路由的 disposer 都被调用');
 
   const second = apply(ctx);
   assert.notEqual(second, first, '释放后必须产生新的 disposer');
   assert.equal(tools.length, 16, '释放后重新 apply 必须重新注册八个工具');
-  assert.equal(routes.length, 8, '释放后重新 apply 必须重新挂载四条路由');
+  assert.equal(routes.length, 10, '释放后重新 apply 必须重新挂载五条路由');
   assert.equal(state.effects, 2, '两次装配各注册一次清理器');
 });
 

@@ -1,0 +1,424 @@
+// plugin/dsh/test/write-route.test.mjs —— 写手桥端点 POST /dsh-lore/write（计划 §7.36 / t-76）。
+//
+// 零网络：fake req/res + 假 llm（记录每次 llm.stream 调用）。覆盖 S1 的四条验收：
+//   ① 成功路径：所有 type:'text' 块按序拼接后原样返回；请求形状照抄宿主 llm.stream 契约；
+//   ② 无 llm / 无 model 都返回**结构化失败**（reason:'no-llm' / 'no-model'），不用 5xx；
+//   ③ 三道闸（令牌 / 同源 / content-type）与请求体超限 → 400 且**零 llm 调用**（用假 llm 计数断言）；
+//   ④ 探活 probe 也是零 llm 调用（探测不能烧钱）。
+// 另附：parseWriterModel / writerTokenMatches 的纯函数细节，以及非 POST 405 / 非本路径 404。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  START_ROUTE_PATH, WRITE_BODY_LIMIT_BYTES, WRITE_ROUTE_PATH, WRITER_TOKEN_HEADER,
+  handleStartRoute, handleWriteRoute, parseWriterModel, startSyncWrite, writerTokenMatches,
+} from '../lib/panel-route.mjs';
+// 写手桥的装配面（计划 §7.36 / t-76）：令牌、宿主 llm 判定、env 注入、端点注册。
+import { apply, WRITER_TOKEN, bridgeUrlFromRequest, hostLlm, writerBridgeEnvFor } from '../lib/index.mjs';
+
+const TOKEN = 'tok-3f9a1c';
+const HOST = '127.0.0.1:57968';
+const ORIGIN = 'http://' + HOST;
+
+function fakeRes() {
+  return {
+    statusCode: 0,
+    headers: {},
+    body: null,
+    setHeader(name, value) { this.headers[String(name).toLowerCase()] = value; },
+    end(body) { this.body = body; },
+    json() { return this.body == null ? null : JSON.parse(this.body); },
+  };
+}
+
+// 假请求：headers 是普通对象（headerValue 两种形态都认）；body 走真实的 async iterable，
+// 所以「请求体超限」用例走的是**生产路径**（readStartBody 的限长逻辑），不是测试里自己判。
+function fakeReq({ method = 'POST', url = WRITE_ROUTE_PATH, headers = {}, body = '', trailer = null } = {}) {
+  const merged = Object.assign({
+    'content-type': 'application/json',
+    origin: ORIGIN,
+    host: HOST,
+    [WRITER_TOKEN_HEADER]: TOKEN,
+  }, headers);
+  // null 值 = 「这个头不存在」（便于测缺令牌 / 缺 Origin）。
+  for (const key of Object.keys(merged)) if (merged[key] === null) delete merged[key];
+  const chunks = [];
+  if (body !== '') chunks.push(Buffer.from(String(body), 'utf8'));
+  if (trailer) chunks.push(Buffer.from(String(trailer), 'utf8'));
+  const req = { method, url, headers: merged };
+  req[Symbol.asyncIterator] = async function* iterate() {
+    for (const chunk of chunks) yield chunk;
+  };
+  return req;
+}
+
+// 假 llm：记录每次 stream 的请求；chunks 按序吐出（可混入非 text 块），throwError 模拟宿主拒绝。
+function fakeLlm({ chunks = [], throwError = null } = {}) {
+  const calls = [];
+  return {
+    calls,
+    stream(request) {
+      calls.push(request);
+      return (async function* emit() {
+        if (throwError) throw throwError;
+        for (const chunk of chunks) yield chunk;
+      })();
+    },
+  };
+}
+
+async function callWrite(options, request) {
+  const res = fakeRes();
+  await handleWriteRoute(request, res, Object.assign({ token: TOKEN }, options));
+  return res;
+}
+
+const okBody = (body) => JSON.stringify(body);
+
+test('写手桥成功路径：type:text 块按序拼接；请求形状照抄宿主 llm.stream 契约', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'text', text: '{"summary":"一句话，' },
+      { type: 'reasoning', text: '（这段不该进页面文本）' },
+      { type: 'text', text: '够短"}' },
+      null,
+      'not-an-object',
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({
+    body: okBody({ prompt: '请写四段', system: '你是写手', model: 'deepseek-official/deepseek-flash' }),
+  }));
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, text: '{"summary":"一句话，够短"}' });
+  assert.equal(llm.calls.length, 1, '一次请求只该调一次 llm.stream');
+  const request = llm.calls[0];
+  assert.equal(request.sessionId, 'dsh-lore-writer');
+  assert.equal(request.purpose, 'lore-write');
+  assert.equal(request.provider, 'deepseek-official', 'model 形如 provider/model → 拆成两段');
+  assert.equal(request.model, 'deepseek-flash');
+  assert.equal(request.system, '你是写手');
+  assert.deepEqual(request.messages, [{
+    role: 'user',
+    content: [{ type: 'text', text: '请写四段' }],
+    source: { kind: 'user' },
+  }]);
+});
+
+test('写手桥：没给 system / model 时省略这两个字段（不编造 provider/model）', async () => {
+  const llm = fakeLlm({ chunks: [{ type: 'text', text: 'ok' }] });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '只给 prompt' }) }));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, text: 'ok' });
+  const request = llm.calls[0];
+  assert.equal('provider' in request, false, '没给 model 就不该凭空塞 provider');
+  assert.equal('model' in request, false);
+  assert.equal('system' in request, false);
+});
+
+test('写手桥：宿主没有 llm 服务 → {ok:false, reason:\'no-llm\'}（200，不用 5xx、不抛）', async () => {
+  for (const options of [{}, { getLlm: () => null }, { getLlm: () => ({}) }]) {
+    const res = await callWrite(options, fakeReq({ body: okBody({ prompt: '写一页' }) }));
+    assert.equal(res.statusCode, 200, '结构化失败，不是 5xx');
+    const body = res.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.reason, 'no-llm');
+    assert.match(body.message, /llm/);
+  }
+});
+
+test('写手桥：没给 model 且省略 provider/model 也失败 → reason:no-model + 指路去设置里选模型', async () => {
+  const llm = fakeLlm({ throwError: new Error('provider/model is required') });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页' }) }));
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.reason, 'no-model');
+  assert.match(body.message, /设置页选一个模型/, '文案必须告诉用户去哪儿选模型');
+  assert.match(body.message, /provider\/model/);
+  assert.match(body.message, /provider\/model is required/, '宿主原文要保留，别概括成「失败」');
+  assert.equal(llm.calls.length, 1, '先按「省略 provider/model」试了一次');
+});
+
+test('写手桥：给了 model 但 llm 抛错 → {ok:false, reason:\'llm-error\'} 且保留原文', async () => {
+  const llm = fakeLlm({ throwError: new Error('unknown model: p1/nope') });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/nope' }) }));
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.reason, 'llm-error');
+  assert.match(body.message, /unknown model: p1\/nope/);
+});
+
+test('写手桥三道闸：缺令牌 / 令牌不对 / 跨源 / 非 JSON content-type → 400 且零 llm 调用', async () => {
+  const cases = [
+    ['缺令牌', { [WRITER_TOKEN_HEADER]: null }, /令牌不匹配/],
+    ['令牌不对', { [WRITER_TOKEN_HEADER]: 'tok-wrong' }, /令牌不匹配/],
+    ['缺 Origin', { origin: null }, /Origin/],
+    ['跨源', { origin: 'http://evil.example:7122' }, /Origin 不是宿主自身源/],
+    ['Origin 非法', { origin: 'not a url' }, /Origin/],
+    ['content-type 不是 JSON', { 'content-type': 'text/plain' }, /content-type/],
+  ];
+  for (const [label, headers, pattern] of cases) {
+    const llm = fakeLlm({ chunks: [{ type: 'text', text: '不该被写出来' }] });
+    const res = await callWrite({ llm }, fakeReq({ headers, body: okBody({ prompt: '写一页' }) }));
+    assert.equal(res.statusCode, 400, label + ' 必须 400');
+    const body = res.json();
+    assert.equal(body.ok, false, label);
+    assert.equal(body.reason, 'bad-request', label);
+    assert.match(body.error, pattern, label);
+    assert.equal(llm.calls.length, 0, label + ' 必须零 llm 调用（判定在读体 / 调模型之前）');
+  }
+
+  // 插件没生成令牌（桥未启用）也算闸门失败——绝不因为「没令牌」退化成「人人可写」。
+  const llm = fakeLlm({ chunks: [] });
+  const res = await callWrite({ llm, token: '' }, fakeReq({ body: okBody({ prompt: '写一页' }) }));
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().error, /未启用/);
+  assert.equal(llm.calls.length, 0);
+});
+
+test('写手桥：请求体 > 256 KiB → 400 body-too-large（走生产限长逻辑）且零 llm 调用', async () => {
+  const llm = fakeLlm({ chunks: [] });
+  const huge = 'x'.repeat(WRITE_BODY_LIMIT_BYTES + 1024);
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: huge }) }));
+  assert.equal(res.statusCode, 400);
+  const body = res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.reason, 'body-too-large');
+  assert.match(body.error, /256 KiB/);
+  assert.equal(llm.calls.length, 0, '超限请求绝不许走到 llm');
+  assert.equal(WRITE_BODY_LIMIT_BYTES, 256 * 1024, '计划 §7.36 写死的上限');
+});
+
+test('写手桥：探活 probe → {ok:true, probe:true} 且零 llm 调用（探测不能烧钱）', async () => {
+  const llm = fakeLlm({ chunks: [{ type: 'text', text: '不该被调用' }] });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ probe: true }) }));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, probe: true });
+  assert.equal(llm.calls.length, 0, '探活只验「桥 + llm 在」，不生成文本');
+
+  // 桥在但宿主没有 llm → 探活必须如实说不通（引擎据此回落 CLI，不假装可用）。
+  const res2 = await callWrite({ getLlm: () => null }, fakeReq({ body: okBody({ probe: true }) }));
+  const body2 = res2.json();
+  assert.equal(body2.ok, false);
+  assert.equal(body2.reason, 'no-llm');
+});
+
+test('写手桥：请求体坏 / 缺 prompt → 400 零 llm 调用', async () => {
+  const llm = fakeLlm({ chunks: [] });
+  const badJson = await callWrite({ llm }, fakeReq({ body: '{not json' }));
+  assert.equal(badJson.statusCode, 400);
+  assert.equal(badJson.json().reason, 'bad-request');
+  const emptyPrompt = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '   ' }) }));
+  assert.equal(emptyPrompt.statusCode, 400);
+  assert.match(emptyPrompt.json().error, /prompt/);
+  assert.equal(llm.calls.length, 0);
+});
+
+test('写手桥：非 POST → 405（allow: POST）；非本路径 → 404', async () => {
+  const llm = fakeLlm({ chunks: [] });
+  const get = await callWrite({ llm }, fakeReq({ method: 'GET', url: WRITE_ROUTE_PATH, body: '' }));
+  assert.equal(get.statusCode, 405);
+  assert.equal(get.headers.allow, 'POST');
+  const other = await callWrite({ llm }, fakeReq({ url: '/dsh-lore/start', body: okBody({ prompt: 'x' }) }));
+  assert.equal(other.statusCode, 404);
+  assert.equal(llm.calls.length, 0);
+});
+
+test('parseWriterModel：provider/model 拆两段；退化形态按「只给模型名」处理', () => {
+  assert.deepEqual(parseWriterModel('deepseek-official/deepseek-flash'), {
+    provider: 'deepseek-official', model: 'deepseek-flash',
+  });
+  assert.deepEqual(parseWriterModel('  minimax/MiniMax-M3  '), { provider: 'minimax', model: 'MiniMax-M3' });
+  assert.deepEqual(parseWriterModel(''), {});
+  assert.deepEqual(parseWriterModel(undefined), {});
+  assert.deepEqual(parseWriterModel(null), {});
+  assert.deepEqual(parseWriterModel(42), {});
+  assert.deepEqual(parseWriterModel('bare-model'), { model: 'bare-model' });
+  assert.deepEqual(parseWriterModel('/leading'), { model: '/leading' });
+  assert.deepEqual(parseWriterModel('trailing/'), { model: 'trailing/' });
+});
+
+// ————————————————— 装配面：令牌 / 宿主 llm / env 注入（S4）—————————————————
+//
+// 计划 §7.36-3：插件启动 wiki 子进程时注入 LORE_WRITER_BRIDGE + LORE_WRITER_TOKEN，**仅当**
+// ctx.get('llm') 可用；拿不到就不注入（引擎回落 CLI，不假装可用）。
+
+const LLM = { stream: async function* () { yield { type: 'text', text: 'x' }; } };
+
+test('hostLlm：ctx.get("llm") 有 stream 才算可用；缺失 / 抛错 / 形状不对 → null', () => {
+  assert.equal(hostLlm({ get: () => LLM }), LLM);
+  assert.equal(hostLlm({ get: () => null }), null);
+  assert.equal(hostLlm({ get: () => ({}) }), null, '没有 stream 的服务面不算可用');
+  assert.equal(hostLlm({ get: () => { throw new Error('service not ready'); } }), null, '取服务抛错按不可用处理');
+  assert.equal(hostLlm({}), null);
+  assert.equal(hostLlm(null), null);
+});
+
+test('bridgeUrlFromRequest：只从请求的 host 头取端口，永远拼回环 + 写手桥路径', () => {
+  const url = (headers) => bridgeUrlFromRequest({ headers });
+  assert.equal(url({ host: '127.0.0.1:57968' }), 'http://127.0.0.1:57968' + WRITE_ROUTE_PATH);
+  assert.equal(url({ host: 'localhost:7001' }), 'http://127.0.0.1:7001' + WRITE_ROUTE_PATH,
+    '宿主用 localhost 访问也拼回环（桥只给本机子进程用）');
+  assert.equal(url({ host: '127.0.0.1' }), null, '没有端口就不猜');
+  assert.equal(url({ host: '127.0.0.1:0' }), null);
+  assert.equal(url({ host: '127.0.0.1:70000' }), null);
+  assert.equal(url({ host: '127.0.0.1:abc' }), null);
+  assert.equal(url({}), null);
+  assert.equal(bridgeUrlFromRequest(null), null);
+});
+
+test('writerBridgeEnvFor：llm 可用才注入（两件套齐全、令牌就是本进程令牌）；否则 null', () => {
+  const req = { headers: { host: '127.0.0.1:57968' } };
+  const env = writerBridgeEnvFor({ get: () => LLM }, req);
+  assert.deepEqual(env, {
+    LORE_WRITER_BRIDGE: 'http://127.0.0.1:57968' + WRITE_ROUTE_PATH,
+    LORE_WRITER_TOKEN: WRITER_TOKEN,
+  });
+  assert.equal(typeof WRITER_TOKEN, 'string');
+  assert.ok(WRITER_TOKEN.length >= 32, '令牌必须够长（随机 24 字节的十六进制）');
+
+  assert.equal(writerBridgeEnvFor({ get: () => null }, req), null, '拿不到 llm → 不注入（引擎回落 CLI）');
+  assert.equal(writerBridgeEnvFor({}, req), null);
+  assert.equal(writerBridgeEnvFor({ get: () => LLM }, { headers: {} }), null, '拿不到宿主端口 → 不注入');
+  // 同一个插件进程里令牌稳定（重启 wiki 子进程不需要换令牌）
+  assert.deepEqual(writerBridgeEnvFor({ get: () => LLM }, req), env);
+});
+
+test('handleStartRoute：writerEnv 注入到 serve.js 子进程环境；没配桥则不带 env（行为逐字不变）', async () => {
+  const LORE_DIR = join(process.cwd(), 'demo-repo', '.lore');
+  const makeRegistry = () => {
+    const state = { servers: [] };
+    return {
+      state,
+      readFile: (path) => {
+        if (path === 'repos.json') return JSON.stringify([{ name: 'demo', loreDir: LORE_DIR }]);
+        if (path === 'servers.json') return JSON.stringify(state.servers);
+        throw Object.assign(new Error('ENOENT: ' + path), { code: 'ENOENT' });
+      },
+    };
+  };
+  const baseOptions = (reg, calls) => ({
+    readBody: async () => JSON.stringify({ repo: 'demo' }),
+    reposPath: 'repos.json',
+    serversPath: 'servers.json',
+    readFile: reg.readFile,
+    isAlive: () => true,
+    probe: async () => true,
+    timeoutMs: 200,
+    pollMs: 5,
+    flights: new Map(),
+    spawnFn: (cmd, args, options) => {
+      calls.push({ cmd, args, options });
+      // 真 serve.js 会自己把该仓写进 servers.json 并把端口起起来：这里模拟那一步。
+      reg.state.servers = [{ loreDir: LORE_DIR, pid: 4321, port: 7122 }];
+      return { pid: 4321, unref() {} };
+    },
+  });
+
+  const req = { method: 'POST', url: START_ROUTE_PATH, headers: { 'content-type': 'application/json', host: '127.0.0.1:57968' } };
+
+  const withBridge = [];
+  const reg1 = makeRegistry();
+  const res1 = fakeRes();
+  await handleStartRoute(req, res1, Object.assign(baseOptions(reg1, withBridge), {
+    writerEnv: () => ({ LORE_WRITER_BRIDGE: 'http://127.0.0.1:57968/dsh-lore/write', LORE_WRITER_TOKEN: 'tok-xyz' }),
+  }));
+  assert.equal(res1.statusCode, 200);
+  assert.equal(withBridge.length, 1);
+  assert.equal(withBridge[0].options.env.LORE_WRITER_BRIDGE, 'http://127.0.0.1:57968/dsh-lore/write');
+  assert.equal(withBridge[0].options.env.LORE_WRITER_TOKEN, 'tok-xyz');
+  assert.ok(Object.keys(withBridge[0].options.env).length > 2, '要继承宿主环境，只覆盖两件套那几个键');
+
+  const withoutBridge = [];
+  const reg2 = makeRegistry();
+  const res2 = fakeRes();
+  await handleStartRoute(req, res2, baseOptions(reg2, withoutBridge));
+  assert.equal(res2.statusCode, 200);
+  assert.equal('env' in withoutBridge[0].options, false, '没配桥时 spawn 选项与改动前逐字一致（继承环境）');
+});
+
+test('startSyncWrite：后台写手进程同样拿到桥环境（不给就不带 env）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lore-sync-env-'));
+  try {
+    const calls = [];
+    const spawnFn = (cmd, args, options) => {
+      calls.push({ cmd, args, options });
+      return { pid: 99, unref() {}, once() {} };
+    };
+    const started = startSyncWrite({
+      loreDir: dir,
+      repoRoot: dir,
+      engineRoot: dir,
+      spawnFn,
+      openLog: () => ({ fd: 0, close() {} }),
+      mkdir: () => {},
+      env: { LORE_WRITER_BRIDGE: 'http://127.0.0.1:57968/dsh-lore/write', LORE_WRITER_TOKEN: 'tok-xyz' },
+    });
+    assert.equal(started.ok, true);
+    assert.equal(calls[0].options.env.LORE_WRITER_TOKEN, 'tok-xyz', '面板「跑写手」的进程不经过 wiki 服务，必须也拿到桥环境');
+
+    const plainCalls = [];
+    startSyncWrite({
+      loreDir: dir,
+      repoRoot: dir,
+      engineRoot: dir,
+      mkdir: () => {},
+      openLog: () => ({ fd: 0, close() {} }),
+      spawnFn: (cmd, args, options) => { plainCalls.push({ options }); return { pid: 100, unref() {}, once() {} }; },
+    });
+    assert.equal('env' in plainCalls[0].options, false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('apply：写手桥端点真的挂上了 webServer，并用宿主 llm 出文本（令牌相同才放行）', async () => {
+  const routes = [];
+  const ctx = {
+    tools: { register() {} },
+    webServer: { register(options) { routes.push(options); return () => {}; } },
+    get(name) { return name === 'llm' ? { stream: async function* () { yield { type: 'text', text: '宿主 llm 出的文本' }; } } : null; },
+  };
+  apply(ctx);
+
+  const route = routes.find((options) => options.path === WRITE_ROUTE_PATH);
+  assert.ok(route, 'POST /dsh-lore/write 必须注册到宿主 webServer');
+
+  // handler 内部是 fire-and-forget（自己 catch），用轮询等它把响应写完。
+  const waitForBody = async (res) => {
+    for (let i = 0; i < 200 && res.body === null; i++) await new Promise((done) => setTimeout(done, 5));
+    return res;
+  };
+
+  const good = fakeRes();
+  route.handler(fakeReq({
+    headers: { [WRITER_TOKEN_HEADER]: WRITER_TOKEN },
+    body: JSON.stringify({ prompt: '写一页' }),
+  }), good);
+  await waitForBody(good);
+  assert.equal(good.statusCode, 200);
+  assert.deepEqual(good.json(), { ok: true, text: '宿主 llm 出的文本' });
+
+  // 令牌不对 → 400 且不调 llm（与直接调 handleWriteRoute 的行为一致：同一份令牌、同一套闸）。
+  const bad = fakeRes();
+  route.handler(fakeReq({
+    headers: { [WRITER_TOKEN_HEADER]: 'tok-wrong' },
+    body: JSON.stringify({ prompt: '写一页' }),
+  }), bad);
+  await waitForBody(bad);
+  assert.equal(bad.statusCode, 400);
+  assert.equal(bad.json().ok, false);
+});
+
+test('writerTokenMatches：等值通过；空令牌 / 空请求 / 不等长 / 非字符串一律不通过', () => {
+  assert.equal(writerTokenMatches(TOKEN, TOKEN), true);
+  assert.equal(writerTokenMatches('', ''), false, '空令牌 = 桥未启用，不许当成「都为空所以相等」');
+  assert.equal(writerTokenMatches(TOKEN, ''), false);
+  assert.equal(writerTokenMatches(TOKEN, null), false);
+  assert.equal(writerTokenMatches(TOKEN, 12345), false);
+  assert.equal(writerTokenMatches(TOKEN, TOKEN + 'x'), false);
+  assert.equal(writerTokenMatches(TOKEN, 'TOK-3F9A1C'), false);
+  assert.equal(writerTokenMatches(null, TOKEN), false);
+});

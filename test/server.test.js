@@ -1360,6 +1360,44 @@ test('POST /api/backend/probe: 探活结果结构化（注入 probeFn）；未�
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+// 计划 §7.36（t-76）：dsh 写手可以走插件桥。探测端点必须把 via 透出来——
+// 设置页据此说「可用（经 DSH 插件桥）」，而不是只给一个名字让人猜它是 CLI 还是桥。
+test('POST /api/backend/probe: via 透传（dsh 经插件桥 → via.plugin-bridge + backends.dsh.via）', async () => {
+  const root = p4Fixture();
+  const server = createServer(root, {
+    probeFn: async () => ({
+      available: ['dsh'],
+      reasons: {},
+      via: { dsh: 'plugin-bridge' },
+    }),
+  });
+  const port = await listen(server);
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/api/backend/probe', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ backend: 'dsh' }),
+    });
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.deepEqual(body.available, ['dsh']);
+    assert.equal(body.via.dsh, 'plugin-bridge');
+    assert.equal(body.backends.dsh.ok, true);
+    assert.equal(body.backends.dsh.via, 'plugin-bridge');
+    assert.equal(body.backends.mcode.via, undefined, '没走桥的写手不带 via');
+
+    // 老注入口径（只有可用名单）→ via 为 {}，响应形状不变（既有的设置页照常工作）。
+    const legacy = createServer(root, { probeFn: async () => ['mcode'] });
+    const p2 = await listen(legacy);
+    try {
+      const oldBody = await (await fetch('http://127.0.0.1:' + p2 + '/api/backend/probe', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ backend: 'mcode' }),
+      })).json();
+      assert.deepEqual(oldBody.via, {});
+      assert.equal(oldBody.backends.mcode.via, undefined);
+    } finally { legacy.close(); }
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；失败降级空；缓存 60s；非 GET 405', async () => {
   const root = p4Fixture();
   const calls = [];

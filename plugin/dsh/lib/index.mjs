@@ -1,5 +1,6 @@
 // plugin/dsh/lib/index.mjs —— Cordis 插件入口：把 lore 的八个只读工具注册进 DSH，
-// 并在宿主 webServer 上挂四个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66 · §7.32 / t-72）。
+// 并在宿主 webServer 上挂五个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66 ·
+// §7.32 / t-72 · §7.36 / t-76）。
 //
 // 依据：计划 §7.19.3（设计 B）+ §7.21（工作台看板）。插件契约（读真实插件源码确认）：
 // 包导出 name / inject / apply(ctx, config)，工具注册为 ctx.tools.register(tool)，
@@ -20,11 +21,11 @@
 //     端点一起带走，与下面「八个工具与其余端点都不受牵连」自相矛盾）；其余流程照常走完，
 //     APPLIED 条目照常写——同一 ctx 重复 apply 只告警一次；
 //   · 单个工具注册抛错 → 捕获 + 一行 warn，其余工具继续注册（一个坏名字不许带走另外五个）。
-//   · **两条装配线互相独立**：tools 缺失只缺八个工具、webServer 缺失只缺四个端点；各自缺服务时
+//   · **两条装配线互相独立**：tools 缺失只缺八个工具、webServer 缺失只缺五个端点；各自缺服务时
 //     各自打自己的一行 warn，互不阻断、互不吞。
 //
-// 看板端点（计划 §7.21 + §7.25 + §7.27 + §7.32）：
-//   · inject 追加 'webServer'；注册**四个**路由（纯函数在 panel-route.mjs）：
+// 看板端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36）：
+//   · inject 追加 'webServer'；注册**五个**路由（纯函数在 panel-route.mjs）：
 //       GET/POST /dsh-lore/repos[/add|/remove] —— 前缀路由，列已登记仓与运行状态；两个写端点是子路径
 //                                  （t-72 / S2：加仓 = 只登记或跑 init；移除登记 = 只摘注册表、绝不删文件）；
 //       POST /dsh-lore/start     —— 精确路由，面板自动启动该仓 wiki（只允许注册表内的仓）；
@@ -32,6 +33,9 @@
 //                                  逐工具注册结果与异常原文、工具服务面形状、已注册路由、warn 环缓冲）；
 //       *    /dsh-lore/sync/*    —— 前缀路由，写页控制（t-72 / S3：plan / rewrite / run / run/status；
 //                                  write 必须 confirm:true，否则 400 且零 spawn）；
+//       POST /dsh-lore/write     —— 精确路由，**写手桥**（t-76 / §7.36）：引擎的 dsh 写手把 prompt
+//                                  POST 过来，插件用宿主的 llm 服务出文本。三闸：同源 + JSON + 共享令牌
+//                                  （令牌只注入给插件自己启动的子进程），请求体 ≤ 256 KiB，永不 5xx 裸抛；
 //   · webServer 服务缺失 → **一行 warn 跳过**；单个路由注册抛错 → 该路由一行 warn，其余端点照常——
 //     八个工具与其余端点都不受牵连（不阻断装配）；
 //   · disposer 交给 ctx.effect（宿主有该面时）并同时作为 apply 的返回值，重复 apply 幂等：
@@ -49,20 +53,61 @@
 //     ⑤ 全落空 → 错误文案列出已登记仓（最多 8 条含名字）并提示传 repo 或先 init。
 //   若调用方提供其它未支持字段：注册期逐字段 warn（console.warn + 自检环缓冲）说明被忽略，
 //   绝不抛错、不阻断装配；loreRoot 类型不是字符串时同样给**恰一行** warn（不静默吞）。
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeLoreTools } from './tools.mjs';
 import {
-  handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute,
-  REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
+  handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute, handleWriteRoute,
+  headerValue, REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
+  WRITE_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
 } from './panel-route.mjs';
+// 写手桥的环境变量名与引擎（lib/backend.js）**同一份常量**：插件写、引擎读，字面量绝不各写一份。
+import { WRITER_BRIDGE_ENV, WRITER_TOKEN_ENV } from '../../../lib/backend.js';
 
 // ★ 自报名必须与 plugin/dsh/cordis.patch.yml 的 id 一致（计划 §7.28 / t-67），否则宿主按 id
 // 聚合工具时查不到本插件（真机现象：面板与 /dsh-lore/* 路由都在，工具零个）。patch id 是 `lore`；
 // 防漂移测试在 test/register.test.mjs（改回 'dsh-lore' 即红）。
 export const name = 'lore';
 export const inject = ['tools', 'webServer'];
+
+// ——————————— 写手桥（计划 §7.36 / t-76）：共享令牌 + 宿主 llm 可用性 ———————————
+//
+// 为什么需要令牌：POST /dsh-lore/write 会用**宿主的模型服务**花钱出文本。它只该被插件自己启动的
+// wiki 子进程调用——所以插件启动子进程时把 (URL, 令牌) 注入环境，请求必须带上同一个令牌。
+// 令牌每个进程一份（模块级常量），绝不落盘、绝不进日志、绝不回给页面。
+export const WRITER_TOKEN = randomBytes(24).toString('hex');
+
+// 宿主的 llm 服务（与 dsh-pet 同款：ctx.get('llm')）。拿不到 / 形状不对（没有 stream）→ null：
+// 「仅在 llm 可用时注入 env」的判据就是这个 null（计划 §7.36-3）。
+export function hostLlm(ctx) {
+  try {
+    const service = typeof ctx?.get === 'function' ? ctx.get('llm') : null;
+    return service && typeof service.stream === 'function' ? service : null;
+  } catch { return null; }
+}
+
+// 由请求的 host 头拼出桥 URL：http://127.0.0.1:<宿主端口>/dsh-lore/write。
+// 端口只能来自「这次请求打到了哪个端口」——不去猜、不读配置；拿不到就返回 null（不注入）。
+// 永远拼回环地址：宿主哪怕被别的机器名访问，桥也只给本机子进程用。
+export function bridgeUrlFromRequest(req) {
+  const host = headerValue(req, 'host');
+  if (typeof host !== 'string') return null;
+  const match = /^(?:\[[^\]]+\]|[^:]+):(\d{1,5})$/.exec(host.trim());
+  if (!match) return null;
+  const port = Number(match[1]);
+  if (!Number.isSafeInteger(port) || port <= 0 || port > 65535) return null;
+  return 'http://127.0.0.1:' + port + WRITE_ROUTE_PATH;
+}
+
+// 要注入给子进程的桥环境。**仅当宿主 llm 可用**（拿不到就不注入 → 引擎回落 CLI，不假装可用）。
+export function writerBridgeEnvFor(ctx, req) {
+  if (!hostLlm(ctx)) return null;
+  const url = bridgeUrlFromRequest(req);
+  if (!url) return null;
+  return { [WRITER_BRIDGE_ENV]: url, [WRITER_TOKEN_ENV]: WRITER_TOKEN };
+}
 
 // 本期受支持的 config 字段：loreRoot（工具寻仓第④档；优先级见文件头）。
 const SUPPORTED_CONFIG_KEYS = new Set(['loreRoot']);
@@ -127,12 +172,13 @@ function ignoredConfigKeys(config) {
 
 // 挂看板端点：返回 disposer 数组（webServer.register 的返回值；不可用 / 抛错时为空数组）。
 // 服务缺失只 warn 一行——八个工具不依赖 webServer，绝不能被它拖下水；反过来本函数**无条件被调用**，
-// tools 面缺失时它照常注册四个端点（t-63：端点注册独立于 tools）。
+// tools 面缺失时它照常注册五个端点（t-63：端点注册独立于 tools）。
 //
-// 四个端点（计划 §7.21 + §7.25 + §7.27 + §7.32）：
+// 五个端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36）：
 //   · GET  /dsh-lore/repos     —— 已登记仓与运行状态（prefix：容忍 query string 与子路径 404）；
 //   · POST /dsh-lore/start     —— 面板自动启动该仓 wiki（exact：只认这一个路径）；
-//   · GET  /dsh-lore/selfcheck —— 装配自检（prefix：只读 SELFCHECK 状态，纯函数形状）。
+//   · GET  /dsh-lore/selfcheck —— 装配自检（prefix：只读 SELFCHECK 状态，纯函数形状）；
+//   · POST /dsh-lore/write     —— 写手桥（exact；端点内部已兜底，这里再吞一层）。
 function registerPanelRoutes(ctx) {
   const webServer = ctx?.webServer;
   if (!webServer || typeof webServer.register !== 'function') {
@@ -155,19 +201,22 @@ function registerPanelRoutes(ctx) {
       );
     }
   };
+  // 写手桥环境（计划 §7.36 / t-76）：只在这个请求里算（端口来自请求的 host 头，llm 来自宿主服务）。
+  const writerEnv = (request) => writerBridgeEnvFor(ctx, request);
   register({
     kind: 'prefix',
     path: REPOS_ROUTE_PATH,
     handler: (req, res) => handleReposRoute(req, res),
   }, REPOS_ROUTE_PATH);
   // 启动端点**永不用 5xx、永不抛**（失败以 200 + error 文本回报，面板据此显示「重试」）。
+  // 起 wiki 时把写手桥环境注入子进程（只在宿主 llm 可用时注；拿不到就不注，引擎回落 CLI）。
   register({
     kind: 'exact',
     path: START_ROUTE_PATH,
     handler: (req, res) => {
       // handleStartRoute 内部已兜底（失败一律 200 + error，永不 5xx）；这里再吞一层，
       // 免得一个未处理的 rejection 把宿主装配带下水。
-      handleStartRoute(req, res).catch((e) => {
+      handleStartRoute(req, res, { writerEnv }).catch((e) => {
         warn('[dsh-lore] 启动端点异常（已忽略）：' + String(e?.message ?? e));
       });
     },
@@ -184,11 +233,27 @@ function registerPanelRoutes(ctx) {
     kind: 'prefix',
     path: SYNC_ROUTE_PATH,
     handler: (req, res) => {
-      handleSyncRoute(req, res).catch((e) => {
+      // 后台写手（POST /dsh-lore/sync/run write）是插件直接 spawn 的 sync.js，同样要拿到桥环境，
+      // 否则它在本机会回落 CLI 并必然不可用（计划 §7.36 的目的就没了）。
+      handleSyncRoute(req, res, { writerEnv }).catch((e) => {
         warn('[dsh-lore] 同步端点异常（已忽略）：' + String(e?.message ?? e));
       });
     },
   }, SYNC_ROUTE_PATH);
+  // 写手桥（计划 §7.36 / t-76）：POST /dsh-lore/write。
+  // 端点自己**永不 5xx 裸抛**（失败一律 200 + {ok:false, reason}）；这里再吞一层，防未处理 rejection。
+  register({
+    kind: 'exact',
+    path: WRITE_ROUTE_PATH,
+    handler: (req, res) => {
+      handleWriteRoute(req, res, {
+        token: WRITER_TOKEN,
+        getLlm: () => hostLlm(ctx),
+      }).catch((e) => {
+        warn('[dsh-lore] 写手桥端点异常（已忽略）：' + String(e?.message ?? e));
+      });
+    },
+  }, WRITE_ROUTE_PATH);
   return disposers;
 }
 

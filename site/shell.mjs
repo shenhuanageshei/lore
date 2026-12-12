@@ -1712,6 +1712,25 @@ export function probeReasonEntries(probeResult) {
     });
 }
 
+// 写手「怎么可用」的人话（计划 §7.36 / t-76）：dsh 走插件桥时**必须**说出来——
+// 「可用（经 DSH 插件桥）」比一个光秃秃的名字更能解释「本机没有 dsh 命令为什么还能写页」。
+// 数据源＝GET /api/backend/probe 的 via（{ name: 'plugin-bridge' }）；没有 via 就是普通可用。
+export const WRITER_VIA_PLUGIN_BRIDGE = 'plugin-bridge';
+
+export function writerAvailabilityLabel(name, probeResult) {
+  const via = probeResult && typeof probeResult.via === 'object' && probeResult.via ? probeResult.via : {};
+  return via[name] === WRITER_VIA_PLUGIN_BRIDGE ? '可用（经 DSH 插件桥）' : '可用';
+}
+
+// 测试通过的一句话：逐个点名可用写手，走桥的带上「（经 DSH 插件桥）」。
+export function writerAvailabilityText(probeResult) {
+  const available = Array.isArray(probeResult?.available)
+    ? probeResult.available.filter(name => typeof name === 'string' && name !== '')
+    : [];
+  if (!available.length) return '无可用写手';
+  return available.map(name => name + '：' + writerAvailabilityLabel(name, probeResult)).join(' / ');
+}
+
 // 探测失败的一句话：逐个点名不可用的写手与原因（bin-missing / timeout / other 原文）。
 export function probeFailureText(probeResult) {
   if (!probeResult) return '写手不可用';
@@ -1775,9 +1794,11 @@ export function renderConfigView(config = null, { stateFile = '.lore/.state/sync
   const effortValues = writerOptions && Array.isArray(writerOptions.efforts) && writerOptions.efforts.length
     ? writerOptions.efforts : WRITER_EFFORT_VALUES;
   const effortOptions = modelOptions ? effortValues.map(v => ({ value: v, label: v })) : null;
+  // 模型对 dsh **不再禁用**（计划 §7.36-4）：桥接受 provider/model，候选同上（mcode + minimax 两源）。
   const modelHint = modelOptions
-    ? 'mcode 支持；下拉选项来自本机 mcode，没有你要的选「自定义…」。选 dsh 时这一项会灰掉，不会假装生效。'
-    : 'mcode 支持；选 dsh 时这一项会灰掉，不会假装生效。';
+    ? 'mcode / dsh 都支持；下拉选项来自本机 mcode 与 minimax，没有你要的选「自定义…」。dsh 经 DSH 插件桥写页，'
+      + '模型填 provider/model（留空 = 用宿主默认模型）。'
+    : 'mcode / dsh 都支持；dsh 经 DSH 插件桥写页，模型填 provider/model（留空 = 用宿主默认模型）。';
   const effortHint = effortOptions
     ? '下拉是常用五档；mcode 的 --effort 本身是自由值，没有你要的选「自定义…」。填了不合法会在开跑前直接报错，不会悄悄降级。'
     : '留空 = 用模型默认。填了不合法会在开跑前直接报错，不会悄悄降级。';
@@ -1794,7 +1815,7 @@ export function renderConfigView(config = null, { stateFile = '.lore/.state/sync
     : '未配置预算：不阻断。预算存在 .lore/.state/budget.json（lore 只读它，不在这里改）。';
   const probeText = probeResult
     ? (probeResult.ok
-      ? '测试通过：' + ((probeResult.available ?? []).join(' / ') || '无可用写手') + ' · ' + (probeResult.elapsedMs ?? '?') + ' ms'
+      ? '测试通过：' + writerAvailabilityText(probeResult) + ' · ' + (probeResult.elapsedMs ?? '?') + ' ms'
       : '测试失败：' + probeFailureText(probeResult))
     : '还没测试过。测试只探活，不写任何配置。';
   // 每个不可用的写手一条原因（排在写手选项下面，紧挨着按钮组）——dsh 找不到命令时，

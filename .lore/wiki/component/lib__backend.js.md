@@ -3,8 +3,8 @@ title: lib/backend.js
 summary: 把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。
 last_updated: 2026-12-12
 code_sha: 85d0c7e
-atoms: 10
-commits: 10
+atoms: 11
+commits: 11
 map_fp: 02de7f57187287704d984f88bf2c9c3c5ef3a31f8a2f268eeef1bc11d53214f3
 glossary_fp: 29559c8e487028624f280ebb53ba0a70852f48d7d7f184e1219d81a43ecc5622
 module: lib/backend.js
@@ -49,8 +49,8 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 
 - 源文件：`lib/backend.js`
 - 解析：已抽取（js）
-- 对外出口：`BACKEND_ORDER` · `BackendError` · `DEFAULT_ENABLED` · `DIAG_KEEP` · `axisPrompt` · `backendFor` · `claudeBackend` · `codexBackend` · `detectAvailableBackends` · `dshBackend` · `mcodeBackend` · `needsShell` …共 19 个（已列前 12 个）
-- 符号规模：函数 22 · 常量 5 · 类 1 · 共 28 个符号
+- 对外出口：`BACKEND_ORDER` · `BackendError` · `DEFAULT_ENABLED` · `DIAG_KEEP` · `PROBE_REASON_KINDS` · `axisPrompt` · `backendFor` · `claudeBackend` · `codexBackend` · `detectAvailableBackends` · `dshBackend` · `mcodeBackend` …共 21 个（已列前 12 个）
+- 符号规模：函数 25 · 常量 6 · 类 1 · 共 32 个符号
 - 入口分：1（一层深）
 - 外部依赖：`child_process` · `fs` · `os` · `path`（共 4 个）
 - 未解析的引用：无
@@ -71,6 +71,7 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-75): 首页空态补「现在刷新」按钮、writer/options 读 ~/.minimax/config.yaml 补 minimax 模型、dsh 探测原因分档（bin-missing 说人话）、节标题旁「改这节」排队入口** — shell+server+backend 172/172。 (92a3b9b, 2026-12-12)
 - **fix(runner): 深度页的「机制档」字面量对齐 lint —— auto 档不再把机制档削掉** — prompt 只说「机制档」，而 lint（lintMissingMechanism）认的是字面量 `## 机制详解`—— (08b09f4, 2026-10-23)
 - **fix(scope): 跨 root 同基名 deep 的源范围改取并集，不再 last-wins 丢覆盖** — config.deep 里两个不同 root 下的同名模块（m3_nlp/pipeline.py 与 (1badf70, 2026-10-20)
 - **feat(backend): 新增 dsh 后端 —— auto 档不再依赖 claude code** — 背景：owner 明确不再用 Claude Code（2026-10-20）。但 lore 的 auto 档只有 (2133da3, 2026-10-20)

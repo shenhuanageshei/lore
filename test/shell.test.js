@@ -20,6 +20,7 @@ import {
   buildGlossaryModel, renderGlossaryView,
   normalizeConfig, validateConfigPatch, renderConfigView, renderConfigRail,
   probeFailureText, probeReasonEntries,
+  writerAvailabilityLabel, writerAvailabilityText, WRITER_VIA_PLUGIN_BRIDGE,
   searchManifestPages, searchGlossaryTerms, renderSearchResults, buildCrossRepoIndex,
   moduleMatches, baseFromPathname,
   syncPillText, syncPillClass,
@@ -1085,8 +1086,10 @@ test('config: 探测失败 → 写手选项旁显示原因分档（dsh bin-missi
   assert.match(html, /测试失败：dsh：本机 PATH 里找不到 dsh 命令/);
   // 原因按写手名稳定排序：dsh 在前（与选项顺序一致，便于对着读）。
   assert.ok(html.indexOf('data-writer-reason="dsh"') < html.indexOf('data-writer-reason="mcode"'));
-  // dsh 不接受模型覆盖的解释保持原样（不因本次改动被冲掉）。
-  assert.match(html, /选 dsh 时这一项会灰掉/);
+  // 计划 §7.36（t-76）：dsh 经插件桥写页、模型字段不再灰掉——旧解释必须已经改掉。
+  assert.doesNotMatch(html, /选 dsh 时这一项会灰掉/);
+  assert.match(html, /经 DSH 插件桥写页/);
+  assert.match(html, /provider\/model/);
 
   // 探测成功 → 不出现原因行（不给可用写手编理由）。
   assert.doesNotMatch(renderConfigView({ writer: 'mcode' }, { probeResult: { ok: true, available: ['mcode'], reasons: {} } }), /data-writer-reason=/);
@@ -1095,6 +1098,42 @@ test('config: 探测失败 → 写手选项旁显示原因分档（dsh bin-missi
   assert.match(probeFailureText({ ok: false, available: [], error: 'HTTP 500' }), /HTTP 500/);
   assert.equal(probeFailureText(null), '写手不可用');
   assert.deepEqual(probeReasonEntries(null), []);
+});
+
+// 计划 §7.36（t-76）：dsh 经 DSH 插件桥可用时，设置页必须把「怎么可用」说出来，
+// 并且模型字段对 dsh 不再禁用（桥接受 provider/model）。
+test('config: 桥可用 → 文案含「可用（经 DSH 插件桥）」；无 via 时退回普通「可用」', () => {
+  const bridged = { ok: true, available: ['dsh'], reasons: {}, via: { dsh: WRITER_VIA_PLUGIN_BRIDGE }, elapsedMs: 42 };
+  assert.equal(writerAvailabilityLabel('dsh', bridged), '可用（经 DSH 插件桥）');
+  assert.equal(writerAvailabilityLabel('mcode', bridged), '可用', '没走桥的写手不许冒充插件桥');
+  assert.equal(writerAvailabilityText(bridged), 'dsh：可用（经 DSH 插件桥）');
+
+  const html = renderConfigView({ writer: 'dsh' }, { probeResult: bridged });
+  assert.match(html, /测试通过：dsh：可用（经 DSH 插件桥）/);
+  assert.match(html, /42 ms/);
+
+  // 多个可用写手时逐个点名（桥那段只在 dsh 上）
+  assert.equal(
+    writerAvailabilityText({ ok: true, available: ['mcode', 'dsh'], via: { dsh: 'plugin-bridge' } }),
+    'mcode：可用 / dsh：可用（经 DSH 插件桥）',
+  );
+  // 没有可用写手 → 旧文案不变
+  assert.equal(writerAvailabilityText({ ok: true, available: [] }), '无可用写手');
+  assert.equal(writerAvailabilityText(null), '无可用写手');
+  // 探测失败的分支不受影响（仍是逐写手原因）
+  assert.match(renderConfigView({ writer: 'dsh' }, { probeResult: { ok: false, available: [], reasons: { dsh: { kind: 'bin-missing', message: '本机 PATH 里找不到 dsh 命令' } } } }),
+    /测试失败：dsh：本机 PATH 里找不到 dsh 命令/);
+});
+
+test('index.html: dsh 写手的模型字段不再禁用（桥接受 provider/model，计划 §7.36）', () => {
+  // 抽真实的 syncModelState 跑：以前它把 dsh 的模型字段 disabled=true（dsh CLI 不接受模型覆盖）。
+  const source = sliceShellFn('const syncModelState = function');
+  assert.doesNotMatch(source, /disabled = writer === 'dsh'/, '不许再按写手关掉模型字段');
+  assert.match(source, /disabled = false/);
+  // 桥的说法也要在提示里（用户才知道 dsh 现在接受 provider/model）。
+  const html = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
+  assert.match(html, /经 DSH 插件桥写页/);
+  assert.match(html, /via: body\.via \|\| \{\}/, '探测结果必须带上 via，否则设置页无从判断「经插件桥」');
 });
 
 test('validateConfigPatch: 合法 patch 归一化；未知字段 / 未启用写手 / 超长 / 非法档位都报错', () => {

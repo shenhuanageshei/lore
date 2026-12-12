@@ -3,8 +3,8 @@ title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
 last_updated: 2026-12-12
 code_sha: b52fbe1
-atoms: 33
-commits: 32
+atoms: 34
+commits: 33
 map_fp: 591130b8c5d9d24e126f6a21c89c3e2e8fcd1403f1fa91abc7a34b4ecb3e79bf
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
@@ -47,8 +47,8 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 
 - 源文件：`server.js`
 - 解析：已抽取（js）
-- 对外出口：`HOME_REFRESH_TTL_MS` · `WRITER_EFFORTS` · `createPortalServer` · `createServer` · `handleApi` · `homeRefreshKey` · `parseWriterModels` · `readWriterOptions` · `serveCrossManifest` · `serveStatic` · `writerOptions`（共 11 个）
-- 符号规模：函数 28 · 常量 23 · 变量 1 · 共 52 个符号
+- 对外出口：`HOME_REFRESH_TTL_MS` · `WRITER_EFFORTS` · `createPortalServer` · `createServer` · `defaultMinimaxConfigPath` · `handleApi` · `homeRefreshKey` · `mergeWriterModels` · `normalizeProbe` · `parseMinimaxModels` · `parseWriterModels` · `readMinimaxModels` …共 17 个（已列前 12 个）
+- 符号规模：函数 34 · 常量 23 · 变量 1 · 共 58 个符号
 - 入口分：5（文件名命中入口词；根级；扇出前 10%）
 - 外部依赖：`child_process` · `fs` · `http` · `os` · `path` · `url`（共 6 个）
 - 未解析的引用：无
@@ -64,6 +64,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-75): 首页空态补「现在刷新」按钮、writer/options 读 ~/.minimax/config.yaml 补 minimax 模型、dsh 探测原因分档（bin-missing 说人话）、节标题旁「改这节」排队入口** — shell+server+backend 172/172。 (92a3b9b, 2026-12-12)
 - **fix(server): sync/mode 的 400 文案还停在 B1 口径（auto 早已合法）** — `/api/sync/mode` 传非法值时回的是： (a11dfff, 2026-10-19)
 - **fix(shell,server): 遗留 🔵 清理第 1 批 —— 低风险缺陷 8 条** — 业主批准的分批方案：第 1 批（低风险缺陷）本轮做完，#6（preprocessWikilinks (2c9c6e3, 2026-09-10)
 - **fix(server,shell): 代码评审 R4 —— per-repo 跨仓搜索同源化 + 阶段 A 机检项入库** — 🟡 per-repo 跨仓搜索被 CORS 锁死且按键级重试（server.js / site/index.html） (85e2bcc, 2026-09-10)

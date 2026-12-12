@@ -2126,6 +2126,31 @@ for await (const chunk of llm.stream({
 2. `POST /api/ask/ai` 在**无桥**时 400 且不 spawn/不调用；有假桥时恰好一次 POST、返回 answer。
 3. 浏览器实测：页面输入问题 → 出现命中列表 → 点「让写手回答」→ 出答案或可操作的失败文案（不出现乱码/黑话）。
 4. 窄测试全绿；报告写明「没有跑全量」。
+### 7.40 t-80 重启后真机复验：桥可用，但两个缺陷（切写手不刷新模型下拉；让写手回答空答案当成功）
+
+**真机读数（2026-12-12，DSH 重启后）**
+| 项 | 读数 |
+|---|---|
+| 插件路由 | `applyCount=1`、8/8 工具 ok、routes 含 `/dsh-lore/write`、`/dsh-lore/llm/models` |
+| 插件启动的 wiki | `POST /api/backend/probe {backend:dsh}` → `ok:true, available:[dsh], via:{dsh:'plugin-bridge'}`（7511 与 7596 均如此） |
+| 设置页测试 | 点「测试连接」后文案「测试通过：dsh：可用（经 DSH 插件桥）」✓；模型下拉 47 项，宿主模型（`deepseek-account/...`、`deepseek-official/...`）排最前 ✓ |
+| **缺陷①** | **只点写手按钮不会刷新模型下拉**：点 dsh 后仍是 10 项（mcode 的清单）；必须先点「测试连接」触发重渲染才变 47 项。根因：`index.html` 写手按钮 onclick 只切 class + `syncModelState()`，没有触发重渲染，而模型候选是按 `selectedWriter` 在渲染时算的。 |
+| **缺陷②** | `POST /api/ask/ai` 返回 `{ok:true, answer:"", usedHits:8}`——**空答案被当成成功**。`server.js:997` 直接 `answer: reply.text`，没有对空文本做失败判定；桥侧为何空（reasoning-only 块 / 被截断 / 上游空回复）尚未取证。 |
+
+**设计**
+1. **切写手立即刷新**（`site/index.html`）：写手按钮 onclick 在设置 `WRITER_PICK` 后调用 `renderConfig()`（渲染已认 PICK，见 §7.37-1），使模型下拉立刻按新写手重算；不再只切 class。
+2. **空答案不是成功**（`server.js` + `lib/backend.js`）：
+   - 桥回复 `{ok:true,text:""}` 或纯空白 → 归类为失败 `{ok:false, reason:'empty-answer'}`；
+   - `postWriterBridge` 增加**诊断字段**：把收到的块类型计数（如 `{text:0, reasoning:12}`）与总字符数带回来（只在失败时进 detail，不污染成功路径）；
+   - `/api/ask/ai` 在空答案时返回 `200 {ok:false, reason:'empty-answer', message:'写手没有返回正文（可能只返回了思考过程）——换一次再试或换个写手'}`，**绝不 ok:true + 空串**。
+3. 单测（假桥）：① text-only → ok 且文本正确；② reasoning-only（无 text 块）→ `ok:false, reason:'empty-answer'` 且 detail 带块类型计数；③ 空白文本 → 同上；④ 正常混合块 → 只取 text；⑤ `renderConfigView` 在 `writerPick` 改变时模型候选随之改变（断言宿主项只在该写手下出现）。
+
+**影响文件**：`site/index.html`、`server.js`、`lib/backend.js`、`plugin/dsh/lib/panel-route.mjs`（块类型计数）+ 对应测试。
+
+**验收**
+1. 浏览器实测：**只点 dsh** → 模型下拉立刻出现宿主模型（无需先点测试）；点回 mcode → 宿主项消失。
+2. 真机：`POST /api/ask/ai` 在桥返回空文本时给出 `ok:false + 可操作文案`；正常时应返回非空 answer（**若仍空，报告必须贴出 detail 里的块类型计数**，不许再报 ok:true）。
+3. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

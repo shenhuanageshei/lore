@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: 8afcd10
 atoms: 0
 commits: 0
-map_fp: 04d381e2f24aefdf1684f43b2ef05ac8ca0f63fed4ccba4bbbd3f9064a3a5438
+map_fp: fc6a51fff5a8f6a2424ea5b218d67b15daf5474db7178744b88f9176566b71bc
 glossary_fp: d518ccc65c19feafec9b5e8ee9f1fb006cd095e4b3b23fde3e413b95bc33607b
 module: lib/coldreader.js
 layer: 1
 layer_name: 编排层
-tour_step: 12
+tour_step: 13
 ---
 
 # lib/coldreader.js
 
-> 编排层 · 路线第 12 步 · 扇入 2 / 扇出 5
+> 编排层 · 路线第 13 步 · 扇入 2 / 扇出 5
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/coldreader.js 是编排层的冷读者小测。它把框架切片和页面�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 5
-- 路线：第 12 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：第 13 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

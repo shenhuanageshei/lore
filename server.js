@@ -15,6 +15,7 @@ import { readGates } from './lib/lint.js';
 import { probeBackends, writerBridgeConfig, postWriterBridge, WRITER_TOKEN_HEADER } from './lib/backend.js';
 import { searchPages, formatHits } from './lib/ask.js';
 import { readFailures } from './lib/failures.js';
+import { homeFailureSnapshot } from './lib/sync.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
@@ -1091,17 +1092,34 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   }
 
   // --- 首页刷新（规格 §8.5 / 计划 §7.3）：写端点之一（另一个是上面的 /api/prefs） ---
-  // 只跑本地 `lore home`（不接受参数、不能指定任意命令）；串行——同一时间只允许一个，
+  // 只跑本地 `lore home`（不接受任意命令）；串行——同一时间只允许一个，
   // 忙时返回 { busy:true }，启动成功返回 { started:true, jobId }。非 POST → 405。
+  // 可选 ?backend=mcode|dsh（计划 §7.41-4）：手动重试可换写手，透传成 `lore home --backend <name>`；
+  // 缺省行为与以前逐字一致（不带该旗标）。手动点击不受 failures 退避限制——退避只约束自动档，
+  // 每次尝试照旧记账（lib/sync.js 的 refreshHome(manual:true)）。
   if (pathname === '/api/home/refresh') {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let query = null;
+    try { query = new URL(req.url, 'http://x').searchParams; } catch { query = null; }
+    const backendParam = query ? query.get('backend') : null;
+    let requested = null;
+    if (backendParam !== null) {
+      const name = String(backendParam).trim();
+      // 白名单 + 字面量拼接：任何名字都不会被拼进 argv（只可能是这两个常量之一）。
+      if (!ENABLED_WRITERS.includes(name)) {
+        return sendJson(res, 400, { error: 'unknown backend: ' + name + '（可选：' + ENABLED_WRITERS.join('|') + '）' });
+      }
+      requested = name;
+    }
     // 先探活写手再占闸（计划 §7.35-A）：没有可用写手时返回 503 并**点名哪个写手、为什么**
     // （dsh CLI 不在 PATH / mcode 超时 / 其它原文），绝不退回笼统的「写手不可用」。
+    // 指定了写手就只探它——否则「mcode 可用」会盖住「你点的 dsh 不可用」，重试照样白跑。
     // 探测自身抛错不挡刷新——健康检查不该成为新的失败点（真正的失败仍进 failures.json，横幅照旧可见）。
+    const probeOrder = requested ? [requested] : [...ENABLED_WRITERS];
     let unavailable = null;
-    try { unavailable = writerUnavailableMessage(await probeFn({ order: [...ENABLED_WRITERS] })); }
+    try { unavailable = writerUnavailableMessage(await probeFn({ order: probeOrder }), probeOrder); }
     catch { unavailable = null; }
-    if (unavailable) return sendJson(res, 503, { error: unavailable, available: [], writers: [...ENABLED_WRITERS] });
+    if (unavailable) return sendJson(res, 503, { error: unavailable, available: [], writers: probeOrder });
     const key = homeRefreshKey(root);
     const requestedAt = now();
     const startedAt = HOME_REFRESH_INFLIGHT.get(key);
@@ -1112,8 +1130,11 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     // 只删除**本次**登记的那条（过期后可能已有新的一次登记，别把新标记删掉）。
     const done = () => { if (HOME_REFRESH_INFLIGHT.get(key) === requestedAt) HOME_REFRESH_INFLIGHT.delete(key); };
     const jobId = 'home-' + Date.now() + '-' + (++HOME_JOB_SEQ);
+    // argv 只由常量组成：cli 路径 / 'home' / root / 可选 ['--backend', 'mcode'|'dsh']。
+    const argv = [join(HERE, 'lib', 'cli.js'), 'home', root];
+    if (requested) argv.push('--backend', requested);
     try {
-      const child = spawnFn(process.execPath, [join(HERE, 'lib', 'cli.js'), 'home', root],
+      const child = spawnFn(process.execPath, argv,
         { detached: true, stdio: 'ignore', windowsHide: true });
       // 串行标记的释放点：进程退出（成功/失败都释放，绝不会永久 busy）+ TTL 兜底挂死。
       child.once?.('exit', done);
@@ -1123,6 +1144,21 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     } catch (e) {
       done();
       return sendJson(res, 500, { error: 'spawn failed: ' + publicMessage(root, e) });
+    }
+  }
+
+  // --- 首页失败快照（只读；计划 §7.41 / 台账 t-81）---
+  // 为什么需要它：POST /api/home/refresh 立刻返回 {started:true}，失败细节只落 failures.json，
+  // 页面看不到「为什么没更新」。这里给出**当前材料**对应的那条失败（含 lastMessage 里的
+  // 无法溯源片段）与 .home.json 的回退/过期读数，壳据此渲染可操作的失败横幅。
+  // 只读：派生唯一在 lib/sync.js 的 homeFailureSnapshot（绝不在这里读一遍 journal 另算一套哈希）。
+  if (pathname === '/api/home/failure') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    try {
+      return sendJson(res, 200, homeFailureSnapshot(root, { warn: () => {} }));
+    } catch (e) {
+      // 坏文件 fail-soft：壳拿不到详情也不该看到 500（首页其余部分照常可读）。
+      return sendJson(res, 200, { entry: null });
     }
   }
 

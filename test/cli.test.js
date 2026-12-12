@@ -43,6 +43,23 @@ test('未 init 的目录：四个 verb 均明确报错 exit 1，不静默写散�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// 计划 §7.41-4（台账 t-81）：lore home 的手动重试可换写手；非法 / 缺值的 --backend 是用法错误，
+// 绝不静默回落到 auto（否则用户以为换了写手，实际还是同一个）。
+test('lore home --backend：非法值 / 缺值 → 用法错误 + exit 1，且不启动生成', async () => {
+  const root = tmp();
+  try {
+    mkdirSync(loreOf(root), { recursive: true });
+    const bad = [];
+    assert.equal(await main(['home', '.lore', '--backend', 'claude'], { cwd: root, out: s => bad.push(s), err: s => bad.push(s) }), 1);
+    assert.match(bad.join('\n'), /home --backend must be mcode\|dsh/);
+    assert.equal(existsSync(join(loreOf(root), 'wiki', '.home.json')), false, '参数错误时不得启动生成');
+
+    const missing = [];
+    assert.equal(await main(['home', '.lore', '--backend'], { cwd: root, out: s => missing.push(s), err: s => missing.push(s) }), 1);
+    assert.match(missing.join('\n'), /home --backend requires <mcode\|dsh>/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('visit/read/blackbox：写入 .lore/human/*.jsonl；重复调用幂等（短窗去重）', () => {
   const root = tmp();
   try {

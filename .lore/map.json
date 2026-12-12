@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T08:37:24.610Z",
-    "sha": "c7ae8d0",
+    "at": "2026-12-12T09:05:40.061Z",
+    "sha": "10fc73a",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -568,7 +568,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 964,
+      "loc": 979,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -999,7 +999,7 @@
       "sources": [
         "lib/cli.js"
       ],
-      "loc": 1410,
+      "loc": 1433,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -1030,6 +1030,10 @@
         {
           "name": "FlagValueError",
           "kind": "class"
+        },
+        {
+          "name": "HOME_BACKENDS",
+          "kind": "const"
         },
         {
           "name": "HOME_FLAGS",
@@ -3849,7 +3853,7 @@
       "sources": [
         "lib/failures.js"
       ],
-      "loc": 329,
+      "loc": 350,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -3867,6 +3871,10 @@
         },
         {
           "name": "FAILURES_VERSION",
+          "kind": "const"
+        },
+        {
+          "name": "FAILURE_MESSAGE_LIMIT",
           "kind": "const"
         },
         {
@@ -3974,6 +3982,10 @@
           "kind": "const"
         },
         {
+          "name": "truncateFailureMessage",
+          "kind": "function"
+        },
+        {
           "name": "writeFailures",
           "kind": "function"
         }
@@ -3981,6 +3993,7 @@
       "exports": [
         "FAILURES_FILE",
         "FAILURES_VERSION",
+        "FAILURE_MESSAGE_LIMIT",
         "PAGE_FAILURE_KEY_PREFIX",
         "REASON_KINDS",
         "SELF_HEALING_KINDS",
@@ -4001,6 +4014,7 @@
         "recordFailure",
         "shouldAttempt",
         "sourcesContentHash",
+        "truncateFailureMessage",
         "writeFailures"
       ],
       "defaultExport": null,
@@ -4054,6 +4068,11 @@
         {
           "name": "toIso",
           "localName": "toIso",
+          "kind": "call"
+        },
+        {
+          "name": "truncateFailureMessage",
+          "localName": "truncateFailureMessage",
           "kind": "call"
         },
         {
@@ -12523,7 +12542,7 @@
       "sources": [
         "lib/sync.js"
       ],
-      "loc": 1085,
+      "loc": 1120,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -12605,6 +12624,10 @@
         },
         {
           "name": "glossaryFingerprint",
+          "kind": "function"
+        },
+        {
+          "name": "homeFailureSnapshot",
           "kind": "function"
         },
         {
@@ -12712,6 +12735,7 @@
         "buildIndex",
         "finalizeSync",
         "foldJournal",
+        "homeFailureSnapshot",
         "homeFreshness",
         "planSync",
         "refreshHome",
@@ -12788,6 +12812,18 @@
           "from": "lib/failures.js",
           "specifier": "clearOnSuccess",
           "localName": "clearOnSuccess",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "failureEntry",
+          "localName": "failureEntry",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "readFailures",
+          "localName": "readFailures",
           "kind": "named"
         },
         {
@@ -13078,6 +13114,11 @@
           "kind": "call"
         },
         {
+          "name": "failureEntry",
+          "localName": "failureEntry",
+          "kind": "call"
+        },
+        {
           "name": "finalizeHomeText",
           "localName": "finalizeHomeText",
           "kind": "call"
@@ -13258,6 +13299,11 @@
           "kind": "call"
         },
         {
+          "name": "readFailures",
+          "localName": "readFailures",
+          "kind": "call"
+        },
+        {
           "name": "readGates",
           "localName": "readGates",
           "kind": "call"
@@ -13411,11 +13457,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 2,
+      "fanIn": 3,
       "fanOut": 17,
       "upstream": [
         "lib/cli.js",
-        "lib/runner.js"
+        "lib/runner.js",
+        "server.js"
       ],
       "downstream": [
         "lib/assemble.js",
@@ -14478,7 +14525,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1308,
+      "loc": 1366,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -14492,6 +14539,10 @@
         },
         {
           "name": "ASK_DEFAULT_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_EMPTY_ANSWER_MESSAGE",
           "kind": "const"
         },
         {
@@ -14802,6 +14853,7 @@
       "exports": [
         "ASK_BRIDGE_TIMEOUT_MS",
         "ASK_DEFAULT_LIMIT",
+        "ASK_EMPTY_ANSWER_MESSAGE",
         "ASK_HIT_LIMIT_MAX",
         "ASK_NEEDS_WRITER_MESSAGE",
         "ASK_PROMPT_SLICE_BUDGET",
@@ -14943,6 +14995,12 @@
           "kind": "named"
         },
         {
+          "from": "lib/sync.js",
+          "specifier": "homeFailureSnapshot",
+          "localName": "homeFailureSnapshot",
+          "kind": "named"
+        },
+        {
           "from": "lib/syncstate.js",
           "specifier": "appendRewriteRequest",
           "localName": "appendRewriteRequest",
@@ -15076,6 +15134,11 @@
         {
           "name": "handleApi",
           "localName": "handleApi",
+          "kind": "call"
+        },
+        {
+          "name": "homeFailureSnapshot",
+          "localName": "homeFailureSnapshot",
           "kind": "call"
         },
         {
@@ -15318,7 +15381,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 1,
-      "fanOut": 12,
+      "fanOut": 13,
       "upstream": [
         "lib/portal.js"
       ],
@@ -15333,6 +15396,7 @@
         "lib/lint.js",
         "lib/runner.js",
         "lib/serve.js",
+        "lib/sync.js",
         "lib/syncstate.js",
         "lib/write.js"
       ],
@@ -16524,6 +16588,14 @@
     },
     {
       "from": "server.js",
+      "to": "lib/sync.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
+      ]
+    },
+    {
+      "from": "server.js",
       "to": "lib/syncstate.js",
       "kind": "import",
       "evidence": [
@@ -17013,22 +17085,22 @@
     },
     {
       "step": 12,
+      "module": "lib/sync.js",
+      "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
+    },
+    {
+      "step": 13,
       "module": "lib/coldreader.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
-      "step": 13,
+      "step": 14,
       "module": "lib/docmap.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     },
     {
-      "step": 14,
-      "module": "lib/doctor.js",
-      "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
-    },
-    {
       "step": 15,
-      "module": "lib/human.js",
+      "module": "lib/doctor.js",
       "why": "编排层 · 扇入 2 · 依赖深度第 2 层"
     }
   ],
@@ -17468,6 +17540,7 @@
       "id": "test/server.test.js",
       "imports": [
         "lib/cost.js",
+        "lib/homeseg.js",
         "lib/syncstate.js",
         "server.js"
       ],
@@ -18781,9 +18854,9 @@
         "lib/docs.js",
         "lib/glossary.js",
         "lib/home.js",
+        "lib/homeseg.js",
         "lib/hook.js",
-        "lib/hostadapter.js",
-        "lib/impact.js"
+        "lib/hostadapter.js"
       ],
       "symbols": [
         {
@@ -18847,6 +18920,10 @@
           "symbol": "defaultHomePage"
         },
         {
+          "module": "lib/homeseg.js",
+          "symbol": "ALLOWED_TOKENS"
+        },
+        {
           "module": "lib/hook.js",
           "symbol": "captureHead"
         },
@@ -18861,13 +18938,9 @@
         {
           "module": "lib/hostadapter.js",
           "symbol": "unregisterLoreGraph"
-        },
-        {
-          "module": "lib/impact.js",
-          "symbol": "bfsBuildCount"
         }
       ],
-      "truncated": 47
+      "truncated": 48
     },
     {
       "id": "docs/superpowers/specs/2026-06-01-lore-journal-mine-design.md",

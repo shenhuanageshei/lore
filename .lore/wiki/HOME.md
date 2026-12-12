@@ -2,9 +2,9 @@
 title: Home
 summary: 五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成
 last_updated: 2026-12-12
-code_sha: c7ae8d0
-atoms: 586
-commits: 565
+code_sha: 10fc73a
+atoms: 590
+commits: 569
 ---
 
 # lore
@@ -73,10 +73,10 @@ commits: 565
 9. [[lib/impact.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
 10. [[lib/lint.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
 11. [[lib/map.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
-12. [[lib/coldreader.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-13. [[lib/docmap.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-14. [[lib/doctor.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
-15. [[lib/human.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+12. [[lib/sync.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
+13. [[lib/coldreader.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+14. [[lib/docmap.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
+15. [[lib/doctor.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
 
 ## 4 为什么这么设计
 
@@ -101,5 +101,5 @@ commits: 565
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `c7ae8d0` · 最后更新 `2026-12-12` · 模块 `56` · 依赖边 `148`
+- 代码版本 `10fc73a` · 最后更新 `2026-12-12` · 模块 `56` · 依赖边 `149`
 <!-- LORE_HOME_STATUS:END -->

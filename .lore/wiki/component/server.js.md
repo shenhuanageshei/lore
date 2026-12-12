@@ -3,9 +3,9 @@ title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
 last_updated: 2026-12-12
 code_sha: b52fbe1
-atoms: 38
-commits: 37
-map_fp: c76f2725b2f3f6f7fe7856459ecc220d93cee8a8f277c4feb5dad2a9a7228cfe
+atoms: 39
+commits: 38
+map_fp: 637c8811a97d35f08fae0c04bd4e0ba9c1269336b4df93b9aeea00d00fe6a68e
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # server.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 12
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 13
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 12
+- 深度：1 · 扇入 / 扇出：1 / 13
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/ask.js` · `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/failures.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/runner.js` · `lib/serve.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/ask.js` · `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/failures.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/runner.js` · `lib/serve.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/portal.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `crypto` · `fs` · `http` · `os` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -47,8 +47,8 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 
 - 源文件：`server.js`
 - 解析：已抽取（js）
-- 对外出口：`ASK_BRIDGE_TIMEOUT_MS` · `ASK_DEFAULT_LIMIT` · `ASK_HIT_LIMIT_MAX` · `ASK_NEEDS_WRITER_MESSAGE` · `ASK_PROMPT_SLICE_BUDGET` · `ASK_PROMPT_SLICE_CAP` · `ASK_SNIPPET_CAP` · `ASK_TRUNCATION_NOTE` · `HOME_REFRESH_TTL_MS` · `HOST_MODELS_LIMIT` · `HOST_MODELS_TIMEOUT_MS` · `LLM_MODELS_ROUTE_PATH` …共 37 个（已列前 12 个）
-- 符号规模：函数 43 · 常量 35 · 变量 1 · 共 79 个符号
+- 对外出口：`ASK_BRIDGE_TIMEOUT_MS` · `ASK_DEFAULT_LIMIT` · `ASK_EMPTY_ANSWER_MESSAGE` · `ASK_HIT_LIMIT_MAX` · `ASK_NEEDS_WRITER_MESSAGE` · `ASK_PROMPT_SLICE_BUDGET` · `ASK_PROMPT_SLICE_CAP` · `ASK_SNIPPET_CAP` · `ASK_TRUNCATION_NOTE` · `HOME_REFRESH_TTL_MS` · `HOST_MODELS_LIMIT` · `HOST_MODELS_TIMEOUT_MS` …共 38 个（已列前 12 个）
+- 符号规模：函数 43 · 常量 36 · 变量 1 · 共 80 个符号
 - 入口分：5（文件名命中入口词；根级；扇出前 10%）
 - 外部依赖：`child_process` · `crypto` · `fs` · `http` · `os` · `path` · `url`（共 7 个）
 - 未解析的引用：无
@@ -64,6 +64,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-80): 切写手立即重渲染（模型下拉当场按新写手重算）+ 空答案不再当成功（桥统计块类型，reasoning-only/空白→empty-answer；/api/ask/ai 绝不 ok:true+空串）** — shell 79/79、server+backend 129/129、插件 162/162。 (bce2992, 2026-12-12)
 - **feat(t-79): 页面内问一句 —— /api/ask 本地检索（零 AI，命中可点跳页）+ /api/ask/ai 显式写手归纳（1 次调用，无桥则给可操作提示）；壳副本随 migrate 刷新** — server+shell 151/151；ego 实测：问「写手」→ 命中 lib/backend.js、lib/glossary.js；点让写手回答 → 可操作失败文案（桥未配置）。 (43e03ae, 2026-12-12)
 - **fix(t-78): dsh 探测分类补 bin-missing（空输出/本地化文案收敛，文案含 dsh+PATH）；壳资源自动版本化（index.html 注入 shell.mjs 指纹，改壳后刷新即生效，EOF 无占位符时退化无参数）** — backend+server+shell 196/196；真机 probe dsh → kind=bin-missing；服务端已注入 shellModuleUrl(013f18e3)。 (18cc00e, 2026-12-12)
 - **fix(t-77): 设置页重渲染认未保存选择（writer/mode 不再被打回）、保存提示不被吞；探测输出按 GBK 兜底解码 + bin-missing 不依赖本地化文案；插件新增 /dsh-lore/llm/models 并挂载（宿主 llm 清单），writer/options 合并来源③** — 插件 161/161；shell+server+backend 192/192。 (74f28c3, 2026-12-12)

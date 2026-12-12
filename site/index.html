@@ -194,6 +194,12 @@ body.norail .rail,body.norail .left{display:none}
   background:color-mix(in srgb,var(--warn) 10%,var(--card));border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));
   border-radius:var(--r);padding:12px 16px;margin:0 0 16px;font-size:.93em;color:var(--ink);line-height:1.6}
 .stale-banner b{color:var(--warn)}
+/* 首页失败详情横幅（计划 §7.41）：原因 + 无法溯源片段 + 三个动作，纵向排在横幅左侧。
+   「用确定性版本」只露解释、不发请求，所以它是个普通按钮而不是主按钮。 */
+.failure-banner[data-failure-banner="home-detail"]{align-items:flex-start}
+.failure-banner .failure-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.failure-fragments{margin:6px 0 0;padding-left:18px;font-size:.92em;color:var(--muted);line-height:1.65}
+.failure-fragments li{word-break:break-word}
 
 /* ── 标题 / 章节 / 统计 ── */
 .crumbs{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--dim);flex-wrap:wrap}
@@ -474,9 +480,9 @@ const SHELL_MODULE_URL = shellModuleUrl('__SHELL_ASSET_VERSION__');
 const {
   PREFS_STORAGE_KEY, resolvePrefs, normalizePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
   buildHomeModel, renderHomeHero, renderHomeMap, renderTourList, renderHomeRail,
-  renderHomeStaleBanner, renderHomeFailureBanner, renderPageFailureBanner,
+  renderHomeStaleBanner, renderHomeFailureBanner, renderHomeFailureDetail, renderPageFailureBanner,
   renderHomeIntro, renderHomeFlows, renderHomeArchitecture, renderHomeDecisions,
-  renderHomeMechanism, HOME_REFRESH_ENDPOINT, FAILURES_ENDPOINT,
+  renderHomeMechanism, HOME_REFRESH_ENDPOINT, FAILURES_ENDPOINT, HOME_FAILURE_ENDPOINT,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote,
   renderLeftRail, buildRouteOrder, routeNeighbors, renderRouteBand,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
@@ -509,6 +515,9 @@ let HOME_MODEL = null;
 let HOME = null;            // .home.json：segments（屏 1/2）/ selectedDecisions（屏 4）/ writer / stale
 let HOME_ERROR = null;
 let FAILURES = null;        // /api/failures：失败三档的只读读数（页面右栏明示「已失败 N 次 · 档位 · 建议」）
+// /api/home/failure：首页失败快照（entry + .home.json 读数）。计划 §7.41——首页要把
+// 「为什么没更新」说清：原因 / 无法溯源片段 / 三个动作 / 下次自动重试时间。
+let HOME_FAILURE = null;
 let BOOT_ERROR = null;
 let MAP_ERROR = null;
 let MAP_MISSING = false;    // 404 = 还没跑 lore map；空态照常渲染，红条只接真异常（与 manifest 同口径）
@@ -687,7 +696,10 @@ function route() {
 function renderHome(scrollTarget) {
   CURRENT_KEY = 'home';
   const seq = ++ROUTE_SEQ;
-  HOME_MODEL = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY, home: HOME, failures: FAILURES });
+  HOME_MODEL = buildHomeModel({
+    map: MAP, manifest: MANIFEST, glossary: GLOSSARY, home: HOME, failures: FAILURES,
+    failureSnapshot: HOME_FAILURE, configuredWriter: selectedWriter(),
+  });
   const prose = $('#prose');
   const rail = $('#rail');
   const left = $('#left-rail');
@@ -699,7 +711,11 @@ function renderHome(scrollTarget) {
   if (BOOT_ERROR) html += errorHtml('页面目录加载失败', BOOT_ERROR, '外壳其余部分照常可用；目录恢复后刷新本页即可。');
   if (MAP_MISSING || MAP_ERROR) html += mapNoticeHtml({ missing: MAP_MISSING, error: MAP_ERROR });
   if (HOME_ERROR) html += errorHtml('首页介绍取不到', HOME_ERROR, '修好 <code>.lore/wiki/.home.json</code> 后刷新；页面其余部分照常可用。');
-  html += renderHomeFailureBanner(HOME_MODEL);   // 顶部「需要人工处理」：首页失败也要可见（规格 §2.1-3）
+  // 首页失败必须可见（计划 §7.41）：有 /api/home/failure 的当前材料条目时渲染**详情横幅**
+  // （原因 + 无法溯源片段 + 三个动作 + 下次自动重试的本地时间），就放在「确定性回退版本」提示旁边；
+  // 端点还没条目（首败刚发生 / 旧记录）时回落到原来的「需要人工处理」汇总横幅，绝不静默。
+  const detailBanner = renderHomeFailureDetail(HOME_MODEL);
+  html += detailBanner || renderHomeFailureBanner(HOME_MODEL);   // 首页失败也要可见（规格 §2.1-3）
   html += renderHomeStaleBanner(HOME_MODEL);
   if (MANIFEST_MISSING) {
     html += emptyPagesNote();   // 柔和提示：404 是「还没 sync」，不是错误
@@ -784,7 +800,17 @@ async function waitForHomeRefresh(startedAt, tries) {
 }
 
 function wireHomeRefresh() {
-  // 顶部可能同时有「需要人工处理」与「已过期」两个横幅，各带一个「现在刷新」——全部绑定。
+  // 「用确定性版本」是**纯说明**（计划 §7.41）：当前展示的就是确定性版本（零 AI），
+  // 所以它只把解释露出来，绝不发请求——用户点它不该再花一次钱。
+  $$('[data-home-use-fallback]').forEach(function (btn) {
+    btn.onclick = function () {
+      const banner = btn.closest('[data-failure-banner="home-detail"]');
+      const note = banner ? banner.querySelector('[data-fallback-note]') : null;
+      if (note) note.hidden = false;
+      btn.disabled = true;
+    };
+  });
+  // 顶部可能同时有「失败详情」与「已过期」两个横幅，各带一个「现在刷新」——全部绑定。
   const buttons = $$('[data-home-refresh]');
   if (!buttons.length) return;
   buttons.forEach(function (btn) {
@@ -794,7 +820,12 @@ function wireHomeRefresh() {
       const startedAt = Date.now();
       btn.textContent = '正在刷新…';
       try {
-        const r = await fetchJson(BASE + HOME_REFRESH_ENDPOINT, { method: 'POST' });
+        // 计划 §7.41-4：「重试（换写手）」带 data-home-refresh-backend → 透传 ?backend=<另一个写手>；
+        // 其余入口（旧横幅 / hero 空态）不带该属性 → 请求形状与改动前逐字一致。
+        const backend = btn.dataset.homeRefreshBackend ? String(btn.dataset.homeRefreshBackend) : '';
+        const r = backend
+          ? await fetchJson(BASE + HOME_REFRESH_ENDPOINT + '?backend=' + encodeURIComponent(backend), { method: 'POST' })
+          : await fetchJson(BASE + HOME_REFRESH_ENDPOINT, { method: 'POST' });
         if (r && r.busy) {
           btn.textContent = '已在刷新，稍等…';
           await waitForHomeRefresh(startedAt);
@@ -1787,6 +1818,11 @@ async function boot() {
     const body = await fetchJson(BASE + FAILURES_ENDPOINT);
     FAILURES = body && Array.isArray(body.entries) ? body.entries : null;
   } catch (e) { FAILURES = null; }
+  // 首页失败快照（计划 §7.41）：只读端点。取不到只是没有详情横幅（首页照常可读），不写错误条。
+  try {
+    const body = await fetchJson(BASE + HOME_FAILURE_ENDPOINT);
+    HOME_FAILURE = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  } catch (e) { HOME_FAILURE = null; }
   // 写手下拉数据源（计划 §7.26-4）：mcode 缺失 / 超时 → 端点回空列表 → 设置页两个字段回退文本框。
   // 失败不写错误条：设置页仍能保存（文本框行为与改动前一致），只是没有下拉。
   try {

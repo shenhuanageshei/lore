@@ -132,6 +132,16 @@ export function fmtDateTime(iso) {
   return m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5];
 }
 
+// 时间戳 → **浏览器本地时间**（计划 §7.41：「自动重试将在此之后再试」必须按用户的钟显示）。
+// 与 fmtDateTime 的区别：那个只把 ISO 里的字段摆好看（等于 UTC 读数），这个真的换时区。
+export function fmtLocalDateTime(iso) {
+  const d = new Date(String(iso ?? ''));
+  if (Number.isNaN(d.getTime())) return dash(iso);
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+    + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
 export function countChars(text) {
   return [...String(text ?? '')].length;
 }
@@ -957,6 +967,9 @@ export const HOME_REFRESH_ENDPOINT = 'api/home/refresh';
 // 失败账的只读端点（规格 §2.1-3「停在自动重试的项必须在页面上明示」的数据出口）。
 // 与 HOME_REFRESH_ENDPOINT 同理住在模块里：index.html 的端点清单被既有测试钉死。
 export const FAILURES_ENDPOINT = 'api/failures';
+// 首页失败快照（计划 §7.41）：只读端点，给出「当前材料」对应的失败条目（含 lastMessage 里的
+// 无法溯源片段）与 .home.json 的回退/过期读数。同样住在模块里，index.html 不出现第二个端点字符串。
+export const HOME_FAILURE_ENDPOINT = 'api/home/failure';
 
 function normalizeHomeDecisions(home) {
   const raw = home?.selectedDecisions ?? null;
@@ -967,7 +980,12 @@ function normalizeHomeDecisions(home) {
   return { items: [], total: 0, note: null };
 }
 
-export function buildHomeModel({ map = null, manifest = null, glossary = null, home = null, failures = null } = {}) {
+// failureSnapshot = GET /api/home/failure 的返回值（计划 §7.41）；configuredWriter = 设置页当前写手
+// （决定「重试（换写手）」该换成哪一个）。两者都可缺省——缺了就不渲染详情横幅 / 回落到 dsh。
+export function buildHomeModel({
+  map = null, manifest = null, glossary = null, home = null, failures = null,
+  failureSnapshot = null, configuredWriter = null,
+} = {}) {
   const modules = (map?.modules ?? []).filter(m => m && m.id);
   const ids = new Set(modules.map(m => m.id));
   const tour = (map?.tour ?? []).filter(Boolean);
@@ -1068,6 +1086,10 @@ export function buildHomeModel({ map = null, manifest = null, glossary = null, h
     home: home ?? null,
     // 首页 AI 段的失败读数（/api/failures 的 home:<materialHash> 条目，其次 .home.json.failure）。
     homeFailure: homeFailureEntry(home, failures),
+    // /api/home/failure 的只读快照（entry + .home.json 读数）：详见 renderHomeFailureDetail。
+    homeFailureSnapshot: failureSnapshot && typeof failureSnapshot === 'object' ? failureSnapshot : null,
+    // 「重试（换写手）」的目标写手 = 当前设置写手的另一个（mcode ↔ dsh）。
+    retryBackend: alternateWriter(configuredWriter),
     stale: home?.stale === true,
     staleReason: Array.isArray(home?.staleReason) ? home.staleReason.filter(Boolean) : [],
     modules,
@@ -1346,6 +1368,89 @@ export function renderHomeFailureBanner(model) {
   return '<div class="stale-banner failure-banner" data-failure-banner="home" role="status">'
     + '<div><b>需要人工处理</b><span class="note"> 首页 AI 段 · ' + escapeHtml(failureSummaryBits(failure)) + '</span></div>'
     + '<button class="btn primary" data-home-refresh>现在刷新</button></div>';
+}
+
+// ---------------------------------------------------------------------------
+// 首页失败**详情**横幅（计划 §7.41 / 台账 t-81）：让「为什么没更新」说得清、给得出下一步。
+//   数据：GET /api/home/failure 的 { entry, home }（entry = 当前材料 key 的失败记录，含 lastMessage）；
+//   位置：紧跟「确定性回退版本」提示（index.html 把它渲染在过期横幅之前）；
+//   内容：① 人话原因（anti-fabrication 有专门解释，其余直接用账本里的 advice）
+//         ② lastMessage 里的无法溯源片段（≤5 条）③ 三个动作 ④ 下次自动重试的**本地时间**。
+// 纪律：三个动作里只有「重试（换写手）」会发请求；「用确定性版本」是纯说明（零 AI、零请求）。
+// ---------------------------------------------------------------------------
+export const HOME_FAILURE_FRAGMENT_LIMIT = 5;
+const UNTRACEABLE_MARKER_RE = /untraceable token\(s\)\s*\/\s*uncovered fragment\(s\)\s*[:：]\s*/i;
+
+// anti-fabrication 的人话解释（其余 reasonKind 一律用 lib/failures.js 写进账本的 advice，
+// 不在这里复制第二份建议文案——两份必然漂移）。
+export const HOME_FAILURE_REASON_TEXT = Object.freeze({
+  'anti-fabrication': 'AI 文案里有材料里查不到出处的说法，被防编造校验拒收',
+});
+
+// 「重试（换写手）」换成哪一个：当前设置写手的另一个（只认 enabled 的两个）。
+export function alternateWriter(writer) {
+  return String(writer ?? '').trim() === 'dsh' ? 'mcode' : 'dsh';
+}
+
+export function failureReasonText(entry) {
+  const kind = String(entry?.reasonKind ?? '').trim();
+  if (kind && HOME_FAILURE_REASON_TEXT[kind]) return HOME_FAILURE_REASON_TEXT[kind];
+  const advice = typeof entry?.advice === 'string' ? entry.advice.trim() : '';
+  return advice || '原因未记录——查 .lore/.state/failures.json';
+}
+
+// 从 lastMessage 里抽出「无法溯源片段」（≤5 条）：generateHome 的消息形状是
+// 「…untraceable token(s) / uncovered fragment(s): 字段: 片段; 字段: 片段」——按分号切分即可；
+// 没有该标记时只取引号里的片段（绝不把整段报错糊成一条假明细）。
+export function failureMessageFragments(message, { limit = HOME_FAILURE_FRAGMENT_LIMIT } = {}) {
+  const text = String(message ?? '');
+  if (!text.trim()) return [];
+  const max = Math.max(0, Number(limit) || 0);
+  const marker = UNTRACEABLE_MARKER_RE.exec(text);
+  if (marker) {
+    const tail = text.slice(marker.index + marker[0].length);
+    const items = tail.split(/[;；]/).map(s => s.trim()).filter(Boolean);
+    return items.slice(0, max);
+  }
+  const quoted = [...text.matchAll(/「([^」]+)」/g)].map(m => m[1].trim()).filter(Boolean);
+  return quoted.slice(0, max);
+}
+
+export function renderHomeFailureDetail(model) {
+  const snapshot = model?.homeFailureSnapshot ?? null;
+  const entry = snapshot && typeof snapshot.entry === 'object' ? snapshot.entry : null;
+  if (!entry) return '';
+  const kind = String(entry.reasonKind ?? '').trim() || 'unknown';
+  const fragments = failureMessageFragments(entry.lastMessage);
+  const attempts = Number.isFinite(Number(entry.failures)) ? '已失败 ' + Number(entry.failures) + ' 次' : '';
+  const backend = model?.retryBackend === 'mcode' || model?.retryBackend === 'dsh'
+    ? model.retryBackend
+    : alternateWriter(null);
+  const nextAt = typeof entry.nextEligibleAt === 'string' && entry.nextEligibleAt.trim()
+    ? entry.nextEligibleAt.trim()
+    : null;
+  const next = nextAt
+    ? '<p class="note" data-failure-next-retry="' + escapeHtml(nextAt) + '">自动重试将在此之后再试：'
+      + '<time datetime="' + escapeHtml(nextAt) + '">' + escapeHtml(fmtLocalDateTime(nextAt)) + '</time>（本地时间）</p>'
+    : '<p class="note" data-failure-auto="stopped">自动重试已停止（这个原因不会自己好转）；下面三个动作可以立刻试。</p>';
+  const fragmentList = fragments.length
+    ? '<ul class="failure-fragments" data-failure-fragments>' + fragments.map(fragment =>
+      '<li data-failure-fragment>' + escapeHtml(fragment) + '</li>').join('') + '</ul>'
+    : '<p class="note" data-failure-fragments-empty>这条记录没有留下片段明细（升级前的记录只存了原因）；换写手重试会重新校验并记下明细。</p>';
+  return '<div class="stale-banner failure-banner" data-failure-banner="home-detail" data-reason-kind="' + escapeHtml(kind) + '" role="status">'
+    + '<div>'
+    + '<b>首页 AI 段没生成成功' + (attempts ? '（' + escapeHtml(attempts) + '）' : '') + '</b>'
+    + '<p class="note" data-failure-reason="' + escapeHtml(kind) + '">原因：' + escapeHtml(failureReasonText(entry)) + '</p>'
+    + fragmentList
+    + next
+    + '<p class="note" data-fallback-note hidden>当前展示的就是确定性版本（程序拼的、零 AI）——这个选项不会发起任何请求。</p>'
+    + '</div>'
+    + '<div class="failure-actions">'
+    + '<button class="btn primary" data-home-refresh data-home-refresh-backend="' + escapeHtml(backend)
+    + '" title="换一个写手立刻重试一次（手动重试不受自动退避限制）">重试（换写手）</button>'
+    + '<button class="btn" data-home-use-fallback title="当前展示的就是确定性版本（零 AI），不会发起请求">用确定性版本</button>'
+    + '<a class="btn" href="#config" data-home-config>去设置改模型</a>'
+    + '</div></div>';
 }
 
 // 页面级记录的顶部汇总行（右栏的「过关检查」卡继续保留，两处并存）。

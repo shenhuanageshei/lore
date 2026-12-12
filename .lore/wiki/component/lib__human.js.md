@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 2
 commits: 2
-map_fp: 21a6bcfcfecfafa1172d9ad25d67fd36cd34fe7ce0768ad5f07a0dd886571fcc
+map_fp: c939b42546dae69554bad6011d36cb3e2d4bea840de44cf7f0d83de01e0ebe77
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/human.js
 layer: 1
 layer_name: 编排层
-tour_step: 15
+tour_step: 0
 ---
 
 # lib/human.js
 
-> 编排层 · 路线第 15 步 · 扇入 2 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 2 / 扇出 0
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/human.js 是「人的理解档案」存储层：四类记录各写一个追�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 0
-- 路线：第 15 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

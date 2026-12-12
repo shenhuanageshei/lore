@@ -6,7 +6,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
-  STRUCTURAL_KINDS, SELF_HEALING_KINDS, TRANSIENT_BACKOFF_MS, classifyFailure, normalizeReasonKind,
+  STRUCTURAL_KINDS, SELF_HEALING_KINDS, TRANSIENT_BACKOFF_MS, FAILURE_MESSAGE_LIMIT, classifyFailure,
+  normalizeReasonKind, truncateFailureMessage,
   readFailures, writeFailures, failuresPath, shouldAttempt, recordFailure, clearOnSuccess, failureAdvice,
   reasonKindFromError, reasonKindFromMessage, failureEntry, pageFailureKey, sourcesContentHash,
 } from '../lib/failures.js';
@@ -87,6 +88,38 @@ test('structural：第一次失败就 automatic=false + advice 非空（首败�
     // 停止后 shouldAttempt 为 false；人工重试无视
     assert.equal(shouldAttempt(entry, at), false);
     assert.equal(shouldAttempt(entry, at, { manual: true }), true);
+  } finally { rmSync(store, { recursive: true, force: true }); }
+});
+
+// 计划 §7.41（台账 t-81）：失败账必须留下「人读得懂的那句话」，否则页面只能显示「失败了」。
+test('recordFailure 存 lastMessage（截 500 字、按码点）；不传不写；人工重试沿用上一条明细', () => {
+  const store = storeFixture();
+  try {
+    const at = new Date('2026-12-12T07:58:54Z');
+    const msg = 'lore: home segments rejected (anti-fabrication): untraceable token(s) / uncovered fragment(s): '
+      + 'oneLiner: 未覆盖「里的决策沉淀成随」（40% > 12%）; users[0]: 未覆盖「读活文档的人」（20% > 12%）';
+    const entry = recordFailure(store, 'home:abc', 'anti-fabrication', at, { message: msg, warn: quiet });
+    assert.equal(entry.lastMessage, msg, '未超长：原样保存');
+    // 落盘可读回（GET /api/failures 原样带出）
+    assert.equal(failureEntry(readFailures(store, { warn: quiet }), 'home:abc').lastMessage, msg);
+
+    // 超长：截到 500 码点，并以「…」标注截断（不假装完整）
+    const long = 'x'.repeat(700);
+    const capped = recordFailure(store, 'home:abc', 'anti-fabrication', at, { message: long, warn: quiet });
+    assert.equal([...capped.lastMessage].length, FAILURE_MESSAGE_LIMIT);
+    assert.equal(capped.lastMessage.length, 500);
+    assert.ok(capped.lastMessage.endsWith('…'));
+    // 中文按码点截（不能把多字节字符切成半个）
+    assert.equal([...truncateFailureMessage('字'.repeat(600))].length, FAILURE_MESSAGE_LIMIT);
+
+    // 不传 message：不写该字段（不凭空造明细）
+    const bare = recordFailure(store, 'lib/b.js', 'timeout', at, { warn: quiet });
+    assert.equal('lastMessage' in bare, false);
+
+    // 人工重试没带 message：沿用上一条明细（原因没变，只是又试了一次），且不放宽自动重试状态
+    const manual = recordFailure(store, 'home:abc', 'anti-fabrication', new Date(at.getTime() + 1000), { manual: true, warn: quiet });
+    assert.equal(manual.lastMessage, capped.lastMessage);
+    assert.equal(manual.automatic, false);
   } finally { rmSync(store, { recursive: true, force: true }); }
 });
 

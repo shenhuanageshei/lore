@@ -14,6 +14,8 @@ import {
   buildHomeModel, statByLabel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
   layerRoleText, layerDepthLabel, layerWording, buildWhere,
   renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail, renderHomeStaleBanner,
+  renderHomeFailureDetail, HOME_FAILURE_ENDPOINT, HOME_FAILURE_REASON_TEXT, HOME_FAILURE_FRAGMENT_LIMIT,
+  failureMessageFragments, failureReasonText, alternateWriter, fmtLocalDateTime,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote, EMPTY_PAGES_HINT,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
   sectionRewriteInstruction,
@@ -984,6 +986,111 @@ test('首页空态：AI 段还没生成时 hero 里有「现在刷新」按钮�
   });
   assert.doesNotMatch(renderHomeHero(filled), /data-home-refresh/);
   assert.doesNotMatch(renderHomeHero(filled), /AI 段还没生成/);
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.41（台账 t-81）：首页失败必须「说清为什么 + 给下一步」
+// 断言 DOM 关键属性（横幅 / 片段 / 动作 / 下次重试），不做整段文案锁。
+// ---------------------------------------------------------------------------
+test('首页失败详情：anti-fabrication 人话原因 + ≤5 条片段 + 三个动作 + 下次重试本地时间', () => {
+  const lastMessage = 'lore: home segments rejected (anti-fabrication): untraceable token(s) / uncovered fragment(s): '
+    + [1, 2, 3, 4, 5, 6].map(i => 'users[' + i + ']: 未覆盖「片段' + i + '」（40% > 12%）').join('; ');
+  const nextEligibleAt = '2026-12-12T09:36:01.000Z';
+  const entry = {
+    key: 'home:' + 'a'.repeat(64), failures: 2, tier: 'transient', reasonKind: 'anti-fabrication',
+    automatic: true, nextEligibleAt, advice: '防编造校验没过：补齐材料。', lastMessage,
+  };
+  const model = buildHomeModel({
+    map: MAP, manifest: MANIFEST, glossary: GLOSSARY,
+    home: { materialHash: 'a'.repeat(64), fallback: true, stale: false, staleReason: [] },
+    failureSnapshot: { entry, home: { fallback: true, stale: false, staleReason: [] } },
+    configuredWriter: 'mcode',
+  });
+  assert.equal(model.retryBackend, 'dsh', '「换写手」= 当前设置写手的另一个');
+  const html = renderHomeFailureDetail(model);
+  // ① 人话原因：anti-fabrication 用专用解释（常量即真源），其余用账本 advice（见下一条用例）
+  assert.match(html, /data-failure-banner="home-detail"/);
+  assert.match(html, /data-reason-kind="anti-fabrication"/);
+  assert.match(html, /data-failure-reason="anti-fabrication"/);
+  assert.ok(html.includes(escapeHtml(HOME_FAILURE_REASON_TEXT['anti-fabrication'])));
+  assert.equal(html.includes('需要人工处理'), false, '详情横幅不是旧的汇总横幅');
+
+  // ② 片段最多 5 条（第 6 条被截掉），每条都是独立 li
+  assert.equal([...html.matchAll(/data-failure-fragment>/g)].length, HOME_FAILURE_FRAGMENT_LIMIT);
+  assert.ok(html.includes('片段1'));
+  assert.equal(html.includes('片段6'), false, '最多列 5 条');
+
+  // ③ 三个动作：重试（换写手，带另一个写手）/ 用确定性版本（纯说明）/ 去设置改模型
+  assert.match(html, /data-home-refresh data-home-refresh-backend="dsh"/);
+  assert.match(html, /data-home-use-fallback/);
+  assert.match(html, /href="#config" data-home-config/);
+  assert.match(html, /data-fallback-note hidden/, '「用确定性版本」的解释默认收起（点开只露说明）');
+
+  // ④ 下次自动重试：属性带原始 ISO，展示文本是本地时间
+  assert.match(html, new RegExp('data-failure-next-retry="' + nextEligibleAt.replace(/\./g, '\\.') + '"'));
+  assert.match(html, new RegExp('datetime="' + nextEligibleAt.replace(/\./g, '\\.') + '"'));
+  assert.ok(html.includes(escapeHtml(fmtLocalDateTime(nextEligibleAt))), '显示本地时间，不是 ISO 原串');
+
+  // 结构性失败（nextEligibleAt=null）→ 明说自动重试已停，不显示假时间；换写手方向相反
+  const stopped = buildHomeModel({
+    map: MAP, manifest: MANIFEST, glossary: GLOSSARY,
+    failureSnapshot: { entry: { ...entry, automatic: false, nextEligibleAt: null } }, configuredWriter: 'dsh',
+  });
+  assert.equal(stopped.retryBackend, 'mcode');
+  const stoppedHtml = renderHomeFailureDetail(stopped);
+  assert.match(stoppedHtml, /data-failure-auto="stopped"/);
+  assert.equal(stoppedHtml.includes('data-failure-next-retry'), false);
+  assert.match(stoppedHtml, /data-home-refresh-backend="mcode"/);
+
+  // 其它 reasonKind 用 lib/failures.js 写进账本的 advice（这里不复制第二份建议）
+  const other = renderHomeFailureDetail({
+    homeFailureSnapshot: { entry: { reasonKind: 'timeout', advice: '把单页超时调大', lastMessage: null } },
+  });
+  assert.ok(other.includes(escapeHtml('把单页超时调大')));
+  assert.match(other, /data-failure-fragments-empty/, '旧记录没有 lastMessage → 如实说没有明细，不编造');
+
+  // 没有条目 → 不出横幅（不能拿「过期」冒充失败）
+  assert.equal(renderHomeFailureDetail(buildHomeModel({ map: MAP, manifest: MANIFEST })), '');
+  assert.equal(renderHomeFailureDetail(buildHomeModel({ failureSnapshot: { entry: null } })), '');
+});
+
+test('failureMessageFragments / failureReasonText / alternateWriter / fmtLocalDateTime：解析与方向', () => {
+  const marker = 'lore: home segments rejected (anti-fabrication): untraceable token(s) / uncovered fragment(s): '
+    + 'oneLiner: 未覆盖「里的决策沉淀成随」（40% > 12%）; users[0]: 未覆盖「读活文档的人」（20% > 12%）';
+  assert.deepEqual(failureMessageFragments(marker), [
+    'oneLiner: 未覆盖「里的决策沉淀成随」（40% > 12%）',
+    'users[0]: 未覆盖「读活文档的人」（20% > 12%）',
+  ]);
+  // 没有标记 → 只取引号片段（不把整段报错糊成一条假明细）
+  assert.deepEqual(failureMessageFragments('随手写的「某片段」'), ['某片段']);
+  assert.deepEqual(failureMessageFragments(''), []);
+  assert.deepEqual(failureMessageFragments(null), []);
+
+  assert.equal(failureReasonText({ reasonKind: 'anti-fabrication', advice: '别用' }), HOME_FAILURE_REASON_TEXT['anti-fabrication']);
+  assert.equal(failureReasonText({ reasonKind: 'timeout', advice: '调大超时' }), '调大超时');
+  assert.ok(failureReasonText({ reasonKind: 'unknown' }).length > 0, '没有 advice 也要有一句可读的话');
+
+  assert.equal(alternateWriter('mcode'), 'dsh');
+  assert.equal(alternateWriter('dsh'), 'mcode');
+  assert.equal(alternateWriter(null), 'dsh');
+
+  // 本地时间：用本地分量构造再回读，断言与运行环境时区无关
+  const local = new Date(2026, 11, 12, 16, 36, 5);
+  assert.equal(fmtLocalDateTime(local.toISOString()), '2026-12-12 16:36');
+});
+
+test('首页失败横幅接线：端点常量在 shell.mjs，index.html 通过常量取数（不出现第二个端点字符串）', () => {
+  assert.equal(HOME_FAILURE_ENDPOINT, 'api/home/failure');
+  assert.match(SHELL_HTML, /HOME_FAILURE_ENDPOINT/);
+  assert.equal(SHELL_HTML.includes("'api/home/failure'"), false, '端点路径只许在 shell.mjs 里写一份');
+  // 详情横幅渲染在过期 / 回退横幅之前（「确定性回退版本」提示旁）
+  assert.match(SHELL_HTML, /renderHomeFailureDetail\(HOME_MODEL\)/);
+  // 重试按钮的写手参数从 DOM 属性取（不带它的入口仍然发原样的请求）
+  assert.match(SHELL_HTML, /data-home-refresh-backend/);
+  // 「用确定性版本」只露说明、不发请求：绑定里没有 fetch
+  const wire = sliceShellFn('function wireHomeRefresh');
+  assert.match(wire, /\[data-home-use-fallback\]/);
+  assert.equal(/fetch\(|XMLHttpRequest/.test(wire.slice(0, wire.indexOf('[data-home-refresh]'))), false);
 });
 
 // ---------------------------------------------------------------------------

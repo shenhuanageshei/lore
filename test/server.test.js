@@ -16,6 +16,7 @@ import {
 } from '../site/shell.mjs';
 import { execFileSync } from 'node:child_process';
 import net from 'node:net';
+import { buildHomeMaterial, homeFailureKey, materialHash } from '../lib/homeseg.js';
 
 function listen(server) {
   return new Promise(res => server.listen(0, '127.0.0.1', () => res(server.address().port)));
@@ -1741,6 +1742,67 @@ test('POST /api/home/refresh：只跑本地 lore home，串行（第二次 busy�
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+// 计划 §7.41-4（台账 t-81）：手动重试可换写手——?backend=mcode|dsh 透传成 `lore home --backend <name>`；
+// 缺省 argv 与改动前逐字一致（不带旗标）；非法值 400 且**不 spawn**（绝不静默回落 auto）。
+test('POST /api/home/refresh?backend=dsh|mcode：透传 --backend；缺省不带旗标；非法值 400 不 spawn', async () => {
+  const root = p4Fixture();
+  const spawned = [];
+  const probes = [];
+  const server = createServer(root, {
+    // 立刻 exit → 串行闸释放，同一 root 连续启动多次
+    spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once(ev, cb) { if (ev === 'exit') cb(0); } }; },
+    probeFn: async (opts) => { probes.push(opts); return ['mcode', 'dsh']; },
+  });
+  const port = await listen(server);
+  const base = 'http://127.0.0.1:' + port + '/api/home/refresh';
+  try {
+    // 指定写手：argv = [cli.js, home, root, --backend, dsh]；探活只探被指定的那个
+    const one = await (await fetch(base + '?backend=dsh', { method: 'POST' })).json();
+    assert.equal(one.started, true);
+    assert.equal(spawned.length, 1);
+    assert.match(spawned[0][1][0], /lib[\\/]cli\.js$/);
+    assert.deepEqual(spawned[0][1].slice(1), ['home', root, '--backend', 'dsh']);
+    assert.deepEqual(probes[0].order, ['dsh'], '指定写手时只探它（否则别的写手可用会盖住它不可用）');
+
+    // 换一个写手：mcode
+    const two = await (await fetch(base + '?backend=mcode', { method: 'POST' })).json();
+    assert.equal(two.started, true);
+    assert.deepEqual(spawned[1][1].slice(1), ['home', root, '--backend', 'mcode']);
+    assert.deepEqual(probes[1].order, ['mcode']);
+
+    // 缺省：形状与改动前一致（不带 --backend），探活整条 enabled 链
+    const dflt = await (await fetch(base, { method: 'POST' })).json();
+    assert.equal(dflt.started, true);
+    assert.deepEqual(spawned[2][1].slice(1), ['home', root]);
+    assert.deepEqual(probes[2].order, ['mcode', 'dsh']);
+
+    // 非法值：400 + 点名可选值；不 spawn、不探活（错误发生在任何动作之前）
+    for (const bad of ['claude', '', 'mcode; rm -rf /']) {
+      const r = await fetch(base + '?backend=' + encodeURIComponent(bad), { method: 'POST' });
+      assert.equal(r.status, 400, JSON.stringify(bad));
+      assert.match((await r.json()).error, /unknown backend/);
+    }
+    assert.equal(spawned.length, 3, '非法写手绝不启动子进程');
+    assert.equal(probes.length, 3, '非法写手连探活都不做');
+
+    // 指定写手不可用 → 503 只点名它（不拿另一个写手的「可用」掩盖）
+    const half = createServer(root, {
+      spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; },
+      probeFn: async () => ({ available: [], reasons: { dsh: { kind: 'bin-missing', message: '本机 PATH 里找不到 dsh 命令' } } }),
+    });
+    const p2 = await listen(half);
+    try {
+      const r = await fetch('http://127.0.0.1:' + p2 + '/api/home/refresh?backend=dsh', { method: 'POST' });
+      assert.equal(r.status, 503);
+      const body = await r.json();
+      assert.match(body.error, /dsh：本机 PATH 里找不到 dsh 命令/);
+      assert.doesNotMatch(body.error, /mcode：/, '指定 dsh 时不该把 mcode 的原因也报出来');
+      assert.deepEqual(body.writers, ['dsh']);
+      assert.equal(spawned.length, 3, '写手不可用不启动子进程');
+    } finally { half.close(); }
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('POST /api/home/refresh：子进程退出即释放串行闸（失败也不会永久 busy）', async () => {
   const root = p4Fixture();
   const server = createServer(root, {
@@ -1848,7 +1910,10 @@ test('GET /api/failures：只读读出 failures.json（含档位/原因/建议�
     writeFileSync(file, JSON.stringify({
       version: 1,
       entries: {
-        'lib/hook.js': { key: 'lib/hook.js', failures: 1, tier: 'structural', reasonKind: 'timeout', automatic: false, advice: '把单页超时调大' },
+        'lib/hook.js': {
+          key: 'lib/hook.js', failures: 1, tier: 'structural', reasonKind: 'timeout', automatic: false,
+          advice: '把单页超时调大', lastMessage: 'mcode timed out after 1200s',
+        },
         'lib/journal.js': { key: 'lib/journal.js', failures: 2, tier: 'transient', reasonKind: 'backend-exit', automatic: true, nextEligibleAt: '2026-12-06T11:00:00.000Z', advice: '退避中' },
       },
     }) + '\n');
@@ -1860,10 +1925,117 @@ test('GET /api/failures：只读读出 failures.json（含档位/原因/建议�
     assert.deepEqual(body.entries.map(e => e.key), ['lib/hook.js', 'lib/journal.js']);
     assert.equal(body.entries[0].automatic, false);
     assert.ok(body.entries[0].advice.length > 0);
+    assert.equal(body.entries[0].lastMessage, 'mcode timed out after 1200s', 'lastMessage 原样带出（计划 §7.41）');
     assert.equal(readFileSync(file, 'utf8'), before, 'GET /api/failures 只读：文件字节不变');
 
     const post = await fetch('http://127.0.0.1:' + port + '/api/failures', { method: 'POST' });
     assert.equal(post.status, 405);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.41（台账 t-81）：首页失败必须「说清为什么」——GET /api/home/failure 只读快照。
+// 口径：算**当前材料**哈希 → 取 home:<hash> 那条；无失败 = entry:null；坏文件 fail-soft（不 500）。
+// ---------------------------------------------------------------------------
+// 真 repo 形态：<root>/package.json + README.md + <root>/.lore（server 的 root 就是 .lore）。
+function homeFailureFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'lore-home-failure-'));
+  const lore = join(root, '.lore');
+  mkdirSync(join(lore, '.state'), { recursive: true });
+  mkdirSync(join(lore, 'wiki'), { recursive: true });
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'demo', version: '1.2.3', description: '演示仓库' }));
+  writeFileSync(join(root, 'README.md'), '# demo\n\n这是一个演示仓库。\n');
+  writeFileSync(join(lore, 'map.json'), JSON.stringify({
+    version: 1,
+    modules: [{ id: 'lib/a.js', layer: 0, layerName: '入口层', sources: ['lib/a.js'], upstream: [], downstream: [] }],
+    edges: [], entryPoints: [], tour: [], unresolved: [],
+  }));
+  return { root, lore };
+}
+
+test('GET /api/home/failure：当前材料 key 的失败（含 lastMessage）+ .home.json 读数；无失败 / 坏文件两态；只读', async () => {
+  const { root, lore } = homeFailureFixture();
+  const server = createServer(lore);
+  const port = await listen(server);
+  try {
+    // ① 没有失败记录：entry:null（绝不拿 .home.json 的旧字段伪造一条失败）
+    const none = await fetch('http://127.0.0.1:' + port + '/api/home/failure');
+    assert.equal(none.status, 200);
+    assert.equal(none.headers.get('cache-control'), 'no-store');
+    const empty = await none.json();
+    assert.equal(empty.entry, null);
+    assert.equal(empty.home.fallback, false);
+
+    // ② 当前材料 key 的那条被选中（旧材料 key 不抢）；lastMessage 原样带出
+    const material = buildHomeMaterial({ repoRoot: root, map: JSON.parse(readFileSync(join(lore, 'map.json'), 'utf8')) });
+    const hash = materialHash(material);
+    const key = homeFailureKey(hash);
+    writeFileSync(join(lore, 'wiki', '.home.json'), JSON.stringify({
+      version: 1, materialHash: hash, fallback: true, stale: false, staleReason: [],
+    }));
+    const lastMessage = 'lore: home segments rejected (anti-fabrication): untraceable token(s) / uncovered fragment(s): '
+      + 'oneLiner: 未覆盖「里的决策沉淀成随」（40% > 12%）';
+    writeFileSync(join(lore, '.state', 'failures.json'), JSON.stringify({
+      version: 1,
+      entries: {
+        [key]: {
+          key, failures: 2, tier: 'structural', reasonKind: 'anti-fabrication',
+          automatic: false, nextEligibleAt: null, advice: '防编造校验没过：补齐 README / description 等材料。',
+          lastMessage,
+        },
+        'home:stale-old-hash': {
+          key: 'home:stale-old-hash', failures: 9, tier: 'transient', reasonKind: 'timeout',
+          automatic: true, nextEligibleAt: '2026-12-12T09:36:01.000Z',
+        },
+      },
+    }) + '\n');
+    const failuresBefore = readFileSync(join(lore, '.state', 'failures.json'), 'utf8');
+    const homeBefore = readFileSync(join(lore, 'wiki', '.home.json'), 'utf8');
+    const hit = await (await fetch('http://127.0.0.1:' + port + '/api/home/failure')).json();
+    assert.equal(hit.entry.key, key, '按当前材料哈希选条目，旧材料 key 不抢');
+    assert.equal(hit.entry.reasonKind, 'anti-fabrication');
+    assert.equal(hit.entry.failures, 2);
+    assert.match(hit.entry.lastMessage, /未覆盖/, 'lastMessage（含无法溯源片段）必须带出');
+    assert.deepEqual(hit.home, { fallback: true, stale: false, staleReason: [] });
+    assert.equal(readFileSync(join(lore, '.state', 'failures.json'), 'utf8'), failuresBefore, '只读：failures.json 字节不变');
+    assert.equal(readFileSync(join(lore, 'wiki', '.home.json'), 'utf8'), homeBefore, '只读：不写 .home.json（不调 ensureHomeState）');
+
+    // ②b 升级前的记录（没有 lastMessage）：用 .home.json 里**同一次失败**的 message 补齐明细。
+    // 真机验收（mal 仓）依赖这条：旧版 recordFailure 不存 lastMessage，但详情在 failure.message 里。
+    writeFileSync(join(lore, 'wiki', '.home.json'), JSON.stringify({
+      version: 1, materialHash: hash, fallback: true, stale: false, staleReason: [],
+      failure: { reasonKind: 'anti-fabrication', tier: 'structural', message: lastMessage },
+    }));
+    writeFileSync(join(lore, '.state', 'failures.json'), JSON.stringify({
+      version: 1,
+      entries: { [key]: { key, failures: 2, tier: 'structural', reasonKind: 'anti-fabrication', automatic: false, nextEligibleAt: null, advice: '防编造校验没过。' } },
+    }) + '\n');
+    const recovered = await (await fetch('http://127.0.0.1:' + port + '/api/home/failure')).json();
+    assert.equal(recovered.entry.lastMessage, lastMessage, '旧记录从 .home.json 的同一失败补齐明细');
+    // 材料哈希对不上 / reasonKind 不一致 → 不补（绝不张冠李戴）
+    writeFileSync(join(lore, 'wiki', '.home.json'), JSON.stringify({
+      version: 1, materialHash: 'b'.repeat(64), fallback: true, stale: false, staleReason: [],
+      failure: { reasonKind: 'anti-fabrication', tier: 'structural', message: lastMessage },
+    }));
+    const notRecovered = await (await fetch('http://127.0.0.1:' + port + '/api/home/failure')).json();
+    assert.equal('lastMessage' in notRecovered.entry, false, '材料哈希不符 → 不补明细');
+    writeFileSync(join(lore, 'wiki', '.home.json'), JSON.stringify({
+      version: 1, materialHash: hash, fallback: true, stale: false, staleReason: [],
+      failure: { reasonKind: 'timeout', tier: 'structural', message: lastMessage },
+    }));
+    const kindMismatch = await (await fetch('http://127.0.0.1:' + port + '/api/home/failure')).json();
+    assert.equal('lastMessage' in kindMismatch.entry, false, 'reasonKind 不符 → 不补明细');
+
+    // ③ 坏 failures.json → fail-soft（200 + entry:null），不是 500
+    writeFileSync(join(lore, '.state', 'failures.json'), '{ broken');
+    const broken = await fetch('http://127.0.0.1:' + port + '/api/home/failure');
+    assert.equal(broken.status, 200);
+    assert.equal((await broken.json()).entry, null);
+
+    // ④ 非 GET → 405
+    const post = await fetch('http://127.0.0.1:' + port + '/api/home/failure', { method: 'POST' });
+    assert.equal(post.status, 405);
+    assert.equal((await post.json()).error, 'method not allowed');
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 

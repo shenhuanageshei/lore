@@ -5,17 +5,17 @@ last_updated: 2026-12-12
 code_sha: 8afcd10
 atoms: 52
 commits: 52
-map_fp: 1accb9453b2b660a101f2db23b0f8d8104bbde04be279aa73f5934368f1253fd
+map_fp: 432f71fc67163b037bc8eb8f816b3ca3d63583e8b4ef73cbb111cc0a24f8631f
 glossary_fp: ae13f4b0996ffa645d2ae2144fdd80d6eada2b5df05da57bc91e6688dc45823e
 module: lib/sync.js
 layer: 1
 layer_name: 编排层
-tour_step: 0
+tour_step: 12
 ---
 
 # lib/sync.js
 
-> 编排层 · 不在路线里 · 扇入 2 / 扇出 17
+> 编排层 · 路线第 12 步 · 扇入 3 / 扇出 17
 
 ## 01 一句话
 
@@ -34,21 +34,21 @@ tour_step: 0
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 17
-- 路线：不在路线里
+- 深度：1 · 扇入 / 扇出：3 / 17
+- 路线：第 12 步（编排层 · 扇入 3 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/assemble.js` · `lib/backend.js` · `lib/coldreader.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/failures.js` · `lib/fold.js` · `lib/home.js` · `lib/homeseg.js` · `lib/journal.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/source.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/runner.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/runner.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/sync.js`
 - 解析：已抽取（js）
-- 对外出口：`buildIndex` · `finalizeSync` · `foldJournal` · `homeFreshness` · `planSync` · `refreshHome` · `renderDecisionHistory` · `resolveConfiguredDeep` · `stampFrontmatter` · `terminologyTermsForPage` · `writeHomeMarkdown` · `writeSync`（共 12 个）
-- 符号规模：函数 34 · 常量 11 · 共 45 个符号
+- 对外出口：`buildIndex` · `finalizeSync` · `foldJournal` · `homeFailureSnapshot` · `homeFreshness` · `planSync` · `refreshHome` · `renderDecisionHistory` · `resolveConfiguredDeep` · `stampFrontmatter` · `terminologyTermsForPage` · `writeHomeMarkdown` …共 13 个（已列前 12 个）
+- 符号规模：函数 35 · 常量 11 · 共 46 个符号
 - 入口分：2（一层深；扇出前 10%）
 - 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无

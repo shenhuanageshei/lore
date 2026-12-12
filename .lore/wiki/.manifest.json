@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T08:37:24.653Z",
-  "current_code_sha": "c7ae8d0",
+  "generated": "2026-12-12T09:05:40.099Z",
+  "current_code_sha": "10fc73a",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "c7ae8d0",
+          "code_sha": "10fc73a",
           "synthesized_from": {
-            "atoms": 586,
-            "commits": 565
+            "atoms": 590,
+            "commits": 569
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "c7ae8d0",
+          "code_sha": "10fc73a",
           "synthesized_from": {
-            "atoms": 586,
-            "commits": 565
+            "atoms": 590,
+            "commits": 569
           },
           "group": "",
           "paired_plan": "",
@@ -447,11 +447,11 @@
           "summary": "把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。",
           "last_updated": "2026-12-12",
           "path": "component/lib__backend.js.md",
-          "stale": 9,
+          "stale": 10,
           "code_sha": "85d0c7e",
           "synthesized_from": {
-            "atoms": 14,
-            "commits": 14
+            "atoms": 15,
+            "commits": 15
           },
           "group": "",
           "paired_plan": "",
@@ -509,7 +509,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 75,
+              "line": 76,
               "kind": "md"
             }
           ],
@@ -3648,7 +3648,7 @@
           ],
           "module": "lib/sync.js",
           "layer": 1,
-          "tour_step": 0,
+          "tour_step": 12,
           "gates": {
             "cold_reader": "failed",
             "failures": 1,
@@ -3936,11 +3936,11 @@
           "summary": "本机 lore 静态服务与 API 的总闸门",
           "last_updated": "2026-12-12",
           "path": "component/server.js.md",
-          "stale": 10,
+          "stale": 11,
           "code_sha": "b52fbe1",
           "synthesized_from": {
-            "atoms": 38,
-            "commits": 37
+            "atoms": 39,
+            "commits": 38
           },
           "group": "",
           "paired_plan": "",
@@ -3998,7 +3998,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 92,
+              "line": 93,
               "kind": "md"
             }
           ],

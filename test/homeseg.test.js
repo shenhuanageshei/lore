@@ -8,12 +8,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ALLOWED_TOKENS, CJK_MIN_FIELD_CHARS, CJK_UNCOVERED_MAX, FALLBACK_ONELINER, FALLBACK_PAINPOINT,
+  ALLOWED_TOKENS, CJK_ALLOWED_ADDITIONS, CJK_FIELD_MAX_DEFAULT, CJK_FIELD_MAX_PROSE,
+  CJK_MIN_FIELD_CHARS, CJK_UNCOVERED_MAX, FALLBACK_ONELINER, FALLBACK_PAINPOINT,
   HOME_OUTPUT_SCHEMA, HOME_SEGMENT_SCHEMA, antiFabricationIssues, buildHomeBlocksGuide,
-  buildHomeMaterial, buildHomePrompt, changedComponents, cjkCoverage, decisionTitlesForMaterial,
-  deterministicHomeSegments, ensureHomeState, generateHome, hasCjk, homeCachePath, homeCopyCoverage,
-  homeCopyFields, materialComponents, materialHash, parseHomeSegments, readHomeCache, tokenizeHomeCopy,
-  validateHomeSegments,
+  buildHomeMaterial, buildHomePrompt, changedComponents, cjkCoverage, cjkFieldMaxFor,
+  decisionTitlesForMaterial, deterministicHomeSegments, ensureHomeState, generateHome, hasCjk,
+  homeCachePath, homeCopyCoverage, homeCopyFields, homeRejectPath, materialComponents, materialHash,
+  parseHomeSegments, readHomeCache, readHomeReject, tokenizeHomeCopy, validateHomeSegments,
   writeHomeCache,
 } from '../lib/homeseg.js';
 
@@ -276,21 +277,23 @@ test('防编造：生造拉丁标识符整体判失败（假函数名 / 假路�
   assert.deepEqual(antiFabricationIssues(fakePath, { corpus }).filter((i) => i.kind === 'latin').map((i) => i.token), ['lib/nope/missing.js']);
 });
 
-test('防编造：未覆盖率略高但不超 12% 仍通过（阈值是比例，不是一刀切）', () => {
-  // 语料缺信息的中文：覆盖率掉一点但没掉破 12% → 照常通过；掉破 12% → 失败。
+test('防编造：未覆盖率略高但不超 20% 仍通过（阈值是比例，不是一刀切）', () => {
+  // 语料缺信息的中文：覆盖率掉一点但没掉破整体兜底 20% → 照常通过；掉破 → 失败。
+  // 2026-12-12（计划 §7.42-B）：整体兜底 12% → 20%，painPoint / users 字段 40%，其余长字段 20%。
   const corpus = '把决策与架构知识沉淀成随 git 跟踪的活文档，人读和 agent 查，每个页面只写四小段人话';
   const near = cjkCoverage(corpus + '甲乙', { corpus });
   assert.ok(near.rate > 0, '确实有未覆盖字符（不是全命中）');
   assert.ok(near.rate <= CJK_UNCOVERED_MAX);
   assert.deepEqual(antiFabricationIssues({ oneLiner: corpus + '甲乙' }, { corpus }), []);
-  const far = cjkCoverage(corpus + '甲乙丙丁戊', { corpus });
+  const far = cjkCoverage(corpus + '甲乙丙丁戊己庚辛壬癸', { corpus });
   assert.ok(far.rate > CJK_UNCOVERED_MAX);
-  assert.ok(antiFabricationIssues({ oneLiner: corpus + '甲乙丙丁戊' }, { corpus }).length > 0, '超阈值必须判失败');
+  assert.ok(antiFabricationIssues({ oneLiner: corpus + '甲乙丙丁戊己庚辛壬癸' }, { corpus }).length > 0, '超阈值必须判失败');
   // 逐字段读数（自测用）：整体率 + 每个字段的率与未覆盖片段
   const coverage = homeCopyCoverage(REAL_CN_OUTPUT, { corpus: realRepoMaterial().corpus });
   assert.equal(coverage.fields.length, 15);
   assert.ok(coverage.fields.every((f) => f.rate >= 0 && f.rate <= 1));
-  assert.equal(coverage.fields.some((f) => f.total >= CJK_MIN_FIELD_CHARS && f.rate > CJK_UNCOVERED_MAX), false);
+  // 字段闸按该字段自己的上限（painPoint / users 40%，其余 20%），不是一律 20%
+  assert.equal(coverage.fields.some((f) => f.total >= CJK_MIN_FIELD_CHARS && f.rate > cjkFieldMaxFor(f.field)), false);
 });
 
 test('防编造：允许表命中即算覆盖（虚词 / 通用词不吃覆盖率）', () => {
@@ -553,3 +556,334 @@ test('finalize（默认 --no-ai）：写 .home.json + stale 检测；README 改�
     assert.deepEqual(normalized.selectedDecisions, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------------------
+// A 两段式（计划 §7.42-A）：第 1 次「写人话」；只有**中文覆盖率**失败才自动重试「复用原句」，
+// 拉丁词元（假标识符 / 路径 / 版本号）失败不重试。每次真实调用都通过 onAttempt 上报一行读数，
+// 成本账由 refreshHome 按 attempt 记（见文件末尾的 refreshHome 成本用例）。
+// ---------------------------------------------------------------------------
+// 第 1 次候选：schema 合法，只有 painPoint 因为大量生造字超字段阈值（40%）/ 整体阈值。
+const CJK_ONLY_BAD = {
+  ...GOOD,
+  painPoint: '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥把代码变成文档，读完还是不知道为什么这么设计。',
+};
+
+test('A 两段式：schema 通过但中文覆盖率超阈值 → 自动重试「复用原句」，最终 ok 且 attempts=2', async () => {
+  const { root, lore, map } = repoFixture();
+  try {
+    const prompts = [];
+    const outcomes = [];
+    let calls = 0;
+    const backend = fakeBackend(async ({ prompt }) => {
+      prompts.push(prompt);
+      calls++;
+      return { text: JSON.stringify(calls === 1 ? CJK_ONLY_BAD : GOOD), requestedModel: 'm', actualModel: 'm' };
+    });
+    const r = await generateHome({
+      loreDir: lore, repoRoot: root, backend, map, now: new Date(), warn: quiet,
+      onAttempt: (info) => outcomes.push(info),
+    });
+    assert.equal(r.ok, true);
+    assert.equal(r.attempts, 2);
+    assert.equal(calls, 2);
+    assert.equal(outcomes.length, 2, '每次真实调用一行读数（两次调用两行）');
+    assert.deepEqual(outcomes.map(o => o.ok), [false, true]);
+    assert.deepEqual(outcomes.map(o => o.attempt), [1, 2]);
+    assert.deepEqual(outcomes.map(o => o.reusePrompt), [false, true]);
+    assert.ok(outcomes.every(o => o.backend === 'mcode'));
+    assert.ok(outcomes.every(o => typeof o.ms === 'number' && o.ms >= 0));
+    // 第 2 次的 prompt 是「复用材料原句」强版本；第 1 次仍是常规改写版本
+    assert.match(prompts[1], /复用材料原句/);
+    assert.doesNotMatch(prompts[0], /复用材料原句/);
+    // 最终写入的是第 2 次的合规文案 + 最终 writer
+    const cache = readHomeCache(lore);
+    assert.deepEqual(cache.segments, GOOD);
+    assert.equal(cache.fallback, false);
+    assert.equal(cache.writer.backend, 'mcode');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('A 两段式：拉丁词元失败不重试（假后端只被调用 1 次，attempts=1）', async () => {
+  const { root, lore, map } = repoFixture();
+  try {
+    let calls = 0;
+    const backend = fakeBackend(async () => {
+      calls++;
+      return { text: JSON.stringify({ ...GOOD, oneLiner: 'fake_module_xyz 把代码变成能读的活文档' }) };
+    });
+    const outcomes = [];
+    const r = await generateHome({
+      loreDir: lore, repoRoot: root, backend, map, now: new Date(), warn: quiet,
+      onAttempt: (info) => outcomes.push(info),
+    });
+    assert.equal(r.ok, false);
+    assert.equal(r.failure.reasonKind, 'anti-fabrication');
+    assert.equal(r.attempts, 1);
+    assert.equal(calls, 1, '出现假标识符时绝不自动重试（回退原句也救不了）');
+    assert.equal(outcomes.length, 1);
+    const latin = (r.rejected?.issues ?? []).filter(i => i.kind === 'latin').map(i => i.token);
+    assert.deepEqual(latin, ['fake_module_xyz']);
+    // 两次都不行也只是拒收：缓存回到确定性版本，页面照常可读
+    assert.equal(readHomeCache(lore).fallback, true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('buildHomePrompt reusePrompt：强版本要求摘取原句 / 不改写专有名词 / 宁可短；常规版本不变', () => {
+  const material = {
+    title: 'demo', description: 'desc', version: '1.0.0', layers: ['入口层'],
+    moduleCount: 2, decisionTitles: [], readme: 'README 正文内容', corpus: '',
+  };
+  const normal = buildHomePrompt({ material });
+  const reuse = buildHomePrompt({ material, reusePrompt: true });
+  assert.doesNotMatch(normal, /复用材料原句/);
+  assert.match(normal, /写人话/);
+  assert.match(reuse, /复用材料原句/);
+  assert.match(reuse, /摘取原句/);
+  assert.match(reuse, /不改写/);
+  assert.match(reuse, /宁可写短/);
+  assert.match(reuse, /只输出一个 JSON 对象/);
+  // 材料段与 schema 契约两版一致（换 prompt 不放宽输出契约）
+  assert.match(reuse, /至少 20 字，最长 120 字/);
+  assert.match(reuse, /README 正文内容/);
+});
+
+// ---------------------------------------------------------------------------
+// B 阈值放宽 + 通用词表 + 真实 fixture（计划 §7.42-B）
+// fixture = 2026-12-12 两条被拒的真实 mcode 回答（原样保存，不裁剪）：
+//   test/fixtures/home/a1.json · a2.json · latin-fabricated.json
+// 语料 = mal-analyze-cli 仓库的真实 README（test/fixtures/home/readme.md）+ 该仓 map.json 的层名。
+// 为什么快照 README：活文档会变，依赖它会让「放行后必须 0 条」的用例假红/假绿。
+// ---------------------------------------------------------------------------
+const HOMESEG_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const HOME_FIXTURE_DIR = join(HOMESEG_ROOT, 'test', 'fixtures', 'home');
+const homeFixture = (name) => JSON.parse(readFileSync(join(HOME_FIXTURE_DIR, name), 'utf8'));
+
+let cachedMalMaterial = null;
+function malRepoMaterial() {
+  if (cachedMalMaterial) return cachedMalMaterial;
+  const root = mkdtempSync(join(tmpdir(), 'lore-home-fixture-'));
+  try {
+    // 真实仓库没有 package.json（Python 项目）→ description / version 为空，与原仓一致。
+    writeFileSync(join(root, 'README.md'), readFileSync(join(HOME_FIXTURE_DIR, 'readme.md'), 'utf8'));
+    const map = {
+      version: 1,
+      modules: [
+        { id: 'mal_analyze/cli.py', layer: 0, layerName: '入口层' },
+        { id: 'mal_analyze/triage.py', layer: 1, layerName: '基础层' },
+      ],
+      edges: [], entryPoints: [], tour: [], unresolved: [],
+    };
+    cachedMalMaterial = buildHomeMaterial({ repoRoot: root, map, atoms: [], confirmations: [] });
+    return cachedMalMaterial;
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+test('B 字段阈值：painPoint / users[] = 40%，其它长字段 = 20%（cjkFieldMaxFor 是唯一真源）', () => {
+  assert.equal(CJK_UNCOVERED_MAX, 0.20, '整体兜底放宽到 20%');
+  assert.equal(CJK_FIELD_MAX_PROSE, 0.40);
+  assert.equal(CJK_FIELD_MAX_DEFAULT, 0.20);
+  assert.equal(cjkFieldMaxFor('painPoint'), 0.40);
+  assert.equal(cjkFieldMaxFor('users[0]'), 0.40);
+  assert.equal(cjkFieldMaxFor('users[2]'), 0.40);
+  assert.equal(cjkFieldMaxFor('oneLiner'), 0.20);
+  assert.equal(cjkFieldMaxFor('userFlow[0].desc'), 0.20);
+  assert.equal(cjkFieldMaxFor('dataFlow[3].desc'), 0.20);
+  assert.equal(cjkFieldMaxFor(''), 0.20);
+  // 字段闸仍按字段自己的上限生效：一个长字段超自己的阈值仍判失败
+  const corpus = '把决策与架构知识沉淀成随 git 跟踪的活文档，人读和 agent 查，每个页面只写四小段人话';
+  const tooMuch = { dataFlow: [{ title: '画地图', desc: '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉' }, ...GOOD.dataFlow.slice(1)] };
+  const issues = antiFabricationIssues(tooMuch, { corpus });
+  assert.ok(issues.some(i => i.field === 'dataFlow[0].desc' && i.kind === 'cjk'));
+});
+
+test('B 通用词表：增补 ≤80 条、必须覆盖 owner 点名的词、且不含领域名词', () => {
+  assert.ok(CJK_ALLOWED_ADDITIONS.length <= 80, '新增 ' + CJK_ALLOWED_ADDITIONS.length + ' 条（上限 80）');
+  for (const word of ['手上', '陌生', '凑', '下手', '这套', '既', '常卡', '之间', '只', '跑', '时', '无',
+    '取证', '懂', '又', '人又', '难', '复现', '卡在']) {
+    assert.ok(CJK_ALLOWED_ADDITIONS.includes(word), '必须包含通用词：' + word);
+    assert.ok(ALLOWED_TOKENS.includes(word), 'ALLOWED_TOKENS 里必须真的生效：' + word);
+  }
+  const forbidden = ['样本', '反编译', '恶意', '壳', '载荷', 'ida', 'ghidra', 'pyinstaller', '逆向', '漏洞', '加壳'];
+  for (const bad of forbidden) {
+    assert.equal(CJK_ALLOWED_ADDITIONS.includes(bad), false, '领域名词不许进通用词表：' + bad);
+    assert.equal(ALLOWED_TOKENS.includes(bad), false, 'ALLOWED_TOKENS 里也不许有：' + bad);
+  }
+  // 每条一行注释写「通用理由」（设计显式要求）：源码里每个增补条目都带 // 通用…
+  const source = readFileSync(join(HOMESEG_ROOT, 'lib', 'homeseg.js'), 'utf8');
+  const start = source.indexOf('export const CJK_ALLOWED_ADDITIONS');
+  const block = source.slice(start, source.indexOf(']);', start));
+  const entryLines = block.split('\n').filter(line => /^\s*'[^']+',/.test(line));
+  assert.equal(entryLines.length, CJK_ALLOWED_ADDITIONS.length);
+  for (const line of entryLines) assert.match(line, /\/\/\s*通用/, line);
+});
+
+test('B 真实 fixture：放宽后 a1 / a2 的防编造检查都是 0 条（逐字段读数在断言里留证）', () => {
+  const corpus = malRepoMaterial().corpus;
+  const cases = [
+    ['a1', homeFixture('a1.json')],
+    ['a2', homeFixture('a2.json')],
+  ];
+  for (const [name, fixture] of cases) {
+    assert.equal(validateHomeSegments(fixture).ok, true, name + ' 必须是 schema 合法的真实回答');
+    const coverage = homeCopyCoverage(fixture, { corpus });
+    assert.ok(coverage.rate <= CJK_UNCOVERED_MAX,
+      name + ' 整体未覆盖率 ' + (coverage.rate * 100).toFixed(1) + '% 必须 ≤ 20%');
+    const pain = coverage.fields.find(f => f.field === 'painPoint');
+    assert.ok(pain, name + ' 必须有 painPoint 读数');
+    assert.ok(pain.rate <= CJK_FIELD_MAX_PROSE,
+      name + ' painPoint ' + (pain.rate * 100).toFixed(1) + '% 必须 ≤ 40%');
+    for (const user of coverage.fields.filter(f => /^users\[\d+\]$/.test(f.field))) {
+      assert.ok(user.rate <= CJK_FIELD_MAX_PROSE, name + ' ' + user.field + ' ' + (user.rate * 100).toFixed(1) + '% 必须 ≤ 40%');
+    }
+    // 任何够长字段都不得超它自己的字段阈值
+    for (const field of coverage.fields) {
+      if (field.total < CJK_MIN_FIELD_CHARS) continue;
+      assert.ok(field.rate <= cjkFieldMaxFor(field.field),
+        name + ' ' + field.field + ' ' + (field.rate * 100).toFixed(1) + '% 超字段上限');
+    }
+    assert.deepEqual(antiFabricationIssues(fixture, { corpus }), [], name + ' 放宽后必须 0 条');
+  }
+});
+
+test('B 对照：旧口径（12% + 未增补词表）会拒这两条真实回答——放宽不是无根据的放行', () => {
+  const corpus = malRepoMaterial().corpus;
+  // 旧允许表 = 现在的表减去 2026-12-12 的增补条目（保证「未加词前」的口径可复现）。
+  const legacyAllow = ALLOWED_TOKENS.filter(word => !CJK_ALLOWED_ADDITIONS.includes(word));
+  for (const name of ['a1', 'a2']) {
+    const coverage = homeCopyCoverage(homeFixture(name + '.json'), { corpus, allow: legacyAllow });
+    // 旧口径：整体 > 12%，或任一够长字段 > 12%（字段阈值当时也是 12%）→ 整次拒收。
+    const tooLong = coverage.fields.filter(f => f.total >= CJK_MIN_FIELD_CHARS && f.rate > 0.12);
+    assert.ok(coverage.rate > 0.12 || tooLong.length > 0,
+      name + ' 在旧口径下必被拒（整体 ' + (coverage.rate * 100).toFixed(1) + '%）');
+  }
+});
+
+test('B 拉丁闸不变：真实回答变体带 fake_module_xyz 仍判 latin issue（与中文放宽无关）', () => {
+  const corpus = malRepoMaterial().corpus;
+  const latin = homeFixture('latin-fabricated.json');
+  const issues = antiFabricationIssues(latin, { corpus });
+  assert.deepEqual(issues.filter(i => i.kind === 'latin').map(i => i.token), ['fake_module_xyz']);
+  assert.ok(issues.length > 0);
+});
+
+// ---------------------------------------------------------------------------
+// C 人工放行（计划 §7.42-C）：拒收落候选 → 当前材料哈希才可放行 → 写 .home.json + 恰一行审计 →
+// 重复幂等（不再加第二行）→ 材料变了拒绝；成功生成时清掉候选。
+// ---------------------------------------------------------------------------
+const REJECTED_SEGMENTS = { ...GOOD, oneLiner: 'fake_module_xyz 把代码变成能读的活文档' };
+
+test('C 拒收落候选：anti-fabrication 失败写 .state/home-reject.json；下一次成功生成时删除', async () => {
+  const { root, lore, map } = repoFixture();
+  try {
+    const bad = fakeBackend(async () => ({ text: JSON.stringify(REJECTED_SEGMENTS) }));
+    const failed = await generateHome({
+      loreDir: lore, repoRoot: root, backend: bad, map, now: new Date('2026-12-06T10:00:00Z'), warn: quiet,
+    });
+    assert.equal(failed.ok, false);
+    const reject = readHomeReject(lore);
+    assert.ok(reject, '防编造拒收必须留下可放行的候选');
+    assert.equal(reject.materialHash, materialHash(buildHomeMaterial({ repoRoot: root, map, atoms: [], confirmations: [] })));
+    assert.deepEqual(reject.segments, REJECTED_SEGMENTS, '候选段落原样保存（不裁剪、不改写）');
+    assert.ok(reject.issues.some(i => i.kind === 'latin' && i.token === 'fake_module_xyz'));
+    assert.equal(reject.backend, 'mcode');
+    assert.match(reject.at, /^\d{4}-\d{2}-\d{2}T/);
+
+    // 成功生成（材料没变、候选合规）→ 删除候选文件：没有待放行的东西就不该留着按钮。
+    const good = fakeBackend(async () => ({ text: JSON.stringify(GOOD) }));
+    const ok = await generateHome({
+      loreDir: lore, repoRoot: root, backend: good, map, now: new Date('2026-12-06T11:00:00Z'), warn: quiet,
+    });
+    assert.equal(ok.ok, true);
+    assert.equal(readHomeReject(lore), null);
+    assert.equal(existsSync(homeRejectPath(lore)), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('C 人工放行：当前哈希成功（fallback:false + manualAccept + 审计一行 + 清零失败）；重复幂等；哈希变化拒绝', async () => {
+  const { acceptHomeReject, refreshHome } = await import('../lib/sync.js');
+  const { homeFailureKey } = await import('../lib/homeseg.js');
+  const { root, lore } = repoFixture();
+  try {
+    const warn = () => {};
+    // 没有候选 → 明确拒绝（不是静默成功）
+    let none = null;
+    try { acceptHomeReject(lore, { warn }); } catch (e) { none = e; }
+    assert.equal(none?.code, 'no-reject');
+
+    // 造一次真实拒收：refreshHome 记失败 + generateHome 落候选
+    const bad = fakeBackend(async () => ({ text: JSON.stringify(REJECTED_SEGMENTS) }));
+    const failed = await refreshHome(lore, {
+      backends: [bad], manual: true, now: new Date('2026-12-06T10:00:00Z'), warn,
+    });
+    assert.equal(failed.ok, false);
+    const hash = failed.materialHash;
+    assert.ok(readHomeReject(lore), '先有候选才谈放行');
+
+    const accepted = acceptHomeReject(lore, {
+      materialHash: hash, note: 'owner 看过并同意', now: new Date('2026-12-06T12:00:00Z'), warn,
+    });
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.already, false);
+    const cache = readHomeCache(lore);
+    assert.equal(cache.fallback, false);
+    assert.equal(cache.stale, false);
+    assert.equal(cache.materialHash, hash);
+    assert.deepEqual(cache.segments, REJECTED_SEGMENTS);
+    assert.equal(cache.manualAccept.note, 'owner 看过并同意');
+    assert.ok(Array.isArray(cache.manualAccept.issues) && cache.manualAccept.issues.length > 0);
+    assert.equal('failure' in cache, false, '放行 = 采纳这次结果：旧的失败详情不再成立');
+
+    const auditPath = join(lore, '.state', 'home-accepts.ndjson');
+    const auditLines = () => readFileSync(auditPath, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(auditLines().length, 1, '审计恰好一行');
+    assert.equal(auditLines()[0].materialHash, hash);
+    assert.equal(auditLines()[0].note, 'owner 看过并同意');
+    assert.ok(auditLines()[0].issueCount > 0);
+
+    // 放行即清零：同一次失败不再挂「需要人工处理」
+    const failures = JSON.parse(readFileSync(join(lore, '.state', 'failures.json'), 'utf8'));
+    assert.equal(failures.entries[homeFailureKey(hash)], undefined);
+
+    // 重复调用：already:true，且**不再追加第二行**；.home.json 仍是放行结果
+    const again = acceptHomeReject(lore, {
+      materialHash: hash, note: '又说了一遍', now: new Date('2026-12-06T13:00:00Z'), warn,
+    });
+    assert.equal(again.ok, true);
+    assert.equal(again.already, true);
+    assert.equal(auditLines().length, 1, '幂等：审计只加一次');
+    assert.deepEqual(readHomeCache(lore).segments, REJECTED_SEGMENTS);
+
+    // 材料变了 → material-changed（旧文案绝不放行到新 README 上）
+    writeFileSync(join(root, 'README.md'), '# demo\n\n换了一段完全不同的 README 正文。\n');
+    let changed = null;
+    try { acceptHomeReject(lore, { materialHash: hash, warn }); } catch (e) { changed = e; }
+    assert.equal(changed?.code, 'material-changed');
+    assert.equal(changed.message, '材料已变化，请重新生成后再放行');
+    assert.equal(auditLines().length, 1, '拒绝的请求不写审计');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('A 两段式成本账：第 1 次中文失败 + 第 2 次成功 → cost.ndjson 两行（ok 逐行），attempts=2', async () => {
+  const { refreshHome } = await import('../lib/sync.js');
+  const { root, lore } = repoFixture();
+  try {
+    let calls = 0;
+    const backend = fakeBackend(async () => {
+      calls++;
+      return { text: JSON.stringify(calls === 1 ? CJK_ONLY_BAD : GOOD), requestedModel: 'm', actualModel: 'm' };
+    }, 'two-step');
+    const r = await refreshHome(lore, {
+      backends: [backend], manual: true, now: new Date('2026-12-06T10:00:00Z'), warn: quiet,
+    });
+    assert.equal(r.ok, true);
+    assert.equal(r.attempts, 2);
+    assert.equal(calls, 2);
+    const cost = readFileSync(join(lore, '.state', 'cost.ndjson'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(cost.length, 2, '两次真实调用 = 两行成本（不是只留最后一行）');
+    assert.deepEqual(cost.map(c => c.ok), [false, true], '每行 ok 反映那一次调用的结局');
+    assert.ok(cost.every(c => c.page === 'home' && c.backend === 'two-step'));
+    assert.ok(cost.every(c => typeof c.ms === 'number' && Number.isFinite(c.ms)));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+

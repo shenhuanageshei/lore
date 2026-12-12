@@ -3,8 +3,8 @@ title: lib/cli.js
 summary: 唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发
 last_updated: 2026-12-12
 code_sha: 22c60c9
-atoms: 11
-commits: 11
+atoms: 12
+commits: 12
 map_fp: a8243e6900fe9e1b99a41074e7bc434d560957b7cdfa56035bd4a587a10e25f6
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/cli.js
@@ -75,6 +75,7 @@ lib/cli.js 是命令行入口，只做分发：解析参数、把动词转给对
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat(t-81): 首页刷新失败可见化 —— failures 存 lastMessage、新增 GET /api/home/failure、refresh 支持 ?backend= 透传；页面失败横幅（人话原因+无法溯源片段+换写手重试/确定性版本/去设置+下次自动重试时间）** — failures+server+shell 175/175；真机：/api/home/failure 返回 anti-fabrication+lastMessage；ego 实测 mal 首页横幅渲染完整。 (b4ec266, 2026-12-12)
 - **feat(cli): doctor --now 注入时钟 —— 断流天数不再依赖当天日期** — 问题：doctor 的断流天数用真实时钟算，而测试夹具把「现在」写死在 2026-09-10。 (9d71771, 2026-10-19)
 - **fix(atom,confirm,doctor,journal,note,hook,cli): ① 期遗留清零** — 审计 D5：deriveStatus 遇未知 verdict 回退内联 status（实测 {status:'draft',from:'inline'}）， (2464e8f, 2026-09-10)
 - **fix(confirm,doctor,evidence): ① 期审计修复 —— 🔴D1 确认来源可证 + D2/D3/D4/D9** — 🔴D1：lore confirm 的 confirmed_by 默认从 'owner' 改为 'unattributed'，新增 via 字段； (70534bc, 2026-09-09)

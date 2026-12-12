@@ -3,8 +3,8 @@ title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
 last_updated: 2026-12-12
 code_sha: b52fbe1
-atoms: 39
-commits: 38
+atoms: 40
+commits: 39
 map_fp: 637c8811a97d35f08fae0c04bd4e0ba9c1269336b4df93b9aeea00d00fe6a68e
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
@@ -64,6 +64,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat(t-81): 首页刷新失败可见化 —— failures 存 lastMessage、新增 GET /api/home/failure、refresh 支持 ?backend= 透传；页面失败横幅（人话原因+无法溯源片段+换写手重试/确定性版本/去设置+下次自动重试时间）** — failures+server+shell 175/175；真机：/api/home/failure 返回 anti-fabrication+lastMessage；ego 实测 mal 首页横幅渲染完整。 (b4ec266, 2026-12-12)
 - **fix(t-80): 切写手立即重渲染（模型下拉当场按新写手重算）+ 空答案不再当成功（桥统计块类型，reasoning-only/空白→empty-answer；/api/ask/ai 绝不 ok:true+空串）** — shell 79/79、server+backend 129/129、插件 162/162。 (bce2992, 2026-12-12)
 - **feat(t-79): 页面内问一句 —— /api/ask 本地检索（零 AI，命中可点跳页）+ /api/ask/ai 显式写手归纳（1 次调用，无桥则给可操作提示）；壳副本随 migrate 刷新** — server+shell 151/151；ego 实测：问「写手」→ 命中 lib/backend.js、lib/glossary.js；点让写手回答 → 可操作失败文案（桥未配置）。 (43e03ae, 2026-12-12)
 - **fix(t-78): dsh 探测分类补 bin-missing（空输出/本地化文案收敛，文案含 dsh+PATH）；壳资源自动版本化（index.html 注入 shell.mjs 指纹，改壳后刷新即生效，EOF 无占位符时退化无参数）** — backend+server+shell 196/196；真机 probe dsh → kind=bin-missing；服务端已注入 shellModuleUrl(013f18e3)。 (18cc00e, 2026-12-12)

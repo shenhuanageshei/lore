@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T09:05:40.061Z",
-    "sha": "10fc73a",
+    "at": "2026-12-12T09:09:37.932Z",
+    "sha": "b4ec266",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -12542,7 +12542,7 @@
       "sources": [
         "lib/sync.js"
       ],
-      "loc": 1120,
+      "loc": 1137,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -12836,6 +12836,12 @@
           "from": "lib/failures.js",
           "specifier": "recordFailure",
           "localName": "recordFailure",
+          "kind": "named"
+        },
+        {
+          "from": "lib/failures.js",
+          "specifier": "truncateFailureMessage",
+          "localName": "truncateFailureMessage",
           "kind": "named"
         },
         {
@@ -13426,6 +13432,11 @@
         {
           "name": "termsForPage",
           "localName": "termsForPage",
+          "kind": "call"
+        },
+        {
+          "name": "truncateFailureMessage",
+          "localName": "truncateFailureMessage",
           "kind": "call"
         },
         {

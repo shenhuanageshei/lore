@@ -483,6 +483,7 @@ const {
   renderHomeStaleBanner, renderHomeFailureBanner, renderHomeFailureDetail, renderPageFailureBanner,
   renderHomeIntro, renderHomeFlows, renderHomeArchitecture, renderHomeDecisions,
   renderHomeMechanism, HOME_REFRESH_ENDPOINT, FAILURES_ENDPOINT, HOME_FAILURE_ENDPOINT,
+  HOME_ACCEPT_ENDPOINT, HOME_ACCEPT_CONFIRM,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote,
   renderLeftRail, buildRouteOrder, routeNeighbors, renderRouteBand,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
@@ -808,6 +809,32 @@ function wireHomeRefresh() {
       const note = banner ? banner.querySelector('[data-fallback-note]') : null;
       if (note) note.hidden = false;
       btn.disabled = true;
+    };
+  });
+  // 人工放行（计划 §7.42-C）：把被防编造拒收的那次结果当正式版本，并记一行审计。
+  // 点击前必须 confirm 明写后果（文案是 shell.mjs 的常量，不在页面里另写一份）；
+  // 成功后重新载入首页——.home.json 已含 manualAccept，页面会显示「人工放行」标记。
+  $$('[data-home-accept]').forEach(function (btn) {
+    btn.onclick = async function () {
+      const hash = String(btn.dataset.homeAcceptHash || '');
+      if (!hash) return;
+      if (!confirm(HOME_ACCEPT_CONFIRM)) return;
+      btn.disabled = true;
+      const label = btn.textContent;
+      btn.textContent = '正在放行…';
+      try {
+        const r = await fetchJson(BASE + HOME_ACCEPT_ENDPOINT, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ materialHash: hash }),
+        });
+        if (!r || r.ok !== true) throw new Error((r && r.error) || '放行失败');
+        location.reload();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = label;
+        setRefreshError(btn.parentNode, '放行失败：' + (e && e.message ? e.message : String(e || '未知错误')));
+      }
     };
   });
   // 顶部可能同时有「失败详情」与「已过期」两个横幅，各带一个「现在刷新」——全部绑定。

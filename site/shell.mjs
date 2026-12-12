@@ -970,6 +970,14 @@ export const FAILURES_ENDPOINT = 'api/failures';
 // 首页失败快照（计划 §7.41）：只读端点，给出「当前材料」对应的失败条目（含 lastMessage 里的
 // 无法溯源片段）与 .home.json 的回退/过期读数。同样住在模块里，index.html 不出现第二个端点字符串。
 export const HOME_FAILURE_ENDPOINT = 'api/home/failure';
+// 人工放行（写端点；计划 §7.42-C）：把被防编造拒收的候选段落写成正式版本，并记一行审计。
+// 与上面两个端点同理住在模块里：index.html 的端点清单被既有测试钉死（只认模块常量，不出现第二个字符串）。
+export const HOME_ACCEPT_ENDPOINT = 'api/home/accept';
+export const HOME_ACCEPT_LABEL = '仍然采用这次结果（记审计）';
+// 点击前的确认文案（明写后果）：index.html 的 confirm 直接用这条常量，不在页面里另写一份。
+export const HOME_ACCEPT_CONFIRM = '会把 AI 文案当正式版本，并记一行审计。确定继续？';
+// 放行成功后首页上的标记（人一眼知道这一版是人工放行的，不是自动通过的）。
+export const HOME_MANUAL_ACCEPT_LABEL = '人工放行';
 
 function normalizeHomeDecisions(home) {
   const raw = home?.selectedDecisions ?? null;
@@ -1088,6 +1096,10 @@ export function buildHomeModel({
     homeFailure: homeFailureEntry(home, failures),
     // /api/home/failure 的只读快照（entry + .home.json 读数）：详见 renderHomeFailureDetail。
     homeFailureSnapshot: failureSnapshot && typeof failureSnapshot === 'object' ? failureSnapshot : null,
+    // 人工放行读数（计划 §7.42-C）：.home.json 里的 manualAccept（{at, issues, note}）；没有就是 null。
+    manualAccept: home && typeof home.manualAccept === 'object' && !Array.isArray(home.manualAccept)
+      ? home.manualAccept
+      : null,
     // 「重试（换写手）」的目标写手 = 当前设置写手的另一个（mcode ↔ dsh）。
     retryBackend: alternateWriter(configuredWriter),
     stale: home?.stale === true,
@@ -1311,8 +1323,14 @@ export function renderHomeHero(model) {
     ? '<div class="row" style="margin-top:18px"><button class="btn primary" data-home-refresh>现在刷新</button>'
       + '<span class="note">只跑本地 <code>lore home</code>，让写手补上这一屏的介绍。</span></div>'
     : '';
+  // 人工放行标记（计划 §7.42-C 验收 4）：这一版是防编造拒收后由人确认采用的——人一眼可见。
+  const manualBadge = model?.manualAccept
+    ? ' <span class="manual-accept" data-manual-accept="' + escapeHtml(String(model.manualAccept.at ?? ''))
+      + '" title="这一版是人工放行的：防编造拒收后由人确认采用，并记了一行审计">'
+      + escapeHtml(HOME_MANUAL_ACCEPT_LABEL) + '</span>'
+    : '';
   return '<section class="hero-band"><div class="hb"><div class="hb-copy">'
-    + '<p class="eyebrow">LORE 仓库 · 活文档</p>'
+    + '<p class="eyebrow">LORE 仓库 · 活文档' + manualBadge + '</p>'
     + '<h1>' + escapeHtml(hasStory ? intro.oneLiner : (model.empty ? '从零开始读懂这个仓库' : '这个项目是什么')) + '</h1>'
     + '<p class="lede">' + lede + '</p>' + users + refresh
     + '</div>' + HOME_ART + '</div></section>';
@@ -1437,15 +1455,31 @@ export function renderHomeFailureDetail(model) {
     ? '<ul class="failure-fragments" data-failure-fragments>' + fragments.map(fragment =>
       '<li data-failure-fragment>' + escapeHtml(fragment) + '</li>').join('') + '</ul>'
     : '<p class="note" data-failure-fragments-empty>这条记录没有留下片段明细（升级前的记录只存了原因）；换写手重试会重新校验并记下明细。</p>';
+  // 人工放行（计划 §7.42-C）：只有防编造拒收才有可放行的候选（lib/homeseg.js 写 .state/home-reject.json）。
+  // materialHash 从失败账 key（home:<hash>）取，取不到再退回 .home.json 的 materialHash——
+  // 服务端仍会重算当前材料哈希并拒绝不一致的请求，这里只是把「针对哪次材料」带到请求上。
+  const acceptHash = (() => {
+    const key = typeof entry.key === 'string' ? entry.key : '';
+    if (key.startsWith('home:') && key.length > 'home:'.length) return key.slice('home:'.length);
+    return typeof model?.home?.materialHash === 'string' && model.home.materialHash ? model.home.materialHash : null;
+  })();
+  const acceptButton = (kind === 'anti-fabrication' && acceptHash)
+    ? '<button class="btn" data-home-accept data-home-accept-hash="' + escapeHtml(acceptHash)
+      + '" title="把这一次的 AI 文案当正式版本，并记一行审计（.state/home-accepts.ndjson）">'
+      + escapeHtml(HOME_ACCEPT_LABEL) + '</button>'
+    : '';
   return '<div class="stale-banner failure-banner" data-failure-banner="home-detail" data-reason-kind="' + escapeHtml(kind) + '" role="status">'
     + '<div>'
     + '<b>首页 AI 段没生成成功' + (attempts ? '（' + escapeHtml(attempts) + '）' : '') + '</b>'
     + '<p class="note" data-failure-reason="' + escapeHtml(kind) + '">原因：' + escapeHtml(failureReasonText(entry)) + '</p>'
     + fragmentList
     + next
+    // 计划 §7.42-A：成本对用户可见——最坏 2 次调用（先改写；只有中文覆盖率不够才回退「复用原句」）。
+    + '<p class="note" data-two-step-note>重试最多花 2 次调用：先按「改写」生成；只有中文覆盖率不够时，才会自动改用材料原句再试一次。</p>'
     + '<p class="note" data-fallback-note hidden>当前展示的就是确定性版本（程序拼的、零 AI）——这个选项不会发起任何请求。</p>'
     + '</div>'
     + '<div class="failure-actions">'
+    + acceptButton
     + '<button class="btn primary" data-home-refresh data-home-refresh-backend="' + escapeHtml(backend)
     + '" title="换一个写手立刻重试一次（手动重试不受自动退避限制）">重试（换写手）</button>'
     + '<button class="btn" data-home-use-fallback title="当前展示的就是确定性版本（零 AI），不会发起请求">用确定性版本</button>'
@@ -1491,7 +1525,13 @@ export function renderHomeIntro(model) {
   const source = intro.source === 'ai'
     ? '<span class="src ai">AI 写</span>'
     : '<span class="src prog">确定性回退</span>';
-  return '<div class="sec-h"><span class="sec-n">01</span><h2>这是什么</h2>' + source + '</div>'
+  // 人工放行标记（计划 §7.42-C）：与「AI 写 / 确定性回退」同一位置，来源一目了然。
+  const manual = model?.manualAccept
+    ? '<span class="manual-accept" data-manual-accept="' + escapeHtml(String(model.manualAccept.at ?? ''))
+      + '" title="这一版是人工放行的：防编造拒收后由人确认采用，并记了一行审计">'
+      + escapeHtml(HOME_MANUAL_ACCEPT_LABEL) + '</span>'
+    : '';
+  return '<div class="sec-h"><span class="sec-n">01</span><h2>这是什么</h2>' + source + manual + '</div>'
     + (rows.length
       ? '<dl class="kv">' + rows.join('') + '</dl>'
       : '<p class="note">还没有 AI 段：跑 <code>lore home</code> 生成一句话定位与痛点，或点「现在刷新」。</p>');

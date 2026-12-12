@@ -15,7 +15,7 @@ import { readGates } from './lib/lint.js';
 import { probeBackends, writerBridgeConfig, postWriterBridge, WRITER_TOKEN_HEADER } from './lib/backend.js';
 import { searchPages, formatHits } from './lib/ask.js';
 import { readFailures } from './lib/failures.js';
-import { homeFailureSnapshot } from './lib/sync.js';
+import { acceptHomeReject, homeFailureSnapshot } from './lib/sync.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
@@ -1159,6 +1159,32 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     } catch (e) {
       // 坏文件 fail-soft：壳拿不到详情也不该看到 500（首页其余部分照常可读）。
       return sendJson(res, 200, { entry: null });
+    }
+  }
+
+  // --- 人工放行（写端点；计划 §7.42-C / 台账 t-82）---
+  // POST /api/home/accept {materialHash, note?}：只有 .state/home-reject.json 存在、且它的 materialHash
+  // 等于**当前**材料哈希时，才把候选段落写成正式版本（.home.json 的 fallback:false + manualAccept），
+  // 并向 .state/home-accepts.ndjson 追加**一行**审计。材料变了 → 400（必须重新生成，绝不放行旧文案）。
+  // 幂等：同一材料重复调用返回 { ok:true, already:true }，审计仍是同一行（不再追加）。
+  if (pathname === '/api/home/accept') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let body;
+    try { body = await readJson(req); }
+    catch { return sendJson(res, 400, { error: 'bad json' }); }
+    const requestedHash = body && typeof body.materialHash === 'string' ? body.materialHash.trim() : '';
+    if (!requestedHash) return sendJson(res, 400, { error: 'missing materialHash' });
+    const note = body && typeof body.note === 'string' ? (body.note.trim().slice(0, 500) || null) : null;
+    try {
+      return sendJson(res, 200, acceptHomeReject(root, {
+        materialHash: requestedHash, note, now: new Date(now()),
+      }));
+    } catch (e) {
+      // 材料变了是**可操作**的 400：页面按钮旁边就能显示「请重新生成后再放行」。
+      if (e && e.code === 'material-changed') {
+        return sendJson(res, 400, { error: '材料已变化，请重新生成后再放行' });
+      }
+      return sendJson(res, 400, { error: publicMessage(root, e) });
     }
   }
 

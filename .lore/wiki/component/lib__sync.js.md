@@ -3,8 +3,8 @@ title: lib/sync.js
 summary: 同步三步：算工单、AI写页、盖章组装
 last_updated: 2026-12-12
 code_sha: 8afcd10
-atoms: 52
-commits: 52
+atoms: 53
+commits: 53
 map_fp: 432f71fc67163b037bc8eb8f816b3ca3d63583e8b4ef73cbb111cc0a24f8631f
 glossary_fp: ae13f4b0996ffa645d2ae2144fdd80d6eada2b5df05da57bc91e6688dc45823e
 module: lib/sync.js
@@ -70,6 +70,7 @@ tour_step: 12
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat(t-81): 首页刷新失败可见化 —— failures 存 lastMessage、新增 GET /api/home/failure、refresh 支持 ?backend= 透传；页面失败横幅（人话原因+无法溯源片段+换写手重试/确定性版本/去设置+下次自动重试时间）** — failures+server+shell 175/175；真机：/api/home/failure 返回 anti-fabrication+lastMessage；ego 实测 mal 首页横幅渲染完整。 (b4ec266, 2026-12-12)
 - **fix(scope): 跨 root 同基名 deep 的源范围改取并集，不再 last-wins 丢覆盖** — config.deep 里两个不同 root 下的同名模块（m3_nlp/pipeline.py 与 (1badf70, 2026-10-20)
 - **fix(shell,server): 遗留 🔵 清理第 1 批 —— 低风险缺陷 8 条** — 业主批准的分批方案：第 1 批（低风险缺陷）本轮做完，#6（preprocessWikilinks (2c9c6e3, 2026-09-10)
 - **feat(shell,sync): 壳阶段 C（纯函数部分）—— 锚点注记与决策史表的解析/渲染** — site/shell.mjs 新增两个纯函数（无 DOM，Node 可直测）： (afa88f5, 2026-09-10)

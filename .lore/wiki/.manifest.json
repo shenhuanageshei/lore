@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T09:05:40.099Z",
-  "current_code_sha": "10fc73a",
+  "generated": "2026-12-12T09:09:37.973Z",
+  "current_code_sha": "b4ec266",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "10fc73a",
+          "code_sha": "b4ec266",
           "synthesized_from": {
-            "atoms": 590,
-            "commits": 569
+            "atoms": 591,
+            "commits": 570
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "10fc73a",
+          "code_sha": "b4ec266",
           "synthesized_from": {
-            "atoms": 590,
-            "commits": 569
+            "atoms": 591,
+            "commits": 570
           },
           "group": "",
           "paired_plan": "",
@@ -531,11 +531,11 @@
           "summary": "唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发",
           "last_updated": "2026-12-12",
           "path": "component/lib__cli.js.md",
-          "stale": 5,
+          "stale": 6,
           "code_sha": "22c60c9",
           "synthesized_from": {
-            "atoms": 11,
-            "commits": 11
+            "atoms": 12,
+            "commits": 12
           },
           "group": "",
           "paired_plan": "",
@@ -3580,11 +3580,11 @@
           "summary": "同步三步：算工单、AI写页、盖章组装",
           "last_updated": "2026-12-12",
           "path": "component/lib__sync.js.md",
-          "stale": 3,
+          "stale": 4,
           "code_sha": "8afcd10",
           "synthesized_from": {
-            "atoms": 52,
-            "commits": 52
+            "atoms": 53,
+            "commits": 53
           },
           "group": "",
           "paired_plan": "",
@@ -3642,7 +3642,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 112,
+              "line": 113,
               "kind": "md"
             }
           ],
@@ -3936,11 +3936,11 @@
           "summary": "本机 lore 静态服务与 API 的总闸门",
           "last_updated": "2026-12-12",
           "path": "component/server.js.md",
-          "stale": 11,
+          "stale": 12,
           "code_sha": "b52fbe1",
           "synthesized_from": {
-            "atoms": 39,
-            "commits": 38
+            "atoms": 40,
+            "commits": 39
           },
           "group": "",
           "paired_plan": "",
@@ -3998,7 +3998,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 93,
+              "line": 94,
               "kind": "md"
             }
           ],

@@ -2375,3 +2375,134 @@ test('页面级失败记录的汇总行移到顶部（次数/档位/原因/建�
   assert.equal(renderPageFailureBanner({ path: 'x.md', failure: { tier: 'structural' } }), '');
   assert.equal(renderPageFailureBanner({ path: 'x.md', failure: { failures: 1, automatic: true, tier: 'transient' } }), '', '退避中不进人工横幅');
 });
+
+// ---------------------------------------------------------------------------
+// 计划 §7.42-C（台账 t-82）：POST /api/home/accept —— 人工放行被防编造拒收的候选。
+// 口径：只认**当前材料哈希**；写 .home.json（fallback:false + manualAccept）+ 恰一行审计；
+// 重复调用幂等（already:true，审计仍一行）；材料变了 400「请重新生成」；没有候选 400。
+// ---------------------------------------------------------------------------
+const HOME_ACCEPT_SEGMENTS = {
+  oneLiner: '把每次提交里的决策沉淀成随 git 跟踪的活文档',
+  painPoint: '新人接手时不知道这个仓库为什么这么设计，只能全文搜索，读完还是不知道来龙去脉。',
+  users: ['第一次读这个仓库的人', '维护仓库的开发者'],
+  userFlow: [
+    { title: '打开首页', desc: '先看一句话定位与它解决的痛点。' },
+    { title: '读前 3 步', desc: '顺着阅读路线建立全局印象。' },
+    { title: '点模块', desc: '在分层地图里看它用谁、谁用它。' },
+    { title: '查决策', desc: '需要为什么时看决策史与锚点。' },
+  ],
+  dataFlow: [
+    { title: '提交', desc: '一次 commit 触发决策捕获。' },
+    { title: '记账本', desc: '决策原子追加进 journal。' },
+    { title: '画地图', desc: '扫描源码算出模块与依赖。' },
+    { title: '写四段', desc: '每个模块只写四小段人话。' },
+  ],
+};
+
+function writeHomeRejectFixture(lore, root, { issues = [{ field: 'painPoint', token: '师缺一条可复现', kind: 'cjk', uncoveredRate: 0.44 }], backend = 'mcode' } = {}) {
+  const material = buildHomeMaterial({ repoRoot: root, map: JSON.parse(readFileSync(join(lore, 'map.json'), 'utf8')) });
+  const hash = materialHash(material);
+  writeFileSync(join(lore, '.state', 'home-reject.json'), JSON.stringify({
+    materialHash: hash,
+    segments: HOME_ACCEPT_SEGMENTS,
+    issues,
+    backend,
+    at: '2026-12-12T08:36:01.000Z',
+  }, null, 2) + '\n');
+  return hash;
+}
+
+test('POST /api/home/accept：当前哈希放行（fallback:false + manualAccept + 恰一行审计）；重复幂等；哈希变化 400', async () => {
+  const { root, lore } = homeFailureFixture();
+  const server = createServer(lore);
+  const port = await listen(server);
+  const url = 'http://127.0.0.1:' + port + '/api/home/accept';
+  const auditPath = join(lore, '.state', 'home-accepts.ndjson');
+  try {
+    // ① 没有候选文件（但哈希是当前材料）→ 400 且可读（不是 500、也不是假成功）
+    const currentHash = materialHash(buildHomeMaterial({ repoRoot: root, map: JSON.parse(readFileSync(join(lore, 'map.json'), 'utf8')) }));
+    let r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ materialHash: currentHash }) });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /没有待放行/);
+    assert.equal(existsSync(auditPath), false);
+
+    // ② 当前哈希放行 → 200；.home.json 变成正式版本 + manualAccept；审计恰好一行
+    const hash = writeHomeRejectFixture(lore, root);
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ materialHash: hash, note: 'owner 看过' }) });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.already, false);
+    assert.equal(body.materialHash, hash);
+    assert.ok(body.issueCount >= 1);
+    const home = JSON.parse(readFileSync(join(lore, 'wiki', '.home.json'), 'utf8'));
+    assert.equal(home.fallback, false);
+    assert.equal(home.materialHash, hash);
+    assert.deepEqual(home.segments, HOME_ACCEPT_SEGMENTS);
+    assert.equal(home.manualAccept.note, 'owner 看过');
+    assert.ok(Array.isArray(home.manualAccept.issues) && home.manualAccept.issues.length >= 1);
+    const lines = readFileSync(auditPath, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(lines.length, 1, '审计恰好一行');
+    assert.equal(lines[0].materialHash, hash);
+    assert.equal(lines[0].backend, 'mcode');
+    assert.equal(lines[0].note, 'owner 看过');
+
+    // ③ 重复调用幂等 → already:true，且审计仍恰好一行（不再追加）
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ materialHash: hash }) });
+    assert.equal(r.status, 200);
+    const again = await r.json();
+    assert.equal(again.ok, true);
+    assert.equal(again.already, true);
+    assert.equal(readFileSync(auditPath, 'utf8').trim().split('\n').length, 1);
+
+    // ④ 材料变了 → 400 且文案明说「请重新生成后再放行」；审计不变
+    writeFileSync(join(root, 'README.md'), '# demo\n\n换了一段完全不同的 README。\n');
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ materialHash: hash }) });
+    assert.equal(r.status, 400);
+    assert.equal((await r.json()).error, '材料已变化，请重新生成后再放行');
+    assert.equal(readFileSync(auditPath, 'utf8').trim().split('\n').length, 1);
+
+    // ⑤ 请求不带 materialHash → 400（参数错误先于任何写动作，绝不「猜一个哈希」去放行）
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /materialHash/);
+
+    // ⑥ 方法 / 坏 body 的两态
+    r = await fetch(url);
+    assert.equal(r.status, 405);
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{ broken' });
+    assert.equal(r.status, 400);
+    assert.equal((await r.json()).error, 'bad json');
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('POST /api/home/accept：缺 materialHash 400；reject 文件 materialHash 与当前材料不一致 400（不放行旧文案）', async () => {
+  const { root, lore } = homeFailureFixture();
+  const server = createServer(lore);
+  const port = await listen(server);
+  const url = 'http://127.0.0.1:' + port + '/api/home/accept';
+  try {
+    let r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: '只有备注' }) });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /materialHash/);
+    // reject 文件是旧材料写的（哈希不匹配）→ 400 请重新生成
+    writeFileSync(join(lore, '.state', 'home-reject.json'), JSON.stringify({
+      materialHash: 'deadbeef'.repeat(8),
+      segments: HOME_ACCEPT_SEGMENTS,
+      issues: [],
+      backend: 'mcode',
+      at: '2026-12-12T08:36:01.000Z',
+    }) + '\n');
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) });
+    assert.equal(r.status, 400);
+    assert.match((await r.json()).error, /materialHash/);
+    // 带当前哈希也不行：reject 文件的 materialHash 才是判据
+    const hash = materialHash(buildHomeMaterial({ repoRoot: root, map: JSON.parse(readFileSync(join(lore, 'map.json'), 'utf8')) }));
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ materialHash: hash }) });
+    assert.equal(r.status, 400);
+    assert.equal((await r.json()).error, '材料已变化，请重新生成后再放行');
+    assert.equal(existsSync(join(lore, '.state', 'home-accepts.ndjson')), false, '拒绝的请求绝不写审计');
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+

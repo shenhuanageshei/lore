@@ -14,7 +14,8 @@ import {
   buildHomeModel, statByLabel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
   layerRoleText, layerDepthLabel, layerWording, buildWhere,
   renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail, renderHomeStaleBanner,
-  renderHomeFailureDetail, HOME_FAILURE_ENDPOINT, HOME_FAILURE_REASON_TEXT, HOME_FAILURE_FRAGMENT_LIMIT,
+  renderHomeFailureDetail, renderHomeIntro, HOME_FAILURE_ENDPOINT, HOME_FAILURE_REASON_TEXT, HOME_FAILURE_FRAGMENT_LIMIT,
+  HOME_ACCEPT_ENDPOINT, HOME_ACCEPT_LABEL, HOME_ACCEPT_CONFIRM, HOME_MANUAL_ACCEPT_LABEL,
   failureMessageFragments, failureReasonText, alternateWriter, fmtLocalDateTime,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote, EMPTY_PAGES_HINT,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
@@ -1780,3 +1781,77 @@ test('frontmatter 数值字段两侧一致：layer: 1e999 / Infinity 两侧都�
     assert.equal(JSON.stringify({ layer: shell.layer }), '{"layer":0}', '壳序列化不是 null：' + raw);
   }
 });
+
+// ---------------------------------------------------------------------------
+// 计划 §7.42-C（台账 t-82）：人工放行 —— 失败横幅按钮 / 「人工放行」标记 / 页面 confirm 接线。
+// 断言 DOM 关键属性，不做整段文案锁。
+// ---------------------------------------------------------------------------
+test('首页人工放行：防编造失败横幅带「仍然采用这次结果（记审计）」按钮 + 材料哈希；其它原因不给入口', () => {
+  const hash = 'c'.repeat(64);
+  const entry = {
+    key: 'home:' + hash, failures: 2, tier: 'structural', reasonKind: 'anti-fabrication',
+    automatic: false, nextEligibleAt: null, advice: '防编造校验没过：补齐材料。',
+    lastMessage: 'lore: home segments rejected (anti-fabrication): untraceable token(s) / uncovered fragment(s): '
+      + 'painPoint: 未覆盖「师缺一条可复现」（44% > 40%）',
+  };
+  const model = buildHomeModel({
+    map: MAP, manifest: MANIFEST, glossary: GLOSSARY,
+    home: { materialHash: hash, fallback: true, stale: false, staleReason: [] },
+    failureSnapshot: { entry, home: { fallback: true, stale: false, staleReason: [] } },
+    configuredWriter: 'mcode',
+  });
+  const html = renderHomeFailureDetail(model);
+  assert.equal(HOME_ACCEPT_ENDPOINT, 'api/home/accept');
+  assert.match(html, /data-home-accept/);
+  assert.match(html, new RegExp('data-home-accept-hash="' + hash + '"'));
+  assert.ok(html.includes(escapeHtml(HOME_ACCEPT_LABEL)));
+  assert.ok(html.includes('仍然采用这次结果'));
+
+  // 其它 reasonKind（没有可放行候选）→ 不提供放行入口
+  const timeout = renderHomeFailureDetail({
+    homeFailureSnapshot: { entry: { key: 'home:' + hash, reasonKind: 'timeout', advice: '把单页超时调大' } },
+  });
+  assert.doesNotMatch(timeout, /data-home-accept/);
+
+  // 失败账 key 不是 home:<hash> 时，退回 .home.json 的 materialHash（服务端仍会重算并拒绝不一致）
+  const noKey = renderHomeFailureDetail({
+    home: { materialHash: hash },
+    homeFailureSnapshot: { entry: { reasonKind: 'anti-fabrication', advice: 'x' } },
+  });
+  assert.match(noKey, new RegExp('data-home-accept-hash="' + hash + '"'));
+});
+
+test('首页人工放行标记：「人工放行」出现在首屏与 01 节（data-manual-accept）；没有 manualAccept 时不出现', () => {
+  const home = {
+    materialHash: 'd'.repeat(64), fallback: false, stale: false, staleReason: [],
+    manualAccept: { at: '2026-12-12T12:00:00.000Z', issues: [], note: null },
+  };
+  const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY, home });
+  assert.equal(model.manualAccept.at, home.manualAccept.at);
+  const hero = renderHomeHero(model);
+  assert.match(hero, /data-manual-accept/);
+  assert.ok(hero.includes(HOME_MANUAL_ACCEPT_LABEL));
+  const intro = renderHomeIntro(model);
+  assert.match(intro, /data-manual-accept/);
+  assert.ok(intro.includes(HOME_MANUAL_ACCEPT_LABEL));
+
+  const plain = buildHomeModel({
+    map: MAP, manifest: MANIFEST, glossary: GLOSSARY,
+    home: { materialHash: 'e'.repeat(64), fallback: false },
+  });
+  assert.equal(plain.manualAccept, null);
+  assert.doesNotMatch(renderHomeHero(plain), /data-manual-accept/);
+  assert.doesNotMatch(renderHomeIntro(plain), /data-manual-accept/);
+});
+
+test('首页人工放行接线：端点与确认文案都来自 shell.mjs；index.html 用 confirm，且不出现第二个端点字符串', () => {
+  assert.equal(HOME_ACCEPT_ENDPOINT, 'api/home/accept');
+  assert.ok(HOME_ACCEPT_CONFIRM.includes('正式版本'), '确认文案必须明写「会把 AI 文案当正式版本」');
+  assert.ok(HOME_ACCEPT_CONFIRM.includes('审计'), '确认文案必须明写「记一行审计」');
+  assert.match(SHELL_HTML, /\[data-home-accept\]/);
+  assert.match(SHELL_HTML, /HOME_ACCEPT_ENDPOINT/);
+  assert.match(SHELL_HTML, /confirm\(HOME_ACCEPT_CONFIRM\)/);
+  assert.match(SHELL_HTML, /location\.reload\(\)/, '放行成功后重新载入首页（显示「人工放行」标记）');
+  assert.equal(SHELL_HTML.includes("'api/home/accept'"), false, '端点路径只许在 shell.mjs 里写一份');
+});
+

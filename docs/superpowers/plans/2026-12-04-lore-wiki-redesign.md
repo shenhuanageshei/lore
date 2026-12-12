@@ -2215,6 +2215,12 @@ for await (const chunk of llm.stream({
 3. **幂等**：第二次 attach 时 `bridgePort` 已等于当前端口 → 零动作（不重启、不写盘）。**不注入桥时**（宿主无 llm）一律不动任何服务。
 4. 可观测：`GET /dsh-lore/repos` 每仓多一个 `bridge:{port, stale:boolean}` 字段；`/dsh-lore/selfcheck` 增一行 `bridgeRestarts:[{repo, from, to, at}]`（只报本次进程做过的）。
 
+**t-85 补丁（eng 在 t-84 报告里自己指出的 gap）**：端口对账漏掉「同端口复用」。DSH 重启后端口**恰好相同**时判一致不重启，但插件每进程生成**新令牌**，旧子进程 env 里是旧值 → 桥 401 → 用户看到「写手没回答」。
+- servers.json 条目增 `bridgeTokenHash`（`sha256(token)` 前 12 位，**不落明文**），与 `bridgePort`/`bridgeInjectedAt` 同写；
+- stale 判据改为「端口不一致 **或** 令牌指纹不一致（含字段缺失）」→ 命中走既有流程（先核对 pid/port → kill → 重启 → 写新值）；
+- `selfcheck.bridgeRestarts` 每条带 `reason: 'port' | 'token' | 'both'`；端口未变时 `from`/`to` 相同属语义正确；
+- **遗留（t-86）**：`GET /dsh-lore/repos` 的 `bridge.stale` 目前只看端口，需一并纳入令牌口径，否则 UI 会在令牌轮换时误报「不 stale」。
+
 **影响文件**：`plugin/dsh/lib/panel-route.mjs`、`plugin/dsh/lib/index.mjs` + `plugin/dsh/test/*.test.mjs`。
 
 **验收**

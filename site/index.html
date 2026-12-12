@@ -957,7 +957,13 @@ function wireConfig() {
     if (b.disabled) return;
     b.onclick = function () {
       WRITER_PICK = b.dataset.writer;
-      $$('[data-writer]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      // 计划 §7.40-1（真机缺陷①）：模型候选是在 renderConfig() → renderConfigView(selectedWriter) 里
+      // **按写手现算**的，而这里以前只 classList.toggle + syncModelState()——所以「只点 dsh」时下拉
+      // 仍是上一个写手的清单，必须先点「测试连接」触发重渲染才变。设完 PICK 立刻重渲染。
+      // 选中态由视图按 pick 画（§7.37-1），这些旧按钮随 innerHTML 换掉，新按钮由下一次 wireConfig 绑。
+      renderConfig();
+      // 保留 syncModelState()：重渲染后的新模型字段由 renderConfig() → wireConfig() 末尾那一句接管，
+      // 这里再跑一次是按**当前**写手维护可编辑态 / 提示，不改变任何取值。
       syncModelState();
     };
   });

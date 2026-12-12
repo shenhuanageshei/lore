@@ -9,7 +9,8 @@ import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl,
-  askHits, clampAskLimit, buildAskPrompt, ASK_PROMPT_SLICE_BUDGET, ASK_NEEDS_WRITER_MESSAGE } from '../server.js';
+  askHits, clampAskLimit, buildAskPrompt, ASK_PROMPT_SLICE_BUDGET, ASK_NEEDS_WRITER_MESSAGE,
+  ASK_EMPTY_ANSWER_MESSAGE } from '../server.js';
 import {
   buildCrossRepoIndex, buildHomeModel, renderHomeFailureBanner, renderPageFailureBanner,
 } from '../site/shell.mjs';
@@ -2062,6 +2063,7 @@ test('POST /api/ask/ai: 有假桥 → 恰好一次 POST（通用 prompt）+ 返�
     const body = await r.json();
     assert.equal(body.ok, true);
     assert.match(body.answer, /静默期结束时触发/);
+    assert.ok(body.answer.trim() !== '', '正常回答必须非空（§7.40 验收 ⑤）');
     assert.equal(body.usedHits, 1);
     assert.equal(calls.length, 1, '每次点击恰好一次桥调用');
     assert.equal(calls[0].url, env.LORE_WRITER_BRIDGE);
@@ -2114,6 +2116,51 @@ test('POST /api/ask/ai: 桥调用失败 → 200 {ok:false, reason, message}（�
     assert.equal(body.ok, false);
     assert.equal(body.reason, 'timeout');
     assert.match(body.message, /没有响应/);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+// 计划 §7.40-2（真机缺陷②）：真机实测 POST /api/ask/ai 返回 {ok:true, answer:"", usedHits:8}——
+// 桥只回了思考过程，页面把空串当答案显示。服务端必须永远不这么答：
+//   ① 桥报 empty-answer（新版桥）→ 200 {ok:false, reason:'empty-answer', message + detail.chunkTypes}；
+//   ② 老桥 / 别的实现回 {ok:true, text:"   "} → 本端兜底按同一失败返回（绝不 ok:true + 空串）。
+test('POST /api/ask/ai: 空答案 → 200 {ok:false, reason:\'empty-answer\'} + 可操作文案 + detail.chunkTypes', async () => {
+  const root = askFixture();
+  const env = { LORE_WRITER_BRIDGE: 'http://127.0.0.1:5999/dsh-lore/write', LORE_WRITER_TOKEN: 'tok-ask' };
+  const calls = [];
+  const replies = [
+    // ① 新版桥：自己判定空答案并带回块类型计数
+    { ok: true, status: 200, text: async () => JSON.stringify({ ok: false, reason: 'empty-answer', chunkTypes: { reasoning: 12 }, chars: 0 }) },
+    // ② 老桥：ok:true 但正文全空白
+    { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, text: '   ' }) },
+  ];
+  const fetchFn = async (url, init) => { calls.push({ url, init }); return replies.length > 1 ? replies.shift() : replies[0]; };
+  const server = createServer(root, { bridgeEnv: env, hostFetch: fetchFn });
+  const port = await listen(server);
+  const url = 'http://127.0.0.1:' + port + '/api/ask/ai';
+  try {
+    const post = () => fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q: '自动档' }),
+    });
+
+    const bridged = await post();
+    assert.equal(bridged.status, 200, '这是「这次没答上」，不是服务器坏了');
+    const body = await bridged.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.reason, 'empty-answer');
+    assert.equal(body.message, ASK_EMPTY_ANSWER_MESSAGE);
+    assert.match(body.message, /没有返回正文/);
+    assert.match(body.message, /再点一次或换个写手/, '文案必须可操作');
+    assert.deepEqual(body.detail.chunkTypes, { reasoning: 12 }, '诊断要有块类型计数');
+    assert.equal('answer' in body, false, '失败路径不许带 answer（空串会被当答案）');
+    assert.equal(calls.length, 1);
+
+    const legacyBody = await (await post()).json();
+    assert.equal(legacyBody.ok, false);
+    assert.equal(legacyBody.reason, 'empty-answer');
+    assert.equal(legacyBody.message, ASK_EMPTY_ANSWER_MESSAGE);
+    assert.equal('answer' in legacyBody, false, '桥回 ok:true + 空白文本也必须落到失败分支');
+    assert.equal(legacyBody.detail.chunkTypes, null, '没有块类型计数就如实给 null，不编造');
+    assert.equal(calls.length, 2, '每次点击仍然只调用一次桥');
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 

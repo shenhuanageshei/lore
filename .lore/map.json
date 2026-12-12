@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T08:23:25.751Z",
-    "sha": "def64d1",
+    "at": "2026-12-12T08:37:24.610Z",
+    "sha": "c7ae8d0",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -72,11 +72,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 2,
+      "fanIn": 3,
       "fanOut": 1,
       "upstream": [
         "lib/lorehook.js",
-        "lib/payloads.js"
+        "lib/payloads.js",
+        "server.js"
       ],
       "downstream": [
         "lib/section.js"
@@ -14477,12 +14478,44 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1160,
+      "loc": 1308,
       "extracted": true,
       "language": "js",
       "symbols": [
         {
           "name": "ALL_WRITERS",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_BRIDGE_TIMEOUT_MS",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_DEFAULT_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_HIT_LIMIT_MAX",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_NEEDS_WRITER_MESSAGE",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_PROMPT_SLICE_BUDGET",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_PROMPT_SLICE_CAP",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_SNIPPET_CAP",
+          "kind": "const"
+        },
+        {
+          "name": "ASK_TRUNCATION_NOTE",
           "kind": "const"
         },
         {
@@ -14587,6 +14620,26 @@
         },
         {
           "name": "applyConfigPatch",
+          "kind": "function"
+        },
+        {
+          "name": "askHits",
+          "kind": "function"
+        },
+        {
+          "name": "askReadPage",
+          "kind": "function"
+        },
+        {
+          "name": "askSnippet",
+          "kind": "function"
+        },
+        {
+          "name": "buildAskPrompt",
+          "kind": "function"
+        },
+        {
+          "name": "clampAskLimit",
           "kind": "function"
         },
         {
@@ -14747,12 +14800,24 @@
         }
       ],
       "exports": [
+        "ASK_BRIDGE_TIMEOUT_MS",
+        "ASK_DEFAULT_LIMIT",
+        "ASK_HIT_LIMIT_MAX",
+        "ASK_NEEDS_WRITER_MESSAGE",
+        "ASK_PROMPT_SLICE_BUDGET",
+        "ASK_PROMPT_SLICE_CAP",
+        "ASK_SNIPPET_CAP",
+        "ASK_TRUNCATION_NOTE",
         "HOME_REFRESH_TTL_MS",
         "HOST_MODELS_LIMIT",
         "HOST_MODELS_TIMEOUT_MS",
         "LLM_MODELS_ROUTE_PATH",
         "SHELL_ASSET_PLACEHOLDER",
         "WRITER_EFFORTS",
+        "askHits",
+        "askReadPage",
+        "buildAskPrompt",
+        "clampAskLimit",
         "createPortalServer",
         "createServer",
         "defaultMinimaxConfigPath",
@@ -14776,9 +14841,27 @@
       "defaultExport": null,
       "imports": [
         {
+          "from": "lib/ask.js",
+          "specifier": "formatHits",
+          "localName": "formatHits",
+          "kind": "named"
+        },
+        {
+          "from": "lib/ask.js",
+          "specifier": "searchPages",
+          "localName": "searchPages",
+          "kind": "named"
+        },
+        {
           "from": "lib/backend.js",
           "specifier": "WRITER_TOKEN_HEADER",
           "localName": "WRITER_TOKEN_HEADER",
+          "kind": "named"
+        },
+        {
+          "from": "lib/backend.js",
+          "specifier": "postWriterBridge",
+          "localName": "postWriterBridge",
           "kind": "named"
         },
         {
@@ -14926,8 +15009,33 @@
           "kind": "call"
         },
         {
+          "name": "askHits",
+          "localName": "askHits",
+          "kind": "call"
+        },
+        {
+          "name": "askReadPage",
+          "localName": "askReadPage",
+          "kind": "call"
+        },
+        {
+          "name": "askSnippet",
+          "localName": "askSnippet",
+          "kind": "call"
+        },
+        {
           "name": "budgetStatus",
           "localName": "budgetStatus",
+          "kind": "call"
+        },
+        {
+          "name": "buildAskPrompt",
+          "localName": "buildAskPrompt",
+          "kind": "call"
+        },
+        {
+          "name": "clampAskLimit",
+          "localName": "clampAskLimit",
           "kind": "call"
         },
         {
@@ -14948,6 +15056,11 @@
         {
           "name": "fetchHostLlmModels",
           "localName": "fetchHostLlmModels",
+          "kind": "call"
+        },
+        {
+          "name": "formatHits",
+          "localName": "formatHits",
           "kind": "call"
         },
         {
@@ -14998,6 +15111,11 @@
         {
           "name": "parseWriterModels",
           "localName": "parseWriterModels",
+          "kind": "call"
+        },
+        {
+          "name": "postWriterBridge",
+          "localName": "postWriterBridge",
           "kind": "call"
         },
         {
@@ -15093,6 +15211,11 @@
         {
           "name": "safeWikiPage",
           "localName": "safeWikiPage",
+          "kind": "call"
+        },
+        {
+          "name": "searchPages",
+          "localName": "searchPages",
           "kind": "call"
         },
         {
@@ -15195,11 +15318,12 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 1,
-      "fanOut": 11,
+      "fanOut": 12,
       "upstream": [
         "lib/portal.js"
       ],
       "downstream": [
+        "lib/ask.js",
         "lib/backend.js",
         "lib/cost.js",
         "lib/doctor.js",
@@ -16316,6 +16440,14 @@
       "kind": "import",
       "evidence": [
         "import @ lib/write.js"
+      ]
+    },
+    {
+      "from": "server.js",
+      "to": "lib/ask.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
       ]
     },
     {
@@ -18675,6 +18807,10 @@
           "symbol": "mcodeBackend"
         },
         {
+          "module": "lib/backend.js",
+          "symbol": "postWriterBridge"
+        },
+        {
           "module": "lib/docmap.js",
           "symbol": "docsOf"
         },
@@ -18729,13 +18865,9 @@
         {
           "module": "lib/impact.js",
           "symbol": "bfsBuildCount"
-        },
-        {
-          "module": "lib/impact.js",
-          "symbol": "closureOf"
         }
       ],
-      "truncated": 46
+      "truncated": 47
     },
     {
       "id": "docs/superpowers/specs/2026-06-01-lore-journal-mine-design.md",

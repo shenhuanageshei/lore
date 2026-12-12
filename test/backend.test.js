@@ -962,6 +962,45 @@ test('postWriterBridge: 不可达 / 非 JSON / 拒绝 都收敛成结构化结�
   assert.equal(rejected.message, '令牌不对');
 });
 
+// 计划 §7.40-2（真机缺陷②）：桥「成功收完流但正文为空」必须被当**失败**，且诊断（块类型计数）能一路
+// 带到上层。成功判据仍是 payload.ok === true；reason='empty-answer' → ok:false + detail.chunkTypes，
+// 并且**不标 unavailable**（桥是通的，只是这次没正文）——上层按普通失败返回，不做「桥不可用」的处置。
+test('postWriterBridge: text-only → ok + 文本；empty-answer → ok:false + detail.chunkTypes（不当 unreachable）', async () => {
+  const textOnly = await postWriterBridge({
+    url: BRIDGE_URL, token: BRIDGE_TOKEN, body: { prompt: 'x' },
+    fetchFn: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, text: '正文' }) }),
+  });
+  assert.equal(textOnly.ok, true);
+  assert.equal(textOnly.text, '正文');
+  assert.equal('detail' in textOnly, false, '成功路径不许多带诊断字段');
+
+  const empty = await postWriterBridge({
+    url: BRIDGE_URL, token: BRIDGE_TOKEN, body: { prompt: 'x' },
+    fetchFn: async () => ({
+      ok: true, status: 200,
+      text: async () => JSON.stringify({ ok: false, reason: 'empty-answer', chunkTypes: { reasoning: 12 }, chars: 0 }),
+    }),
+  });
+  assert.equal(empty.ok, false);
+  assert.equal(empty.reason, 'empty-answer');
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.detail, { chunkTypes: { reasoning: 12 }, chars: 0 });
+  assert.match(empty.message, /没有返回正文/);
+  assert.doesNotMatch(empty.message, /HTTP 200/, '空答案不能退化成「插件桥返回 HTTP 200」这种黑话');
+
+  // 写页链路：普通失败（unavailable=false → 不触发 failover），消息里点名 empty-answer 便于诊断。
+  await assert.rejects(
+    dshBackend({
+      env: bridgeEnv(),
+      fetchFn: async () => ({
+        ok: true, status: 200,
+        text: async () => JSON.stringify({ ok: false, reason: 'empty-answer', chunkTypes: { reasoning: 3 } }),
+      }),
+    }).rewriteSegments({ prompt: 'x', repoRoot: '/r' }),
+    (e) => e instanceof BackendError && e.unavailable === false && /empty-answer/.test(e.message),
+  );
+});
+
 test('resolveBackendChain: 桥模式下显式 dsh 与 auto 都带回 via=plugin-bridge', async () => {
   const { fetchFn } = fakeBridgeFetch([{ payload: { ok: true, probe: true } }]);
 

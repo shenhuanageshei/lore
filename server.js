@@ -705,6 +705,10 @@ export const ASK_PROMPT_SLICE_BUDGET = 8000;   // 设计 §7.39-2：命中切片
 export const ASK_TRUNCATION_NOTE = '（说明：切片总量超过 ' + ASK_PROMPT_SLICE_BUDGET
   + ' 字符，已按顺序截断；被截掉的部分请回答「不确定」。）';
 export const ASK_NEEDS_WRITER_MESSAGE = '需要写手（插件桥或 CLI）：本机未配置，只能看本地命中';
+// 计划 §7.40-2（真机缺陷②）：**空答案不是成功**。真机实测（2026-12-12 重启后）
+// POST /api/ask/ai 返回 {ok:true, answer:"", usedHits:8}——桥只回了思考过程，页面却把空串当答案。
+// 统一成这句可操作的人话（再点一次 / 换个写手），绝不 ok:true + 空串。
+export const ASK_EMPTY_ANSWER_MESSAGE = '写手没有返回正文（可能只返回了思考过程）——再点一次或换个写手';
 // 交互式提问的等待预算：写页是后台任务（插件桥默认 20 分钟），这里是用户盯着页面等答案——
 // 2 分钟没回就按 postWriterBridge 的**既有**失败映射收敛成 {ok:false, reason:'timeout'}，
 // 绝不让浏览器为一个点击挂十几分钟（超时/失败映射本身逐字沿用，没有新协议）。
@@ -986,15 +990,33 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
       url: bridge.url, token: bridge.token, origin: bridge.origin,
       body: { prompt: built.prompt }, timeoutMs: ASK_BRIDGE_TIMEOUT_MS, fetchFn: hostFetch,
     });
+    // 空答案的块类型计数（计划 §7.40-2）：桥侧统计后经 postWriterBridge 的 detail 带回来；
+    // 只有失败路径才用它（成功路径不带这个字段）。
+    const emptyAnswerDetail = () => ({
+      chunkTypes: reply.detail && typeof reply.detail.chunkTypes === 'object' && reply.detail.chunkTypes
+        ? reply.detail.chunkTypes : null,
+    });
+    const emptyAnswer = () => sendJson(res, 200, {
+      ok: false,
+      reason: 'empty-answer',
+      message: ASK_EMPTY_ANSWER_MESSAGE,
+      detail: emptyAnswerDetail(),
+    });
     // 调用失败 → 200 {ok:false, reason, message}（不是 5xx：这是「这次没答上」，不是服务器坏了）。
     if (!reply.ok) {
+      // 桥已经判定「空答案」→ 统一成本端这句文案（带上块类型计数）；其余失败照旧透传原因。
+      if (reply.reason === 'empty-answer') return emptyAnswer();
       return sendJson(res, 200, {
         ok: false,
         reason: reply.reason ?? 'bridge-failed',
         message: reply.message || '写手桥没有给出原因',
       });
     }
-    return sendJson(res, 200, { ok: true, answer: reply.text, usedHits: built.usedHits });
+    const answer = typeof reply.text === 'string' ? reply.text : '';
+    // **绝不 ok:true + 空串**（计划 §7.40-2）：正常桥现在会自己报 empty-answer，这里再兜一层——
+    // 老版本桥 / 别的实现回 {ok:true, text:"   "} 时同样按失败返回。
+    if (answer.trim() === '') return emptyAnswer();
+    return sendJson(res, 200, { ok: true, answer, usedHits: built.usedHits });
   }
 
   if (pathname === '/api/config') {

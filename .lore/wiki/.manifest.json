@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T08:23:25.793Z",
-  "current_code_sha": "def64d1",
+  "generated": "2026-12-12T08:37:24.653Z",
+  "current_code_sha": "c7ae8d0",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "def64d1",
+          "code_sha": "c7ae8d0",
           "synthesized_from": {
-            "atoms": 584,
-            "commits": 563
+            "atoms": 586,
+            "commits": 565
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "def64d1",
+          "code_sha": "c7ae8d0",
           "synthesized_from": {
-            "atoms": 584,
-            "commits": 563
+            "atoms": 586,
+            "commits": 565
           },
           "group": "",
           "paired_plan": "",
@@ -3936,11 +3936,11 @@
           "summary": "本机 lore 静态服务与 API 的总闸门",
           "last_updated": "2026-12-12",
           "path": "component/server.js.md",
-          "stale": 9,
+          "stale": 10,
           "code_sha": "b52fbe1",
           "synthesized_from": {
-            "atoms": 37,
-            "commits": 36
+            "atoms": 38,
+            "commits": 37
           },
           "group": "",
           "paired_plan": "",
@@ -3998,7 +3998,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 91,
+              "line": 92,
               "kind": "md"
             }
           ],

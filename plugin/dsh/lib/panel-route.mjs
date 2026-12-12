@@ -1860,6 +1860,9 @@ export async function handleStartRoute(req, res, options = {}) {
 //
 // 返回面（**永不 5xx 裸抛**——引擎据 ok/reason 决定失败文案，端点崩了只会让失败原因变成一句 HTTP）：
 //   · 200 { ok:true, text }                       成功（所有 type:'text' 块按序拼接）
+//   · 200 { ok:false, reason:'empty-answer', chunkTypes, chars }
+//                                                  收集结束但正文 trim 后为空（reasoning-only / 空白正文）
+//                                                  ——**空答案不是成功**（计划 §7.40-2）；块类型计数供诊断
 //   · 200 { ok:true, probe:true }                 探活（**零 llm 调用**；探测端点据此判「桥可达」）
 //   · 200 { ok:false, reason:'no-llm' }           宿主没有 llm 服务（或没有 stream）
 //   · 200 { ok:false, reason:'no-model' }         没给 model 且省略 provider/model 也失败（去设置里选模型）
@@ -1951,7 +1954,11 @@ function resolveLlmService(options = {}) {
 // 一次 llm.stream 调用：请求形状与同机插件（dsh-pet）逐字一致——
 //   { provider, model, sessionId, purpose, system, messages: [{ role:'user', content:[{type:'text',text}], source:{kind:'user'} }] }
 // 只收 type === 'text' 的块（reasoning / tool 之类的块不拼进页面文本）。
-export async function collectLlmText(llm, { provider, model, system, prompt } = {}) {
+//
+// 计划 §7.40-2（真机缺陷②：「空答案被当成功」）：光拼文本不够——**只回 reasoning** 的流在宿主侧是
+// 成功结束，对写页却等于空答案。所以这里顺带统计**收到了哪些类型的块**（{text:n, reasoning:m}）
+// 与正文总字符数，交给 handleWriteRoute 判「空答案」并把诊断带回去（只在失败路径出现）。
+export async function collectLlmChunks(llm, { provider, model, system, prompt } = {}) {
   const request = {
     sessionId: WRITE_LLM_SESSION_ID,
     purpose: WRITE_LLM_PURPOSE,
@@ -1961,11 +1968,21 @@ export async function collectLlmText(llm, { provider, model, system, prompt } = 
   if (typeof provider === 'string' && provider !== '') request.provider = provider;
   if (typeof model === 'string' && model !== '') request.model = model;
   const parts = [];
+  const chunkTypes = {};
   for await (const chunk of llm.stream(request)) {
     if (!chunk || typeof chunk !== 'object') continue;
+    const type = typeof chunk.type === 'string' && chunk.type !== '' ? chunk.type : 'unknown';
+    chunkTypes[type] = (chunkTypes[type] || 0) + 1;
     if (chunk.type === 'text' && typeof chunk.text === 'string') parts.push(chunk.text);
   }
-  return parts.join('');
+  const text = parts.join('');
+  return { text, chunkTypes, chars: text.length };
+}
+
+// 老签名（只取文本）：给「不关心诊断」的调用方用，含真机已确认的 reasoning-only 空文本场景。
+export async function collectLlmText(llm, options = {}) {
+  const { text } = await collectLlmChunks(llm, options);
+  return text;
 }
 
 // handleWriteRoute(req, res, options) —— 只认 POST /dsh-lore/write。
@@ -2063,9 +2080,9 @@ export async function handleWriteRoute(req, res, options = {}) {
       return;
     }
 
-    let generated = '';
+    let collected = null;
     try {
-      generated = await collectLlmText(llm, {
+      collected = await collectLlmChunks(llm, {
         provider: modelSpec.provider,
         model: modelSpec.model,
         system,
@@ -2087,7 +2104,19 @@ export async function handleWriteRoute(req, res, options = {}) {
       return;
     }
 
-    sendJson(res, 200, { ok: true, text: generated });
+    // 计划 §7.40-2：**空答案不是成功**。真机实测桥返回 {ok:true, text:""}（只回了思考过程），
+    // 上游却把它当答案显示。判据只看正文 trim 后的内容——reasoning / tool 块本来就不拼进正文，
+    // 所以「只有 reasoning」与「空白正文」落到同一条失败上，块类型计数（chunkTypes）随失败带回去。
+    if (collected.text.trim() === '') {
+      sendJson(res, 200, {
+        ok: false,
+        reason: 'empty-answer',
+        chunkTypes: collected.chunkTypes,
+        chars: collected.chars,
+      });
+      return;
+    }
+    sendJson(res, 200, { ok: true, text: collected.text });
   } catch (e) {
     // 兜底：桥端点**永不 5xx 裸抛**（引擎拿到的永远是一个可读的失败原因）。
     sendJson(res, 200, { ok: false, reason: 'bridge-error', message: String(e?.message ?? e) });

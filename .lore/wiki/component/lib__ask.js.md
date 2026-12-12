@@ -5,7 +5,7 @@ last_updated: 2026-12-12
 code_sha: cea08fe
 atoms: 4
 commits: 4
-map_fp: 16e6db602879099c9f49b18e1abd57a9d8938fd11b7dac19cf97633be0c399ff
+map_fp: ebf6505f28f7d51861f8ff9f57e335b428f6016725145d9b8d6b6cff5fe41be3
 glossary_fp: 22b7597f16b6fc446b675943c9f13124c2b4e72c728a45ea3bca3461e573ff2f
 module: lib/ask.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/ask.js
 
-> 编排层 · 不在路线里 · 扇入 2 / 扇出 1
+> 编排层 · 不在路线里 · 扇入 3 / 扇出 1
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ ask 是 lore 的关键词检索：敲几个词，它只读 .lore/wiki/.manifest.
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 1
+- 深度：1 · 扇入 / 扇出：3 / 1
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/section.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/lorehook.js` · `lib/payloads.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/lorehook.js` · `lib/payloads.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定

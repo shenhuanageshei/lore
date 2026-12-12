@@ -108,6 +108,35 @@ test('写手桥成功路径：type:text 块按序拼接；请求形状照抄宿�
   }]);
 });
 
+// 计划 §7.40-2（真机缺陷②）：桥「成功收完流」但正文是空的——真机里只回了 reasoning，
+// 上游拿到 {ok:true, text:""} 就把空答案当答案。桥侧必须自己判失败，并把块类型计数带回去。
+test('写手桥：只回 reasoning / 空白正文 / 空流 → 200 {ok:false, reason:\'empty-answer\'} + 块类型计数', async () => {
+  // ① 只回 reasoning（一个字正文都没有）
+  const reasoningOnly = fakeLlm({
+    chunks: [
+      { type: 'reasoning', text: '先想想……' },
+      { type: 'reasoning', text: '再想想……' },
+    ],
+  });
+  const res = await callWrite({ llm: reasoningOnly }, fakeReq({ body: okBody({ prompt: '写一页' }) }));
+  assert.equal(res.statusCode, 200, '空答案是结构化失败，不是 5xx');
+  assert.deepEqual(res.json(), {
+    ok: false, reason: 'empty-answer', chunkTypes: { reasoning: 2 }, chars: 0,
+  });
+
+  // ② 有 text 块但正文全是空白 → 同一判定（trim 后为空）
+  const blank = fakeLlm({ chunks: [{ type: 'text', text: '   \n\t ' }] });
+  const blankBody = (await callWrite({ llm: blank }, fakeReq({ body: okBody({ prompt: '写一页' }) }))).json();
+  assert.equal(blankBody.ok, false);
+  assert.equal(blankBody.reason, 'empty-answer');
+  assert.equal(blankBody.chunkTypes.text, 1);
+  assert.equal(blankBody.chars, 6, '空白也有字符数：诊断要能区分「没正文」与「根本没有块」');
+
+  // ③ 空流（宿主什么都没吐）也是空答案：chunkTypes 是空对象——计数确实做过了，不是漏记
+  const emptyBody = (await callWrite({ llm: fakeLlm({ chunks: [] }) }, fakeReq({ body: okBody({ prompt: '写一页' }) }))).json();
+  assert.deepEqual(emptyBody, { ok: false, reason: 'empty-answer', chunkTypes: {}, chars: 0 });
+});
+
 test('写手桥：没给 system / model 时省略这两个字段（不编造 provider/model）', async () => {
   const llm = fakeLlm({ chunks: [{ type: 'text', text: 'ok' }] });
   const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '只给 prompt' }) }));

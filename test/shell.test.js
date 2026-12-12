@@ -1117,6 +1117,27 @@ test('config: writer=dsh 时宿主模型优先展示并标「宿主」；其它�
   assert.doesNotMatch(before, /宿主 llm 服务/);
 });
 
+// 计划 §7.40-1（真机缺陷①）：写手下拉要随**未保存的选择**变——点 dsh 后模型候选立刻按 dsh 重算
+// （宿主项出现），点回 mcode 宿主项消失。这条锁的是 renderConfigView 的 pick→候选链路；
+// 「只点按钮就重渲染」由下一条 index.html 用例锁（那里跑的是真实的写手按钮 onclick）。
+test('config: writerPick 改变 → 模型候选随之改变（宿主项只在该写手下出现，§7.40-1）', () => {
+  const writerOptions = {
+    models: [
+      { value: 'minimax/MiniMax-M4', label: 'MiniMax-M4' },
+      { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek Flash', host: true },
+    ],
+  };
+  // 磁盘值是 dsh，但用户点了 mcode：候选按 pick 算 → 宿主项不出现。
+  const pickedMcode = renderConfigView({ writer: 'dsh' }, { writerOptions, writerPick: 'mcode' });
+  assert.doesNotMatch(pickedMcode, /deepseek-official\/deepseek-flash/);
+  assert.match(pickedMcode, /<option value="minimax\/MiniMax-M4">MiniMax-M4<\/option>/);
+  // 磁盘值是 mcode，但用户点了 dsh：候选立刻按 dsh 算 → 宿主项出现并标「宿主」（不必先点「测试连接」）。
+  const pickedDsh = renderConfigView({ writer: 'mcode' }, { writerOptions, writerPick: 'dsh' });
+  assert.match(pickedDsh, /<option value="deepseek-official\/deepseek-flash">DeepSeek Flash（宿主）<\/option>/);
+  assert.ok(pickedDsh.indexOf('deepseek-official/deepseek-flash') < pickedDsh.indexOf('minimax/MiniMax-M4'),
+    '宿主项排在前面（与 renderConfigView 的「优先展示」一致）');
+});
+
 // 计划 §7.37-2：保存成功的提示被 renderConfig() 的 innerHTML 重写吞掉（实测「保存后立刻消失」）。
 // 这里跑 index.html 真实的 configMessage + renderConfig：提示存在模块级 CONFIG_MSG，重渲染后写回。
 test('index.html: 设置提示在重渲染后仍在（CONFIG_MSG 写回）；重渲染把未保存的 PICK 交给视图', () => {
@@ -1239,6 +1260,48 @@ test('index.html: dsh 写手的模型字段不再禁用（桥接受 provider/mod
   const html = readFileSync(new URL('../site/index.html', import.meta.url), 'utf8');
   assert.match(html, /经 DSH 插件桥写页/);
   assert.match(html, /via: body\.via \|\| \{\}/, '探测结果必须带上 via，否则设置页无从判断「经插件桥」');
+});
+
+// 计划 §7.40-1（真机缺陷①，实测读数）：**只点写手按钮**时模型下拉不刷新——点 dsh 后仍是 mcode 的 10 项，
+// 必须先点「测试连接」才变 47 项。根因：onclick 只 classList.toggle + syncModelState()，而模型候选是在
+// renderConfig() → renderConfigView(selectedWriter) 里按写手**现算**的。这条跑 index.html 真实的
+// wireConfig：点写手必须触发一次重渲染，且重渲染时 WRITER_PICK 已经设好（否则候选仍按旧写手算）。
+test('index.html: 只点写手按钮就重渲染（模型下拉按新写手重算，§7.40-1 缺陷①）', () => {
+  const buttons = [
+    { dataset: { writer: 'mcode' }, disabled: false, classList: { toggle() {} } },
+    { dataset: { writer: 'dsh' }, disabled: false, classList: { toggle() {} } },
+  ];
+  const renders = [];
+  const make = new Function(
+    'buttons', 'renders',
+    [
+      'let WRITER_PICK = null;',
+      'const $ = () => null;',
+      'const $$ = (sel) => (String(sel).indexOf("[data-writer]") !== -1 ? buttons : []);',
+      'const configFieldElements = () => [];',
+      'const selectedWriter = () => WRITER_PICK || "mcode";',
+      'const syncCustomVisibility = () => {};',
+      'const saveConfig = () => {};',
+      'const probeBackend = () => {};',
+      'const renderConfig = () => { renders.push(WRITER_PICK); };',
+      sliceShellFn('function wireConfig'),
+      'return { wireConfig, getPick: () => WRITER_PICK };',
+    ].join('\n'),
+  );
+  const h = make(buttons, renders);
+  h.wireConfig();
+  assert.equal(renders.length, 0, '只是绑定，不该在装配时就重渲染');
+  // 只点 dsh（不点「测试连接」）→ 必须重渲染；重渲染拿到的 PICK 已是 dsh（模型候选因此按 dsh 算）。
+  buttons[1].onclick();
+  assert.deepEqual(renders, ['dsh'], '写手按钮必须触发重渲染，且是在设好 PICK 之后');
+  assert.equal(h.getPick(), 'dsh');
+  // 点回 mcode 同样重渲染（宿主项随之消失）。
+  buttons[0].onclick();
+  assert.deepEqual(renders, ['dsh', 'mcode']);
+  // 静态兜底：onclick 里不许只剩 classList.toggle（旧实现正是这么写的）。
+  const source = sliceShellFn('function wireConfig');
+  assert.match(source, /WRITER_PICK = b\.dataset\.writer;[\s\S]*?renderConfig\(\);/,
+    '设完 PICK 必须重渲染，否则模型下拉按旧写手算');
 });
 
 test('validateConfigPatch: 合法 patch 归一化；未知字段 / 未启用写手 / 超长 / 非法档位都报错', () => {

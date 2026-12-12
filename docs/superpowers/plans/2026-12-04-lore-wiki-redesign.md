@@ -1899,6 +1899,29 @@ output: {
 1. A：在测试仓里提交一次 → hook 跑完 `.lore/map.json` 的 `generated.sha` 等于新 HEAD；刷新失败（注入抛错的假抽取器）→ 退出码仍 0 且只多一行警告；`LORE_NO_MAP_HOOK=1` → 不刷新。
 2. B：插件单测三态——sha 相同 → **零**子进程；sha 不同 → 恰好一次重建并返回新数据；重建失败 → 返回旧数据且不抛错。
 3. 真机：本仓库装/更新 hook 后提交一次，`generated.sha` 跟随 HEAD；新会话 `lore_map{module:'lib/remind.js'}` 直接命中（无需人工重建）。
+### 7.31 t-70 让「05 入口与约定」有实料（现在只输出三行占位）
+
+**现象（2026-12-12 真机，新会话回报）**：`lore_page lib/backend.js section="05"` 返回的全文只有三行——`源文件` / `解析：已抽取（js）` / `未解析的引用：无`。而该文件实际有 **568 行 / 19 个顶层 export / 30+ 符号**，读这一节拿不到任何「入口与约定」的信息。
+
+**根因（实测 `lib/assemble.js:105-121` 的 `entriesSection`）**：这一节只拼接 `sources` / `extracted` / `unresolved` 三个字段，**没有消费地图里已有的实料**。而 `map.json` 的模块记录里早就有：`exports[]`、`defaultExport`、`symbols[{name,kind}]`、`external[]`、`entryScore`、`reasons[]`（实测键：`id,sources,loc,extracted,language,symbols,exports,defaultExport,imports,calls,layer,layerName,depth,fanIn,fanOut,upstream,downstream,external,entryScore,reasons`）。
+
+**设计：05 改为确定性拼装（零 AI、零新增抽取）**
+1. **对外出口**：列出 `exports`（稳定排序，最多 12 个，超出写「…共 N 个」），`defaultExport` 单独一行；无出口时写 **「无对外出口（模块靠副作用工作）」**，不留空白。
+2. **入口分**：`entryScore` 有值时给出分数与 `reasons`（最多 5 条）——这正是「为什么从这里读起」的依据。
+3. **符号规模**：按 `kind` 分组计数，例如「函数 33 · 常量 9 · 类 3 · 共 45 个符号」。
+4. **外部依赖**：`external[]` 清单（最多 10 个，超出写总数）。
+5. **未解析引用**：维持现状（逐条列出，不静默丢弃）。
+6. 全部有界：任何列表都带「共 N 个」兜底，避免大模块把页面撑爆。
+
+**顺带修一处同类稀疏**：`lore_map {module}` 的返回里 `why` 常为 `null`（那是路线说明字段）。当模块不在路线里但有 `reasons`/`entryScore` 时，返回应给出这些理由，而不是一个 `null` 让人猜。
+
+**影响文件**：`lib/assemble.js`、`lib/payloads.js`（lore_map 单模块返回补 `entryScore`/`reasons`）、`test/assemble.test.js`、`test/payloads*.test.js`（或现有对应测试）。**不新增抽取逻辑、不改地图格式**。
+
+**验收**
+1. `node lib/cli.js page lib/backend.js --section 05`（或等价调用）输出含：对外出口（12 个 + 共 19 个）、入口分或符号规模、外部依赖、未解析引用；**不再是三行**。
+2. 单测：① exports 排序稳定且截断带总数；② 空 exports → 明确写「无对外出口（模块靠副作用工作）」；③ 无 entryScore → 该行不出现（不写 `null`）；④ 未解析引用仍逐条。
+3. `lore_map {module:'lib/remind.js'}` 的 `why` 不再是裸 `null` 且有 reasons 时改为理由行（或明确写「不在路线里」）。
+4. 明确写出「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

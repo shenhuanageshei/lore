@@ -250,6 +250,8 @@ v1.0.0 打 tag 后真跑页面，暴露的问题全部是「静态测试过了�
 | P10 t-66 | 已交付（待重启验证） | 自检端点 `/dsh-lore/selfcheck`（apply 次数、逐工具 ok/error、toolsService 形态、warn 环形缓冲） | 提交 `d5f28a2`；插件 **90/90** |
 | P10 t-67 | 已交付（待重启验证） | 自报名对齐 patch id（`dsh-lore` → `lore`）+ 防漂移测试 | 提交见下一行；插件 **91/91** |
 | P11 t-68 | **已交付 · 真机已验证** | 工具补 `output{schema,render}`（宿主原文证明的根因）；重启后 selfcheck 八工具全 `ok:true`，本会话真实调用 lore_context/lore_map 均返回数据 | 提交 `b135a65`；插件 92/92；`lore_context lib/backend.js` → layer=编排层/fanIn=5/upstream 5 个 |
+| P11 t-69 | **已交付 · 真机已验证** | 地图永不过期：post-commit 直接重建（best-effort / `LORE_NO_MAP_HOOK=1` 可关）+ 插件按 `generated.sha` 兜底（5s 缓存 / 单飞 / 失败回旧） | hook 24/24 · 插件 98/98；提交 `f59142b` 后 `map.sha=f59142b`、56 模块 |
+| P11 t-70 | **已交付 · 真机已验证** | 「05 入口与约定」补实料（exports 12+共 N / 符号规模 / 入口分 / 外部依赖，全部有界）+ 45 页零 AI 重新物化；`lore_map` 单模块补 `entryScore`/`reasons`/`routeNote` | assemble+payloads 34/34；`lore_page … section=05` 已返回实料 |
 
 ### 6.1 P1 代码评审修复轮（2026-12-04）
 

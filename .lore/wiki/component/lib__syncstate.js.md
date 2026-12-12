@@ -1,21 +1,21 @@
 ---
 title: lib/syncstate.js
 summary: 同步控制的本地状态层：档位、队列、预算、runner 存活
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 13
 commits: 13
-map_fp: 5024b84d57dab7d628848b921912944d10f181979bb2fa9771db7a6c20a313cf
+map_fp: 141b18673ccf4d9db4dccb731506fc41275b15d3811b47e1b6b7980fd86f91bb
 glossary_fp: 9e628779de294c99a3397ae93c4d1d60d62afd50301a3a0888a840f7ab1df064
 module: lib/syncstate.js
 layer: 1
 layer_name: 编排层
-tour_step: 6
+tour_step: 7
 ---
 
 # lib/syncstate.js
 
-> 编排层 · 路线第 6 步 · 扇入 5 / 扇出 1
+> 编排层 · 路线第 7 步 · 扇入 5 / 扇出 1
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：5 / 1
-- 路线：第 6 步（编排层 · 扇入 5 · 依赖深度第 2 层）
+- 路线：第 7 步（编排层 · 扇入 5 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
@@ -47,6 +47,10 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 
 - 源文件：`lib/syncstate.js`
 - 解析：已抽取（js）
+- 对外出口：`BUDGET_DEFAULTS` · `RUNNER_STALE_MS` · `appendAutoRun` · `appendRewriteRequest` · `clearAutoPending` · `clearRunnerPid` · `readAutoPending` · `readAutoRuns` · `readBudgetConfig` · `readRewriteRequests` · `readRunnerPid` · `readSyncConfig` …共 19 个（已列前 12 个）
+- 符号规模：函数 17 · 常量 11 · 共 28 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

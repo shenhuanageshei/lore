@@ -1,10 +1,10 @@
 ---
 title: Index
 summary: table of contents
-last_updated: 2026-12-06
-code_sha: f167aa2
-atoms: 560
-commits: 540
+last_updated: 2026-12-12
+code_sha: f59142b
+atoms: 562
+commits: 541
 ---
 # lore wiki — index
 
@@ -18,30 +18,40 @@ commits: 540
 - [[lib/config.js]]
 - [[lib/confirm.js]]
 - [[lib/cost.js]]
+- [[lib/docmap.js]]
 - [[lib/docs.js]]
 - [[lib/doctor.js]]
 - [[lib/evidence.js]]
+- [[lib/failures.js]]
 - [[lib/fingerprint.js]]
 - [[lib/fold.js]]
 - [[lib/glossary.js]]
 - [[lib/graph.js]]
 - [[lib/home.js]]
+- [[lib/homeseg.js]]
 - [[lib/hook.js]]
+- [[lib/hostadapter.js]]
 - [[lib/human.js]]
 - [[lib/impact.js]]
 - [[lib/init.js]]
 - [[lib/journal.js]]
 - [[lib/lint.js]]
+- [[lib/loregraph.js]]
 - [[lib/lorehook.js]]
 - [[lib/manifest.js]]
 - [[lib/map.js]]
+- [[lib/mapload.js]]
 - [[lib/mcp.js]]
 - [[lib/migrate.js]]
 - [[lib/mine.js]]
 - [[lib/noise.js]]
 - [[lib/note.js]]
+- [[lib/outcap.js]]
+- [[lib/payloads.js]]
 - [[lib/portal.js]]
+- [[lib/readstate.js]]
 - [[lib/registry.js]]
+- [[lib/remind.js]]
 - [[lib/repos.js]]
 - [[lib/resident.js]]
 - [[lib/runner.js]]
@@ -52,5 +62,6 @@ commits: 540
 - [[lib/sync.js]]
 - [[lib/syncstate.js]]
 - [[lib/terms.js]]
+- [[lib/testmap.js]]
 - [[lib/write.js]]
 - [[server.js]]

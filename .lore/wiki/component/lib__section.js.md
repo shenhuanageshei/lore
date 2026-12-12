@@ -1,11 +1,11 @@
 ---
 title: lib/section.js
 summary: wiki 页的节级手术刀：切出 8 个标准小节供复用
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 2
 commits: 2
-map_fp: 6400ec954026905f967a755b6eb20b01849e469982c8051dc9b4e18854648526
+map_fp: fd55b3a9681560f5abf4531f417fdbb3b9cd0c0d0cbb871cf6c36a2725c9ec5e
 glossary_fp: 42f6976784346bdabac02eaafe29fef6f8080489f769b4e9510dec3a7686f956
 module: lib/section.js
 layer: 1
@@ -34,18 +34,22 @@ wiki 页的节级手术刀：切出 8 个标准小节供复用
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：4 / 0
+- 深度：2 · 扇入 / 扇出：4 / 0
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/ask.js` · `lib/assemble.js` · `lib/lint.js` · `lib/mcp.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/ask.js` · `lib/assemble.js` · `lib/lint.js` · `lib/payloads.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/section.js`
 - 解析：已抽取（js）
+- 对外出口：`PAGE_SECTIONS` · `agentView` · `canonicalSectionKey` · `extractSections` · `parseHeading` · `sliceSection`（共 6 个）
+- 符号规模：函数 7 · 常量 11 · 共 18 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

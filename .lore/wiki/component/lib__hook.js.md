@@ -1,11 +1,11 @@
 ---
 title: lib/hook.js
 summary: git 提交后把这次提交记进 journal，并后台刷新 wiki
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 10
 commits: 10
-map_fp: 99b64080d733beecc4f90d0090b5d07da2d9b90f3c624424947ee7a5dda9e057
+map_fp: 9922aee1dc050e4beb52f5001f41b0417b309d6e428a9ea7c6a6c569f6796a1f
 glossary_fp: a40d0db3c65fb68ac03911bf302849f6a3ab1504400b6e7b2fba77c50754ea6a
 module: lib/hook.js
 layer: 0
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/hook.js
 
-> 入口层 · 不在路线里 · 扇入 0 / 扇出 4
+> 入口层 · 不在路线里 · 扇入 0 / 扇出 5
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ post-commit 钩子跑三件事：一、用 git log 读最近一次非合并提�
 ## 04 它在全局里的位置
 
 - 层：入口层（依赖深度第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 4
+- 深度：0 · 扇入 / 扇出：0 / 5
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/config.js` · `lib/journal.js` · `lib/mine.js` · `lib/syncstate.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/config.js` · `lib/journal.js` · `lib/map.js` · `lib/mine.js` · `lib/syncstate.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | 无 | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -47,6 +47,10 @@ post-commit 钩子跑三件事：一、用 git log 读最近一次非合并提�
 
 - 源文件：`lib/hook.js`
 - 解析：已抽取（js）
+- 对外出口：`MAP_REFRESH_DISABLED_ENV` · `captureHead` · `cleanGitEnv` · `isPrimaryCheckout` · `maybeRefresh` · `refreshMap` · `runPostCommit`（共 7 个）
+- 符号规模：函数 6 · 常量 1 · 共 7 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

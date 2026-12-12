@@ -1,7 +1,7 @@
 ---
 title: lib/repos.js
 summary: 把本机各 lore 仓库登记进 ~/.lore/repos.json 的小账本
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 2
 commits: 2
@@ -47,6 +47,10 @@ lib/repos.js 管一份全局账本 ~/.lore/repos.json：登记本机每个 lore 
 
 - 源文件：`lib/repos.js`
 - 解析：已抽取（js）
+- 对外出口：`defaultReposPath` · `listRepos` · `registerRepo`（共 3 个）
+- 符号规模：函数 5 · 共 5 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `os` · `path`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

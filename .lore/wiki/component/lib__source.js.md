@@ -1,7 +1,7 @@
 ---
 title: lib/source.js
 summary: 深度页条目 → 源码文件解析，并跨目录合并同基名
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 10
 commits: 10
@@ -47,6 +47,10 @@ resolveDeepSource 在 deepRoot 目录里给条目找源文件：带代码扩展�
 
 - 源文件：`lib/source.js`
 - 解析：已抽取（js）
+- 对外出口：`CODE_EXT` · `groupDeepEntriesByPage` · `parseDeepEntry` · `resolveConfiguredDeep` · `resolveDeepSource`（共 5 个）
+- 符号规模：函数 7 · 常量 1 · 共 8 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

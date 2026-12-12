@@ -1,7 +1,7 @@
 ---
 title: lib/registry.js
 summary: 登记本机活跃 lore server 的中央 JSON 名录
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 1
 commits: 1
@@ -47,6 +47,10 @@ registry.js 管一份叫 servers.json 的名单，放在 ~/.lore/ 下，用 home
 
 - 源文件：`lib/registry.js`
 - 解析：已抽取（js）
+- 对外出口：`listServers` · `registerServer` · `registryPath` · `sameLoreDir` · `unregisterServer`（共 5 个）
+- 符号规模：函数 7 · 共 7 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `os` · `path`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

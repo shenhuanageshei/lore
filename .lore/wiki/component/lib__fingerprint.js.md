@@ -1,7 +1,7 @@
 ---
 title: lib/fingerprint.js
 summary: 给每页正文算指纹，判断内容有没有真变
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 1
 commits: 1
@@ -47,6 +47,10 @@ lib/fingerprint.js 只做一件事：算正文指纹。它先摘掉 frontmatter�
 
 - 源文件：`lib/fingerprint.js`
 - 解析：已抽取（js）
+- 对外出口：`fingerprintsPath` · `proseHash` · `readFingerprints` · `writeFingerprints`（共 4 个）
+- 符号规模：函数 4 · 常量 1 · 共 5 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`crypto` · `fs` · `path`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

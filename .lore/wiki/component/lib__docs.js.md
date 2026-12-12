@@ -1,21 +1,21 @@
 ---
 title: lib/docs.js
 summary: 把仓库里的文档、变更日志和踩坑记录搬成静态 wiki 页面
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: cea08fe
 atoms: 14
 commits: 14
-map_fp: ed2646a5c6c803fce0f5bb01d28f7d79b1adf7db7bb83b76d00190a2cae94e82
+map_fp: 45ca99286087c1a12a7feab4e56ad9bb594571898c89fb7013bb28762114c5f5
 glossary_fp: 4789cd90bafa039e93423aeab6e5195cad4c5dd4ea809de2ba2b9743a4d576b8
 module: lib/docs.js
-layer: 0
-layer_name: 入口层
+layer: 1
+layer_name: 编排层
 tour_step: 0
 ---
 
 # lib/docs.js
 
-> 入口层 · 不在路线里 · 扇入 0 / 扇出 2
+> 编排层 · 不在路线里 · 扇入 2 / 扇出 2
 
 ## 01 一句话
 
@@ -33,20 +33,24 @@ lib/docs.js 是零依赖的文档轴提取器：把 docs/ 下的 md 文件、CHA
 
 ## 04 它在全局里的位置
 
-- 层：入口层（依赖深度第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 2
+- 层：编排层（依赖深度第 2 层）
+- 深度：2 · 扇入 / 扇出：2 / 2
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/init.js` · `lib/manifest.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | 无 | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/homeseg.js` · `lib/map.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/docs.js`
 - 解析：已抽取（js）
+- 对外出口：`buildDocsAxis` · `changelogExtractor` · `docGroup` · `docsExtractor` · `extractDate` · `extractSummary` · `extractTitle` · `pairDocs` · `pitfallsExtractor` · `readmeExtractor` · `renderDocsPage` · `roadmapExtractor` …共 13 个（已列前 12 个）
+- 符号规模：函数 15 · 常量 6 · 共 21 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

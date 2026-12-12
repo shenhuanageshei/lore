@@ -1,21 +1,21 @@
 ---
 title: lib/init.js
 summary: 初始化 lore 仓库：探测组件、生成 config、对齐资产
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 33
 commits: 33
-map_fp: 7db1e938b21852771a9f6101f0968fb6d1ed013e512cbd745cd5549989b68ef7
+map_fp: 727e031f734e548fe09a80f5c2a028484c8ccd45c15047135ec5488fc75813c3
 glossary_fp: 01897f3bd30d3c95aa1c555b3b49f2e5700e747498696022aed5479b170495cf
 module: lib/init.js
-layer: 1
-layer_name: 编排层
+layer: 2
+layer_name: 基础层
 tour_step: 0
 ---
 
 # lib/init.js
 
-> 编排层 · 不在路线里 · 扇入 2 / 扇出 4
+> 基础层 · 不在路线里 · 扇入 2 / 扇出 4
 
 ## 01 一句话
 
@@ -33,8 +33,8 @@ init 做四件事：一、在 .lore 下建 journal/wiki/site/.state 四个目录
 
 ## 04 它在全局里的位置
 
-- 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 4
+- 层：基础层（依赖深度第 3 层）
+- 深度：3 · 扇入 / 扇出：2 / 4
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
@@ -47,6 +47,10 @@ init 做四件事：一、在 .lore 下建 journal/wiki/site/.state 四个目录
 
 - 源文件：`lib/init.js`
 - 解析：已抽取（js）
+- 对外出口：`copyShell` · `discoverComponents` · `discoverDeep` · `discoverDeepModules` · `discoverDocs` · `ensureGitignore` · `findMetaDoc` · `init` · `installHook` · `renderConfigYaml` · `scaffold`（共 11 个）
+- 符号规模：函数 20 · 常量 5 · 共 25 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path` · `url`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

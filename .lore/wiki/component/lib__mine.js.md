@@ -1,7 +1,7 @@
 ---
 title: lib/mine.js
 summary: 挖 git 提交与指令文件里的踩坑，写成 journal 原子
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 17
 commits: 17
@@ -47,6 +47,10 @@ mine.js 是编排层的挖掘器：mine() 先读 journal 已有 id 当去重底�
 
 - 源文件：`lib/mine.js`
 - 解析：已抽取（js）
+- 对外出口：`GIT_FORMAT` · `MINE_SOURCES` · `PITFALL_FILES` · `PITFALL_SOURCE` · `commitAtom` · `mineCommits` · `parseGitLog` · `parsePitfallEntries` · `pathComponent` · `pitfallKey`（共 10 个）
+- 符号规模：函数 6 · 常量 6 · 共 12 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`child_process` · `crypto` · `fs` · `path` · `url`（共 5 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

@@ -1,21 +1,21 @@
 ---
 title: lib/symbols.js
 summary: 把地图里的符号名反索引成定义、导入、调用三张表
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 8afcd10
 atoms: 0
 commits: 0
-map_fp: 51281b8cea3c2c245845b217ca268d40eb75a2a3663aaf9852e2ce2bb7eaadce
+map_fp: cc135281c04d0dddef1ef2f2195553873d0a07527fceba3cefc44c51a180f1e8
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/symbols.js
 layer: 1
 layer_name: 编排层
-tour_step: 14
+tour_step: 0
 ---
 
 # lib/symbols.js
 
-> 编排层 · 路线第 14 步 · 扇入 2 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 2 / 扇出 0
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/symbols.js 把 lib/map.js 产出的地图反向索引成一张以符号名�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 0
-- 路线：第 14 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
@@ -46,6 +46,10 @@ lib/symbols.js 把 lib/map.js 产出的地图反向索引成一张以符号名�
 
 - 源文件：`lib/symbols.js`
 - 解析：已抽取（js）
+- 对外出口：`SYMBOL_MAP_MIN_VERSION` · `assertSymbolMap` · `buildSymbolIndex` · `findDefinitions` · `findRefs` · `nearestNames` · `resolveAlias`（共 7 个）
+- 符号规模：函数 16 · 常量 5 · 共 21 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

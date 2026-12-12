@@ -1,11 +1,11 @@
 ---
 title: lib/assemble.js
 summary: 把四段写稿、地图切片和术语表拼成一页 wiki
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 0
 commits: 0
-map_fp: c09ff3b59a2d01a99f63b5833b171a84991e16d3fe1d3d4562e8815fb097ce6f
+map_fp: 3446eda796200a64f04ff68a7d246a3b2fc891847d6b34f96ba5f282cdd3d057
 glossary_fp: e8e237c92fa195b915b0f3efcd73f1883bb79b88d399f435e8e1113d87425924
 module: lib/assemble.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/assemble.js
 
-> 编排层 · 不在路线里 · 扇入 5 / 扇出 2
+> 编排层 · 不在路线里 · 扇入 6 / 扇出 2
 
 ## 01 一句话
 
@@ -34,18 +34,22 @@ assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：2 · 扇入 / 扇出：5 / 2
+- 深度：2 · 扇入 / 扇出：6 / 2
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/section.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/coldreader.js` · `lib/impact.js` · `lib/lint.js` · `lib/manifest.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/coldreader.js` · `lib/impact.js` · `lib/lint.js` · `lib/manifest.js` · `lib/runner.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/assemble.js`
 - 解析：已抽取（js）
+- 对外出口：`JOURNAL_END` · `JOURNAL_PLACEHOLDER` · `JOURNAL_START` · `assemblePage` · `pageRelFor` · `pageSlug` · `sectionsOf`（共 7 个）
+- 符号规模：函数 14 · 常量 5 · 共 19 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

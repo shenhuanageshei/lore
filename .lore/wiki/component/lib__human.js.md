@@ -1,21 +1,21 @@
 ---
 title: lib/human.js
 summary: 把「谁读了、懂没懂、查了什么」记成四份追加式档案
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 2
 commits: 2
-map_fp: ac9fa297211e65e4c1052b84e7cb27be3028bcd58c19013a3267b69792394a64
+map_fp: 21a6bcfcfecfafa1172d9ad25d67fd36cd34fe7ce0768ad5f07a0dd886571fcc
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/human.js
 layer: 1
 layer_name: 编排层
-tour_step: 12
+tour_step: 15
 ---
 
 # lib/human.js
 
-> 编排层 · 路线第 12 步 · 扇入 2 / 扇出 0
+> 编排层 · 路线第 15 步 · 扇入 2 / 扇出 0
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/human.js 是「人的理解档案」存储层：四类记录各写一个追�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 0
-- 路线：第 12 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：第 15 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
@@ -47,6 +47,10 @@ lib/human.js 是「人的理解档案」存储层：四类记录各写一个追�
 
 - 源文件：`lib/human.js`
 - 解析：已抽取（js）
+- 对外出口：`BLACKBOX_LEVELS` · `CLEAR_KINDS` · `DEDUPE_WINDOW_MS` · `HUMAN_KINDS` · `HUMAN_SCHEMA_VERSION` · `HumanStoreError` · `RECORD_KINDS` · `appendHuman` · `assertInitialized` · `blackboxRecord` · `checkRecord` · `clearHuman` …共 21 个（已列前 12 个）
+- 符号规模：函数 15 · 常量 11 · 类 1 · 共 27 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

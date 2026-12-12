@@ -1,21 +1,21 @@
 ---
 title: lib/home.js
 summary: 首页由仓库地图零AI渲染：分层、路线、统计、未解析引用
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 4
 commits: 3
-map_fp: bd9bfefa9a2c762b5c06f64054c2169cd6c409e1dd37f1b304c06537b808b6e7
+map_fp: b6f5daa81e238cf8ca5768c4bd3a02ee19c6e460857ce83dc09bd18043699a7b
 glossary_fp: 3dd39eb878cb76e2c44cfd466ad64a71bc7b6b1be5ae587d940f09488fcee7bb
 module: lib/home.js
-layer: 2
-layer_name: 基础层
+layer: 1
+layer_name: 编排层
 tour_step: 0
 ---
 
 # lib/home.js
 
-> 基础层 · 不在路线里 · 扇入 1 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 1
 
 ## 01 一句话
 
@@ -33,19 +33,23 @@ tour_step: 0
 
 ## 04 它在全局里的位置
 
-- 层：基础层（依赖深度第 3 层）
-- 深度：3 · 扇入 / 扇出：1 / 0
+- 层：编排层（依赖深度第 2 层）
+- 深度：2 · 扇入 / 扇出：1 / 1
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/homeseg.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/home.js`
 - 解析：已抽取（js）
+- 对外出口：`DECISION_FIFTH_MARGIN` · `DECISION_MAX_SHOWN` · `DECISION_MIN_SHOWN` · `DECISION_VETO_WORDS` · `HOME_LEDE_TOKEN` · `HOME_STATUS_TOKEN` · `decisionScore` · `defaultHomePage` · `finalizeHomeText` · `homeMarkdownStats` · `keyModulesOfLayer` · `renderHomeFromMap` …共 13 个（已列前 12 个）
+- 符号规模：函数 18 · 常量 12 · 共 30 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

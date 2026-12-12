@@ -1,7 +1,7 @@
 ---
 title: lib/migrate.js
 summary: 引擎升级后自动把仓库资产收敛到期望态
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 15
 commits: 15
@@ -47,6 +47,10 @@ tour_step: 0
 
 - 源文件：`lib/migrate.js`
 - 解析：已抽取（js）
+- 对外出口：`CONFIG_BLOCKS` · `GITIGNORE_LINES` · `HOOK_MARKER` · `SHELL_ASSET_DIR` · `SHELL_FILES` · `STALE_GITIGNORE_LINES` · `alignAssets` · `alignConfig` · `alignGitattributes` · `alignGitignore` · `alignHookStub` · `alignResidentAssets` …共 18 个（已列前 12 个）
+- 符号规模：函数 16 · 常量 9 · 共 25 个符号
+- 入口分：1（一层深）
+- 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

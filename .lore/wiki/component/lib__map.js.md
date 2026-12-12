@@ -1,21 +1,21 @@
 ---
 title: lib/map.js
 summary: 把源码抽成依赖地图：定层、选入口、排一条最多 15 步的阅读路线
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 22c60c9
 atoms: 0
 commits: 0
-map_fp: ac7a22be6c601e39a2ecfc7573623fe45621c26735761b29611a7135707aff90
+map_fp: c445b46e7e65f3918d9722fbcbd3d8ae1c331f0aaed297213720c904191dd1fd
 glossary_fp: fded3c44c9134f49eb62e156a44edebbe308afa72e079090708629b18cb8aa65
 module: lib/map.js
 layer: 1
 layer_name: 编排层
-tour_step: 13
+tour_step: 11
 ---
 
 # lib/map.js
 
-> 编排层 · 路线第 13 步 · 扇入 2 / 扇出 2
+> 编排层 · 路线第 11 步 · 扇入 3 / 扇出 4
 
 ## 01 一句话
 
@@ -34,19 +34,23 @@ lib/map.js 是不调大模型、不引第三方包的 Node 编排层：把源码
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 2
-- 路线：第 13 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：3 / 4
+- 路线：第 11 步（编排层 · 扇入 3 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/config.js` · `lib/source.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 它用谁 | `lib/config.js` · `lib/docmap.js` · `lib/docs.js` · `lib/source.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 谁用它 | `lib/cli.js` · `lib/hook.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/map.js`
 - 解析：已抽取（js）
+- 对外出口：`CACHE_VERSION` · `DEFAULT_LAYER_NAMES` · `EXTRACTOR_VERSION` · `MAP_VERSION` · `TOUR_MAX_STEPS` · `aggregateModules` · `assignLayers` · `buildMap` · `buildTour` · `builtinExtractors` · `extractFile` · `main` …共 17 个（已列前 12 个）
+- 符号规模：函数 55 · 常量 17 · 共 72 个符号
+- 入口分：1（一层深）
+- 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

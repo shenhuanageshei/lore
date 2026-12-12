@@ -1,21 +1,21 @@
 ---
 title: lib/coldreader.js
 summary: 让冷读者复述页面，判红只按确定性规则，不靠人眼。
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 8afcd10
 atoms: 0
 commits: 0
-map_fp: ad6d7d89c3e7f0875fea914712611c7fd368a401e2fb339bb548a5b470c91ec3
+map_fp: 04d381e2f24aefdf1684f43b2ef05ac8ca0f63fed4ccba4bbbd3f9064a3a5438
 glossary_fp: d518ccc65c19feafec9b5e8ee9f1fb006cd095e4b3b23fde3e413b95bc33607b
 module: lib/coldreader.js
 layer: 1
 layer_name: 编排层
-tour_step: 10
+tour_step: 12
 ---
 
 # lib/coldreader.js
 
-> 编排层 · 路线第 10 步 · 扇入 2 / 扇出 5
+> 编排层 · 路线第 12 步 · 扇入 2 / 扇出 5
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/coldreader.js 是编排层的冷读者小测。它把框架切片和页面�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 5
-- 路线：第 10 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：第 12 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
@@ -47,6 +47,10 @@ lib/coldreader.js 是编排层的冷读者小测。它把框架切片和页面�
 
 - 源文件：`lib/coldreader.js`
 - 解析：已抽取（js）
+- 对外出口：`BLOCKED_AFTER_FAILURES` · `COLD_READER_GATE` · `COLD_READER_HOME_ID` · `COLD_READER_SCHEMA` · `CONFUSING_FAIL_THRESHOLD` · `buildHomePrompt` · `judgeColdRead` · `parseColdReadPageText` · `readColdReadHome` · `readColdReadPage` · `readColdReaderEnforce` · `resolveColdReadPageFile` …共 13 个（已列前 12 个）
+- 符号规模：函数 23 · 常量 9 · 共 32 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

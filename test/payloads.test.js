@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { askPayload, contextPayload, findPage, impactPayload, loadManifestView } from '../lib/payloads.js';
+import { askPayload, contextPayload, findPage, impactPayload, loadManifestView, mapPayload } from '../lib/payloads.js';
 import { createMapFixture } from './fixtures/map-fixture.mjs';
 
 const size = (value) => JSON.stringify(value).length;
@@ -349,3 +349,63 @@ test('payloads: 轴缺 id 时 lore_ask 条目 id 用 AXIS_NO_ID 回退 —— �
     fx.cleanup();
   }
 });
+
+// ---------- t-70（计划 §7.31）：lore_map 单模块返回的 why 不再是裸 null ----------
+// why 是**路线说明**字段：只有模块在 map.tour 里才有值。不在路线里时以前返回 null，
+// 调用方只能猜。现在：有入口打分依据（entryScore / reasons）就给依据，没有就明确写「不在路线里」。
+// entryScore / reasons 同时进载荷，调用方不必再自己翻 map.json。
+test('payloads: lore_map 单模块 —— 不在路线里时 why 给入口理由（不再是裸 null）', () => {
+  const fx = createMapFixture({
+    modules: [
+      { id: 'lib/hub.js', layer: 1, layerName: '基础层', entryScore: 7, reasons: ['文件名命中入口词', '根级'] },
+      { id: 'lib/zero.js', layer: 1, entryScore: 0, reasons: [] },
+      { id: 'lib/bare.js', layer: 1 },
+    ],
+  });
+  try {
+    const hub = mapPayload(fx.lore, { module: 'lib/hub.js' });
+    assert.equal(typeof hub.why, 'string', 'why 必须是字符串，不能是 null');
+    assert.equal(hub.why, '不在路线里（入口分 7：文件名命中入口词；根级）');
+    assert.equal(hub.entryScore, 7);
+    assert.deepEqual(hub.reasons, ['文件名命中入口词', '根级']);
+
+    // 没有加分理由 → 明确说「不在路线里」（不编造理由）
+    const zero = mapPayload(fx.lore, { module: 'lib/zero.js' });
+    assert.equal(zero.why, '不在路线里');
+    assert.equal(zero.entryScore, 0);
+    assert.equal('reasons' in zero, false, '空理由数组不输出');
+
+    // 地图里连 entryScore 都没有 → 不输出该字段（不写 null 冒充 0 分）
+    const bare = mapPayload(fx.lore, { module: 'lib/bare.js' });
+    assert.equal(bare.why, '不在路线里');
+    assert.equal('entryScore' in bare, false);
+    assert.equal('reasons' in bare, false);
+    assert.ok(size(hub) <= 6000);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: lore_map 单模块 —— 在路线里时 why 仍原样给路线说明（并补 entryScore / reasons）', () => {
+  const fx = createMapFixture({
+    map: {
+      version: 5,
+      generated: { at: '2026-12-11T00:00:00.000Z' },
+      modules: [{ id: 'lib/hub.js', layer: 0, layerName: '入口层', entryScore: 6, reasons: ['根级'] }],
+      edges: [],
+      tour: [{ step: 1, module: 'lib/hub.js', why: '入口层 · 从这里顺着依赖读' }],
+      entryPoints: [],
+      unresolved: [],
+    },
+  });
+  try {
+    const out = mapPayload(fx.lore, { module: 'lib/hub.js' });
+    assert.equal(out.why, '入口层 · 从这里顺着依赖读', '在路线里 → 路线说明逐字不变');
+    assert.equal(out.tourStep, 1);
+    assert.equal(out.entryScore, 6);
+    assert.deepEqual(out.reasons, ['根级']);
+  } finally {
+    fx.cleanup();
+  }
+});
+

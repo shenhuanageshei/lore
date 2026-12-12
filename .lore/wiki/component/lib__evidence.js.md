@@ -1,21 +1,21 @@
 ---
 title: lib/evidence.js
 summary: 证据账本：每条人向结论的来源、锚点与置信都可查
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 3
 commits: 3
-map_fp: aaf15814b99794d843c02af0d6fb24b180f97c3fe69cfbc78ed6104ff20eb835
+map_fp: 3b7acaa0522fced3eb955149e5bcd5b69496adf1c7734751fd32c0db4dbe1a23
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/evidence.js
 layer: 1
 layer_name: 编排层
-tour_step: 15
+tour_step: 0
 ---
 
 # lib/evidence.js
 
-> 编排层 · 路线第 15 步 · 扇入 1 / 扇出 3
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 3
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/evidence.js 把 journal 里 kind 为 decision/rejected/correction 的原子�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：1 / 3
-- 路线：第 15 步（编排层 · 扇入 1 · 依赖深度第 2 层）
+- 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
@@ -47,6 +47,10 @@ lib/evidence.js 把 journal 里 kind 为 decision/rejected/correction 的原子�
 
 - 源文件：`lib/evidence.js`
 - 解析：已抽取（js）
+- 对外出口：`CONFIDENCE_LEVELS` · `EVIDENCE_KINDS` · `EVIDENCE_SCHEMA_VERSION` · `anchorLocation` · `anchorsOf` · `confidenceOf` · `countEvidence` · `evidenceEntries` · `evidenceReport` · `formatEvidence` · `isEvidenceAtom`（共 11 个）
+- 符号规模：函数 8 · 常量 6 · 共 14 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`path`（共 1 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

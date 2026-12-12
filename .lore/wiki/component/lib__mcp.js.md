@@ -1,11 +1,11 @@
 ---
 title: lib/mcp.js
 summary: 逐行读 stdin 的 JSON-RPC 服务，把五个工具接给 AI
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 5
 commits: 5
-map_fp: 71292dd7d4603c2bba2dfaa66dcc33c2e05532a86ed1f10bcea6be5baa979d1b
+map_fp: 67c347b92de1f8cad8b381986fd7301558f42d0e50ecd967efcbbce9c828dbb7
 glossary_fp: 2224e30b3559f2131c130583eb13a53efc7f2bab5f4d1d9f3862b22ef37ce372
 module: lib/mcp.js
 layer: 0
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/mcp.js
 
-> 入口层 · 不在路线里 · 扇入 0 / 扇出 3
+> 入口层 · 不在路线里 · 扇入 0 / 扇出 1
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ lib/mcp.js 用 node:readline 逐行读 stdin，每行当一条 JSON-RPC 2.0 消�
 ## 04 它在全局里的位置
 
 - 层：入口层（依赖深度第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 3
+- 深度：0 · 扇入 / 扇出：0 / 1
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/ask.js` · `lib/graph.js` · `lib/section.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/payloads.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | 无 | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` · `readline` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -47,6 +47,10 @@ lib/mcp.js 用 node:readline 逐行读 stdin，每行当一条 JSON-RPC 2.0 消�
 
 - 源文件：`lib/mcp.js`
 - 解析：已抽取（js）
+- 对外出口：`hintForSources`（共 1 个）
+- 符号规模：函数 2 · 常量 4 · 共 6 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`fs` · `path` · `readline` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

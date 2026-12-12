@@ -1,21 +1,21 @@
 ---
 title: lib/doctor.js
 summary: 只读体检 lore：把「没记下来」变成可读数字
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 10
 commits: 10
-map_fp: cf28d8910c2c2caf436749525e13c3801e9c1549ad5483e9c7dbfe133a7b4428
+map_fp: ceb06c51785f98dff0006c769d271f8e787735101d6e20970cc15fa815c4573b
 glossary_fp: 7bfceeb531c8533235c10e730ce88893a70bd3549f4168e30c99378d6cf850cd
 module: lib/doctor.js
 layer: 1
 layer_name: 编排层
-tour_step: 11
+tour_step: 14
 ---
 
 # lib/doctor.js
 
-> 编排层 · 路线第 11 步 · 扇入 2 / 扇出 6
+> 编排层 · 路线第 14 步 · 扇入 2 / 扇出 6
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/doctor.js 是 lore 的只读体检工具，位于编排层第 2 层。它把
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：2 / 6
-- 路线：第 11 步（编排层 · 扇入 2 · 依赖深度第 2 层）
+- 路线：第 14 步（编排层 · 扇入 2 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
@@ -47,6 +47,10 @@ lib/doctor.js 是 lore 的只读体检工具，位于编排层第 2 层。它把
 
 - 源文件：`lib/doctor.js`
 - 解析：已抽取（js）
+- 对外出口：`DEFAULT_CAPTURE_WINDOW` · `DOCTOR_SCHEMA_VERSION` · `GATE_LIMITS` · `UNKNOWN` · `WRITER_BACKENDS` · `checkWriter` · `diagnose` · `evaluateGate` · `formatReport` · `fuelReadout` · `gitInfo` · `gitWindow` …共 18 个（已列前 12 个）
+- 符号规模：函数 18 · 常量 12 · 共 30 个符号
+- 入口分：1（一层深）
+- 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

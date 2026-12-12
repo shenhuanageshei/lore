@@ -1,11 +1,11 @@
 ---
 title: lib/runner.js
 summary: 自动重写调度中枢：判定何时跑、派谁写、何时组装
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 24
 commits: 24
-map_fp: a1e99d32b3f5dcfd928ad42e1f13cb335a941fc9a250fcd4b32a16092ccc8c5f
+map_fp: dc357a971b050071cf52a541a427e454e6e8b76170a7298bbe89a73f47fb0ad0
 glossary_fp: 32db19ba6dee667e417e8e8cd9492e7f93d04dd0dfbb7e0488faa43daa235d0d
 module: lib/runner.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/runner.js
 
-> 编排层 · 不在路线里 · 扇入 2 / 扇出 6
+> 编排层 · 不在路线里 · 扇入 2 / 扇出 11
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ lib/runner.js 是自动档的调度中枢。shouldRunAuto 是纯函数，判断�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：2 / 6
+- 深度：1 · 扇入 / 扇出：2 / 11
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/backend.js` · `lib/cost.js` · `lib/manifest.js` · `lib/serve.js` · `lib/sync.js` · `lib/syncstate.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/assemble.js` · `lib/backend.js` · `lib/cost.js` · `lib/failures.js` · `lib/glossary.js` · `lib/lint.js` · `lib/manifest.js` · `lib/serve.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/portal.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -47,6 +47,10 @@ lib/runner.js 是自动档的调度中枢。shouldRunAuto 是纯函数，判断�
 
 - 源文件：`lib/runner.js`
 - 解析：已抽取（js）
+- 对外出口：`attemptPageWithHealing` · `axisPrompt` · `failureKeyOf` · `filterAttemptable` · `qualityGate` · `runAuto` · `runEndedAt` · `shouldRunAuto` · `tickAuto`（共 9 个）
+- 符号规模：函数 8 · 常量 2 · 共 10 个符号
+- 入口分：2（一层深；扇出前 10%）
+- 外部依赖：`child_process` · `path` · `url`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

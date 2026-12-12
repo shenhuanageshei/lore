@@ -1,7 +1,7 @@
 ---
 title: lib/config.js
 summary: 把 .lore/config.yml 切成各模块能直接用的配置片段
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 11
 commits: 11
@@ -46,6 +46,10 @@ lib/config.js 自己不读文件，只把 .lore/config.yml 的原文切成分片
 
 - 源文件：`lib/config.js`
 - 解析：已抽取（js）
+- 对外出口：`DEFAULT_COLD_READER_ENFORCE` · `DEFAULT_MAP_LAYER_NAMES` · `DEFAULT_RESIDENT_REFRESH` · `parseConfigCodeRoots` · `parseConfigColdReaderEnforce` · `parseConfigDeep` · `parseConfigDocsAxis` · `parseConfigMap` · `parseConfigResident` · `parseConfigResidentRefresh`（共 10 个）
+- 符号规模：函数 7 · 常量 3 · 共 10 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

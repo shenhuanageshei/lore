@@ -1,21 +1,21 @@
 ---
 title: lib/journal.js
 summary: journal 是记录层唯一落盘口：原子过闸才写，确认记录同源分片另存。
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 6
 commits: 6
-map_fp: 20b1a90449df0fdae409b199aab2d47938daee698c67f65294eaaaa8a72ebbcf
+map_fp: c2a77e695c7151c31c2ce5f7f1097b75872b576aa842ee75391cc17e85479c2b
 glossary_fp: ba54959ba516b034a7370ddba27f8b8d7cd28bc8cbbbe38c30234be243136fdb
 module: lib/journal.js
 layer: 1
 layer_name: 编排层
-tour_step: 2
+tour_step: 3
 ---
 
 # lib/journal.js
 
-> 编排层 · 路线第 2 步 · 扇入 8 / 扇出 1
+> 编排层 · 路线第 3 步 · 扇入 8 / 扇出 1
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ journal.js 是唯一落盘口。写侧两条通道：appendAtom 经闸门，不�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：8 / 1
-- 路线：第 2 步（编排层 · 扇入 8 · 依赖深度第 2 层）
+- 路线：第 3 步（编排层 · 扇入 8 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
@@ -47,6 +47,10 @@ journal.js 是唯一落盘口。写侧两条通道：appendAtom 经闸门，不�
 
 - 源文件：`lib/journal.js`
 - 解析：已抽取（js）
+- 对外出口：`AtomRejected` · `CONFIRMATION_KIND` · `NON_ATOM_KINDS` · `RecordRejected` · `appendAtom` · `appendJournalRecord` · `atomPath` · `existingIds` · `isAtomRecord` · `readAllAtoms` · `readAllRecords`（共 11 个）
+- 符号规模：函数 8 · 常量 4 · 类 2 · 共 14 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

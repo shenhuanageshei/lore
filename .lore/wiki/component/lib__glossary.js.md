@@ -1,11 +1,11 @@
 ---
 title: lib/glossary.js
 summary: 术语表写手：批量问模型要人话，写盘前逐条校验
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 0
 commits: 0
-map_fp: 85c5023aabe5e90520262828561ca98a3428c1f477a0fab75a0c9eb247595ead
+map_fp: 55c9ba2862bee0cd1e455e10f05fb1f6a580e7b230ec737d9464c33396bc348f
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/glossary.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 8
 
 # lib/glossary.js
 
-> 编排层 · 路线第 8 步 · 扇入 3 / 扇出 3
+> 编排层 · 路线第 8 步 · 扇入 4 / 扇出 3
 
 ## 01 一句话
 
@@ -34,19 +34,23 @@ tour_step: 8
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：3 / 3
-- 路线：第 8 步（编排层 · 扇入 3 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：4 / 3
+- 路线：第 8 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/manifest.js` · `lib/terms.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/lint.js` · `server.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/lint.js` · `lib/runner.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `crypto` · `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/glossary.js`
 - 解析：已抽取（js）
+- 对外出口：`DEFAULT_FILL_BATCH_SIZE` · `GATE_SOURCE` · `GLOSSARY_SCHEMA` · `GLOSSARY_VERSION` · `JOURNAL_TOKEN_PLAIN` · `MAX_FILL_BATCH_SIZE` · `SELF_HEAL_SOURCE` · `addTermCandidates` · `collectCandidates` · `extractConfigKeys` · `fillPlain` · `gateTermCandidates` …共 21 个（已列前 12 个）
+- 符号规模：函数 24 · 常量 14 · 共 38 个符号
+- 入口分：1（一层深）
+- 外部依赖：`crypto` · `fs` · `path`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

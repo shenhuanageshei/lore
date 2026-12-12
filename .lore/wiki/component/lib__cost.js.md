@@ -1,7 +1,7 @@
 ---
 title: lib/cost.js
 summary: 成本账本记每次模型调用，预算闸按版本窗口拦住超额重写
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: cea08fe
 atoms: 3
 commits: 3
@@ -47,6 +47,10 @@ tour_step: 4
 
 - 源文件：`lib/cost.js`
 - 解析：已抽取（js）
+- 对外出口：`BUDGET_DIMENSIONS` · `COST_FIELDS` · `COST_FILE` · `COST_SCHEMA_VERSION` · `DEFAULT_BUDGET_DIMENSION` · `UNKNOWN_VERSION` · `appendCost` · `budgetStatus` · `costPath` · `costRecord` · `meterUsage` · `readCost` …共 16 个（已列前 12 个）
+- 符号规模：函数 10 · 常量 8 · 共 18 个符号
+- 入口分：1（一层深）
+- 外部依赖：`child_process` · `fs` · `path`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

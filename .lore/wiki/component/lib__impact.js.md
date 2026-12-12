@@ -1,21 +1,21 @@
 ---
 title: lib/impact.js
 summary: 按依赖图算出改一处会波及谁，并给出上下文包
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 22c60c9
 atoms: 0
 commits: 0
-map_fp: 562a52532ab5ead23a98c33bffd46edf6c846f4a98ac47de62b6f487548fcf4f
+map_fp: 99b6c0f83bf3d2dcc2826d04d38c9ecae5a3a8340ee145b7abf92037863e9792
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/impact.js
 layer: 1
 layer_name: 编排层
-tour_step: 0
+tour_step: 9
 ---
 
 # lib/impact.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 1
+> 编排层 · 路线第 9 步 · 扇入 4 / 扇出 1
 
 ## 01 一句话
 
@@ -34,18 +34,22 @@ impact.js 是纯函数层，不碰磁盘。输入 map.js 产出的地图，输�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 1
-- 路线：不在路线里
+- 深度：1 · 扇入 / 扇出：4 / 1
+- 路线：第 9 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/assemble.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/payloads.js` · `lib/remind.js` · `lib/testmap.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/impact.js`
 - 解析：已抽取（js）
+- 对外出口：`DEFAULT_HUB_LIMIT` · `DEFAULT_IMPACT_DEPTH` · `DEFAULT_IMPACT_LIMIT` · `bfsBuildCount` · `closureOf` · `contextOf` · `impactOf` · `intOption` · `nearestModules` · `overviewOf` · `reachHops` · `resetBfsBuildCount`（共 12 个）
+- 符号规模：函数 19 · 常量 5 · 变量 1 · 共 25 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

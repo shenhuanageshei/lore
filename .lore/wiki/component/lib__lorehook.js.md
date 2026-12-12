@@ -1,7 +1,7 @@
 ---
 title: lib/lorehook.js
 summary: agent 提示钩子：三档把 wiki 上下文喂进会话
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 1
 commits: 1
@@ -47,6 +47,10 @@ lib/lorehook.js 是 agent 的 UserPromptSubmit 钩子：harness 每轮把 prompt
 
 - 源文件：`lib/lorehook.js`
 - 解析：已抽取（js）
+- 对外出口：`buildSettingsHooks` · `gateEnrich` · `hookStatus` · `installHook` · `keywords` · `looksLikeCodeQuestion` · `uninstallHook`（共 7 个）
+- 符号规模：函数 10 · 常量 6 · 共 16 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`fs` · `path` · `url`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

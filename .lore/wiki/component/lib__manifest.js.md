@@ -1,7 +1,7 @@
 ---
 title: lib/manifest.js
 summary: 扫描 wiki 目录，把每页元数据汇成一份 manifest 投影
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 27
 commits: 27
@@ -47,6 +47,10 @@ manifest.js 把 wiki 目录扫一遍，逐页读 .md 的 frontmatter，拼成一
 
 - 源文件：`lib/manifest.js`
 - 解析：已抽取（js）
+- 对外出口：`deriveAxes` · `emitManifest` · `gitCurrentSha` · `makeCountCommitsSince` · `makeIsAncestorOfHead` · `parseFrontmatter` · `runManifestCli`（共 7 个）
+- 符号规模：函数 9 · 常量 3 · 共 12 个符号
+- 入口分：1（一层深）
+- 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

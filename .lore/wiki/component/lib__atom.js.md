@@ -1,7 +1,7 @@
 ---
 title: lib/atom.js
 summary: atom（原子）是决策史的最小记录单位，这里只做校验和规范化。
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: cea08fe
 atoms: 3
 commits: 3
@@ -46,6 +46,10 @@ lib/atom.js 定下一条决策史原子长什么样：必填 id、ts、kind，ki
 
 - 源文件：`lib/atom.js`
 - 解析：已抽取（js）
+- 对外出口：`ATOM_KINDS` · `ATOM_STATUSES` · `COMPREHENSION_KINDS` · `CONFIDENCES` · `LEGACY_KINDS` · `MACHINE_SOURCES` · `PITFALL_FIELDS` · `isKnownKind` · `isMachineSource` · `isPaddedIsoTs` · `normalizeAtom` · `parseAtom` …共 14 个（已列前 12 个）
+- 符号规模：函数 9 · 常量 16 · 共 25 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

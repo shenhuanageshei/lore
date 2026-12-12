@@ -1,7 +1,7 @@
 ---
 title: lib/backend.js
 summary: 把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 85d0c7e
 atoms: 10
 commits: 10
@@ -49,6 +49,10 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 
 - 源文件：`lib/backend.js`
 - 解析：已抽取（js）
+- 对外出口：`BACKEND_ORDER` · `BackendError` · `DEFAULT_ENABLED` · `DIAG_KEEP` · `axisPrompt` · `backendFor` · `claudeBackend` · `codexBackend` · `detectAvailableBackends` · `dshBackend` · `mcodeBackend` · `needsShell` …共 19 个（已列前 12 个）
+- 符号规模：函数 22 · 常量 5 · 类 1 · 共 28 个符号
+- 入口分：1（一层深）
+- 外部依赖：`child_process` · `fs` · `os` · `path`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

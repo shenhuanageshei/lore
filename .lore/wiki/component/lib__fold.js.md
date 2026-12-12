@@ -1,7 +1,7 @@
 ---
 title: lib/fold.js
 summary: 把决策史原子按 git 可达性去孤儿、按 id 合并成一条
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 4
 commits: 4
@@ -46,6 +46,10 @@ foldAtoms 拿到一批决策史原子：传了 reachableShas，就用 git 可达
 
 - 源文件：`lib/fold.js`
 - 解析：已抽取（js）
+- 对外出口：`foldAtoms` · `stripTrailers` · `whyField`（共 3 个）
+- 符号规模：函数 5 · 常量 1 · 共 6 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

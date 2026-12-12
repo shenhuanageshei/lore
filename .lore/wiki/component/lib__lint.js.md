@@ -1,21 +1,21 @@
 ---
 title: lib/lint.js
 summary: lint 是 lore 的质量闸门：查页面漂移、结构、术语与坑
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 15
 commits: 15
-map_fp: 3f2943388f7af840820f443e0f87a434cb446e52b748c5dd8a3a078bcd074321
+map_fp: 9dc5809b34d762c9f744e0965e87efc28a669392d5a145aa0df8f4f5b59517b0
 glossary_fp: a40d0db3c65fb68ac03911bf302849f6a3ab1504400b6e7b2fba77c50754ea6a
 module: lib/lint.js
 layer: 1
 layer_name: 编排层
-tour_step: 9
+tour_step: 10
 ---
 
 # lib/lint.js
 
-> 编排层 · 路线第 9 步 · 扇入 3 / 扇出 8
+> 编排层 · 路线第 10 步 · 扇入 4 / 扇出 8
 
 ## 01 一句话
 
@@ -34,19 +34,23 @@ lint 是 lore 的质量闸门。输入 lore 目录和 config.yml，输出漂移�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：3 / 8
-- 路线：第 9 步（编排层 · 扇入 3 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：4 / 8
+- 路线：第 10 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/assemble.js` · `lib/config.js` · `lib/fold.js` · `lib/glossary.js` · `lib/manifest.js` · `lib/section.js` · `lib/source.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/coldreader.js` · `server.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/coldreader.js` · `lib/runner.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `crypto` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/lint.js`
 - 解析：已抽取（js）
+- 对外出口：`applyDispositions` · `buildGates` · `componentScopes` · `gatesPath` · `hasSymbolAnchor` · `inInlineCode` · `isCodeSymbolTerm` · `lint` · `lintAnalogy` · `lintDecisionHistory` · `lintDeepConfig` · `lintLength` …共 25 个（已列前 12 个）
+- 符号规模：函数 52 · 常量 12 · 共 64 个符号
+- 入口分：2（一层深；扇出前 10%）
+- 外部依赖：`crypto` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

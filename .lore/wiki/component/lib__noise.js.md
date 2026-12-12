@@ -1,7 +1,7 @@
 ---
 title: lib/noise.js
 summary: 给原子贴噪音标签：只降权，不改写不回填
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 2
 commits: 2
@@ -46,6 +46,10 @@ lib/noise.js 给每条原子打噪音标签：why 剥掉 trailer 和生成器样
 
 - 源文件：`lib/noise.js`
 - 解析：已抽取（js）
+- 对外出口：`NEAR_DUPLICATE_MIN_TOKENS` · `NEAR_DUPLICATE_THRESHOLD` · `NOISE_LEVELS` · `NOISE_REASONS` · `classifyAtom` · `classifyAtoms` · `contentAfterNoise` · `hasTemplateLines` · `hasTrailerLines` · `noiseSummary`（共 10 个）
+- 符号规模：函数 6 · 常量 17 · 共 23 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

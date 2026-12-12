@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-06T16:11:02.780Z",
-  "current_code_sha": "f167aa2",
+  "generated": "2026-12-12T02:09:34.842Z",
+  "current_code_sha": "f59142b",
   "axes": [
     {
       "id": "HOME",
@@ -11,13 +11,13 @@
           "axis": "",
           "title": "Home",
           "summary": "五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "f167aa2",
+          "code_sha": "f59142b",
           "synthesized_from": {
-            "atoms": 560,
-            "commits": 540
+            "atoms": 562,
+            "commits": 541
           },
           "group": "",
           "paired_plan": "",
@@ -26,91 +26,91 @@
               "heading": "1 这是什么",
               "number": null,
               "title": "1 这是什么",
-              "line": 3,
+              "line": 5,
               "kind": "md"
             },
             {
               "heading": "2 业务图",
               "number": null,
               "title": "2 业务图",
-              "line": 11,
+              "line": 13,
               "kind": "md"
             },
             {
               "heading": "用户视角（谁 → 什么场景 → 得到什么）",
               "number": null,
               "title": "用户视角（谁 → 什么场景 → 得到什么）",
-              "line": 13,
+              "line": 15,
               "kind": "md"
             },
             {
               "heading": "数据视角（一条提交怎么变成一页）",
               "number": null,
               "title": "数据视角（一条提交怎么变成一页）",
-              "line": 20,
+              "line": 24,
               "kind": "md"
             },
             {
               "heading": "3 整体架构",
               "number": null,
               "title": "3 整体架构",
-              "line": 29,
+              "line": 33,
               "kind": "md"
             },
             {
               "heading": "入口层（共 7 个模块 · 通常是发起命令、对外接口）",
               "number": null,
               "title": "入口层（共 7 个模块 · 通常是发起命令、对外接口）",
-              "line": 31,
+              "line": 35,
               "kind": "md"
             },
             {
-              "heading": "编排层（共 36 个模块 · 通常是承载业务流程）",
+              "heading": "编排层（共 47 个模块 · 通常是承载业务流程）",
               "number": null,
-              "title": "编排层（共 36 个模块 · 通常是承载业务流程）",
-              "line": 37,
+              "title": "编排层（共 47 个模块 · 通常是承载业务流程）",
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "基础层（共 2 个模块 · 通常是可复用的底座）",
               "number": null,
               "title": "基础层（共 2 个模块 · 通常是可复用的底座）",
-              "line": 43,
+              "line": 47,
               "kind": "md"
             },
             {
               "heading": "路线（从哪读起：前 3 步足够建立全局印象）",
               "number": null,
               "title": "路线（从哪读起：前 3 步足够建立全局印象）",
-              "line": 50,
+              "line": 54,
               "kind": "md"
             },
             {
               "heading": "4 为什么这么设计",
               "number": null,
               "title": "4 为什么这么设计",
-              "line": 68,
+              "line": 72,
               "kind": "md"
             },
             {
               "heading": "5 怎么达成的",
               "number": null,
               "title": "5 怎么达成的",
-              "line": 75,
+              "line": 79,
               "kind": "md"
             },
             {
               "heading": "统计数字",
               "number": null,
               "title": "统计数字",
-              "line": 81,
+              "line": 85,
               "kind": "md"
             },
             {
               "heading": "状态",
               "number": null,
               "title": "状态",
-              "line": 89,
+              "line": 93,
               "kind": "md"
             }
           ],
@@ -158,13 +158,13 @@
           "axis": "",
           "title": "Index",
           "summary": "table of contents",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "f167aa2",
+          "code_sha": "f59142b",
           "synthesized_from": {
-            "atoms": 560,
-            "commits": 540
+            "atoms": 562,
+            "commits": 541
           },
           "group": "",
           "paired_plan": "",
@@ -193,7 +193,7 @@
           "axis": "component",
           "title": "lib/ask.js",
           "summary": "ask 是 lore 的关键词检索：按词命中页面和节，直接给内容",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__ask.js.md",
           "stale": 0,
           "code_sha": "cea08fe",
@@ -243,21 +243,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 53,
+              "line": 57,
               "kind": "md"
             }
           ],
@@ -277,7 +277,7 @@
           "axis": "component",
           "title": "lib/assemble.js",
           "summary": "把四段写稿、地图切片和术语表拼成一页 wiki",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__assemble.js.md",
           "stale": 0,
           "code_sha": "05ea1c2",
@@ -327,21 +327,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 50,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 52,
+              "line": 56,
               "kind": "md"
             }
           ],
@@ -361,7 +361,7 @@
           "axis": "component",
           "title": "lib/atom.js",
           "summary": "atom（原子）是决策史的最小记录单位，这里只做校验和规范化。",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__atom.js.md",
           "stale": 0,
           "code_sha": "cea08fe",
@@ -411,21 +411,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 43,
+              "line": 47,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 51,
+              "line": 55,
               "kind": "md"
             }
           ],
@@ -445,9 +445,9 @@
           "axis": "component",
           "title": "lib/backend.js",
           "summary": "把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__backend.js.md",
-          "stale": 0,
+          "stale": 5,
           "code_sha": "85d0c7e",
           "synthesized_from": {
             "atoms": 10,
@@ -495,21 +495,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 39,
+              "line": 43,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 52,
+              "line": 56,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 67,
+              "line": 71,
               "kind": "md"
             }
           ],
@@ -529,9 +529,9 @@
           "axis": "component",
           "title": "lib/cli.js",
           "summary": "唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__cli.js.md",
-          "stale": 0,
+          "stale": 5,
           "code_sha": "22c60c9",
           "synthesized_from": {
             "atoms": 11,
@@ -579,14 +579,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 56,
+              "line": 60,
               "kind": "md"
             }
           ],
@@ -635,7 +635,7 @@
           "axis": "component",
           "title": "lib/coldreader.js",
           "summary": "让冷读者复述页面，判红只按确定性规则，不靠人眼。",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__coldreader.js.md",
           "stale": 0,
           "code_sha": "8afcd10",
@@ -685,21 +685,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 47,
+              "line": 51,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 53,
+              "line": 57,
               "kind": "md"
             }
           ],
@@ -719,7 +719,7 @@
           "axis": "component",
           "title": "lib/config.js",
           "summary": "把 .lore/config.yml 切成各模块能直接用的配置片段",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__config.js.md",
           "stale": 0,
           "code_sha": "05ea1c2",
@@ -769,21 +769,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 61,
+              "line": 65,
               "kind": "md"
             }
           ],
@@ -803,7 +803,7 @@
           "axis": "component",
           "title": "lib/confirm.js",
           "summary": "确认只追加不改写，有效状态由最新一条确认派生出来",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__confirm.js.md",
           "stale": 0,
           "code_sha": "5641521",
@@ -853,14 +853,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             }
           ],
@@ -880,7 +880,7 @@
           "axis": "component",
           "title": "lib/cost.js",
           "summary": "成本账本记每次模型调用，预算闸按版本窗口拦住超额重写",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__cost.js.md",
           "stale": 0,
           "code_sha": "cea08fe",
@@ -930,21 +930,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 53,
+              "line": 57,
               "kind": "md"
             }
           ],
@@ -964,7 +964,7 @@
           "axis": "component",
           "title": "lib/docs.js",
           "summary": "把仓库里的文档、变更日志和踩坑记录搬成静态 wiki 页面",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__docs.js.md",
           "stale": 0,
           "code_sha": "cea08fe",
@@ -1014,21 +1014,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 50,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 65,
+              "line": 69,
               "kind": "md"
             }
           ],
@@ -1048,7 +1048,7 @@
           "axis": "component",
           "title": "lib/doctor.js",
           "summary": "只读体检 lore：把「没记下来」变成可读数字",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__doctor.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -1098,21 +1098,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 60,
+              "line": 64,
               "kind": "md"
             }
           ],
@@ -1132,7 +1132,7 @@
           "axis": "component",
           "title": "lib/evidence.js",
           "summary": "证据账本：每条人向结论的来源、锚点与置信都可查",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__evidence.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -1182,14 +1182,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 47,
+              "line": 51,
               "kind": "md"
             }
           ],
@@ -1209,7 +1209,7 @@
           "axis": "component",
           "title": "lib/fingerprint.js",
           "summary": "给每页正文算指纹，判断内容有没有真变",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__fingerprint.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -1259,21 +1259,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 51,
+              "line": 55,
               "kind": "md"
             }
           ],
@@ -1293,7 +1293,7 @@
           "axis": "component",
           "title": "lib/fold.js",
           "summary": "把决策史原子按 git 可达性去孤儿、按 id 合并成一条",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__fold.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -1343,21 +1343,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 54,
+              "line": 58,
               "kind": "md"
             }
           ],
@@ -1377,9 +1377,9 @@
           "axis": "component",
           "title": "lib/glossary.js",
           "summary": "术语表写手：批量问模型要人话，写盘前逐条校验",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__glossary.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "05ea1c2",
           "synthesized_from": {
             "atoms": 0,
@@ -1427,14 +1427,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 48,
+              "line": 52,
               "kind": "md"
             }
           ],
@@ -1454,7 +1454,7 @@
           "axis": "component",
           "title": "lib/graph.js",
           "summary": "把 map.json 和 manifest 拼成一张模块与页面的关系图",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__graph.js.md",
           "stale": 0,
           "code_sha": "05ea1c2",
@@ -1504,14 +1504,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 46,
+              "line": 50,
               "kind": "md"
             }
           ],
@@ -1531,9 +1531,9 @@
           "axis": "component",
           "title": "lib/home.js",
           "summary": "首页由仓库地图零AI渲染：分层、路线、统计、未解析引用",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__home.js.md",
-          "stale": 0,
+          "stale": 2,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 4,
@@ -1581,21 +1581,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 54,
+              "line": 58,
               "kind": "md"
             }
           ],
@@ -1615,9 +1615,9 @@
           "axis": "component",
           "title": "lib/hook.js",
           "summary": "git 提交后把这次提交记进 journal，并后台刷新 wiki",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__hook.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 10,
@@ -1665,21 +1665,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 59,
+              "line": 63,
               "kind": "md"
             }
           ],
@@ -1699,7 +1699,7 @@
           "axis": "component",
           "title": "lib/human.js",
           "summary": "把「谁读了、懂没懂、查了什么」记成四份追加式档案",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__human.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -1749,14 +1749,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 47,
+              "line": 51,
               "kind": "md"
             }
           ],
@@ -1776,9 +1776,9 @@
           "axis": "component",
           "title": "lib/impact.js",
           "summary": "按依赖图算出改一处会波及谁，并给出上下文包",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__impact.js.md",
-          "stale": 0,
+          "stale": 3,
           "code_sha": "22c60c9",
           "synthesized_from": {
             "atoms": 0,
@@ -1826,20 +1826,20 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             }
           ],
           "module": "lib/impact.js",
           "layer": 1,
-          "tour_step": 0,
+          "tour_step": 9,
           "gates": {
             "warnings": {
               "terminology:lib/impact.js:term:BFS": {
@@ -1865,7 +1865,7 @@
           "axis": "component",
           "title": "lib/init.js",
           "summary": "初始化 lore 仓库：探测组件、生成 config、对齐资产",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__init.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -1915,21 +1915,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 83,
+              "line": 87,
               "kind": "md"
             }
           ],
@@ -1949,7 +1949,7 @@
           "axis": "component",
           "title": "lib/journal.js",
           "summary": "journal 是记录层唯一落盘口：原子过闸才写，确认记录同源分片另存。",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__journal.js.md",
           "stale": 0,
           "code_sha": "05ea1c2",
@@ -1999,21 +1999,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 47,
+              "line": 51,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 58,
+              "line": 62,
               "kind": "md"
             }
           ],
@@ -2069,7 +2069,7 @@
           "axis": "component",
           "title": "lib/lint.js",
           "summary": "lint 是 lore 的质量闸门：查页面漂移、结构、术语与坑",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__lint.js.md",
           "stale": 0,
           "code_sha": "05ea1c2",
@@ -2119,21 +2119,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 49,
+              "line": 53,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 69,
+              "line": 73,
               "kind": "md"
             }
           ],
@@ -2153,7 +2153,7 @@
           "axis": "component",
           "title": "lib/lorehook.js",
           "summary": "agent 提示钩子：三档把 wiki 上下文喂进会话",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__lorehook.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -2203,14 +2203,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             }
           ],
@@ -2230,9 +2230,9 @@
           "axis": "component",
           "title": "lib/manifest.js",
           "summary": "扫描 wiki 目录，把每页元数据汇成一份 manifest 投影",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__manifest.js.md",
-          "stale": 0,
+          "stale": 3,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 27,
@@ -2280,21 +2280,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 77,
+              "line": 81,
               "kind": "md"
             }
           ],
@@ -2314,9 +2314,9 @@
           "axis": "component",
           "title": "lib/map.js",
           "summary": "把源码抽成依赖地图：定层、选入口、排一条最多 15 步的阅读路线",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__map.js.md",
-          "stale": 0,
+          "stale": 3,
           "code_sha": "22c60c9",
           "synthesized_from": {
             "atoms": 0,
@@ -2364,21 +2364,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 53,
+              "line": 57,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 59,
+              "line": 63,
               "kind": "md"
             }
           ],
@@ -2430,9 +2430,9 @@
           "axis": "component",
           "title": "lib/mcp.js",
           "summary": "逐行读 stdin 的 JSON-RPC 服务，把五个工具接给 AI",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__mcp.js.md",
-          "stale": 0,
+          "stale": 16,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 5,
@@ -2480,21 +2480,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 47,
+              "line": 51,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 57,
+              "line": 61,
               "kind": "md"
             }
           ],
@@ -2514,9 +2514,9 @@
           "axis": "component",
           "title": "lib/migrate.js",
           "summary": "引擎升级后自动把仓库资产收敛到期望态",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__migrate.js.md",
-          "stale": 0,
+          "stale": 6,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 15,
@@ -2564,21 +2564,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 65,
+              "line": 69,
               "kind": "md"
             }
           ],
@@ -2598,7 +2598,7 @@
           "axis": "component",
           "title": "lib/mine.js",
           "summary": "挖 git 提交与指令文件里的踩坑，写成 journal 原子",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__mine.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -2648,21 +2648,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 48,
+              "line": 52,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 70,
+              "line": 74,
               "kind": "md"
             }
           ],
@@ -2682,7 +2682,7 @@
           "axis": "component",
           "title": "lib/noise.js",
           "summary": "给原子贴噪音标签：只降权，不改写不回填",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__noise.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -2732,21 +2732,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 51,
+              "line": 55,
               "kind": "md"
             }
           ],
@@ -2766,7 +2766,7 @@
           "axis": "component",
           "title": "lib/note.js",
           "summary": "note.js 把决策理由打包成原子，交给 journal 追加落盘",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__note.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -2816,14 +2816,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             }
           ],
@@ -2843,7 +2843,7 @@
           "axis": "component",
           "title": "lib/portal.js",
           "summary": "一个固定端口常驻的门户进程，聚合本机所有 lore 仓库。",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__portal.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -2893,21 +2893,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 54,
+              "line": 58,
               "kind": "md"
             }
           ],
@@ -2927,9 +2927,9 @@
           "axis": "component",
           "title": "lib/registry.js",
           "summary": "登记本机活跃 lore server 的中央 JSON 名录",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__registry.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 1,
@@ -2977,14 +2977,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             }
           ],
@@ -3004,7 +3004,7 @@
           "axis": "component",
           "title": "lib/repos.js",
           "summary": "把本机各 lore 仓库登记进 ~/.lore/repos.json 的小账本",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__repos.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -3054,21 +3054,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 43,
+              "line": 47,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 50,
+              "line": 54,
               "kind": "md"
             }
           ],
@@ -3088,7 +3088,7 @@
           "axis": "component",
           "title": "lib/resident.js",
           "summary": "给宿主 agent 常驻的仓库指引注入与刷新",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__resident.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -3138,21 +3138,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 57,
+              "line": 61,
               "kind": "md"
             }
           ],
@@ -3172,9 +3172,9 @@
           "axis": "component",
           "title": "lib/runner.js",
           "summary": "自动重写调度中枢：判定何时跑、派谁写、何时组装",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__runner.js.md",
-          "stale": 0,
+          "stale": 3,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 24,
@@ -3222,21 +3222,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 74,
+              "line": 78,
               "kind": "md"
             }
           ],
@@ -3256,7 +3256,7 @@
           "axis": "component",
           "title": "lib/section.js",
           "summary": "wiki 页的节级手术刀：切出 8 个标准小节供复用",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__section.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -3306,21 +3306,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 52,
+              "line": 56,
               "kind": "md"
             }
           ],
@@ -3340,9 +3340,9 @@
           "axis": "component",
           "title": "lib/serve.js",
           "summary": "起停本地 wiki 服务：探端口、认自己子进程、对齐 site/",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__serve.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 18,
@@ -3390,21 +3390,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 67,
+              "line": 71,
               "kind": "md"
             }
           ],
@@ -3424,7 +3424,7 @@
           "axis": "component",
           "title": "lib/source.js",
           "summary": "深度页条目 → 源码文件解析，并跨目录合并同基名",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__source.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -3474,14 +3474,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 44,
+              "line": 48,
               "kind": "md"
             }
           ],
@@ -3501,7 +3501,7 @@
           "axis": "component",
           "title": "lib/symbols.js",
           "summary": "把地图里的符号名反索引成定义、导入、调用三张表",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__symbols.js.md",
           "stale": 0,
           "code_sha": "8afcd10",
@@ -3551,20 +3551,20 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             }
           ],
           "module": "lib/symbols.js",
           "layer": 1,
-          "tour_step": 14,
+          "tour_step": 0,
           "gates": {},
           "writer": {
             "backend": "mcode",
@@ -3578,9 +3578,9 @@
           "axis": "component",
           "title": "lib/sync.js",
           "summary": "同步三步：算工单、AI写页、盖章组装",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__sync.js.md",
-          "stale": 0,
+          "stale": 3,
           "code_sha": "8afcd10",
           "synthesized_from": {
             "atoms": 52,
@@ -3628,21 +3628,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 51,
+              "line": 55,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 108,
+              "line": 112,
               "kind": "md"
             }
           ],
@@ -3689,7 +3689,7 @@
           "axis": "component",
           "title": "lib/syncstate.js",
           "summary": "同步控制的本地状态层：档位、队列、预算、runner 存活",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__syncstate.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -3739,21 +3739,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 63,
+              "line": 67,
               "kind": "md"
             }
           ],
@@ -3773,7 +3773,7 @@
           "axis": "component",
           "title": "lib/terms.js",
           "summary": "从 wiki 页面里挖术语候选，纯函数、零 AI。",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__terms.js.md",
           "stale": 0,
           "code_sha": "b52fbe1",
@@ -3823,21 +3823,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 36,
+              "line": 40,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 51,
+              "line": 55,
               "kind": "md"
             }
           ],
@@ -3857,7 +3857,7 @@
           "axis": "component",
           "title": "lib/write.js",
           "summary": "写页模块：让模型按四段契约产出，再严格校验",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/lib__write.js.md",
           "stale": 0,
           "code_sha": "8afcd10",
@@ -3907,14 +3907,14 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 49,
+              "line": 53,
               "kind": "md"
             }
           ],
@@ -3934,9 +3934,9 @@
           "axis": "component",
           "title": "server.js",
           "summary": "本机 lore 静态服务与 API 的总闸门",
-          "last_updated": "2026-12-06",
+          "last_updated": "2026-12-12",
           "path": "component/server.js.md",
-          "stale": 0,
+          "stale": 5,
           "code_sha": "b52fbe1",
           "synthesized_from": {
             "atoms": 33,
@@ -3984,21 +3984,21 @@
               "heading": "06 坑与边界",
               "number": "06",
               "title": "坑与边界",
-              "line": 37,
+              "line": 41,
               "kind": "md"
             },
             {
               "heading": "07 决策史",
               "number": "07",
               "title": "决策史",
-              "line": 45,
+              "line": 49,
               "kind": "md"
             },
             {
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 83,
+              "line": 87,
               "kind": "md"
             }
           ],

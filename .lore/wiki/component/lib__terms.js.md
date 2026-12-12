@@ -1,7 +1,7 @@
 ---
 title: lib/terms.js
 summary: 从 wiki 页面里挖术语候选，纯函数、零 AI。
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 0
 commits: 0
@@ -46,6 +46,10 @@ tour_step: 0
 
 - 源文件：`lib/terms.js`
 - 解析：已抽取（js）
+- 对外出口：`collectTermCandidates`（共 1 个）
+- 符号规模：函数 12 · 常量 5 · 共 17 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

@@ -1,7 +1,7 @@
 ---
 title: lib/portal.js
 summary: 一个固定端口常驻的门户进程，聚合本机所有 lore 仓库。
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 5
 commits: 5
@@ -47,6 +47,10 @@ portal.js 管门户的生命周期，不管页面本身。start 时它把自己�
 
 - 源文件：`lib/portal.js`
 - 解析：已抽取（js）
+- 对外出口：`PORTAL_PORT` · `autostart` · `portalPidPath` · `start` · `stop` · `toMap`（共 6 个）
+- 符号规模：函数 9 · 常量 2 · 共 11 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`child_process` · `fs` · `net` · `os` · `path` · `url`（共 6 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

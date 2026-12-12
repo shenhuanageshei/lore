@@ -1,11 +1,11 @@
 ---
 title: lib/cli.js
 summary: 唯一命令行入口：解析参数、把动词转给各模块的既有函数，只做分发
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 22c60c9
 atoms: 11
 commits: 11
-map_fp: 24cb7ecb140048227fe9d3ad3ef4349c0ad4ec8cc3fd9cd8ea8ca15a9b9f875d
+map_fp: a8243e6900fe9e1b99a41074e7bc434d560957b7cdfa56035bd4a587a10e25f6
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/cli.js
 layer: 0
@@ -15,7 +15,7 @@ tour_step: 1
 
 # lib/cli.js
 
-> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 16
+> 入口层 · 路线第 1 步 · 扇入 0 / 扇出 19
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ lib/cli.js 是命令行入口，只做分发：解析参数、把动词转给对
 ## 04 它在全局里的位置
 
 - 层：入口层（依赖深度第 1 层）
-- 深度：0 · 扇入 / 扇出：0 / 16
+- 深度：0 · 扇入 / 扇出：0 / 19
 - 路线：第 1 步（入口层 · 扇入 0 · 从这里顺着依赖读）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/impact.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/symbols.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/backend.js` · `lib/coldreader.js` · `lib/confirm.js` · `lib/cost.js` · `lib/docmap.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/glossary.js` · `lib/human.js` · `lib/impact.js` · `lib/journal.js` · `lib/lint.js` · `lib/map.js` · `lib/note.js` · `lib/symbols.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/testmap.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | 无 | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -47,6 +47,10 @@ lib/cli.js 是命令行入口，只做分发：解析参数、把动词转给对
 
 - 源文件：`lib/cli.js`
 - 解析：已抽取（js）
+- 对外出口：`USAGE` · `main`（共 2 个）
+- 符号规模：函数 31 · 常量 14 · 类 1 · 共 46 个符号
+- 入口分：6（文件名命中入口词；一层深；扇出前 10%；扇入后 25%）
+- 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

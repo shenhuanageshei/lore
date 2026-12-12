@@ -1,11 +1,11 @@
 ---
 title: lib/graph.js
 summary: 把 map.json 和 manifest 拼成一张模块与页面的关系图
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 05ea1c2
 atoms: 3
 commits: 3
-map_fp: 2667fd87e12a77239987479aaa5b7b45fa13548a6d5ca6c26855c51d1387b90c
+map_fp: a8a164fabfedf5cf9613ae009ed5eddd25d4cce56b7e4ec70edcd3b8906ffe76
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/graph.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/graph.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 2 / 扇出 0
 
 ## 01 一句话
 
@@ -34,18 +34,22 @@ tour_step: 0
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 0
+- 深度：2 · 扇入 / 扇出：2 / 0
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/mcp.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/loregraph.js` · `lib/payloads.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/graph.js`
 - 解析：已抽取（js）
+- 对外出口：`buildMapGraph` · `layerSummary` · `moduleNeighbors` · `neighbors` · `resolvePagePath`（共 5 个）
+- 符号规模：函数 7 · 常量 1 · 共 8 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

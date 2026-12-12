@@ -1,21 +1,21 @@
 ---
 title: lib/confirm.js
 summary: 确认只追加不改写，有效状态由最新一条确认派生出来
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: 5641521
 atoms: 3
 commits: 3
-map_fp: a1765200a661090ffcebfa72024ee51898b2fbc36612f38590c5cee9216b8de9
+map_fp: fbb7df464367732cf5909f941757edb099330c6724ff1fb9f092da64d20135a2
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/confirm.js
 layer: 1
 layer_name: 编排层
-tour_step: 7
+tour_step: 6
 ---
 
 # lib/confirm.js
 
-> 编排层 · 路线第 7 步 · 扇入 3 / 扇出 2
+> 编排层 · 路线第 6 步 · 扇入 5 / 扇出 2
 
 ## 01 一句话
 
@@ -34,18 +34,22 @@ lib/confirm.js 只管确认的形状与算法，不管命令分发与落盘。�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：3 / 2
-- 路线：第 7 步（编排层 · 扇入 3 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：5 / 2
+- 路线：第 6 步（编排层 · 扇入 5 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/fold.js` · `lib/journal.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/doctor.js` · `lib/evidence.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/homeseg.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/confirm.js`
 - 解析：已抽取（js）
+- 对外出口：`CONFIRM_SCHEMA_VERSION` · `ConfirmError` · `DEFAULT_CONFIRMED_BY` · `DEFAULT_VERDICT` · `DEFAULT_VIA` · `PROVENANCE_VIAS` · `STATUS_BY_VERDICT` · `UNATTRIBUTED_BY` · `VERDICTS` · `confirmAtom` · `confirmationRecord` · `confirmationSummary` …共 25 个（已列前 12 个）
+- 符号规模：函数 17 · 常量 13 · 类 1 · 共 31 个符号
+- 入口分：1（一层深）
+- 外部依赖：无
 - 未解析的引用：无
 
 ## 06 坑与边界

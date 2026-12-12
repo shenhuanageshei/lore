@@ -1,7 +1,7 @@
 ---
 title: lib/serve.js
 summary: 起停本地 wiki 服务：探端口、认自己子进程、对齐 site/
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 18
 commits: 17
@@ -47,6 +47,10 @@ serve.js 是本地 wiki 服务器的开关层。start 先把仓库 site/ 对齐�
 
 - 源文件：`lib/serve.js`
 - 解析：已抽取（js）
+- 对外出口：`clearPid` · `ensureSite` · `findPort` · `isAlive` · `killPid` · `listRunning` · `probeRuntime` · `readPid` · `readServePort` · `stablePort` · `start` · `stop` …共 15 个（已列前 12 个）
+- 符号规模：函数 19 · 常量 5 · 共 24 个符号
+- 入口分：1（一层深）
+- 外部依赖：`child_process` · `crypto` · `fs` · `net` · `path` · `url`（共 6 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

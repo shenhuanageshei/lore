@@ -1,11 +1,11 @@
 ---
 title: lib/ask.js
 summary: ask 是 lore 的关键词检索：按词命中页面和节，直接给内容
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: cea08fe
 atoms: 4
 commits: 4
-map_fp: caa9b477ba2f49035a34ffb29365794dc3f0bd614e053f8df49f1aff62a1c81d
+map_fp: 16e6db602879099c9f49b18e1abd57a9d8938fd11b7dac19cf97633be0c399ff
 glossary_fp: 22b7597f16b6fc446b675943c9f13124c2b4e72c728a45ea3bca3461e573ff2f
 module: lib/ask.js
 layer: 1
@@ -40,13 +40,17 @@ ask 是 lore 的关键词检索：敲几个词，它只读 .lore/wiki/.manifest.
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/section.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/lorehook.js` · `lib/mcp.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/lorehook.js` · `lib/payloads.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
 
 - 源文件：`lib/ask.js`
 - 解析：已抽取（js）
+- 对外出口：`formatHits` · `searchPages`（共 2 个）
+- 符号规模：函数 3 · 共 3 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path` · `url`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

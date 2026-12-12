@@ -1,7 +1,7 @@
 ---
 title: lib/note.js
 summary: note.js 把决策理由打包成原子，交给 journal 追加落盘
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 7
 commits: 7
@@ -47,6 +47,10 @@ note.js 是决策进 journal 的单一入口：noteAtom 拼出标准原子（标
 
 - 源文件：`lib/note.js`
 - 解析：已抽取（js）
+- 对外出口：`appendNote` · `enrichAtom` · `newNoteId` · `noteAtom`（共 4 个）
+- 符号规模：函数 5 · 常量 2 · 类 1 · 共 8 个符号
+- 入口分：2（一层深；扇入后 25%）
+- 外部依赖：`child_process` · `path` · `url`（共 3 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

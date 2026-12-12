@@ -1,11 +1,11 @@
 ---
 title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 33
 commits: 32
-map_fp: 31eeced8b6bf76ea3a0f4c81aa75bbc620ddc1b14ef5b6a364d5a546cb048ce8
+map_fp: 591130b8c5d9d24e126f6a21c89c3e2e8fcd1403f1fa91abc7a34b4ecb3e79bf
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # server.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 10
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 11
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 10
+- 深度：1 · 扇入 / 扇出：1 / 11
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/runner.js` · `lib/serve.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/failures.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/runner.js` · `lib/serve.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/portal.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `http` · `os` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -47,6 +47,10 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 
 - 源文件：`server.js`
 - 解析：已抽取（js）
+- 对外出口：`HOME_REFRESH_TTL_MS` · `WRITER_EFFORTS` · `createPortalServer` · `createServer` · `handleApi` · `homeRefreshKey` · `parseWriterModels` · `readWriterOptions` · `serveCrossManifest` · `serveStatic` · `writerOptions`（共 11 个）
+- 符号规模：函数 28 · 常量 23 · 变量 1 · 共 52 个符号
+- 入口分：5（文件名命中入口词；根级；扇出前 10%）
+- 外部依赖：`child_process` · `fs` · `http` · `os` · `path` · `url`（共 6 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

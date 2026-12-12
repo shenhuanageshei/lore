@@ -195,3 +195,128 @@ test('pageRelFor: module id → flat component page path (reversible slug, unsaf
   assert.throws(() => pageRelFor('../escape'), /unsafe module id/);
   assert.throws(() => pageRelFor('/abs'), /unsafe module id/);
 });
+
+// ---------- t-70（计划 §7.31）：05 节「入口与约定」不再是三行占位 ----------
+// 这一批只做确定性拼装：exports / defaultExport / symbols / entryScore+reasons / external 全部来自
+// 地图里已有的字段（零 AI、零新增抽取）。四条验收各有用例：
+//   ① 排序稳定 + 截断带真实总数；② 空 exports → 明确写「无对外出口（模块靠副作用工作）」；
+//   ③ 无 entryScore → 该行不出现（绝不写 null）；④ 未解析引用仍逐条列出。
+function sparseMap(moduleOverrides = {}, extra = {}) {
+  const base = {
+    id: 'lib/a.js', sources: ['lib/a.js'], extracted: true, language: 'js',
+    layer: 0, layerName: '入口层', depth: 0, fanIn: 0, fanOut: 1,
+    upstream: [], downstream: [],
+  };
+  return {
+    version: 5,
+    modules: [{ ...base, ...moduleOverrides }],
+    edges: [],
+    entryPoints: [],
+    tour: [],
+    unresolved: [],
+    ...extra,
+  };
+}
+
+// 05 节的正文（下一节标题之前）。默认夹具带 pitfalls，所以 06 一定在。
+function section05(md) {
+  const start = md.indexOf('## 05 ');
+  assert.ok(start >= 0, '页面必须有 05 节');
+  const next = md.indexOf('\n## 06 ', start);
+  return md.slice(start, next < 0 ? md.length : next);
+}
+
+function assemble05(moduleOverrides, extra) {
+  return section05(assemblePage({
+    page: { id: 'lib/a.js' },
+    map: sparseMap(moduleOverrides, extra),
+    write: fixtureWrite(),
+  }));
+}
+
+test('05 节：对外出口稳定排序、最多 12 个、截断写真实总数（19 → 12 + 共 19 个）', () => {
+  // 输入顺序故意打乱：排序必须与输入顺序无关（稳定 = 同一集合永远同一输出）。
+  const names = Array.from({ length: 19 }, (_, i) => 'exp' + String(i).padStart(2, '0'));
+  const shuffled = [...names].reverse();
+  const lineOf = (sec) => sec.split('\n').find(line => line.startsWith('- 对外出口：'));
+  const line = lineOf(assemble05({ exports: shuffled }));
+  assert.equal(line, lineOf(assemble05({ exports: names })), '排序稳定：同一集合、不同输入顺序 → 逐字相同的一行');
+  const listed = [...line.matchAll(/\x60([^\x60]+)\x60/g)].map(m => m[1]);
+  assert.deepEqual(listed, names.slice(0, 12), '按字符码点升序取前 12 个');
+  assert.equal(line.includes('\x60exp12\x60'), false, '第 13 个起不进正文');
+  assert.match(line, /…共 19 个/, '截断必须报真实总数');
+  assert.match(line, /已列前 12 个/, '截断必须说明只列了多少');
+  // 整页确定性：同一份输入两次组装逐字节相同
+  const md1 = assemblePage({ page: { id: 'lib/a.js' }, map: sparseMap({ exports: shuffled }), write: fixtureWrite() });
+  const md2 = assemblePage({ page: { id: 'lib/a.js' }, map: sparseMap({ exports: shuffled }), write: fixtureWrite() });
+  assert.equal(md1, md2);
+});
+
+test('05 节：exports 为空 → 明确写「无对外出口（模块靠副作用工作）」，不留空白', () => {
+  const sec = assemble05({ exports: [] });
+  assert.match(sec, /- 对外出口：无对外出口（模块靠副作用工作）/);
+  // 没有默认导出时不写默认导出行（不编造、不占位）
+  assert.equal(sec.includes('- 默认导出：'), false);
+});
+
+test('05 节：旧地图（没有 exports 字段）如实说地图太旧，不冒充「无对外出口」', () => {
+  const sec = assemble05({});
+  assert.match(sec, /- 对外出口：地图里没有 exports 字段/);
+  assert.equal(sec.includes('无对外出口'), false);
+});
+
+test('05 节：无 entryScore → 整行不出现（绝不写 null）', () => {
+  const sec = assemble05({ exports: ['run'], reasons: ['根级'] });
+  assert.equal(sec.includes('入口分'), false, '没有 entryScore 就不出现入口分行');
+  assert.equal(sec.includes('null'), false, '绝不把 null 写进页面');
+});
+
+test('05 节：entryScore 有值 → 分数 + 理由（最多 5 条，超出报总数）', () => {
+  const sec = assemble05({ exports: ['run'], entryScore: 7, reasons: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] });
+  assert.match(sec, /- 入口分：7（a；b；c；d；e…共 7 条（已列前 5 条））/);
+  const zero = assemble05({ exports: ['run'], entryScore: 0, reasons: [] });
+  assert.match(zero, /- 入口分：0（不是入口点）/);
+});
+
+test('05 节：符号规模按 kind 分组计数（函数 · 常量 · 类），总数兜底', () => {
+  const symbols = [
+    ...Array.from({ length: 33 }, (_, i) => ({ name: 'f' + i, kind: 'function' })),
+    ...Array.from({ length: 9 }, (_, i) => ({ name: 'C' + i, kind: 'const' })),
+    ...Array.from({ length: 3 }, (_, i) => ({ name: 'K' + i, kind: 'class' })),
+  ];
+  const sec = assemble05({ exports: ['run'], symbols });
+  assert.match(sec, /- 符号规模：函数 33 · 常量 9 · 类 3 · 共 45 个符号/);
+  // 未登记的 kind 原样输出（不吞、不猜），登记项在前、其余按名字升序（确定性）
+  const odd = assemble05({ exports: ['run'], symbols: [{ name: 'x', kind: 'let' }, { name: 'y', kind: 'typedef' }] });
+  assert.match(odd, /- 符号规模：变量 1 · typedef 1 · 共 2 个符号/);
+});
+
+test('05 节：外部依赖最多 10 个（超出报总数）；defaultExport 单独一行', () => {
+  const external = Array.from({ length: 12 }, (_, i) => 'pkg' + String(i).padStart(2, '0')).reverse();
+  const sec = assemble05({ exports: ['run'], defaultExport: 'main', external });
+  const line = sec.split('\n').find(l => l.startsWith('- 外部依赖：'));
+  const listed = [...line.matchAll(/\x60([^\x60]+)\x60/g)].map(m => m[1]);
+  assert.deepEqual(listed, Array.from({ length: 10 }, (_, i) => 'pkg' + String(i).padStart(2, '0')));
+  assert.match(line, /…共 12 个（已列前 10 个）/);
+  assert.match(sec, /\n- 默认导出：\x60main\x60\n/);
+  // 外部依赖字段在但为空 → 写「无」；字段缺失时整行不出现（不冒充「没有」）
+  assert.match(assemble05({ exports: ['run'], external: [] }), /- 外部依赖：无/);
+  assert.equal(assemble05({ exports: ['run'] }).includes('外部依赖'), false);
+});
+
+test('05 节：未解析引用仍逐条列出（只列本模块的，不静默丢弃）', () => {
+  const sec = assemble05({ exports: ['run'] }, {
+    unresolved: [
+      { file: 'lib/a.js', specifier: './gone.js', reason: '找不到对应文件' },
+      { file: 'lib/a.js', specifier: 'pkg-nope', reason: '不是内置包' },
+      { file: 'lib/b.js', specifier: './also-gone.js', reason: '找不到对应文件' },
+    ],
+  });
+  assert.match(sec, /- 未解析的引用（逐条列出，不静默丢弃）：/);
+  assert.match(sec, /\x60lib\/a\.js\x60 ← \x60\.\/gone\.js\x60（找不到对应文件）/);
+  assert.match(sec, /\x60lib\/a\.js\x60 ← \x60pkg-nope\x60（不是内置包）/);
+  assert.equal(sec.includes('also-gone'), false, '别的模块的未解析引用不进本页');
+  const count = sec.split('\n').filter(line => line.startsWith('  - ')).length;
+  assert.equal(count, 2, '两条都逐条列出，一条不少');
+});
+

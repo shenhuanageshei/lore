@@ -1,7 +1,7 @@
 ---
 title: lib/resident.js
 summary: 给宿主 agent 常驻的仓库指引注入与刷新
-last_updated: 2026-12-06
+last_updated: 2026-12-12
 code_sha: b52fbe1
 atoms: 7
 commits: 7
@@ -47,6 +47,10 @@ resident.js 是 lore 给宿主 agent 的常驻触发面：在 AGENTS.md 的 LORE
 
 - 源文件：`lib/resident.js`
 - 解析：已抽取（js）
+- 对外出口：`RESIDENT_FILE` · `installResident` · `mergeMcpConfig` · `refreshResident` · `removeResident` · `residentSection` · `residentStats`（共 7 个）
+- 符号规模：函数 6 · 常量 4 · 共 10 个符号
+- 入口分：1（一层深）
+- 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
 
 ## 06 坑与边界

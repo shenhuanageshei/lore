@@ -1786,26 +1786,45 @@ export function validateConfigPatch(patch = {}) {
   return { ok: errors.length === 0, errors, value };
 }
 
-export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null, writerOptions = null } = {}) {
+export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null, writerOptions = null, writerPick = null, modePick = null } = {}) {
   const cfg = normalizeConfig(config);
+  // 选中态 = **未保存的选择** || 已保存值（计划 §7.37-1）。以前只认 CONFIG（磁盘值），点「测试连接」
+  // 触发重渲染就把用户刚点的 dsh / auto 打回 mcode / notify（浏览器实测三缺陷之一）。
+  // pick 非法 / 未启用时**不生效**（绝不因为内存里有个坏值就把写手换成没启用的），退回落盘的选中态。
+  const selectedWriter = ENABLED_WRITERS.includes(writerPick) ? writerPick : cfg.writer;
+  const selectedMode = SYNC_MODES.some(m => m.id === modePick) ? modePick : cfg.mode;
   // 下拉数据（计划 §7.26-4）：只有拿到**非空 models** 才换成 <select>；否则两个字段都是文本框。
-  const modelOptions = writerOptions && Array.isArray(writerOptions.models) && writerOptions.models.length
-    ? writerOptions.models.map(m => ({ value: m && m.value, label: m && m.label })) : null;
+  // 来源③（计划 §7.37-4，server.js 合并进来的宿主 llm 清单）在条目上用 host:true 标记：
+  // 选中 dsh 时**优先展示**并标注「宿主」——dsh 经 DSH 插件桥写页，模型就是宿主那些 provider/model；
+  // 其它写手看不到宿主项（mcode 的下拉不该混进 DSH 宿主的 provider），于是退回现有两源。
+  const listedModels = writerOptions && Array.isArray(writerOptions.models) && writerOptions.models.length
+    ? writerOptions.models.map(m => ({ value: m && m.value, label: m && m.label, host: Boolean(m && m.host) })) : null;
+  const hostModels = listedModels ? listedModels.filter(m => m.host && typeof m.value === 'string' && m.value) : [];
+  const showHostModels = selectedWriter === 'dsh' && hostModels.length > 0;
+  const visibleModels = listedModels
+    ? (showHostModels ? hostModels.concat(listedModels.filter(m => !m.host)) : listedModels.filter(m => !m.host))
+    : null;
+  const modelOptions = visibleModels && visibleModels.length
+    ? visibleModels.map(m => ({
+      value: m.value,
+      label: showHostModels && m.host && typeof m.label === 'string' ? m.label + '（宿主）' : m.label,
+    })) : null;
   const effortValues = writerOptions && Array.isArray(writerOptions.efforts) && writerOptions.efforts.length
     ? writerOptions.efforts : WRITER_EFFORT_VALUES;
   const effortOptions = modelOptions ? effortValues.map(v => ({ value: v, label: v })) : null;
   // 模型对 dsh **不再禁用**（计划 §7.36-4）：桥接受 provider/model，候选同上（mcode + minimax 两源）。
   const modelHint = modelOptions
-    ? 'mcode / dsh 都支持；下拉选项来自本机 mcode 与 minimax，没有你要的选「自定义…」。dsh 经 DSH 插件桥写页，'
-      + '模型填 provider/model（留空 = 用宿主默认模型）。'
+    ? 'mcode / dsh 都支持；下拉选项来自本机 mcode 与 minimax'
+      + (showHostModels ? '，以及 DSH 宿主的模型清单（标「宿主」的项来自宿主 llm 服务）' : '')
+      + '，没有你要的选「自定义…」。dsh 经 DSH 插件桥写页，模型填 provider/model（留空 = 用宿主默认模型）。'
     : 'mcode / dsh 都支持；dsh 经 DSH 插件桥写页，模型填 provider/model（留空 = 用宿主默认模型）。';
   const effortHint = effortOptions
     ? '下拉是常用五档；mcode 的 --effort 本身是自由值，没有你要的选「自定义…」。填了不合法会在开跑前直接报错，不会悄悄降级。'
     : '留空 = 用模型默认。填了不合法会在开跑前直接报错，不会悄悄降级。';
   const writerButtons = cfg.writers.map(w => '<button data-writer="' + w.name + '"'
-    + (w.selected ? ' class="on"' : '') + (w.enabled ? '' : ' class="off" disabled')
+    + (w.name === selectedWriter ? ' class="on"' : '') + (w.enabled ? '' : ' class="off" disabled')
     + '>' + escapeHtml(w.name) + (w.enabled ? '' : '（未启用）') + '</button>').join('');
-  const modes = SYNC_MODES.map(m => '<button data-mode="' + m.id + '"' + (m.id === cfg.mode ? ' class="on"' : '') + '>'
+  const modes = SYNC_MODES.map(m => '<button data-mode="' + m.id + '"' + (m.id === selectedMode ? ' class="on"' : '') + '>'
     + escapeHtml(m.label) + '</button>').join('');
   const costRows = AI_COST_ROWS.map(row => '<tr><td class="k">' + escapeHtml(row[0]) + '</td><td>'
     + escapeHtml(row[1]) + '</td><td><span class="src ' + (row[2] === '花' ? 'ai' : 'prog') + '">'

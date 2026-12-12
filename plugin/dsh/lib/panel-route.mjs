@@ -30,6 +30,11 @@
 //                        | 200 { ok:false, reason }（no-llm / no-model / llm-error；**永不 5xx 裸抛**）
 //                        | 400 { ok:false, reason:'bad-request' | 'body-too-large' }
 //                          （缺令牌 / 跨源 / content-type 不是 JSON / 请求体 > 256 KiB：**零 llm 调用**）
+//   GET  /dsh-lore/llm/models（计划 §7.37 / t-77：设置页模型下拉的**来源③**）
+//                        → 200 { ok:true, models:[{ value:'provider/model', label }] }（去重、稳定排序、≤200）
+//                        | 200 { ok:false, reason }（no-llm / no-catalog / llm-error；**永不 5xx 裸抛**）
+//                        | 400 { ok:false, error }（缺令牌 / 跨源：**零 llm 调用**）
+//                          GET 没有 body，所以不判 content-type（与 /dsh-lore/sync/plan 同口径）
 //
 // 设计约束（计划 §7.21，评审 #1 修订后；§7.32-C 的代理是唯一的例外）：
 //   · **wiki 内容不代理**：iframe 直连各仓自己的 lore 服务器（壳是根绝对路径 SPA，
@@ -2085,6 +2090,154 @@ export async function handleWriteRoute(req, res, options = {}) {
     sendJson(res, 200, { ok: true, text: generated });
   } catch (e) {
     // 兜底：桥端点**永不 5xx 裸抛**（引擎拿到的永远是一个可读的失败原因）。
+    sendJson(res, 200, { ok: false, reason: 'bridge-error', message: String(e?.message ?? e) });
+  }
+}
+
+// ————————————— 宿主 llm 模型清单：GET /dsh-lore/llm/models（计划 §7.37-4 / t-77）—————————————
+//
+// 为什么需要它：设置页「模型」下拉以前只有两个来源（mcode provider list、~/.minimax/config.yaml），
+// 而 writer=dsh 时真正干活的是**宿主**的 llm 服务——可选模型就是宿主装的那些 provider/model，
+// 只有插件问得到（ctx.get('llm').listProviders() / listModels(provider.id)）。引擎（server.js）
+// 住在 wiki 子进程里，拿不到这个服务，所以桥可用时向本端点要一份清单当**来源③**。
+//
+// 闸门与写手桥同一套（计划 §7.36 的安全边界）：同源 + 共享令牌，判定全在调 llm 之前（400 = 零 llm 调用）。
+// GET 没有 body，因此不判 content-type（与 GET /dsh-lore/sync/plan 同口径）。
+//
+// 返回面（**永不 5xx 裸抛**——引擎据 ok/reason 决定「静默跳过」，端点崩了只会让候选悄悄少一源）：
+//   · 200 { ok:true, models:[{ value, label }] }   成功；去重、按 value 稳定排序、最多 LLM_MODELS_LIMIT 条
+//   · 200 { ok:false, reason:'no-llm' }            宿主没有 llm 服务（或没有 listProviders）
+//   · 200 { ok:false, reason:'no-catalog' }        有 llm 服务但没有 listModels（形状不对，不假装能列）
+//   · 200 { ok:false, reason:'llm-error', message } 列出过程抛错（原文保留，便于诊断）
+//   · 400 { ok:false, reason:'bad-request', error } 令牌 / 同源不通过（零 llm 调用）
+export const LLM_MODELS_ROUTE_PATH = '/dsh-lore/llm/models';
+export const LLM_MODELS_LIMIT = 200;
+export const NO_LLM_CATALOG_MESSAGE = '宿主没有可用的 llm 服务（ctx.get("llm") 拿不到 listProviders）——'
+  + '插件列不出宿主模型；引擎应回退现有两源候选（mcode / minimax），不影响写页。';
+
+// 宿主的条目形状不保证（不同 adapter / 版本字段名不同）——宽容读，读不出来就跳过，绝不编造。
+function firstStringValue(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  }
+  return '';
+}
+
+// provider 条目：id 取 provider / route / id，展示名取 name / displayName / label / title（与同机插件同口径）。
+export function providerEntryOf(entry) {
+  if (entry === null || typeof entry !== 'object') return null;
+  const provider = firstStringValue(entry.provider, entry.route, entry.id);
+  if (!provider) return null;
+  return { provider, label: firstStringValue(entry.name, entry.displayName, entry.label, entry.title, provider) };
+}
+
+// model 条目：id 取 id / model / name，展示名取 name / displayName / label / title（退回 id）。
+export function modelEntryOf(entry) {
+  if (entry === null || typeof entry !== 'object') return null;
+  const id = firstStringValue(entry.id, entry.model, entry.name);
+  if (!id) return null;
+  return { id, label: firstStringValue(entry.name, entry.displayName, entry.label, entry.title, id) };
+}
+
+// 一份宿主模型清单：value = '<provider>/<model>'（与 /api/writer/options 的候选同形、与 sync.json 的
+// model 字段同形），label = 模型展示名。去重（同一 value 先到先得）、上限 200、结果按 value 稳定排序。
+// 单个 provider 的 listModels 抛错 → 跳过它（其余照常）；listProviders 抛错 → 让调用方回 llm-error。
+export async function collectHostLlmModels(llm, { limit = LLM_MODELS_LIMIT } = {}) {
+  const providers = await Promise.resolve(llm.listProviders());
+  const entries = Array.isArray(providers) ? providers : [];
+  const byValue = new Map();
+  for (const entry of entries) {
+    const provider = providerEntryOf(entry);
+    if (!provider) continue;
+    let listed = [];
+    try { listed = await Promise.resolve(llm.listModels(provider.provider)); }
+    catch { listed = []; }
+    for (const raw of Array.isArray(listed) ? listed : []) {
+      const model = modelEntryOf(raw);
+      if (!model) continue;
+      const value = provider.provider + '/' + model.id;
+      if (byValue.has(value)) continue;
+      byValue.set(value, { value, label: model.label });
+      if (byValue.size >= limit) break;
+    }
+    if (byValue.size >= limit) break;
+  }
+  return [...byValue.values()].sort((a, b) => a.value.localeCompare(b.value));
+}
+
+// 列模型的 llm 服务取用：注入面两种都认（getLlm 函数 / llm 对象）。要求的形状比写手桥**窄**：
+// 只需要 listProviders（listModels 在 handler 里单独判），因为「能写页」与「能列模型」不是一回事。
+function resolveLlmCatalogService(options = {}) {
+  if (options.llm && typeof options.llm.listProviders === 'function') return options.llm;
+  if (typeof options.getLlm === 'function') {
+    try {
+      const service = options.getLlm();
+      if (service && typeof service.listProviders === 'function') return service;
+    } catch { return null; }
+  }
+  return null;
+}
+
+// 模型端点的人话闸门：同源（Origin 必须等于 host）+ 令牌。null = 放行。
+export function llmModelsGuardError(req, token) {
+  const originError = writerOriginGuardError(req);
+  if (originError !== null) return originError;
+  if (typeof token !== 'string' || token === '') {
+    return '模型清单端点未启用：宿主没有生成共享令牌（插件未注入 ' + WRITER_TOKEN_HEADER + '）';
+  }
+  const received = headerValue(req, WRITER_TOKEN_HEADER);
+  if (!writerTokenMatches(token, received)) {
+    return '写手令牌不匹配（' + WRITER_TOKEN_HEADER + ' 缺失或不对）——本端点只接受插件自己启动的 wiki 子进程';
+  }
+  return null;
+}
+
+// handleLlmModelsRoute(req, res, options) —— 只认 GET /dsh-lore/llm/models。
+//   options.token    共享令牌（**必需**；空 = 端点未启用，一律 400）
+//   options.getLlm   () => 宿主 llm 服务（index.mjs 传 ctx.get('llm') 的包装）
+//   options.llm      直接注入 llm 对象（等价；测试用）
+export async function handleLlmModelsRoute(req, res, options = {}) {
+  try {
+    if (pathnameOf(req?.url) !== LLM_MODELS_ROUTE_PATH) {
+      sendJson(res, 404, { ok: false, error: 'not found' });
+      return;
+    }
+    const method = String(req?.method ?? 'GET').toUpperCase();
+    if (method !== 'GET') {
+      if (typeof res?.setHeader === 'function') res.setHeader('allow', 'GET');
+      sendJson(res, 405, { ok: false, error: 'method not allowed', allow: 'GET' });
+      return;
+    }
+    // 闸门在调 llm **之前**：400 就是零 llm 调用。
+    const token = typeof options.token === 'string' ? options.token : '';
+    const guardError = llmModelsGuardError(req, token);
+    if (guardError !== null) {
+      sendJson(res, 400, { ok: false, reason: 'bad-request', error: guardError });
+      return;
+    }
+    const llm = resolveLlmCatalogService(options);
+    if (!llm) {
+      sendJson(res, 200, { ok: false, reason: 'no-llm', message: NO_LLM_CATALOG_MESSAGE });
+      return;
+    }
+    if (typeof llm.listModels !== 'function') {
+      sendJson(res, 200, {
+        ok: false,
+        reason: 'no-catalog',
+        message: '宿主的 llm 服务没有 listModels（形状不对）——插件无法列出模型，引擎应回退现有两源',
+      });
+      return;
+    }
+    let models = [];
+    try {
+      models = await collectHostLlmModels(llm);
+    } catch (e) {
+      sendJson(res, 200, { ok: false, reason: 'llm-error', message: String(e?.message ?? e) });
+      return;
+    }
+    sendJson(res, 200, { ok: true, models });
+  } catch (e) {
+    // 兜底：端点**永不 5xx 裸抛**（引擎拿到的永远是一个可读的失败原因）。
     sendJson(res, 200, { ok: false, reason: 'bridge-error', message: String(e?.message ?? e) });
   }
 }

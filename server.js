@@ -11,7 +11,7 @@ import { budgetStatus, versionStamp } from './lib/cost.js';
 import { readMap } from './lib/write.js';
 import { readGlossary } from './lib/glossary.js';
 import { readGates } from './lib/lint.js';
-import { probeBackends } from './lib/backend.js';
+import { probeBackends, writerBridgeConfig, WRITER_TOKEN_HEADER } from './lib/backend.js';
 import { readFailures } from './lib/failures.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
@@ -225,19 +225,111 @@ export function readMinimaxModels({ minimaxPath = defaultMinimaxConfigPath(), re
   }
 }
 
-// 合并两个来源：按 value 去重（先到先得——mcode 的 displayName 更友好就保留它），再按 value 稳定排序。
+// 合并来源：按 value 去重（先到先得——mcode 的 displayName 更友好就保留它），再按 value 稳定排序。
 // 排序是确定性契约：同一组输入永远给出同一顺序，下拉不随来源遍历顺序抖动。
-export function mergeWriterModels(mcodeModels, minimaxModels) {
+// 来源③（计划 §7.37-4）是**宿主 llm 清单**：同一 value 已被前两源收录时也要打上 host:true
+// （那个模型宿主也能用，设置页据此在 writer=dsh 时优先展示），绝不因为去重就丢掉「来源③有数据」这个事实。
+export function mergeWriterModels(mcodeModels, minimaxModels, hostModels = []) {
   const byValue = new Map();
-  for (const list of [mcodeModels, minimaxModels]) {
+  const add = (list, fromHost) => {
     for (const model of Array.isArray(list) ? list : []) {
       if (!model || typeof model.value !== 'string' || !model.value) continue;
-      if (byValue.has(model.value)) continue;
+      const existing = byValue.get(model.value);
+      if (existing) {
+        if (fromHost) existing.host = true;
+        continue;
+      }
       const label = typeof model.label === 'string' && model.label ? model.label : model.value;
-      byValue.set(model.value, { value: model.value, label });
+      const entry = { value: model.value, label };
+      if (fromHost) entry.host = true;
+      byValue.set(model.value, entry);
     }
-  }
+  };
+  add(mcodeModels, false);
+  add(minimaxModels, false);
+  add(hostModels, true);
   return [...byValue.values()].sort((a, b) => a.value.localeCompare(b.value));
+}
+
+// --- 来源③（计划 §7.37-4）：宿主 llm 的模型清单 ---
+// 桥地址（LORE_WRITER_BRIDGE）+ 令牌由插件注入给 wiki 子进程；把桥 URL 的路径换成
+// /dsh-lore/llm/models 就是插件侧那个只读端点。插件不在 / 端点没挂 / 宿主没有 llm 服务
+// → 拿不到就**跳过这一源**（设置页回退现有两源，不报错、更不编造候选）。
+export const LLM_MODELS_ROUTE_PATH = '/dsh-lore/llm/models';
+export const HOST_MODELS_TIMEOUT_MS = 3000;
+export const HOST_MODELS_LIMIT = 200;
+
+// 桥 URL（…/dsh-lore/write）→ 模型清单 URL（同源、同端口，只换路径）。
+export function hostModelsUrl(bridgeUrl) {
+  try {
+    const parsed = new URL(String(bridgeUrl));
+    parsed.pathname = LLM_MODELS_ROUTE_PATH;
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+  } catch { return null; }
+}
+
+// 一次宿主模型清单请求：**永不抛**（网络失败 / 超时 / 非 2xx / 坏 JSON 全部收敛成结构化结果）。
+// 返回 { ok:true, models } 或 { ok:false, models:[], reason }；reason='no-bridge' = 根本没配桥
+// （= 旧行为，调用方不附任何诊断字段）。
+// 同源闸在插件侧：请求必须带 Origin（= 桥 URL 的源，与写手桥同一个做法）+ 令牌头。
+export async function fetchHostLlmModels({ env = process.env, fetchFn = fetch, timeoutMs = HOST_MODELS_TIMEOUT_MS } = {}) {
+  const bridge = writerBridgeConfig(env);
+  if (!bridge) return { ok: false, models: [], reason: 'no-bridge' };
+  const url = hostModelsUrl(bridge.url);
+  if (!url) return { ok: false, models: [], reason: 'bad-bridge-url' };
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+  let response = null;
+  let text = '';
+  let timedOut = false;
+  try {
+    response = await Promise.race([
+      fetchFn(url, {
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+          [WRITER_TOKEN_HEADER]: String(bridge.token),
+          origin: bridge.origin,
+        },
+        signal: controller ? controller.signal : undefined,
+      }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          try { controller?.abort?.(); } catch { /* 已结束 */ }
+          reject(new Error('模型清单端点 ' + Math.round(timeoutMs / 1000) + ' 秒内没有响应'));
+        }, timeoutMs);
+      }),
+    ]);
+    text = typeof response?.text === 'function' ? await response.text() : '';
+  } catch {
+    return { ok: false, models: [], reason: timedOut ? 'timeout' : 'unreachable' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (response && response.ok === false) {
+    return { ok: false, models: [], reason: 'http-' + String(response.status ?? 0) };
+  }
+  let payload = null;
+  try { payload = JSON.parse(text); } catch { return { ok: false, models: [], reason: 'bad-json' }; }
+  if (!payload || typeof payload !== 'object' || payload.ok !== true || !Array.isArray(payload.models)) {
+    return { ok: false, models: [], reason: typeof payload?.reason === 'string' ? payload.reason : 'no-models' };
+  }
+  const out = [];
+  const seen = new Set();
+  for (const model of payload.models) {
+    const value = typeof model?.value === 'string' ? model.value.trim() : '';
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push({
+      value,
+      label: typeof model?.label === 'string' && model.label.trim() ? model.label.trim() : value,
+    });
+    if (out.length >= HOST_MODELS_LIMIT) break;
+  }
+  return { ok: true, models: out, reason: null };
 }
 
 // mcode 的形状：{ providers: [{ providerId, models: [{ modelId, displayName }] }] }。
@@ -557,7 +649,7 @@ function versionStampCached(repoRoot, exec, ttlMs = VERSION_STAMP_TTL_MS, now = 
   return value;
 }
 
-export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now() } = {}) {
+export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now(), bridgeEnv = process.env, hostFetch = fetch } = {}) {
   // 写 API 都必须过 localhost Host 检查（防 DNS-rebinding）；PUT 与 POST 同权。
   if ((req.method === 'POST' || req.method === 'PUT') && pathname.startsWith('/api/') && !localHost(req)) {
     sendJson(res, 403, { error: 'forbidden host' });
@@ -771,7 +863,19 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   // --- 写手下拉数据源（计划 §7.26-4）：只跑写死的白名单命令，不接任何用户输入 ---
   if (pathname === '/api/writer/options') {
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
-    return sendJson(res, 200, writerOptions({ exec: writerExec, minimaxPath: writerMinimaxPath, now, ttlMs: writerTtlMs }));
+    const base = writerOptions({ exec: writerExec, minimaxPath: writerMinimaxPath, now, ttlMs: writerTtlMs });
+    // 来源③（计划 §7.37-4）：宿主 llm 的模型清单（dsh 写手真正能用的那些）。取不到就只保留现有两源；
+    // 桥**配了但取不到**时附一条 host 诊断（不报错、不改候选）——静默少一源也是要能被查出来的。
+    const host = await fetchHostLlmModels({ env: bridgeEnv, fetchFn: hostFetch });
+    if (!host.ok) {
+      if (host.reason === 'no-bridge') return sendJson(res, 200, base);
+      return sendJson(res, 200, { ...base, host: { ok: false, reason: host.reason } });
+    }
+    return sendJson(res, 200, {
+      ...base,
+      models: mergeWriterModels(base.models, [], host.models),
+      host: { ok: true, count: host.models.length },
+    });
   }
 
   // --- 首页刷新（规格 §8.5 / 计划 §7.3）：写端点之一（另一个是上面的 /api/prefs） ---
@@ -884,7 +988,7 @@ function failInternal(res, req, e) {
   if (!res.writableEnded) res.end(isApi ? JSON.stringify({ error: 'internal error' }) + '\n' : 'internal error');
 }
 
-export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now() } = {}) {
+export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now(), bridgeEnv = process.env, hostFetch = fetch } = {}) {
   const root = normalize(rootDir).replace(/[/\\]+$/, '');
   return http.createServer(async (req, res) => {
     let pathname;
@@ -897,7 +1001,7 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
     // fs 之类的意外抛错（readSyncConfig / readFileSync / readAutoRuns）会一路冒到这里。
     // 注意：既有的显式分支本来就是正常返回，走不到 catch——兜底不吞任何正常路径。
     try {
-      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, writerExec, writerTtlMs, writerMinimaxPath, now })) return;
+      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, writerExec, writerTtlMs, writerMinimaxPath, now, bridgeEnv, hostFetch })) return;
       // 跨仓 manifest 同源路由（R4 🟡#1）：只在 per-repo server 上开——portal 自己就是聚合者，
       // 壳在 portal 形态下走 /<repo>/… 本就是同源，无需（也不该）多一条读路径。
       if (serveCrossManifest(req, res, pathname, reposPath)) return;

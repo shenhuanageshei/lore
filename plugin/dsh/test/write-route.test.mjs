@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   START_ROUTE_PATH, WRITE_BODY_LIMIT_BYTES, WRITE_ROUTE_PATH, WRITER_TOKEN_HEADER,
-  handleStartRoute, handleWriteRoute, parseWriterModel, startSyncWrite, writerTokenMatches,
+  LLM_MODELS_ROUTE_PATH, LLM_MODELS_LIMIT,
+  handleStartRoute, handleWriteRoute, handleLlmModelsRoute, parseWriterModel, startSyncWrite, writerTokenMatches,
 } from '../lib/panel-route.mjs';
 // 写手桥的装配面（计划 §7.36 / t-76）：令牌、宿主 llm 判定、env 注入、端点注册。
 import { apply, WRITER_TOKEN, bridgeUrlFromRequest, hostLlm, writerBridgeEnvFor } from '../lib/index.mjs';
@@ -422,3 +423,115 @@ test('writerTokenMatches：等值通过；空令牌 / 空请求 / 不等长 / �
   assert.equal(writerTokenMatches(TOKEN, 'TOK-3F9A1C'), false);
   assert.equal(writerTokenMatches(null, TOKEN), false);
 });
+// ————— 宿主 llm 模型清单：GET /dsh-lore/llm/models（计划 §7.37-4 / t-77：设置页模型候选的来源③）—————
+
+function fakeCatalog({ providers = [], models = () => [], throwOnProviders = null, missingListModels = false } = {}) {
+  const calls = { providers: 0, models: [] };
+  const llm = {
+    listProviders() {
+      calls.providers += 1;
+      if (throwOnProviders) throw throwOnProviders;
+      return providers;
+    },
+  };
+  if (!missingListModels) {
+    llm.listModels = (provider) => {
+      calls.models.push(provider);
+      return models(provider);
+    };
+  }
+  return { llm, calls };
+}
+
+async function callModels(options, request) {
+  const res = fakeRes();
+  await handleLlmModelsRoute(request, res, Object.assign({ token: TOKEN }, options));
+  return res;
+}
+
+test('llm/models：令牌不对 / 缺 Origin 一律 400，且零 llm 调用', async () => {
+  const catalog = fakeCatalog({ providers: [{ id: 'p' }], models: () => [{ id: 'm' }] });
+  const noToken = await callModels({ llm: catalog.llm }, fakeReq({
+    method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: { [WRITER_TOKEN_HEADER]: null },
+  }));
+  assert.equal(noToken.statusCode, 400);
+  assert.equal(noToken.json().ok, false);
+  // 令牌不对 → 400：fakeReq 默认带**正确**令牌（:44），这里必须显式换成错的，
+  // 否则「令牌不对」用例测的是成功路径（旧写法就是这样，断言 400 必红）。
+  const wrongToken = await callModels({ llm: catalog.llm }, fakeReq({
+    method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: { [WRITER_TOKEN_HEADER]: 'wrong-token' },
+  }));
+  assert.equal(wrongToken.statusCode, 400);
+  assert.equal(wrongToken.json().ok, false);
+  const crossOrigin = await callModels({ llm: catalog.llm }, fakeReq({
+    method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: { origin: 'http://evil.example' },
+  }));
+  assert.equal(crossOrigin.statusCode, 400);
+  assert.match(crossOrigin.json().error, /Origin/);
+  // 端点未启用（宿主没生成令牌）→ 也是 400，绝不因为令牌为空就放行。
+  const disabled = await callModels({ token: '', llm: catalog.llm }, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH }));
+  assert.equal(disabled.statusCode, 400);
+  assert.equal(catalog.calls.providers, 0, '闸门不过时必须零 llm 调用');
+});
+
+test('llm/models：无 llm / 无 listModels / 列出抛错 都是 200 + 结构化失败（永不 5xx）', async () => {
+  const noLlm = await callModels({}, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: {} }));
+  assert.equal(noLlm.statusCode, 200);
+  assert.equal(noLlm.json().reason, 'no-llm');
+
+  const noCatalog = fakeCatalog({ missingListModels: true });
+  const missing = await callModels({ llm: noCatalog.llm }, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: {} }));
+  assert.equal(missing.statusCode, 200);
+  assert.equal(missing.json().reason, 'no-catalog');
+
+  const broken = fakeCatalog({ throwOnProviders: new Error('provider registry unavailable') });
+  const failed = await callModels({ llm: broken.llm }, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: {} }));
+  assert.equal(failed.statusCode, 200);
+  assert.equal(failed.json().reason, 'llm-error');
+  assert.match(failed.json().message, /provider registry unavailable/);
+});
+
+test('llm/models：成功 → provider/model 去重 + 稳定排序；单个 provider 抛错只跳过它；上限 200', async () => {
+  const catalog = fakeCatalog({
+    providers: [{ id: 'deepseek-official', name: 'DeepSeek' }, { route: 'proxy' }, { id: 'deepseek-official' }, null],
+    models: (provider) => (provider === 'proxy'
+      ? [{ name: 'm1' }]
+      : [{ id: 'deepseek-pro', name: 'DeepSeek Pro' }, { id: 'deepseek-flash', name: 'DeepSeek Flash' }, null]),
+  });
+  const res = await callModels({ llm: catalog.llm }, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: {} }));
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().ok, true);
+  assert.deepEqual(res.json().models, [
+    { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek Flash' },
+    { value: 'deepseek-official/deepseek-pro', label: 'DeepSeek Pro' },
+    { value: 'proxy/m1', label: 'm1' },
+  ], '去重（重复 provider 不重复列）+ 按 value 稳定排序 + label 退回 id');
+
+  // 某个 provider 的 listModels 抛错 → 只跳过它，其余照常（不整份失败）。
+  const partial = fakeCatalog({
+    providers: [{ id: 'a' }, { id: 'b' }],
+    models: (provider) => {
+      if (provider === 'a') throw new Error('boom');
+      return [{ id: 'only' }];
+    },
+  });
+  const kept = await callModels({ llm: partial.llm }, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: {} }));
+  assert.deepEqual(kept.json().models, [{ value: 'b/only', label: 'only' }]);
+
+  // 上限 200：多出来的截掉（下拉不该被一个巨型 provider 撑爆）。
+  const many = Array.from({ length: 205 }, (_, i) => ({ id: 'm' + String(i).padStart(3, '0') }));
+  const huge = fakeCatalog({ providers: [{ id: 'p' }], models: () => many });
+  const capped = await callModels({ llm: huge.llm }, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: {} }));
+  assert.equal(capped.json().models.length, LLM_MODELS_LIMIT);
+  assert.equal(capped.json().models[0].value, 'p/m000', '排序在截断之后仍然稳定');
+});
+
+test('llm/models：非 GET → 405；非本路径 → 404', async () => {
+  const catalog = fakeCatalog({ providers: [] });
+  const post = await callModels({ llm: catalog.llm }, fakeReq({ url: LLM_MODELS_ROUTE_PATH, headers: {} }));
+  assert.equal(post.statusCode, 405);
+  assert.equal(post.headers.allow, 'GET');
+  const wrongPath = await callModels({ llm: catalog.llm }, fakeReq({ method: 'GET', url: '/dsh-lore/llm', headers: {} }));
+  assert.equal(wrongPath.statusCode, 404);
+});
+

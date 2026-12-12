@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { apply, inject, name } from '../lib/index.mjs';
+import {
+  LLM_MODELS_ROUTE_PATH, REPOS_ROUTE_PATH, START_ROUTE_PATH, WRITE_ROUTE_PATH,
+} from '../lib/panel-route.mjs';
 
 const EIGHT = ['lore_ask', 'lore_context', 'lore_glossary', 'lore_graph', 'lore_impact', 'lore_map', 'lore_page', 'lore_tour'];
 
@@ -144,7 +147,7 @@ test('宿主工具面缺失：一行 tools warn，看板端点**照常注册**�
     assert.equal(warns.length, 1, '这里只该有「工具面缺失」那一行（webServer 在，不该多一行）');
     assert.match(warns[0], /dsh-lore/);
     assert.match(warns[0], /工具面缺失/);
-    assert.equal(routes.length, 5, 't-63 / t-66 / t-72 / t-76：tools 缺失时看板五个端点仍必须注册');
+    assert.equal(routes.length, 6, 't-63 / t-66 / t-72 / t-76 / t-77：tools 缺失时看板六个端点仍必须注册');
   }
 });
 
@@ -164,7 +167,38 @@ test('幂等：tools 缺失时同一 ctx 重复 apply 只告警一次（早退�
   assert.equal(first.length, 1, '第一次 apply：一行 tools warn');
   const second = captureWarn(() => apply(ctx));
   assert.deepEqual(second, [], '第二次 apply 必须幂等命中，不得再 warn（旧 bug：重复 warn）');
-  assert.equal(routes.length, 5, '幂等命中不得再次注册端点');
+  assert.equal(routes.length, 6, '幂等命中不得再次注册端点');
+});
+
+// 计划 §7.37-4 / t-77：模型清单端点必须**无条件**挂载——宿主没有 ctx.get（或 llm 服务不可用）时也照挂，
+// 由端点自己回 {ok:false, reason:'no-llm'}。若把「有没有 provider 清单」这种运行期事实当装配期判据，
+// 设置页在宿主没给 llm 时连失败原因都拿不到（路由 404，而不是可读的结构化失败）。
+// 断的是**注册面集合**（含四条既有/新增路径）与「llm/models 恰一次」，不锁路由总数——总数由上面两条
+// 既有用例各自锁住（6），这里跟着数量漂移会脆。
+test('apply：端点注册面含 /dsh-lore/write 与 /dsh-lore/llm/models（宿主无 llm 也照挂，§7.37-4 / t-77）', () => {
+  const hostShapes = [
+    { label: '无 ctx.get', extra: {} },
+    { label: 'ctx.get 返回 undefined', extra: { get: () => undefined } },
+    { label: 'ctx.get 抛错', extra: { get: () => { throw new Error('no llm service'); } } },
+  ];
+  for (const { label, extra } of hostShapes) {
+    const options = [];
+    const ctx = Object.assign({
+      webServer: { register(config) { options.push(config); return () => {}; } },
+    }, extra);
+    captureWarn(() => apply(ctx));
+    const paths = options.map(o => o.path);
+    for (const path of [REPOS_ROUTE_PATH, START_ROUTE_PATH, WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH]) {
+      assert.ok(
+        paths.includes(path),
+        label + '：注册面必须含 ' + path + '（实得：' + paths.join(', ') + '）',
+      );
+    }
+    const models = options.filter(o => o.path === LLM_MODELS_ROUTE_PATH);
+    assert.equal(models.length, 1, label + '：llm/models 恰注册一次（重复 apply 由上面的幂等用例锁）');
+    assert.equal(models[0].kind, 'exact', label + '：llm/models 是精确路由（不得用 prefix 吞掉 /dsh-lore/llm 下其它路径）');
+    assert.equal(typeof models[0].handler, 'function', label + '：llm/models 必须有 handler');
+  }
 });
 
 test('单个注册抛错：捕获 + 一行 warn，其余七个继续注册', () => {

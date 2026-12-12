@@ -1067,6 +1067,109 @@ test('config: 有模型列表 → 模型/effort 是 <select>（含自定义…�
   }
 });
 
+// 计划 §7.37-1：设置页选中态必须认「未保存的选择」。浏览器实测：选 dsh 点「测试连接」→ 打回 mcode，
+// 根因是 renderConfigView 只按 CONFIG（磁盘值）画选中态。pick 参与后，重渲染不会再把用户的选择抹掉。
+test('config: 未保存的选择（writerPick / modePick）参与选中态；不传时行为逐字不变', () => {
+  const saved = { writer: 'mcode', mode: 'notify' };
+  const plain = renderConfigView(saved);
+  assert.match(plain, /data-writer="mcode" class="on"/);
+  assert.match(plain, /data-mode="notify" class="on"/);
+  // 传了 pick：选中态跟随 pick（不是磁盘值）
+  const picked = renderConfigView(saved, { writerPick: 'dsh', modePick: 'auto' });
+  assert.match(picked, /data-writer="dsh" class="on"/);
+  assert.doesNotMatch(picked, /data-writer="mcode" class="on"/);
+  assert.match(picked, /data-mode="auto" class="on"/);
+  assert.doesNotMatch(picked, /data-mode="notify" class="on"/);
+  // 非法 / 未启用的 pick 不生效：绝不因为内存里的坏值把写手换成没启用的（claude），档位也不认未知值。
+  const ignored = renderConfigView(saved, { writerPick: 'claude', modePick: 'hyper' });
+  assert.match(ignored, /data-writer="mcode" class="on"/);
+  assert.match(ignored, /data-mode="notify" class="on"/);
+  assert.doesNotMatch(ignored, /data-writer="claude" class="on"/);
+  // 不传 pick 与传 null 逐字一致（旧行为不变）。
+  assert.equal(plain, renderConfigView(saved, { writerPick: null, modePick: null }));
+});
+
+// 计划 §7.37-4：设置页模型候选的**来源③**是宿主 llm 清单（server.js 合并时打 host:true）。
+// writer=dsh 时优先展示并标注「宿主」；别的写手看不到宿主项（mcode 的下拉不该混进宿主 provider）。
+test('config: writer=dsh 时宿主模型优先展示并标「宿主」；其它写手退回现有两源', () => {
+  const writerOptions = {
+    models: [
+      { value: 'minimax/MiniMax-M4', label: 'MiniMax-M4' },
+      { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek Flash', host: true },
+    ],
+  };
+  const dsh = renderConfigView({ writer: 'dsh' }, { writerOptions });
+  assert.match(dsh, /<option value="deepseek-official\/deepseek-flash">DeepSeek Flash（宿主）<\/option>/);
+  // 宿主项排在前面（「优先展示」）。
+  assert.ok(dsh.indexOf('deepseek-official/deepseek-flash') < dsh.indexOf('minimax/MiniMax-M4'));
+  assert.match(dsh, /标「宿主」的项来自宿主 llm 服务/);
+  // mcode 写手：宿主项不混进来。
+  const mcode = renderConfigView({ writer: 'mcode' }, { writerOptions });
+  assert.doesNotMatch(mcode, /DeepSeek Flash/);
+  assert.match(mcode, /MiniMax-M4/);
+  // 来源③没有数据（或写手不是 dsh）→ 退回现有两源：不标注、不加提示文案。
+  const twoSources = { models: [{ value: 'minimax/MiniMax-M4', label: 'MiniMax-M4' }] };
+  const before = renderConfigView({ writer: 'dsh' }, { writerOptions: twoSources });
+  assert.match(before, /<option value="minimax\/MiniMax-M4">MiniMax-M4<\/option>/);
+  assert.doesNotMatch(before, /（宿主）/);
+  assert.doesNotMatch(before, /宿主 llm 服务/);
+});
+
+// 计划 §7.37-2：保存成功的提示被 renderConfig() 的 innerHTML 重写吞掉（实测「保存后立刻消失」）。
+// 这里跑 index.html 真实的 configMessage + renderConfig：提示存在模块级 CONFIG_MSG，重渲染后写回。
+test('index.html: 设置提示在重渲染后仍在（CONFIG_MSG 写回）；重渲染把未保存的 PICK 交给视图', () => {
+  const msgEl = { textContent: '', style: { color: '' } };
+  const nodes = {
+    prose: { innerHTML: '' }, rail: { innerHTML: '' }, left: { innerHTML: '' }, band: { innerHTML: '' },
+  };
+  const viewCalls = [];
+  const make = new Function(
+    'CONFIG', 'CONFIG_ERROR', 'PROBE_RESULT', 'WRITER_OPTIONS', 'WRITER_PICK', 'MODE_PICK',
+    'renderConfigView', 'renderConfigRail', 'wireConfig', 'errorHtml', 'loadingHtml', 'renderRouteBand',
+    'MAP', 'MANIFEST', 'document', 'window', 'nodes', 'msgEl',
+    [
+      'let CURRENT_KEY = "home";',
+      'let ROUTE_SEQ = 0;',
+      'let CONFIG_MSG = null;',
+      'const $ = (sel) => {',
+      '  if (sel === "#prose") return nodes.prose;',
+      '  if (sel === "#rail") return nodes.rail;',
+      '  if (sel === "#left-rail") return nodes.left;',
+      '  if (sel === "#route-band .wrap") return nodes.band;',
+      '  if (sel === "[data-config-msg]") return msgEl;',
+      '  return null;',
+      '};',
+      sliceShellFn('function configMessage'),
+      sliceShellFn('function renderConfig'),
+      'return { configMessage, renderConfig };',
+    ].join('\n'),
+  );
+  const h = make(
+    { writer: 'dsh', mode: 'auto' }, null, null, null, 'mcode', 'manual',
+    (config, options) => { viewCalls.push({ config, options }); return '<p>form</p>'; },
+    () => '<p>rail</p>', () => {}, (title) => '<p>' + title + '</p>', () => '<p>loading</p>',
+    () => '', null, { axes: [] }, { body: { dataset: {} } }, { scrollTo() {} }, nodes, msgEl,
+  );
+  h.configMessage('已保存（写入 .lore/.state/sync.json）。', false);
+  assert.match(msgEl.textContent, /已保存/);
+  assert.equal(msgEl.style.color, 'var(--muted)');
+  // 重渲染（模拟 innerHTML 整块换掉 → 旧提示元素消失）后提示必须还在。
+  msgEl.textContent = '';
+  h.renderConfig();
+  assert.match(msgEl.textContent, /已保存/);
+  assert.equal(msgEl.style.color, 'var(--muted)');
+  // 未保存的选择随重渲染交给视图（选中态 = pick || 磁盘值；renderConfig 不得先抹掉 PICK）。
+  assert.equal(viewCalls.length, 1);
+  assert.equal(viewCalls[0].options.writerPick, 'mcode');
+  assert.equal(viewCalls[0].options.modePick, 'manual');
+  // 错误态的颜色也保留（不是只留文字）。
+  h.configMessage('保存失败：写手未启用', true);
+  msgEl.textContent = '';
+  h.renderConfig();
+  assert.match(msgEl.textContent, /保存失败/);
+  assert.equal(msgEl.style.color, 'var(--bad)');
+});
+
 // 计划 §7.35-C：选 dsh 写手时「测试失败：写手不可用」是 owner 的原话痛点——
 // 设置页必须在写手选项旁说清哪个写手、为什么（bin-missing / timeout / 其它原文）。
 test('config: 探测失败 → 写手选项旁显示原因分档（dsh bin-missing 文案含 dsh 与 PATH）', () => {

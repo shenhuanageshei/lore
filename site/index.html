@@ -466,6 +466,9 @@ let PROBE_RESULT = null;
 let WRITER_OPTIONS = null;
 let WRITER_PICK = null;
 let MODE_PICK = null;
+// 设置页的状态提示（计划 §7.37-2）：只放在 DOM 里会被下一次 renderConfig() 的 innerHTML 重写吞掉
+// （实测：保存成功的提示当场消失）。存一份模块级副本，重渲染后写回。
+let CONFIG_MSG = null;
 // 外观真源优先级（计划 §7.26-1）：URL 参数 > 服务端 prefs（.lore/.state/prefs.json）> localStorage > 默认。
 // 为什么服务端压过 localStorage：面板 iframe 在本机是**第三方存储分区**，分区键含 DSH 顶层端口，
 // 宿主每次重启换端口 → 壳读不到自己上次写的那份。服务端那份不随宿主端口变。
@@ -827,12 +830,18 @@ function renderConfig() {
     rail.innerHTML = renderConfigRail();
     return;
   }
-  WRITER_PICK = null;
-  MODE_PICK = null;
-  prose.innerHTML = renderConfigView(CONFIG, { probeResult: PROBE_RESULT, writerOptions: WRITER_OPTIONS })
+  // 计划 §7.37-1/2：重渲染**不清掉**用户未保存的选择，也不吞状态提示。
+  // 选中态由 renderConfigView 以 pick || 磁盘值 决定；提示从 CONFIG_MSG 写回新元素。
+  prose.innerHTML = renderConfigView(CONFIG, {
+    probeResult: PROBE_RESULT,
+    writerOptions: WRITER_OPTIONS,
+    writerPick: WRITER_PICK,
+    modePick: MODE_PICK,
+  })
     + '<p class="note" data-config-msg style="margin-top:10px"></p>';
   rail.innerHTML = renderConfigRail();
   wireConfig();
+  if (CONFIG_MSG) configMessage(CONFIG_MSG.text, CONFIG_MSG.isError);
   window.scrollTo({ top: 0 });
   if (seq !== ROUTE_SEQ) return;
 }
@@ -909,10 +918,13 @@ function wireConfig() {
 }
 
 function configMessage(text, isError) {
+  // 文案先存进 CONFIG_MSG（计划 §7.37-2）：元素会被下一次 renderConfig() 重写，
+  // 只写 DOM 的话「已保存」/「测试失败」这类提示当场消失。
+  CONFIG_MSG = { text: String(text ?? ''), isError: Boolean(isError) };
   const el = $('[data-config-msg]');
   if (!el) return;
-  el.textContent = text;
-  el.style.color = isError ? 'var(--bad)' : 'var(--muted)';
+  el.textContent = CONFIG_MSG.text;
+  el.style.color = CONFIG_MSG.isError ? 'var(--bad)' : 'var(--muted)';
 }
 
 async function saveConfig() {
@@ -936,6 +948,9 @@ async function saveConfig() {
     if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
     CONFIG = body.config || CONFIG;
     CONFIG_ERROR = null;
+    // 保存成功 = 磁盘值就是用户的选择 → 清掉两个 PICK（它们只代表「未保存的选择」，计划 §7.37-1）。
+    WRITER_PICK = null;
+    MODE_PICK = null;
     renderConfig();
     configMessage('已保存（写入 .lore/.state/sync.json）。', false);
   } catch (e) {

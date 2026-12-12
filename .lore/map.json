@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T07:44:53.878Z",
-    "sha": "92a3b9b",
+    "at": "2026-12-12T08:03:49.316Z",
+    "sha": "c890358",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -567,7 +567,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 623,
+      "loc": 864,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -600,11 +600,39 @@
           "kind": "const"
         },
         {
+          "name": "WRITER_BRIDGE_ENV",
+          "kind": "const"
+        },
+        {
+          "name": "WRITER_BRIDGE_PROBE_TIMEOUT_MS",
+          "kind": "const"
+        },
+        {
+          "name": "WRITER_BRIDGE_VIA",
+          "kind": "const"
+        },
+        {
+          "name": "WRITER_TOKEN_ENV",
+          "kind": "const"
+        },
+        {
+          "name": "WRITER_TOKEN_HEADER",
+          "kind": "const"
+        },
+        {
           "name": "axisPrompt",
           "kind": "function"
         },
         {
           "name": "backendFor",
+          "kind": "function"
+        },
+        {
+          "name": "bridgeFailure",
+          "kind": "function"
+        },
+        {
+          "name": "bridgeMessageOf",
           "kind": "function"
         },
         {
@@ -656,7 +684,15 @@
           "kind": "function"
         },
         {
+          "name": "parseBridgeJson",
+          "kind": "function"
+        },
+        {
           "name": "parseMcodeOutput",
+          "kind": "function"
+        },
+        {
+          "name": "postWriterBridge",
           "kind": "function"
         },
         {
@@ -672,6 +708,10 @@
           "kind": "function"
         },
         {
+          "name": "probeWriterBridge",
+          "kind": "function"
+        },
+        {
           "name": "pruneDiagnosticDirs",
           "kind": "function"
         },
@@ -680,7 +720,15 @@
           "kind": "function"
         },
         {
+          "name": "resolveWriterModel",
+          "kind": "function"
+        },
+        {
           "name": "runSpawn",
+          "kind": "function"
+        },
+        {
+          "name": "segmentsTextFromBridge",
           "kind": "function"
         },
         {
@@ -698,6 +746,14 @@
         {
           "name": "tokensOf",
           "kind": "function"
+        },
+        {
+          "name": "withBridgeOpts",
+          "kind": "function"
+        },
+        {
+          "name": "writerBridgeConfig",
+          "kind": "function"
         }
       ],
       "exports": [
@@ -706,6 +762,11 @@
         "DEFAULT_ENABLED",
         "DIAG_KEEP",
         "PROBE_REASON_KINDS",
+        "WRITER_BRIDGE_ENV",
+        "WRITER_BRIDGE_PROBE_TIMEOUT_MS",
+        "WRITER_BRIDGE_VIA",
+        "WRITER_TOKEN_ENV",
+        "WRITER_TOKEN_HEADER",
         "axisPrompt",
         "backendFor",
         "claudeBackend",
@@ -716,12 +777,16 @@
         "needsShell",
         "opencodeBackend",
         "parseMcodeOutput",
+        "postWriterBridge",
         "probeBackends",
+        "probeWriterBridge",
         "resolveBackendChain",
+        "resolveWriterModel",
         "shellQuote",
         "staleDiagnosticDirs",
         "textOf",
-        "tokensOf"
+        "tokensOf",
+        "writerBridgeConfig"
       ],
       "defaultExport": null,
       "imports": [],
@@ -739,6 +804,16 @@
         {
           "name": "backendFor",
           "localName": "backendFor",
+          "kind": "call"
+        },
+        {
+          "name": "bridgeFailure",
+          "localName": "bridgeFailure",
+          "kind": "call"
+        },
+        {
+          "name": "bridgeMessageOf",
+          "localName": "bridgeMessageOf",
           "kind": "call"
         },
         {
@@ -777,8 +852,18 @@
           "kind": "call"
         },
         {
+          "name": "parseBridgeJson",
+          "localName": "parseBridgeJson",
+          "kind": "call"
+        },
+        {
           "name": "parseMcodeOutput",
           "localName": "parseMcodeOutput",
+          "kind": "call"
+        },
+        {
+          "name": "postWriterBridge",
+          "localName": "postWriterBridge",
           "kind": "call"
         },
         {
@@ -797,13 +882,28 @@
           "kind": "call"
         },
         {
+          "name": "probeWriterBridge",
+          "localName": "probeWriterBridge",
+          "kind": "call"
+        },
+        {
           "name": "pruneDiagnosticDirs",
           "localName": "pruneDiagnosticDirs",
           "kind": "call"
         },
         {
+          "name": "resolveWriterModel",
+          "localName": "resolveWriterModel",
+          "kind": "call"
+        },
+        {
           "name": "runSpawn",
           "localName": "runSpawn",
+          "kind": "call"
+        },
+        {
+          "name": "segmentsTextFromBridge",
+          "localName": "segmentsTextFromBridge",
           "kind": "call"
         },
         {
@@ -814,6 +914,16 @@
         {
           "name": "staleDiagnosticDirs",
           "localName": "staleDiagnosticDirs",
+          "kind": "call"
+        },
+        {
+          "name": "withBridgeOpts",
+          "localName": "withBridgeOpts",
+          "kind": "call"
+        },
+        {
+          "name": "writerBridgeConfig",
+          "localName": "writerBridgeConfig",
           "kind": "call"
         }
       ],
@@ -14325,7 +14435,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1009,
+      "loc": 1014,
       "extracted": true,
       "language": "js",
       "symbols": [

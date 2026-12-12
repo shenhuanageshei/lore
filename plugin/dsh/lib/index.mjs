@@ -1,6 +1,6 @@
 // plugin/dsh/lib/index.mjs —— Cordis 插件入口：把 lore 的八个只读工具注册进 DSH，
-// 并在宿主 webServer 上挂五个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66 ·
-// §7.32 / t-72 · §7.36 / t-76）。
+// 并在宿主 webServer 上挂六个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66 ·
+// §7.32 / t-72 · §7.36 / t-76 · §7.37 / t-77）。
 //
 // 依据：计划 §7.19.3（设计 B）+ §7.21（工作台看板）。插件契约（读真实插件源码确认）：
 // 包导出 name / inject / apply(ctx, config)，工具注册为 ctx.tools.register(tool)，
@@ -25,7 +25,7 @@
 //     各自打自己的一行 warn，互不阻断、互不吞。
 //
 // 看板端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36）：
-//   · inject 追加 'webServer'；注册**五个**路由（纯函数在 panel-route.mjs）：
+//   · inject 追加 'webServer'；注册**六个**路由（纯函数在 panel-route.mjs）：
 //       GET/POST /dsh-lore/repos[/add|/remove] —— 前缀路由，列已登记仓与运行状态；两个写端点是子路径
 //                                  （t-72 / S2：加仓 = 只登记或跑 init；移除登记 = 只摘注册表、绝不删文件）；
 //       POST /dsh-lore/start     —— 精确路由，面板自动启动该仓 wiki（只允许注册表内的仓）；
@@ -36,6 +36,10 @@
 //       POST /dsh-lore/write     —— 精确路由，**写手桥**（t-76 / §7.36）：引擎的 dsh 写手把 prompt
 //                                  POST 过来，插件用宿主的 llm 服务出文本。三闸：同源 + JSON + 共享令牌
 //                                  （令牌只注入给插件自己启动的子进程），请求体 ≤ 256 KiB，永不 5xx 裸抛；
+//       GET  /dsh-lore/llm/models —— 精确路由，**宿主模型清单**（t-77 / §7.37-4）：设置页 writer=dsh
+//                                  的候选来源③。闸门与写手桥同一份（同源 + 同一共享令牌），只读
+//                                  listProviders/listModels；**拿不到 llm 也照常挂载**（端点自己回
+//                                  {ok:false, reason:'no-llm'}，不把运行期事实当装配期判据）；
 //   · webServer 服务缺失 → **一行 warn 跳过**；单个路由注册抛错 → 该路由一行 warn，其余端点照常——
 //     八个工具与其余端点都不受牵连（不阻断装配）；
 //   · disposer 交给 ctx.effect（宿主有该面时）并同时作为 apply 的返回值，重复 apply 幂等：
@@ -60,8 +64,9 @@ import { fileURLToPath } from 'node:url';
 import { makeLoreTools } from './tools.mjs';
 import {
   handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute, handleWriteRoute,
+  handleLlmModelsRoute,
   headerValue, REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
-  WRITE_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
+  WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
 } from './panel-route.mjs';
 // 写手桥的环境变量名与引擎（lib/backend.js）**同一份常量**：插件写、引擎读，字面量绝不各写一份。
 import { WRITER_BRIDGE_ENV, WRITER_TOKEN_ENV } from '../../../lib/backend.js';
@@ -172,13 +177,15 @@ function ignoredConfigKeys(config) {
 
 // 挂看板端点：返回 disposer 数组（webServer.register 的返回值；不可用 / 抛错时为空数组）。
 // 服务缺失只 warn 一行——八个工具不依赖 webServer，绝不能被它拖下水；反过来本函数**无条件被调用**，
-// tools 面缺失时它照常注册五个端点（t-63：端点注册独立于 tools）。
+// tools 面缺失时它照常注册六个端点（t-63：端点注册独立于 tools）。
 //
-// 五个端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36）：
-//   · GET  /dsh-lore/repos     —— 已登记仓与运行状态（prefix：容忍 query string 与子路径 404）；
-//   · POST /dsh-lore/start     —— 面板自动启动该仓 wiki（exact：只认这一个路径）；
-//   · GET  /dsh-lore/selfcheck —— 装配自检（prefix：只读 SELFCHECK 状态，纯函数形状）；
-//   · POST /dsh-lore/write     —— 写手桥（exact；端点内部已兜底，这里再吞一层）。
+// 六个端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36 + §7.37）：
+//   · GET  /dsh-lore/repos      —— 已登记仓与运行状态（prefix：容忍 query string 与子路径 404）；
+//   · POST /dsh-lore/start      —— 面板自动启动该仓 wiki（exact：只认这一个路径）；
+//   · GET  /dsh-lore/selfcheck  —— 装配自检（prefix：只读 SELFCHECK 状态，纯函数形状）；
+//   · POST /dsh-lore/sync/*     —— 写页控制（prefix：四个精确子路径由 handleSyncRoute 分派）；
+//   · POST /dsh-lore/write      —— 写手桥（exact；端点内部已兜底，这里再吞一层）；
+//   · GET  /dsh-lore/llm/models —— 宿主模型清单（exact；llm 不可用也照挂，端点自己回 no-llm）。
 function registerPanelRoutes(ctx) {
   const webServer = ctx?.webServer;
   if (!webServer || typeof webServer.register !== 'function') {
@@ -254,6 +261,26 @@ function registerPanelRoutes(ctx) {
       });
     },
   }, WRITE_ROUTE_PATH);
+  // 宿主模型清单（t-77 / §7.37-4）：GET /dsh-lore/llm/models。
+  // **挂载判据与 llm 在不在无关**：宿主没有 ctx.get、或 llm 服务形状不对时照常注册——端点内部自己回
+  // {ok:false, reason:'no-llm'}。「有没有 provider 清单」是运行期事实，若拿它当装配期判据，设置页在
+  // 宿主没给 llm 时连失败原因都拿不到（路由 404 而不是结构化失败），与 §7.37-4「拉不到就退回现有两源，
+  // 不报错」的精神相反。
+  // 令牌与写手桥**同一份**（WRITER_TOKEN）：两个端点都只服务插件自己启动的 wiki 子进程。
+  // getLlm 直接问宿主：模型清单只需要 listProviders/listModels（比写手桥的 stream 窄），
+  // 所以**不能**复用 hostLlm（它要求 stream，会把「能列模型但流式接口形状不同」误判成 no-llm）。
+  register({
+    kind: 'exact',
+    path: LLM_MODELS_ROUTE_PATH,
+    handler: (req, res) => {
+      handleLlmModelsRoute(req, res, {
+        token: WRITER_TOKEN,
+        getLlm: () => ctx.get('llm'),
+      }).catch((e) => {
+        warn('[dsh-lore] 模型清单端点异常（已忽略）：' + String(e?.message ?? e));
+      });
+    },
+  }, LLM_MODELS_ROUTE_PATH);
   return disposers;
 }
 
@@ -290,7 +317,7 @@ export function apply(ctx, config = {}) {
   }
 
   // 工具面与看板端点是**两条独立的装配线**（t-63 收口）：工具面缺失只缺八个工具——这里**不再早退**，
-  // 免得把四个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
+  // 免得把六个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
   const register = ctx?.tools?.register;
   // 工具服务面形状（自检字段）：present = ctx.tools 这个服务对象**存在**（不管形状对不对），
   // registerType = typeof ctx.tools.register。两者分开才能区分「宿主没给工具面」与「给了但形状不对」。

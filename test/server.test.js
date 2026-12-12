@@ -7,7 +7,7 @@ import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey } from '../server.js';
+import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl } from '../server.js';
 import {
   buildCrossRepoIndex, buildHomeModel, renderHomeFailureBanner, renderPageFailureBanner,
 } from '../site/shell.mjs';
@@ -1412,7 +1412,8 @@ test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；�
   };
   let clock = 1000;
   // minimax 那份显式指向不存在的文件：这条用例只验 mcode 来源，绝不读本机真实 ~/.minimax/config.yaml。
-  const server = createServer(root, { writerExec: okExec, now: () => clock, writerMinimaxPath: join(root, 'no-such-minimax.yaml') });
+  // bridgeEnv: {} = 本用例只验两源（绝不读本机真实的 LORE_WRITER_BRIDGE，避免测试依赖环境）。
+  const server = createServer(root, { writerExec: okExec, now: () => clock, writerMinimaxPath: join(root, 'no-such-minimax.yaml'), bridgeEnv: {} });
   const port = await listen(server);
   const get = () => jsonGet(port, '/api/writer/options');
   try {
@@ -1444,6 +1445,7 @@ test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；�
     const failing = createServer(root, {
       writerExec: () => { throw new Error('ENOENT: mcode not found'); },
       writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+      bridgeEnv: {},
     });
     const p2 = await listen(failing);
     try {
@@ -1492,6 +1494,7 @@ test('GET /api/writer/options：只有 ~/.minimax/config.yaml（注入假文件�
   const server = createServer(root, {
     writerExec: () => { throw new Error('mcode missing'); },
     writerMinimaxPath: minimaxPath,
+    bridgeEnv: {},
   });
   const port = await listen(server);
   const get = () => jsonGet(port, '/api/writer/options');
@@ -1513,6 +1516,7 @@ test('GET /api/writer/options：只有 ~/.minimax/config.yaml（注入假文件�
     const missing = createServer(root, {
       writerExec: () => { throw new Error('mcode missing'); },
       writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+      bridgeEnv: {},
     });
     const p2 = await listen(missing);
     try {
@@ -1527,6 +1531,7 @@ test('GET /api/writer/options：只有 ~/.minimax/config.yaml（注入假文件�
         providers: [{ providerId: 'minimax', models: [{ modelId: 'MiniMax-M3', displayName: 'M3 (mcode)' }] }],
       }),
       writerMinimaxPath: minimaxPath,
+      bridgeEnv: {},
     });
     const p3 = await listen(merged);
     try {
@@ -1538,6 +1543,97 @@ test('GET /api/writer/options：只有 ~/.minimax/config.yaml（注入假文件�
       ]);
     } finally { merged.close(); }
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+// 计划 §7.37-4：设置页模型候选的**来源③** = 宿主 llm 清单（插件 GET /dsh-lore/llm/models）。
+// 桥可用时引擎去要一份，合并去重；把桥 URL 的路径换成 /dsh-lore/llm/models，带上令牌与 Origin。
+test('GET /api/writer/options：来源③ 宿主 llm 模型合并去重（host 标记）；取不到静默跳过', async () => {
+  const root = p4Fixture();
+  assert.equal(hostModelsUrl('http://127.0.0.1:7511/dsh-lore/write'), 'http://127.0.0.1:7511/dsh-lore/llm/models');
+  assert.equal(hostModelsUrl('not a url'), null);
+
+  const bridgeEnv = {
+    LORE_WRITER_BRIDGE: 'http://127.0.0.1:7511/dsh-lore/write',
+    LORE_WRITER_TOKEN: 'tok-123',
+  };
+  const calls = [];
+  const hostFetch = async (url, init) => {
+    calls.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        ok: true,
+        models: [
+          { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek Flash' },
+          { value: 'minimax/MiniMax-M4', label: 'MiniMax-M4' },     // 与前两源重复 → 只打 host 标记
+          { value: 'deepseek-official/deepseek-flash', label: 'dup' },
+        ],
+      }),
+    };
+  };
+  const server = createServer(root, {
+    writerExec: () => JSON.stringify({ providers: [{ providerId: 'minimax', models: [{ modelId: 'MiniMax-M4' }] }] }),
+    writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+    bridgeEnv,
+    hostFetch,
+  });
+  const port = await listen(server);
+  try {
+    const body = await (await jsonGet(port, '/api/writer/options')).json();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'http://127.0.0.1:7511/dsh-lore/llm/models', '只换路径，端口与源不变');
+    assert.equal(calls[0].init.method, 'GET');
+    assert.equal(calls[0].init.headers['x-lore-writer-token'], 'tok-123');
+    assert.equal(calls[0].init.headers.origin, 'http://127.0.0.1:7511', '插件侧的同源闸要求带 Origin');
+    assert.deepEqual(body.models, [
+      { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek Flash', host: true },
+      { value: 'minimax/MiniMax-M4', label: 'MiniMax-M4', host: true },
+    ], '去重 + 稳定排序 + 来自宿主的条目标 host:true（设置页据此在 dsh 时优先展示并标「宿主」）');
+    assert.deepEqual(body.host, { ok: true, count: 2 });
+  } finally { server.close(); }
+
+  // 桥配了但取不到（端点没挂 / 网络坏）：候选回退现有两源，只附一条诊断，不报错、不 500。
+  const failing = createServer(root, {
+    writerExec: () => JSON.stringify({ providers: [{ providerId: 'minimax', models: [{ modelId: 'MiniMax-M4' }] }] }),
+    writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+    bridgeEnv,
+    hostFetch: async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:7511'); },
+  });
+  const p2 = await listen(failing);
+  try {
+    const body2 = await (await jsonGet(p2, '/api/writer/options')).json();
+    assert.deepEqual(body2.models, [{ value: 'minimax/MiniMax-M4', label: 'MiniMax-M4' }]);
+    assert.deepEqual(body2.host, { ok: false, reason: 'unreachable' });
+    // 端点 404（插件没挂这条路由）同样是「少一源」，不是错误。
+    const notMounted = createServer(root, {
+      writerExec: () => { throw new Error('mcode missing'); },
+      writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+      bridgeEnv,
+      hostFetch: async () => ({ ok: false, status: 404, text: async () => 'not found' }),
+    });
+    const p3 = await listen(notMounted);
+    try {
+      const body3 = await (await jsonGet(p3, '/api/writer/options')).json();
+      assert.deepEqual(body3.models, []);
+      assert.deepEqual(body3.host, { ok: false, reason: 'http-404' });
+    } finally { notMounted.close(); }
+  } finally { failing.close(); }
+
+  // 没配桥 = 旧行为：响应逐字不含 host 字段，也**一次请求都不发**。
+  const legacyCalls = [];
+  const legacy = createServer(root, {
+    writerExec: () => { throw new Error('mcode missing'); },
+    writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+    bridgeEnv: {},
+    hostFetch: async (...args) => { legacyCalls.push(args); throw new Error('不该被调用'); },
+  });
+  const p4 = await listen(legacy);
+  try {
+    const body4 = await (await jsonGet(p4, '/api/writer/options')).json();
+    assert.equal('host' in body4, false);
+    assert.equal(legacyCalls.length, 0, '没配桥就不该发任何宿主请求');
+  } finally { legacy.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 test('P4 API: 五个新端点都发 cache-control: no-store（动态内容不缓存）', async () => {

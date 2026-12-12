@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
-import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, probeBackends, resolveBackendChain, BackendError, needsShell, postWriterBridge, resolveWriterModel, writerBridgeConfig, WRITER_BRIDGE_VIA, WRITER_TOKEN_HEADER } from '../lib/backend.js';
+import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, probeBackends, resolveBackendChain, BackendError, needsShell, postWriterBridge, resolveWriterModel, writerBridgeConfig, decodeProcessOutput, looksLikeMissingCommand, WRITER_BRIDGE_VIA, WRITER_TOKEN_HEADER } from '../lib/backend.js';
 import { EventEmitter } from 'node:events';
 
 const okExec = (stdout = 'v1.0.0') => (cmd, args, opts, cb) => cb(null, stdout, '');
@@ -482,6 +482,59 @@ test('probeBackends: dsh 找不到 → bin-missing（文案含 dsh 与 PATH）�
   assert.deepEqual(ok.reasons, {});
   // 既有契约不变：detectAvailableBackends 仍只返回名单（调用方不必改）。
   assert.deepEqual(await detectAvailableBackends({ exec: missingExec() }), []);
+});
+
+// 计划 §7.37-3：Windows 的 cmd.exe 按 OEM 代码页（简中 GBK/936）写错误，按 UTF-8 解就是满屏 U+FFFD
+// （现场原文 `'dsh' �����ڲ����ⲿ���??`）。解码器必须「合法 UTF-8 原样、不是 UTF-8 就按 OEM 重解」。
+test('decodeProcessOutput: OEM（GBK）输出重解不留 U+FFFD；合法 UTF-8 原样保留', () => {
+  // GBK 的「你好」= C4 E3 BA C3 —— 这四字节不是合法 UTF-8，正是现场那种形态。
+  const gbk = Buffer.from([0xC4, 0xE3, 0xBA, 0xC3]);
+  const text = decodeProcessOutput(gbk, { platform: 'win32' });
+  assert.equal(text.includes('\uFFFD'), false);
+  assert.equal(text, '你好');
+  // 合法 UTF-8（含中文）绝不改口径：先严格 UTF-8 成功就不进 OEM 分支。
+  const utf8 = Buffer.from('普通 UTF-8 输出：写手不可用', 'utf8');
+  assert.equal(decodeProcessOutput(utf8, { platform: 'win32' }), '普通 UTF-8 输出：写手不可用');
+  // 非 Windows 不乱套 GBK（乱套会把拉丁文错误解成中文乱码）。
+  assert.equal(decodeProcessOutput(Buffer.from([0xC4, 0xE3]), { platform: 'linux' }).includes('\uFFFD'), true);
+  // 已经是字符串（调用方自己指定了 encoding）→ 原样，不推翻那层选择；空/缺失 → 空串。
+  assert.equal(decodeProcessOutput('已经是字符串'), '已经是字符串');
+  assert.equal(decodeProcessOutput(null), '');
+  assert.equal(decodeProcessOutput(Buffer.alloc(0)), '');
+  // 缺命令的判据：英文原文与常见本地化原文都认，命中与否都不回显。
+  assert.equal(looksLikeMissingCommand("'dsh' is not recognized as an internal or external command"), true);
+  assert.equal(looksLikeMissingCommand("'dsh' 不是内部或外部命令，也不是可运行的程序或批处理文件。"), true);
+  assert.equal(looksLikeMissingCommand('provider not configured: minimax'), false);
+});
+
+// 计划 §7.37-3：bin-missing 的判定**不依赖本地化文案**——本地化原文、空输出、只有乱码，
+// 三种都判 bin-missing；用户文案用我们自己的话（含 dsh 与 PATH），绝不回显乱码原文。
+test('probeBackends: 本地化错误 / 空输出 / 只剩乱码 都判 bin-missing（文案含 dsh 与 PATH，无乱码）', async () => {
+  // ① 中文「不是内部或外部命令」：解码后必须认出来，且**不回显**这句原文。
+  const localized = (cmd, args, opts, cb) =>
+    cb(new Error('exit 1'), '', Buffer.from("'dsh' 不是内部或外部命令，也不是可运行的程序或批处理文件。", 'utf8'));
+  const cn = await probeBackends({ exec: localized, order: ['dsh'] });
+  assert.equal(cn.reasons.dsh.kind, 'bin-missing');
+  assert.match(cn.reasons.dsh.message, /dsh/);
+  assert.match(cn.reasons.dsh.message, /PATH/);
+  assert.equal(cn.reasons.dsh.message.includes('不是内部或外部命令'), false, '不回显命令原文，用我们自己的话');
+  assert.equal(cn.reasons.dsh.message.includes('\uFFFD'), false);
+
+  // ② exit≠0 且没有任何输出（连 message 都只有 'exit 1'）→ 同样是「命令根本没起来」。
+  const silent = (cmd, args, opts, cb) => { const e = new Error('exit 1'); cb(e, '', ''); };
+  const empty = await probeBackends({ exec: silent, order: ['dsh'] });
+  assert.equal(empty.reasons.dsh.kind, 'bin-missing');
+  assert.match(empty.reasons.dsh.message, /PATH/);
+
+  // ③ 只剩解码失败留下的 U+FFFD（以及空白）也算「没有可识别输出」。
+  const garbled = (cmd, args, opts, cb) => cb(new Error('exit 1'), '', ' \uFFFD\uFFFD \r\n');
+  assert.equal((await probeBackends({ exec: garbled, order: ['dsh'] })).reasons.dsh.kind, 'bin-missing');
+
+  // ④ 一条读得懂的错误仍然落 other（原文保留，别冒充「没装」）——空输出规则不许吞掉它。
+  const readable = (cmd, args, opts, cb) => cb(new Error('exit 3'), '', 'provider not configured: minimax');
+  const other = await probeBackends({ exec: readable, order: ['dsh'] });
+  assert.equal(other.reasons.dsh.kind, 'other');
+  assert.match(other.reasons.dsh.message, /provider not configured: minimax/);
 });
 
 test('parseMcodeOutput: non-JSON stdout passes through; model fields stay visible', () => {

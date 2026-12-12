@@ -2205,6 +2205,22 @@ for await (const chunk of llm.stream({
 3. 人工放行：API 只对当前 materialHash 生效；重复调用幂等；审计行恰好一行；材料变化后拒绝并给出「请重新生成」。
 4. 页面：失败横幅出现「仍然采用」按钮，点击后首页变为 AI 段并显示「人工放行」标记。
 5. 窄测试全绿；报告写明「没有跑全量」。
+### 7.43 t-84 桥端口记忆：DSH 重启后自动重启端口不匹配的 wiki（消除 fetch failed 这一类坑）
+
+**真机证据（2026-12-12）**：DSH 重启后宿主端口从 61294 变为 54551；上一实例启动的 wiki 子进程仍活着，env 里的 `LORE_WRITER_BRIDGE` 指向**旧端口**，于是 `POST /api/ask/ai` → `{ok:false, reason:'unreachable', message:'fetch failed'}`。手动「CLI stop + 插件 start」后立刻恢复（`via:plugin-bridge`）。
+
+**设计**
+1. 插件在启动 wiki 子进程时，把**注入的宿主端口**记进 `~/.lore/servers.json` 的该仓条目：`{pid, port, bridgePort, bridgeInjectedAt}`（只在真的注入了桥时写 bridgePort）。
+2. 插件 attach（apply）时做一次**一次性对账**：对每个在跑的仓，若当前进程能拿到 llm（即桥可用）且 `entry.bridgePort !== 当前宿主端口`（含 `bridgePort` 缺失）→ **先核对** `entry.port` 上确实是该 pid 起的服务（避免误杀复用 pid 的无关进程）→ `process.kill(pid)` → `startRepo` 重启 → 记录新的 `bridgePort` 与 `bridgeRestartedAt`。
+3. **幂等**：第二次 attach 时 `bridgePort` 已等于当前端口 → 零动作（不重启、不写盘）。**不注入桥时**（宿主无 llm）一律不动任何服务。
+4. 可观测：`GET /dsh-lore/repos` 每仓多一个 `bridge:{port, stale:boolean}` 字段；`/dsh-lore/selfcheck` 增一行 `bridgeRestarts:[{repo, from, to, at}]`（只报本次进程做过的）。
+
+**影响文件**：`plugin/dsh/lib/panel-route.mjs`、`plugin/dsh/lib/index.mjs` + `plugin/dsh/test/*.test.mjs`。
+
+**验收**
+1. 单测（假 isAlive/kill/spawn/readFile）：① `bridgePort` 不匹配 → kill 恰好一次 + 重启一次 + 条目更新；② 匹配 → 零动作零写入；③ 无 llm（桥不可用）→ 零动作；④ `entry.port` 上不是该 pid 的服务 → **不 kill**（只重启/或跳过并如实报）；⑤ kill 抛错 → 不崩、如实报。
+2. 真机：重启 DSH 后 `GET /dsh-lore/repos` 的 `bridge.stale` 全为 false（插件已自动重启并注入新端口），`/api/ask/ai` 不再 `unreachable`。
+3. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

@@ -3,8 +3,8 @@ title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
 last_updated: 2026-12-12
 code_sha: b52fbe1
-atoms: 35
-commits: 34
+atoms: 36
+commits: 35
 map_fp: 591130b8c5d9d24e126f6a21c89c3e2e8fcd1403f1fa91abc7a34b4ecb3e79bf
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
@@ -47,8 +47,8 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 
 - 源文件：`server.js`
 - 解析：已抽取（js）
-- 对外出口：`HOME_REFRESH_TTL_MS` · `WRITER_EFFORTS` · `createPortalServer` · `createServer` · `defaultMinimaxConfigPath` · `handleApi` · `homeRefreshKey` · `mergeWriterModels` · `normalizeProbe` · `parseMinimaxModels` · `parseWriterModels` · `readMinimaxModels` …共 17 个（已列前 12 个）
-- 符号规模：函数 34 · 常量 23 · 变量 1 · 共 58 个符号
+- 对外出口：`HOME_REFRESH_TTL_MS` · `HOST_MODELS_LIMIT` · `HOST_MODELS_TIMEOUT_MS` · `LLM_MODELS_ROUTE_PATH` · `WRITER_EFFORTS` · `createPortalServer` · `createServer` · `defaultMinimaxConfigPath` · `fetchHostLlmModels` · `handleApi` · `homeRefreshKey` · `hostModelsUrl` …共 22 个（已列前 12 个）
+- 符号规模：函数 36 · 常量 26 · 变量 1 · 共 63 个符号
 - 入口分：5（文件名命中入口词；根级；扇出前 10%）
 - 外部依赖：`child_process` · `fs` · `http` · `os` · `path` · `url`（共 6 个）
 - 未解析的引用：无
@@ -64,6 +64,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-77): 设置页重渲染认未保存选择（writer/mode 不再被打回）、保存提示不被吞；探测输出按 GBK 兜底解码 + bin-missing 不依赖本地化文案；插件新增 /dsh-lore/llm/models 并挂载（宿主 llm 清单），writer/options 合并来源③** — 插件 161/161；shell+server+backend 192/192。 (74f28c3, 2026-12-12)
 - **feat(t-76): dsh 写手改插件桥 —— 插件 /dsh-lore/write 用宿主 llm.stream 出文本（同源+令牌+体上限），引擎 LORE_WRITER_BRIDGE 走桥不 spawn、探测报 via=plugin-bridge、dsh 可选模型** — 插件+引擎 226/226；假桥实测 probe=true、post 返回文本。 (b4cd573, 2026-12-12)
 - **fix(t-75): 首页空态补「现在刷新」按钮、writer/options 读 ~/.minimax/config.yaml 补 minimax 模型、dsh 探测原因分档（bin-missing 说人话）、节标题旁「改这节」排队入口** — shell+server+backend 172/172。 (92a3b9b, 2026-12-12)
 - **fix(server): sync/mode 的 400 文案还停在 B1 口径（auto 早已合法）** — `/api/sync/mode` 传非法值时回的是： (a11dfff, 2026-10-19)

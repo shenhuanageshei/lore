@@ -1,6 +1,7 @@
 // server.js
 import http from 'node:http';
 import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join, normalize, resolve, sep, extname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -454,6 +455,30 @@ function siteFallbackFor(loreDir, rel) {
   };
 }
 
+// --- 壳静态资源的缓存击穿（计划 §7.37 复验残留 / 台账 t-78）---
+// 现象：改了 site/shell.mjs，浏览器仍跑旧 JS（看起来修复没生效）。
+// 原因：Chrome 对 ES module 有独立的模块缓存，静态文件的 no-store 对**已经加载过的模块**无效；
+//      模块 URL 不带版本 → 命中旧模块。刷新页面也不一定换（浏览器按 URL 复用模块）。
+// 做法：静态返回 HTML 时把占位符 __SHELL_ASSET_VERSION__ 换成 shell.mjs 的短指纹
+//      （mtime + size 的 sha1 前 8 位；逐请求 stat 即可，几十微秒），shell.mjs 一变模块 URL 就变。
+// 静态文件本身仍可离线直开：占位符没被替换时，壳里的 shellModuleUrl() 退化成本目录不带参数的模块。
+export const SHELL_ASSET_PLACEHOLDER = '__SHELL_ASSET_VERSION__';
+
+// shell.mjs 的短指纹。读不到（缺文件 / 权限）→ '0'：壳侧认不出 8 位 hex 就退化成无参数 URL，
+// 页面照常可用——绝不因为算不出指纹让静态服务 500。
+export function shellAssetVersion(dir, { stat = statSync } = {}) {
+  try {
+    const st = stat(join(String(dir ?? ''), 'shell.mjs'));
+    if (!st || (typeof st.isFile === 'function' && !st.isFile())) return '0';
+    return createHash('sha1').update(String(st.mtimeMs) + ':' + String(st.size)).digest('hex').slice(0, 8);
+  } catch { return '0'; }
+}
+
+// 只替换占位符，HTML 其余字节原样（不做任何模板化，静态文件仍是可直开的普通 HTML）。
+export function stampShellAssetVersion(html, version) {
+  return String(html).split(SHELL_ASSET_PLACEHOLDER).join(String(version ?? '0'));
+}
+
 // Serve <root>/<rel> as a static file: traversal guard, dir→index.html, stream + MIME.
 // Extracted so the per-repo server AND the portal share identical static semantics.
 // reqPath = 原始请求 pathname（portal 下带 /<repo> 前缀）——目录无尾斜杠时 301 用它拼。
@@ -488,6 +513,23 @@ export function serveStatic(rootDir, rel, res, reqPath = '/' + rel, fallback = n
   if (pick.isDir && !reqPath.endsWith('/')) {
     res.writeHead(301, { location: encodeURI(reqPath) + '/' });
     return res.end();
+  }
+
+  // HTML 里的壳版本占位符由**服务端**盖戳（见上方 shellAssetVersion 注释）。
+  // 只有真的含占位符的 HTML 走这条路；其余静态文件仍是原来的流式路径（字节级不变）。
+  if (extname(pick.full).toLowerCase() === '.html') {
+    try {
+      const html = readFileSync(pick.full, 'utf8');
+      if (html.includes(SHELL_ASSET_PLACEHOLDER)) {
+        const body = stampShellAssetVersion(html, shellAssetVersion(dirname(pick.full)));
+        res.writeHead(200, {
+          'content-type': MIME['.html'],
+          'cache-control': 'no-store',
+          'content-length': Buffer.byteLength(body),
+        });
+        return res.end(body);
+      }
+    } catch { /* 读不出来就退回下面的流式路径（错误由 stream.on('error') 统一 500） */ }
   }
 
   const stream = createReadStream(pick.full);

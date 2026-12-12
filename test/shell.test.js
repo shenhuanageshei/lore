@@ -1293,7 +1293,31 @@ test('index.html: 零外部依赖 —— 不加载 CDN、不用 @import、字体
   assert.equal(/<link[^>]+href="https?:/i.test(SHELL_HTML), false);
   assert.equal(/cdn|unpkg|jsdelivr/i.test(SHELL_HTML), false);
   assert.match(SHELL_HTML, /--font-sans:'Inter','Noto Sans SC'/);   // 本机字体栈，不是 webfont
-  assert.match(SHELL_HTML, /import \{[\s\S]*?\} from '\.\/shell\.mjs'/);
+  // 壳模块仍只从同目录的相对路径导入（零外部依赖）；版本占位符由服务端盖戳（台账 t-78）。
+  assert.match(SHELL_HTML, /await import\(SHELL_MODULE_URL\)/);
+  assert.match(SHELL_HTML, /const SHELL_MODULE_URL = shellModuleUrl\('__SHELL_ASSET_VERSION__'\)/);
+});
+
+// 计划 §7.37 复验残留（台账 t-78）：Chrome 缓存 ES module → 改了壳浏览器仍跑旧 JS。
+// 壳的模块 URL 由占位符决定：服务端换成 shell.mjs 的 8 位短指纹；未替换时退化**无参数**
+// （file:// 直开 / 旧服务 / 迁移副本下照样能导入，绝不把非法 query 拼进 URL）。
+test('index.html: 壳模块 URL 带版本指纹；占位符未替换时退化无参数且仍可导入', async () => {
+  const factory = new Function(sliceShellFn('function shellModuleUrl') + '\nreturn shellModuleUrl;');
+  const url = factory();
+  // 服务端盖戳后的形态（8 位小写 hex 指纹）→ 带 ?v=
+  assert.equal(url('a1b2c3d4'), './shell.mjs?v=a1b2c3d4');
+  // 未替换的占位符 / 服务端算不出指纹时的 '0' / 空值 → 一律不带参数
+  assert.equal(url('__SHELL_ASSET_VERSION__'), './shell.mjs');
+  assert.equal(url('0'), './shell.mjs');
+  assert.equal(url(''), './shell.mjs');
+  assert.equal(url(null), './shell.mjs');
+  // 形态不对的不拼版本（大写 / 长度不对 / 非 hex）
+  assert.equal(url('A1B2C3D4'), './shell.mjs');
+  assert.equal(url('a1b2c3'), './shell.mjs');
+  assert.equal(url('zzzzzzzz'), './shell.mjs');
+  // 退化后的 URL 真的能导入：与 index.html 同目录，就是本文件顶部 import 的那个 shell.mjs。
+  const resolved = new URL(url('__SHELL_ASSET_VERSION__'), new URL('../site/index.html', import.meta.url));
+  await assert.doesNotReject(() => import(resolved.href));
 });
 
 test('index.html: 五 tab（从零开始/地图/术语表/决策史/设置）+ 搜索 + 同步胶囊 + 外观切换', () => {

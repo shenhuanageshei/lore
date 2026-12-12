@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T08:03:49.316Z",
-    "sha": "c890358",
+    "at": "2026-12-12T08:14:14.498Z",
+    "sha": "74f28c3",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -567,7 +567,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 864,
+      "loc": 950,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -588,6 +588,10 @@
           "kind": "const"
         },
         {
+          "name": "LOCALIZED_MISSING_RE",
+          "kind": "const"
+        },
+        {
           "name": "MCODE_TIMEOUT_RE",
           "kind": "const"
         },
@@ -597,6 +601,10 @@
         },
         {
           "name": "SHELL_MISSING_RE",
+          "kind": "const"
+        },
+        {
+          "name": "UNREADABLE_DETAIL_RE",
           "kind": "const"
         },
         {
@@ -652,6 +660,10 @@
           "kind": "function"
         },
         {
+          "name": "decodeProcessOutput",
+          "kind": "function"
+        },
+        {
           "name": "detectAvailableBackends",
           "kind": "function"
         },
@@ -661,6 +673,14 @@
         },
         {
           "name": "dshEnv",
+          "kind": "function"
+        },
+        {
+          "name": "hasRecognizableOutput",
+          "kind": "function"
+        },
+        {
+          "name": "looksLikeMissingCommand",
           "kind": "function"
         },
         {
@@ -771,8 +791,11 @@
         "backendFor",
         "claudeBackend",
         "codexBackend",
+        "decodeProcessOutput",
         "detectAvailableBackends",
         "dshBackend",
+        "hasRecognizableOutput",
+        "looksLikeMissingCommand",
         "mcodeBackend",
         "needsShell",
         "opencodeBackend",
@@ -827,6 +850,11 @@
           "kind": "call"
         },
         {
+          "name": "decodeProcessOutput",
+          "localName": "decodeProcessOutput",
+          "kind": "call"
+        },
+        {
           "name": "detectAvailableBackends",
           "localName": "detectAvailableBackends",
           "kind": "call"
@@ -834,6 +862,16 @@
         {
           "name": "dshEnv",
           "localName": "dshEnv",
+          "kind": "call"
+        },
+        {
+          "name": "hasRecognizableOutput",
+          "localName": "hasRecognizableOutput",
+          "kind": "call"
+        },
+        {
+          "name": "looksLikeMissingCommand",
+          "localName": "looksLikeMissingCommand",
           "kind": "call"
         },
         {
@@ -14435,7 +14473,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1014,
+      "loc": 1118,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -14481,6 +14519,18 @@
         },
         {
           "name": "HOME_REFRESH_TTL_MS",
+          "kind": "const"
+        },
+        {
+          "name": "HOST_MODELS_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "HOST_MODELS_TIMEOUT_MS",
+          "kind": "const"
+        },
+        {
+          "name": "LLM_MODELS_ROUTE_PATH",
           "kind": "const"
         },
         {
@@ -14552,6 +14602,10 @@
           "kind": "function"
         },
         {
+          "name": "fetchHostLlmModels",
+          "kind": "function"
+        },
+        {
           "name": "fuelCached",
           "kind": "function"
         },
@@ -14561,6 +14615,10 @@
         },
         {
           "name": "homeRefreshKey",
+          "kind": "function"
+        },
+        {
+          "name": "hostModelsUrl",
           "kind": "function"
         },
         {
@@ -14674,12 +14732,17 @@
       ],
       "exports": [
         "HOME_REFRESH_TTL_MS",
+        "HOST_MODELS_LIMIT",
+        "HOST_MODELS_TIMEOUT_MS",
+        "LLM_MODELS_ROUTE_PATH",
         "WRITER_EFFORTS",
         "createPortalServer",
         "createServer",
         "defaultMinimaxConfigPath",
+        "fetchHostLlmModels",
         "handleApi",
         "homeRefreshKey",
+        "hostModelsUrl",
         "mergeWriterModels",
         "normalizeProbe",
         "parseMinimaxModels",
@@ -14695,8 +14758,20 @@
       "imports": [
         {
           "from": "lib/backend.js",
+          "specifier": "WRITER_TOKEN_HEADER",
+          "localName": "WRITER_TOKEN_HEADER",
+          "kind": "named"
+        },
+        {
+          "from": "lib/backend.js",
           "specifier": "probeBackends",
           "localName": "probeBackends",
+          "kind": "named"
+        },
+        {
+          "from": "lib/backend.js",
+          "specifier": "writerBridgeConfig",
+          "localName": "writerBridgeConfig",
           "kind": "named"
         },
         {
@@ -14852,6 +14927,11 @@
           "kind": "call"
         },
         {
+          "name": "fetchHostLlmModels",
+          "localName": "fetchHostLlmModels",
+          "kind": "call"
+        },
+        {
           "name": "fuelCached",
           "localName": "fuelCached",
           "kind": "call"
@@ -14869,6 +14949,11 @@
         {
           "name": "homeRefreshKey",
           "localName": "homeRefreshKey",
+          "kind": "call"
+        },
+        {
+          "name": "hostModelsUrl",
+          "localName": "hostModelsUrl",
           "kind": "call"
         },
         {
@@ -15059,6 +15144,11 @@
         {
           "name": "writeSyncMode",
           "localName": "writeSyncMode",
+          "kind": "call"
+        },
+        {
+          "name": "writerBridgeConfig",
+          "localName": "writerBridgeConfig",
           "kind": "call"
         },
         {

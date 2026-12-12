@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate.js';
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
@@ -135,6 +136,43 @@ test('serves index.html for a bare directory request ending in slash', async () 
   } finally {
     server.close(); rmSync(root, { recursive: true, force: true });
   }
+});
+
+// 计划 §7.37 复验残留（台账 t-78）：Chrome 缓存 ES module → 改了 site/shell.mjs，浏览器仍跑旧 JS。
+// 服务端在**返回 index.html 时**把 __SHELL_ASSET_VERSION__ 换成 shell.mjs 的短指纹
+// （mtime + size 的 sha1 前 8 位；逐请求 stat），壳据此拼 ?v=<指纹>——壳一变模块 URL 就变。
+// 占位符未替换的静态 HTML 仍可直开：壳侧回退成不带参数的 ./shell.mjs（见 test/shell.test.js）。
+test('serveStatic: index.html 的壳版本占位符换成 8 位指纹，且随 shell.mjs 变化', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'lore-srv-shellver-'));
+  mkdirSync(join(root, 'site'), { recursive: true });
+  writeFileSync(join(root, 'site', 'shell.mjs'), 'export const v = 1;');
+  writeFileSync(join(root, 'site', 'index.html'),
+    '<!doctype html><script type="module">const SHELL_MODULE_URL = "x?v=__SHELL_ASSET_VERSION__";</script>');
+  const server = createServer(root);
+  const port = await listen(server);
+  try {
+    const first = await (await fetch(`http://127.0.0.1:${port}/site/`)).text();
+    const m = first.match(/\?v=([0-9a-f]{8})/);
+    assert.ok(m, '服务端必须把占位符换成 8 位指纹：' + first);
+    assert.equal(first.includes('__SHELL_ASSET_VERSION__'), false, '占位符不得原样发给浏览器');
+    // 指纹口径 = sha1(mtime + ':' + size) 前 8 位（按实现点名的算法断言，不只判形状）
+    const st = statSync(join(root, 'site', 'shell.mjs'));
+    assert.equal(m[1], createHash('sha1').update(st.mtimeMs + ':' + st.size).digest('hex').slice(0, 8));
+    // 改壳（内容长度一起变，不只赌 mtime 的精度）→ 指纹必须变
+    writeFileSync(join(root, 'site', 'shell.mjs'), 'export const v = 2; // 内容变长了一点');
+    const second = await (await fetch(`http://127.0.0.1:${port}/site/`)).text();
+    const m2 = second.match(/\?v=([0-9a-f]{8})/);
+    assert.ok(m2, second);
+    assert.notEqual(m2[1], m[1], '改了 shell.mjs，指纹必须变（否则浏览器继续跑旧模块）');
+    // 没有占位符的静态 HTML 字节级不变（本条只替换占位符，不做模板化）
+    writeFileSync(join(root, 'site', 'plain.html'), '<p>plain</p>');
+    assert.equal(await (await fetch(`http://127.0.0.1:${port}/site/plain.html`)).text(), '<p>plain</p>');
+    // 算不出指纹（shell.mjs 不存在）→ 回退 '0'，不 500；壳侧认不出指纹就退化成无参数 URL
+    rmSync(join(root, 'site', 'shell.mjs'));
+    const third = await (await fetch(`http://127.0.0.1:${port}/site/`)).text();
+    assert.match(third, /\?v=0/);
+    assert.equal(third.includes('__SHELL_ASSET_VERSION__'), false);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 test('serves correctly when rootDir has a trailing slash', async () => {

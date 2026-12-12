@@ -1007,3 +1007,58 @@ test('POST /api/backend/probe: backend=auto 等价 enabled 全档（不再 400�
   }
 });
 
+// ---------------------------------------------------------------------------
+// 台账 t-78（计划 §7.37 复验残留）：探测分类必须收敛到 bin-missing。
+// 复验现场：`POST /api/backend/probe {backend:'dsh'}` 返回 kind='other'，而本机确实没有 dsh。
+// 根因不是判据缺失（空输出 / 本地化文案两条判据早就在），而是**字节在进入判据之前就丢了**：
+// execFile 的 encoding 缺省是 'utf8'，回调拿到的是已经按 UTF-8 解释过的字符串——OEM（GBK）中文
+// 变成一串 U+FFFD，既不像「命令不存在」、也不算空输出（还残留 ASCII 的 "'dsh' "）→ other。
+// 下面这条用例用「会看 opts.encoding 的假 exec」复刻真实 execFile 行为：旧实现（没传 encoding
+// 'buffer'）拿到的就是那串 U+FFFD → other，因此它能变红。
+// ---------------------------------------------------------------------------
+// 现场原文形态：ASCII 的 "'dsh' " + GBK 的「不是内部或外部命令」+ CRLF。
+// ASCII 前缀是关键——它让旧实现那串「乱码 + 'dsh'」被判成「有可识别输出」，于是落 other；
+// 只有 U+FFFD 的字符串反而会被空输出规则接住，那样测不出这个 bug。
+const GBK_MISSING_STDERR = Buffer.concat([
+  Buffer.from("'dsh' "),
+  Buffer.from('b2bbcac7c4dab2bfbbf2cde2b2bfc3fcc1ee', 'hex'),   // GBK「不是内部或外部命令」
+  Buffer.from('\r\n'),
+]);
+
+test('probeBackends: exec 必须按字节取输出（encoding:"buffer"）——GBK 中文错误不能退化成 U+FFFD → other', async () => {
+  // 自检夹具字节（手抄的 hex 先经解码器验一遍，防测试自己写错）
+  assert.equal(decodeProcessOutput(GBK_MISSING_STDERR, { platform: 'win32' }), "'dsh' 不是内部或外部命令\r\n");
+  const exec = (cmd, args, opts, cb) => {
+    const e = new Error('Command failed: ' + cmd + ' --version');
+    e.code = 1;
+    // 真实 execFile：没指定 encoding 就按 UTF-8 解成字符串（这正是丢字节的那一步）。
+    const raw = opts.encoding === 'buffer' ? GBK_MISSING_STDERR : GBK_MISSING_STDERR.toString('utf8');
+    cb(e, '', raw);
+  };
+  const r = await probeBackends({ exec, order: ['dsh'], platform: 'win32', env: {} });
+  assert.equal(r.reasons.dsh.kind, 'bin-missing', 'GBK 本地化文案必须归 bin-missing：' + JSON.stringify(r.reasons.dsh));
+  assert.match(r.reasons.dsh.message, /dsh/);
+  assert.match(r.reasons.dsh.message, /PATH/);
+  assert.equal(r.reasons.dsh.message.includes('\uFFFD'), false, '文案不回显乱码');
+
+  // 反向证据（把因果钉死）：同一份输出若**已经被 UTF-8 解码**（旧实现拿到的形态），
+  // 只剩「乱码 + ASCII 命令名」→ 判 other。这条会在「谁把 encoding 改回去」时先红。
+  const alreadyDecoded = (cmd, args, opts, cb) =>
+    cb(Object.assign(new Error('exit 1'), { code: 1 }), '', GBK_MISSING_STDERR.toString('utf8'));
+  const old = await probeBackends({ exec: alreadyDecoded, order: ['dsh'], platform: 'win32', env: {} });
+  assert.equal(old.reasons.dsh.kind, 'other', '字符串形态（字节已丢）只能归 other —— 这正是复验现场');
+});
+
+test('probeBackends: 空输出 + exit≠0 → bin-missing；有输出但无法归因 → other（t-78 验收 ①③）', async () => {
+  // ① 空输出 + exit≠0：机器判据，不依赖任何语言的文案
+  const empty = (cmd, args, opts, cb) => { const e = new Error('exit 1'); e.code = 1; cb(e, '', ''); };
+  const r1 = await probeBackends({ exec: empty, order: ['dsh'], env: {} });
+  assert.equal(r1.reasons.dsh.kind, 'bin-missing');
+  assert.match(r1.reasons.dsh.message, /PATH/);
+  // ③ 有输出但无法归因（读得懂的错误原文）→ other，保留原文，别冒充「没装」
+  const unattributable = (cmd, args, opts, cb) => { const e = new Error('exit 3'); e.code = 3; cb(e, '', 'provider not configured: minimax'); };
+  const r2 = await probeBackends({ exec: unattributable, order: ['dsh'], env: {} });
+  assert.equal(r2.reasons.dsh.kind, 'other');
+  assert.match(r2.reasons.dsh.message, /provider not configured: minimax/);
+});
+

@@ -415,7 +415,19 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
 <button class="btn rail-toggle" id="rail-toggle">收起侧栏</button>
 <div class="pop" id="term-pop"></div>
 <script type="module">
-import {
+// 壳模块的缓存击穿（计划 §7.37 复验残留 / 台账 t-78）：Chrome 对 ES module 有独立的模块缓存，
+// 服务端对静态文件发 no-store 也管不到**已经加载过的模块**——改了 shell.mjs，浏览器仍跑旧 JS。
+// 服务端返回 index.html 时把 __SHELL_ASSET_VERSION__ 换成 shell.mjs 的短指纹（8 位 hex），
+// 模块 URL 因此带 ?v=<指纹>；壳一变 URL 就变，旧模块不可能再被复用。
+// 静态直开（占位符没被替换：file:// 打开、旧服务、迁移副本）时退化成**不带参数**的同目录模块，
+// 导入照样成立——非法 query 绝不拼进 URL。
+function shellModuleUrl(version) {
+  const v = String(version || '');
+  // 只认 8 位小写 hex（服务端指纹的形态）；其余（含未替换的占位符）一律不带参数。
+  return v.length === 8 && /^[0-9a-f]+$/.test(v) ? './shell.mjs?v=' + v : './shell.mjs';
+}
+const SHELL_MODULE_URL = shellModuleUrl('__SHELL_ASSET_VERSION__');
+const {
   PREFS_STORAGE_KEY, resolvePrefs, normalizePrefs, parseStoredPrefs, serializePrefs, baseFromPathname,
   buildHomeModel, renderHomeHero, renderHomeMap, renderTourList, renderHomeRail,
   renderHomeStaleBanner, renderHomeFailureBanner, renderPageFailureBanner,
@@ -429,7 +441,7 @@ import {
   validateConfigPatch, moduleMatches, escapeHtml, CUSTOM_OPTION_VALUE,
   probeFailureText, writerAvailabilityText, sectionRewriteInstruction,
   syncPillText, syncPillClass,
-} from './shell.mjs';
+} = await import(SHELL_MODULE_URL);
 
 const BASE = baseFromPathname(location.pathname);
 const $ = (sel, root) => (root || document).querySelector(sel);

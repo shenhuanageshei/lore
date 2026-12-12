@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T08:14:14.498Z",
-    "sha": "74f28c3",
+    "at": "2026-12-12T08:23:25.751Z",
+    "sha": "def64d1",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -567,7 +567,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 950,
+      "loc": 964,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -593,6 +593,10 @@
         },
         {
           "name": "MCODE_TIMEOUT_RE",
+          "kind": "const"
+        },
+        {
+          "name": "PROBE_BYTE_ENCODING",
           "kind": "const"
         },
         {
@@ -14473,7 +14477,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1118,
+      "loc": 1160,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -14547,6 +14551,10 @@
         },
         {
           "name": "PREFS_THEMES",
+          "kind": "const"
+        },
+        {
+          "name": "SHELL_ASSET_PLACEHOLDER",
           "kind": "const"
         },
         {
@@ -14694,12 +14702,20 @@
           "kind": "function"
         },
         {
+          "name": "shellAssetVersion",
+          "kind": "function"
+        },
+        {
           "name": "siteFallbackFor",
           "kind": "function"
         },
         {
           "name": "slashLower",
           "kind": "const"
+        },
+        {
+          "name": "stampShellAssetVersion",
+          "kind": "function"
         },
         {
           "name": "staticProbe",
@@ -14735,6 +14751,7 @@
         "HOST_MODELS_LIMIT",
         "HOST_MODELS_TIMEOUT_MS",
         "LLM_MODELS_ROUTE_PATH",
+        "SHELL_ASSET_PLACEHOLDER",
         "WRITER_EFFORTS",
         "createPortalServer",
         "createServer",
@@ -14751,6 +14768,8 @@
         "readWriterOptions",
         "serveCrossManifest",
         "serveStatic",
+        "shellAssetVersion",
+        "stampShellAssetVersion",
         "writerOptions",
         "writerUnavailableMessage"
       ],
@@ -15092,6 +15111,11 @@
           "kind": "call"
         },
         {
+          "name": "shellAssetVersion",
+          "localName": "shellAssetVersion",
+          "kind": "call"
+        },
+        {
           "name": "siteFallbackFor",
           "localName": "siteFallbackFor",
           "kind": "call"
@@ -15099,6 +15123,11 @@
         {
           "name": "slashLower",
           "localName": "slashLower",
+          "kind": "call"
+        },
+        {
+          "name": "stampShellAssetVersion",
+          "localName": "stampShellAssetVersion",
           "kind": "call"
         },
         {
@@ -15185,6 +15214,7 @@
       ],
       "external": [
         "child_process",
+        "crypto",
         "fs",
         "http",
         "os",

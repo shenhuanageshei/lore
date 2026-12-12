@@ -1945,6 +1945,104 @@ export function buildCrossRepoIndex(entries) {
 }
 
 // ---------------------------------------------------------------------------
+// 页面内「问一句」（实施计划 §7.39 / 台账 t-79）
+// 本地命中（GET /api/ask，零 AI、不花钱）→ 用户**显式**点一次「让写手回答」（POST /api/ask/ai，1 次调用）。
+// 这里只有渲染与文案（纯函数）：不在这里发请求，也不在这里决定要不要调模型——「花不花钱」由人决定。
+// ---------------------------------------------------------------------------
+export const ASK_ENDPOINT = 'api/ask';
+export const ASK_AI_ENDPOINT = 'api/ask/ai';
+export const ASK_AI_BUTTON_LABEL = '让写手回答（会调用写手 1 次）';
+export const ASK_AI_DISCLAIMER = 'AI 可能不准，请以命中页面为准';
+export const ASK_EMPTY_HINT = '没有本地命中。换个词试试（命中都没有时，写手也不会凭空回答）。';
+
+// 命中 → 壳的页面键（服务端给的 page = <axis>/<id>，与 FLAT 同键）。缺了就是空串（退化成原文链接）。
+export function askHitKey(hit) {
+  return hit && typeof hit.page === 'string' ? hit.page : '';
+}
+
+// 本地命中列表：每条可点跳页（data-ask-go = 页面键，由壳的委托点击处理器接住）。
+// 空列表说明「这条问题在本地没命中」——必须给人下一步（换个词），不能留一块空白。
+export function renderAskHits({ hits = [], term = '' } = {}) {
+  const list = Array.isArray(hits) ? hits.filter(hit => hit && typeof hit === 'object') : [];
+  const query = String(term ?? '').trim();
+  if (!list.length) {
+    return '<p class="note" data-ask-empty style="margin:0">' + escapeHtml(ASK_EMPTY_HINT)
+      + (query ? '（查的是「' + escapeHtml(query) + '」）' : '') + '</p>';
+  }
+  return '<ul class="ask-hits" data-ask-results>' + list.map(hit => {
+    const key = askHitKey(hit);
+    const title = String(hit.title || hit.path || key || '（无标题）');
+    const sub = [key || String(hit.path || ''), hit.section ? String(hit.section) : ''].filter(Boolean).join(' · ');
+    return '<li class="ask-hit"><button type="button" class="ask-hit-btn" data-ask-go="' + escapeHtml(key) + '"'
+      + (key ? '' : ' disabled') + ' title="' + (key ? '打开这一页' : '这一条没有页面键，只能看原文') + '">'
+      + '<b>' + escapeHtml(title) + '</b>'
+      + '<span>' + escapeHtml(sub) + '</span></button>'
+      + (hit.snippet ? '<pre class="ask-snippet">' + escapeHtml(String(hit.snippet)) + '</pre>' : '')
+      + '</li>';
+  }).join('') + '</ul>';
+}
+
+// 写手失败 → 可操作的中文（不回显乱码、不说黑话）。reason 来自服务端（postWriterBridge 的既有映射）。
+export function askAiFailureText({ reason = '', message = '' } = {}) {
+  const detail = typeof message === 'string' && message.trim() ? message.trim() : '';
+  const tail = detail ? '（' + detail + '）' : '';
+  switch (String(reason || '')) {
+    case 'no-bridge':
+      return detail || '需要写手（插件桥或 CLI）：本机未配置，只能看本地命中。用 DSH 面板打开本页会自动注入写手桥；也可以在设置页配好写手再来。';
+    case 'timeout':
+      return '写手 2 分钟内没有回答（模型可能排满了）。本地命中照样能看；要再试就再点一次按钮（每次 1 次调用）。' + tail;
+    case 'unreachable':
+    case 'no-llm':
+      return '写手服务连不上（插件桥不可达）。用 DSH 面板打开本页会注入写手桥；否则只能看本地命中。' + tail;
+    case 'no-model':
+      return '宿主没有可用的模型：去设置页选一个模型，再回来点一次。' + tail;
+    case 'network':
+      return '本地服务没有响应（静态 serve 没有写 API）。用 lore serve 或 DSH 面板打开本页。' + tail;
+    case 'bridge-http':
+    case 'bridge-bad-response':
+    case 'bridge-rejected':
+    case 'llm-error':
+    case 'bad-request':
+    case 'body-too-large':
+      return '写手拒绝了这次请求' + (detail ? '：' + detail : '（没给出原因）') + '。本地命中照样能看。';
+    default:
+      return detail
+        ? '写手没有答上来：' + detail + '。本地命中照样能看；要再试就再点一次按钮（每次 1 次调用）。'
+        : '写手没有给出原因。本地命中照样能看；要再试就再点一次按钮（每次 1 次调用）。';
+  }
+}
+
+// 写手回答区：答案 + 来源页链接 + 「AI 可能不准」那一行。
+// 失败时给可操作文案（不是红叉一片）；成功但没有答案也如实说，并把命中页面推回前台。
+export function renderAskAnswer({ ok = false, answer = '', reason = '', message = '', hits = [], usedHits = 0, wikiHref = '' } = {}) {
+  const list = Array.isArray(hits) ? hits.filter(hit => hit && typeof hit === 'object') : [];
+  const used = Number.isFinite(usedHits) && usedHits > 0 ? Math.min(Math.trunc(usedHits), list.length) : list.length;
+  const sources = list.slice(0, used).map(hit => {
+    const key = askHitKey(hit);
+    const label = String(hit.title || hit.path || key || '（无标题）');
+    const href = wikiHref && hit.path ? String(wikiHref) + String(hit.path) : '#';
+    return '<a class="ask-src" data-ask-go="' + escapeHtml(key) + '" href="' + escapeHtml(href) + '">'
+      + escapeHtml(label) + '</a>';
+  });
+  if (!ok) {
+    return '<div class="ask-answer">'
+      + '<div class="error-state"><b>写手没能回答</b><span>'
+      + escapeHtml(askAiFailureText({ reason, message }))
+      + '</span><span>上面这些本地命中仍然可以直接点开看。</span></div></div>';
+  }
+  const body = String(answer ?? '').trim();
+  return '<div class="ask-answer">'
+    + (body
+      ? '<div class="ask-answer-text">' + escapeHtml(body) + '</div>'
+      : '<p class="note" style="margin:0">写手返回了空答案；上面这些命中页面仍然是权威。</p>')
+    + (sources.length
+      ? '<div class="ask-srcs"><span class="note">来源页：</span>' + sources.join('') + '</div>'
+      : '')
+    + '<p class="note" data-ask-disclaimer style="margin:0">' + escapeHtml(ASK_AI_DISCLAIMER) + '</p>'
+    + '</div>';
+}
+
+// ---------------------------------------------------------------------------
 // 状态胶囊（保留旧 UI 的「不拿 0 冒充 unknown」纪律）
 // ---------------------------------------------------------------------------
 export function syncPillText(status) {

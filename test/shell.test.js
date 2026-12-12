@@ -22,6 +22,8 @@ import {
   probeFailureText, probeReasonEntries,
   writerAvailabilityLabel, writerAvailabilityText, WRITER_VIA_PLUGIN_BRIDGE,
   searchManifestPages, searchGlossaryTerms, renderSearchResults, buildCrossRepoIndex,
+  askHitKey, renderAskHits, renderAskAnswer, askAiFailureText,
+  ASK_EMPTY_HINT, ASK_AI_BUTTON_LABEL, ASK_AI_DISCLAIMER, ASK_ENDPOINT, ASK_AI_ENDPOINT,
   moduleMatches, baseFromPathname,
   syncPillText, syncPillClass,
 } from '../site/shell.mjs';
@@ -1276,6 +1278,97 @@ test('searchManifestPages / searchGlossaryTerms / renderSearchResults / buildCro
     { repo: 'beta', manifest: { axes: [] } },
   ]);
   assert.deepEqual(index, [{ repo: 'alpha', key: 'component/lib', title: 'Lib', search: 'lib core lib' }]);
+});
+
+// ---------------------------------------------------------------------------
+// 计划 §7.39（台账 t-79）：页面内「问一句」——本地命中（零 AI）→ 显式让写手回答（1 次调用）
+// 这里测渲染与文案（纯函数）+ 壳静态契约：命中可点跳页、空命中给人下一步、
+// 写手答案附来源页与「AI 可能不准」，失败文案可操作（不回显乱码、不说黑话）。
+// ---------------------------------------------------------------------------
+test('ask: 命中列表每条可点跳页（data-ask-go = 页面键）；空命中提示「换个词试试」；标题/切片都转义', () => {
+  const hits = [
+    { page: 'component/lib/auto.js', title: '<script>alert(1)</script>', section: '07 决策史', snippet: '<b>切片</b>', path: 'component/lib__auto.js.md' },
+    { page: '', title: '无键页', section: null, snippet: '', path: 'theme/x.md' },
+  ];
+  const html = renderAskHits({ hits, term: '自动档' });
+  assert.equal(askHitKey(hits[0]), 'component/lib/auto.js');
+  assert.equal(askHitKey({}), '');
+  assert.match(html, /class="ask-hits"/);
+  assert.match(html, /data-ask-go="component\/lib\/auto\.js"/);
+  assert.equal(html.includes('<script>'), false, '标题必须转义（模型/仓库内容不可信）');
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /07 决策史/);
+  assert.match(html, /&lt;b&gt;切片&lt;\/b&gt;/);
+  // 没有页面键的那条：按钮禁用（只能看原文），不假装能跳页
+  assert.match(html, /data-ask-go=""[^>]*disabled/);
+
+  const empty = renderAskHits({ hits: [], term: '没这词' });
+  assert.match(empty, /换个词试试/);
+  assert.match(empty, /没这词/);
+  assert.match(renderAskHits(), /换个词试试/);
+  assert.match(ASK_EMPTY_HINT, /换个词试试/);
+  assert.equal(renderAskHits({ hits: [] }).includes('ask-hits'), false);
+});
+
+test('ask: 写手回答区 = 答案 + 来源页链接 + 「AI 可能不准」；失败文案可操作', () => {
+  const hits = [{ page: 'component/lib/auto.js', title: '自动档', path: 'component/lib__auto.js.md' }];
+  const ok = renderAskAnswer({ ok: true, answer: 'auto 档在静默期结束时触发。', hits, usedHits: 1, wikiHref: 'wiki/' });
+  assert.match(ok, /class="ask-answer-text"/);
+  assert.match(ok, /auto 档在静默期结束时触发/);
+  assert.match(ok, /href="wiki\/component\/lib__auto\.js\.md"/);
+  assert.match(ok, /data-ask-go="component\/lib\/auto\.js"/);
+  assert.ok(ok.includes(ASK_AI_DISCLAIMER), '答案下方必须有「AI 可能不准，请以命中页面为准」');
+  // 答案里的 HTML 也转义（模型输出不可信）
+  assert.equal(renderAskAnswer({ ok: true, answer: '<img src=x onerror=1>', hits }).includes('<img'), false);
+  // 空答案也如实说，不冒充「没有内容」
+  assert.match(renderAskAnswer({ ok: true, answer: '', hits, usedHits: 1 }), /写手返回了空答案/);
+  // 只列真正喂给写手的来源（usedHits）
+  const two = renderAskAnswer({
+    ok: true, answer: 'a', usedHits: 1,
+    hits: [{ page: 'p/1', title: '第一页', path: 'a.md' }, { page: 'p/2', title: '第二页', path: 'b.md' }],
+  });
+  assert.match(two, /第一页/);
+  assert.equal(two.includes('第二页'), false);
+
+  // 失败：可操作文案（换词 / 再点一次 / 去设置页），且不出现乱码或 exception 原文黑话
+  const timeout = renderAskAnswer({ ok: false, reason: 'timeout', message: '插件桥 120 秒内没有响应', hits, wikiHref: 'wiki/' });
+  assert.match(timeout, /写手没能回答/);
+  assert.match(timeout, /再点一次按钮/);
+  assert.match(timeout, /本地命中照样能看/);
+  assert.match(timeout, /插件桥 120 秒内没有响应/);
+  assert.match(renderAskAnswer({ ok: false, reason: 'no-model' }), /去设置页选一个模型/);
+  assert.match(renderAskAnswer({ ok: false, reason: 'network' }), /静态 serve/);
+  assert.match(renderAskAnswer({ ok: false, reason: 'unreachable' }), /插件桥不可达/);
+
+  // 失败文案本身：没有桥 = 服务端 400 的原话（可操作，不是黑话）
+  assert.equal(askAiFailureText({ reason: 'no-bridge', message: '需要写手（插件桥或 CLI）：本机未配置，只能看本地命中' }),
+    '需要写手（插件桥或 CLI）：本机未配置，只能看本地命中');
+  assert.match(askAiFailureText({ reason: 'no-bridge' }), /DSH 面板/);
+  assert.match(askAiFailureText({ reason: 'weird-reason', message: 'HTTP 500' }), /HTTP 500/);
+  assert.match(askAiFailureText({}), /再点一次按钮/);
+});
+
+test('index.html: 顶栏有「问一句」入口；写手按钮明写会调用写手 1 次；答案区有免责行', () => {
+  assert.match(SHELL_HTML, /id="ask-open"/);
+  assert.match(SHELL_HTML, /id="ask-panel"/);
+  assert.match(SHELL_HTML, /id="ask-q"/);
+  assert.match(SHELL_HTML, /id="ask-ai"/);
+  assert.match(SHELL_HTML, /id="ask-hits"/);
+  assert.match(SHELL_HTML, /id="ask-answer"/);
+  // 点之前就知道代价：按钮文案 + 旁边那行都写明「会调用写手 1 次」
+  assert.match(SHELL_HTML, /会调用写手 1 次/);
+  assert.match(SHELL_HTML, /AI 可能不准，请以命中页面为准/);
+  assert.ok(ASK_AI_BUTTON_LABEL.includes('会调用写手 1 次'));
+  assert.equal(ASK_AI_DISCLAIMER, 'AI 可能不准，请以命中页面为准');
+  // 渲染与端点都走 shell.mjs 的同一份真源（不内联第二份路径 / 第二份文案）
+  assert.match(SHELL_HTML, /renderAskHits\(/);
+  assert.match(SHELL_HTML, /renderAskAnswer\(/);
+  assert.match(SHELL_HTML, /wireAsk\(\)/);
+  assert.match(SHELL_HTML, /ASK_ENDPOINT/);
+  assert.match(SHELL_HTML, /ASK_AI_ENDPOINT/);
+  assert.equal(SHELL_HTML.includes("'/api/ask'"), false, '端点路径只许在 shell.mjs 里写一份');
+  assert.equal(ASK_ENDPOINT, 'api/ask');
+  assert.equal(ASK_AI_ENDPOINT, 'api/ask/ai');
 });
 
 test('baseFromPathname: per-repo "/" 与 portal "/<repo>/" 都能推出 fetch 前缀', () => {

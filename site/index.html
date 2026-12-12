@@ -375,6 +375,32 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
 .feed li{display:grid;grid-template-columns:62px 1fr;gap:10px}
 .feed time{font:600 12px var(--font-mono);color:var(--dim);padding-top:2px}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+
+/* ── 问一句（实施计划 §7.39 / 台账 t-79）：本地命中零 AI；写手回答必须显式点一次 ── */
+.ask-open{white-space:nowrap;margin-left:8px}
+.ask-panel{position:fixed;top:64px;right:max(14px,calc((100vw - 1560px)/2));z-index:75;width:min(640px,92vw);max-height:calc(100vh - 90px);overflow:auto;
+  background:var(--card);border:1px solid var(--line-2);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 18px;display:grid;gap:12px}
+.ask-panel.hidden{display:none!important}
+.ask-head{display:flex;align-items:baseline;gap:10px}
+.ask-head b{font:600 15px var(--font-display)}
+.ask-head .note{margin:0}
+.ask-head .btn{margin-left:auto}
+.ask-form{display:flex;gap:8px}
+.ask-form .input{flex:1;min-width:0}
+.ask-hits{list-style:none;display:grid;gap:8px;padding:0;margin:0}
+.ask-hit{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--paper-2);padding:8px 10px}
+.ask-hit-btn{display:grid;gap:2px;width:100%;text-align:left;background:none;border:0;padding:0;cursor:pointer;color:var(--ink);font:inherit}
+.ask-hit-btn b{font:600 13.5px var(--font-sans)}
+.ask-hit-btn span{font:500 11.5px var(--font-mono);color:var(--muted);word-break:break-all}
+.ask-hit-btn:hover b{color:var(--accent)}
+.ask-snippet{margin:7px 0 0;padding:0;font:12.5px/1.65 var(--font-mono);color:var(--ink-2);white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
+.ask-ai{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:12px}
+.ask-ai .note{margin:0}
+.ask-answer-text{white-space:pre-wrap;word-break:break-word;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;font-size:.94em;line-height:1.72}
+.ask-srcs{display:flex;gap:8px;flex-wrap:wrap;font-size:.9em;margin-top:8px;align-items:baseline}
+.ask-answer{display:grid;gap:8px}
+.ask-answer .error-state{margin:0}
+@media (max-width:700px){.ask-panel{left:12px;right:12px;width:auto;top:60px}}
 </style>
 </head>
 <body class="deep">
@@ -390,6 +416,7 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
     <kbd>/</kbd>
     <div class="search-results hidden" id="search-results" role="listbox"></div>
   </div>
+  <button class="btn ask-open" id="ask-open" type="button" title="问一句：先查本地命中（零 AI、不花钱），需要归纳时再让写手回答 1 次">问一句</button>
   <button class="sync unknown" id="sync-pill" title="同步状态（点开设置）"><i class="dot"></i><span id="sync-pill-text">同步状态未知</span></button>
   <div class="appear">
     <button class="btn" id="appear-btn">外观</button>
@@ -406,6 +433,23 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
     </div>
   </div>
 </div></header>
+<div class="ask-panel hidden" id="ask-panel" role="dialog" aria-label="问一句">
+  <div class="ask-head">
+    <b>问一句</b>
+    <span class="note">先查本地命中（零 AI、不花钱）；需要归纳时再让写手回答。</span>
+    <button class="btn" id="ask-close" type="button">关闭</button>
+  </div>
+  <div class="ask-form">
+    <input class="input" id="ask-q" placeholder="用一句话问，比如「自动档怎么触发」" autocomplete="off" aria-label="你的问题">
+    <button class="btn primary" id="ask-run" type="button">查本地命中</button>
+  </div>
+  <div id="ask-hits"><p class="note" style="margin:0">问一句，先看本仓库里最相关的几页；每条都能点开。</p></div>
+  <div class="ask-ai">
+    <button class="btn" id="ask-ai" type="button" disabled>让写手回答（会调用写手 1 次）</button>
+    <p class="note" id="ask-ai-note">点一次 = 调用写手 1 次（花钱）。AI 可能不准，请以命中页面为准。</p>
+  </div>
+  <div id="ask-answer"></div>
+</div>
 <nav class="route" id="route-band"><div class="wrap"></div></nav>
 <main class="wrap"><div id="hero-band"></div><div class="main" id="main">
   <aside class="left" id="left-rail"></aside>
@@ -441,6 +485,7 @@ const {
   validateConfigPatch, moduleMatches, escapeHtml, CUSTOM_OPTION_VALUE,
   probeFailureText, writerAvailabilityText, sectionRewriteInstruction,
   syncPillText, syncPillClass,
+  renderAskHits, renderAskAnswer, ASK_ENDPOINT, ASK_AI_ENDPOINT, ASK_AI_BUTTON_LABEL, ASK_AI_DISCLAIMER,
 } = await import(SHELL_MODULE_URL);
 
 const BASE = baseFromPathname(location.pathname);
@@ -1354,6 +1399,129 @@ function wireSearch() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// 问一句（计划 §7.39 / t-79）：本地命中零 AI → **显式**点一次让写手回答（1 次调用）
+// 纪律：检索免费、归纳花钱。按钮上写明「会调用写手 1 次」，点之前用户就知道代价。
+// ---------------------------------------------------------------------------
+let ASK_QUERY = '';
+let ASK_HITS = [];
+
+function setAskOpen(open) {
+  const panel = $('#ask-panel');
+  if (!panel) return;
+  panel.classList.toggle('hidden', !open);
+  if (!open) return;
+  const q = $('#ask-q');
+  if (q && q.focus) { q.focus(); q.select(); }
+}
+
+async function askLocalHits() {
+  const input = $('#ask-q');
+  const hitsBox = $('#ask-hits');
+  const answerBox = $('#ask-answer');
+  const aiBtn = $('#ask-ai');
+  const term = input ? input.value.trim() : '';
+  if (answerBox) answerBox.innerHTML = '';
+  if (!term) {
+    ASK_QUERY = ''; ASK_HITS = [];
+    if (aiBtn) aiBtn.disabled = true;
+    if (hitsBox) hitsBox.innerHTML = '<p class="note" style="margin:0">先写一句问题，再查本地命中。</p>';
+    return;
+  }
+  if (hitsBox) hitsBox.innerHTML = loadingHtml('正在查本地命中（零 AI、不花钱）…');
+  if (aiBtn) aiBtn.disabled = true;
+  try {
+    const body = await fetchJson(BASE + ASK_ENDPOINT + '?q=' + encodeURIComponent(term) + '&limit=8');
+    ASK_QUERY = term;
+    ASK_HITS = body && Array.isArray(body.hits) ? body.hits : [];
+  } catch (e) {
+    ASK_QUERY = ''; ASK_HITS = [];
+    if (hitsBox) hitsBox.innerHTML = errorHtml('本地检索不可用', e, '静态 serve 没有 API；用 <code>lore serve</code> 或 DSH 面板打开本页。');
+    return;
+  }
+  if (hitsBox) hitsBox.innerHTML = renderAskHits({ hits: ASK_HITS, term: term });
+  if (aiBtn) {
+    aiBtn.disabled = ASK_HITS.length === 0;
+    aiBtn.title = ASK_HITS.length
+      ? '点一次 = 调用写手 1 次（花钱）'
+      : '没有本地命中时不让写手凭空回答：先换个词查到命中';
+  }
+}
+
+async function askWriterAnswer() {
+  const btn = $('#ask-ai');
+  const answerBox = $('#ask-answer');
+  if (!ASK_QUERY || !ASK_HITS.length) return;
+  if (btn) { btn.disabled = true; btn.textContent = '写手正在回答…（已发出 1 次调用）'; }
+  if (answerBox) answerBox.innerHTML = loadingHtml('正在调用写手 1 次，可能要几十秒…');
+  try {
+    const res = await fetch(BASE + ASK_AI_ENDPOINT, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: ASK_QUERY, hits: ASK_HITS }),
+    });
+    const body = await res.json().catch(function () { return null; });
+    if (!res.ok) throw httpError((body && body.error) || ('HTTP ' + res.status), res.status);
+    if (answerBox) answerBox.innerHTML = renderAskAnswer({
+      ok: body && body.ok === true,
+      answer: (body && body.answer) || '',
+      reason: (body && body.reason) || '',
+      message: (body && body.message) || '',
+      hits: ASK_HITS,
+      usedHits: body && body.usedHits,
+      wikiHref: BASE + 'wiki/',
+    });
+  } catch (e) {
+    if (answerBox) answerBox.innerHTML = renderAskAnswer({
+      ok: false,
+      reason: e && e.status === 400 ? 'no-bridge' : 'network',
+      message: e && e.message ? e.message : String(e),
+      hits: ASK_HITS,
+      wikiHref: BASE + 'wiki/',
+    });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = ASK_AI_BUTTON_LABEL; }
+  }
+}
+
+function wireAsk() {
+  const openBtn = $('#ask-open');
+  const panel = $('#ask-panel');
+  if (!panel) return;
+  if (openBtn) openBtn.onclick = function () { setAskOpen(panel.classList.contains('hidden')); };
+  const closeBtn = $('#ask-close');
+  if (closeBtn) closeBtn.onclick = function () { setAskOpen(false); };
+  const runBtn = $('#ask-run');
+  if (runBtn) runBtn.onclick = askLocalHits;
+  const aiBtn = $('#ask-ai');
+  if (aiBtn) {
+    aiBtn.textContent = ASK_AI_BUTTON_LABEL;
+    aiBtn.onclick = askWriterAnswer;
+  }
+  const note = $('#ask-ai-note');
+  if (note) note.textContent = '点一次 = 调用写手 1 次（花钱）。' + ASK_AI_DISCLAIMER;
+  const input = $('#ask-q');
+  if (input) {
+    input.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      askLocalHits();
+    });
+  }
+  // 命中行 / 来源页链接：页面键在 FLAT 里就切到 SPA 页；不在（theme 轴 / 已删页）就走 href 的原文。
+  document.addEventListener('click', function (e) {
+    const go = e.target && e.target.closest ? e.target.closest('[data-ask-go]') : null;
+    if (!go) return;
+    const key = go.dataset.askGo;
+    if (!key || !FLAT[key]) return;
+    e.preventDefault();
+    setAskOpen(false);
+    location.hash = key;
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !panel.classList.contains('hidden')) setAskOpen(false);
+  });
+}
+
 function isTyping(target) {
   if (!target) return false;
   return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable;
@@ -1551,6 +1719,7 @@ async function boot() {
   wireAppearance();
   wireChrome();
   wireSearch();
+  wireAsk();
   wireTermPop();
   wirePolling();
   $('#prose').innerHTML = loadingHtml('正在载入 manifest / map.json / 首页介绍 / 术语表 / 设置…');

@@ -12,7 +12,8 @@ import { budgetStatus, versionStamp } from './lib/cost.js';
 import { readMap } from './lib/write.js';
 import { readGlossary } from './lib/glossary.js';
 import { readGates } from './lib/lint.js';
-import { probeBackends, writerBridgeConfig, WRITER_TOKEN_HEADER } from './lib/backend.js';
+import { probeBackends, writerBridgeConfig, postWriterBridge, WRITER_TOKEN_HEADER } from './lib/backend.js';
+import { searchPages, formatHits } from './lib/ask.js';
 import { readFailures } from './lib/failures.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
@@ -691,6 +692,105 @@ function versionStampCached(repoRoot, exec, ttlMs = VERSION_STAMP_TTL_MS, now = 
   return value;
 }
 
+// --- 页面内「问一句」（实施计划 §7.39 / 台账 t-79）---
+// 两段式：① GET /api/ask 本地检索（复用 lib/ask.js 的 searchPages + formatHits——与 CLI / MCP
+// 完全同一份零 AI 检索，不新建索引、不写盘）；② POST /api/ask/ai 显式让写手归纳**一次**。
+// 为什么 AI 单独一个端点、还必须由用户再点一下：检索是免费的本机读，归纳是花钱的模型调用；
+// 一问就自动调模型会静默烧预算（本仓对「花钱的动作必须显式」的纪律）。
+export const ASK_HIT_LIMIT_MAX = 8;            // 设计 §7.39-1：limit 夹在 1..8
+export const ASK_DEFAULT_LIMIT = 5;
+export const ASK_SNIPPET_CAP = 600;            // 列表里的切片：够判断「这条讲的是不是我要的」
+export const ASK_PROMPT_SLICE_CAP = 1500;      // 喂给写手的单条切片上限（与 CLI 默认同口径）
+export const ASK_PROMPT_SLICE_BUDGET = 8000;   // 设计 §7.39-2：命中切片总量 ≤8000 字符
+export const ASK_TRUNCATION_NOTE = '（说明：切片总量超过 ' + ASK_PROMPT_SLICE_BUDGET
+  + ' 字符，已按顺序截断；被截掉的部分请回答「不确定」。）';
+export const ASK_NEEDS_WRITER_MESSAGE = '需要写手（插件桥或 CLI）：本机未配置，只能看本地命中';
+// 交互式提问的等待预算：写页是后台任务（插件桥默认 20 分钟），这里是用户盯着页面等答案——
+// 2 分钟没回就按 postWriterBridge 的**既有**失败映射收敛成 {ok:false, reason:'timeout'}，
+// 绝不让浏览器为一个点击挂十几分钟（超时/失败映射本身逐字沿用，没有新协议）。
+export const ASK_BRIDGE_TIMEOUT_MS = 120_000;
+
+// limit 归一：1..8，缺省 5；非数字也按缺省（不 400——limit 是分页提示，不是内容参数）。
+export function clampAskLimit(value) {
+  const n = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
+  if (!Number.isFinite(n)) return ASK_DEFAULT_LIMIT;
+  return Math.min(ASK_HIT_LIMIT_MAX, Math.max(1, Math.trunc(n)));
+}
+
+// wiki 页读取（现有读页口径：safeWikiPage 白名单 + readFileSync）。读不到返回 ''——
+// 检索照常，只是那条命中没有切片（绝不因为一个坏页让整个问答失败）。
+export function askReadPage(root, read = readFileSync) {
+  return rel => {
+    const full = safeWikiPage(root, String(rel ?? ''));
+    if (!full) return '';
+    try { return read(full, 'utf8'); } catch { return ''; }
+  };
+}
+
+// 单条命中的切片正文：**复用 formatHits** 的切点 / 截断口径（只去掉它那行头部），
+// 页面里的检索与 CLI / MCP 展示的切片才会逐字一致——不另写一套分节器。
+function askSnippet(hit, readPage, sliceCap) {
+  if (!hit || typeof readPage !== 'function') return '';
+  const text = formatHits([hit], { readPage, limit: 1, sliceCap });
+  const nl = text.indexOf('\n');
+  return nl === -1 ? '' : text.slice(nl + 1);
+}
+
+// GET /api/ask 的载荷：hits = [{ page, title, section, snippet, path }]。
+// page = 壳的页面键（<axis>/<id>，与 site/shell.mjs 的 FLAT 同键）——命中行点一下就跳该页；
+// path = wiki 里的相对文件（页不存在于当前 manifest 时壳用它直开原文）。
+// 无命中 = 空数组（不是错误）；manifest 缺失 = 空数组（还没 sync，不是 500）。
+export function askHits(root, query, { limit = ASK_DEFAULT_LIMIT, sliceCap = ASK_SNIPPET_CAP, read = readFileSync } = {}) {
+  const readPage = askReadPage(root, read);
+  let manifest = null;
+  try { manifest = JSON.parse(String(read(join(root, 'wiki', '.manifest.json'), 'utf8'))); } catch { manifest = null; }
+  if (!manifest) return [];
+  return searchPages(manifest, query).slice(0, clampAskLimit(limit)).map(hit => ({
+    page: hit.axis + '/' + hit.id,
+    title: hit.title || hit.id,
+    section: hit.section ?? null,
+    snippet: askSnippet(hit, readPage, sliceCap),
+    path: hit.path,
+  }));
+}
+
+// 组装一次 AI 问答的 prompt（纯函数，端点与单测共用）：指令 + ≤8000 字符切片 + 问题。
+// 切片正文**永远在服务端现读**（只接受 path / section 这种选择器，不接受客户端塞进来的文本），
+// 免得任意内容被拼进模型 prompt。设计 §7.39-2 的指令原样落在这里：只依据切片、不确定就说不确定、
+// 不编造、结尾附来源页。
+export function buildAskPrompt({ question, hits = [], root = null, readPage = null, sliceCap = ASK_PROMPT_SLICE_CAP, budget = ASK_PROMPT_SLICE_BUDGET } = {}) {
+  const q = String(question ?? '').trim();
+  const reader = typeof readPage === 'function' ? readPage : (root ? askReadPage(root) : () => '');
+  const list = (Array.isArray(hits) ? hits : []).slice(0, ASK_HIT_LIMIT_MAX)
+    .filter(hit => hit && typeof hit === 'object');
+  const head = [
+    '只依据下列文档切片回答问题；不确定就说不确定；不编造；结尾附来源页（用切片标题里的路径）。',
+    '切片没有覆盖的问题，直接说「切片里没有」，不要用切片之外的知识补全。',
+  ].join('\n');
+  const blocks = [];
+  let used = 0;
+  let usedHits = 0;
+  let truncated = false;
+  for (const hit of list) {
+    const body = askSnippet({ path: hit.path, section: hit.section ?? null, axis: hit.axis, id: hit.id, title: hit.title, score: hit.score }, reader, sliceCap);
+    const label = String(hit.path ?? '（未知页）') + (hit.section ? '#' + hit.section : '') + (hit.title ? '（' + hit.title + '）' : '');
+    const block = '### ' + label + '\n' + (body || '（这一页没有可用的节切片）');
+    const room = budget - used;
+    if (block.length > room) {
+      if (room > 0) { blocks.push(block.slice(0, room)); usedHits += 1; }
+      truncated = true;
+      break;
+    }
+    blocks.push(block);
+    used += block.length;
+    usedHits += 1;
+  }
+  if (!blocks.length) blocks.push('（本地没有命中切片：请回答「不确定」，并说明没有可用资料。）');
+  const prompt = head + '\n\n' + blocks.join('\n\n') + (truncated ? '\n\n' + ASK_TRUNCATION_NOTE : '')
+    + '\n\n问题：' + q;
+  return { prompt, usedHits, truncated, sliceChars: used };
+}
+
 export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now(), bridgeEnv = process.env, hostFetch = fetch } = {}) {
   // 写 API 都必须过 localhost Host 检查（防 DNS-rebinding）；PUT 与 POST 同权。
   if ((req.method === 'POST' || req.method === 'PUT') && pathname.startsWith('/api/') && !localHost(req)) {
@@ -851,6 +951,52 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     }
   }
 
+  // --- 页面内「问一句」①：本地检索（零 AI、不写盘；计划 §7.39 / t-79）---
+  // 无命中 = {hits: []}（不是错误：页面据此提示「换个词试试」）；q 空 / 缺失 → 400。
+  if (pathname === '/api/ask') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    let params;
+    try { params = new URL(String(req.url ?? ''), 'http://x').searchParams; }
+    catch { return sendJson(res, 400, { error: 'bad query' }); }
+    const q = params.get('q');
+    if (typeof q !== 'string' || !q.trim()) {
+      return sendJson(res, 400, { error: 'q 必须是非空字符串（例如 /api/ask?q=自动档）' });
+    }
+    return sendJson(res, 200, { hits: askHits(root, q.trim(), { limit: clampAskLimit(params.get('limit')) }) });
+  }
+
+  // --- 页面内「问一句」②：显式让写手回答（**一次**调用；计划 §7.39-2）---
+  // 不新增写手协议：直接把通用 prompt POST 给插件桥（/dsh-lore/write），不碰 writePage 的四段契约。
+  if (pathname === '/api/ask/ai') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let body;
+    try { body = await readJson(req); } catch { return sendJson(res, 400, { error: 'bad json' }); }
+    const q = typeof body?.q === 'string' ? body.q.trim() : '';
+    if (!q) return sendJson(res, 400, { error: 'q 必须是非空字符串' });
+    const bridge = writerBridgeConfig(bridgeEnv);
+    // 没桥 = 本机没配写手：400 + 明确指路，且**一次也不调**（不假装成功、也不回落 CLI）。
+    if (!bridge) return sendJson(res, 400, { error: ASK_NEEDS_WRITER_MESSAGE });
+    // hits 是页面已经拿到的命中（只当选择器用：path / section）；没给就现搜一遍。
+    const provided = Array.isArray(body.hits)
+      ? body.hits.filter(hit => hit && typeof hit === 'object' && typeof hit.path === 'string')
+      : [];
+    const hits = provided.length ? provided : askHits(root, q, { limit: ASK_HIT_LIMIT_MAX });
+    const built = buildAskPrompt({ question: q, hits, root });
+    const reply = await postWriterBridge({
+      url: bridge.url, token: bridge.token, origin: bridge.origin,
+      body: { prompt: built.prompt }, timeoutMs: ASK_BRIDGE_TIMEOUT_MS, fetchFn: hostFetch,
+    });
+    // 调用失败 → 200 {ok:false, reason, message}（不是 5xx：这是「这次没答上」，不是服务器坏了）。
+    if (!reply.ok) {
+      return sendJson(res, 200, {
+        ok: false,
+        reason: reply.reason ?? 'bridge-failed',
+        message: reply.message || '写手桥没有给出原因',
+      });
+    }
+    return sendJson(res, 200, { ok: true, answer: reply.text, usedHits: built.usedHits });
+  }
+
   if (pathname === '/api/config') {
     if (req.method === 'GET') {
       try {
@@ -908,6 +1054,8 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     const base = writerOptions({ exec: writerExec, minimaxPath: writerMinimaxPath, now, ttlMs: writerTtlMs });
     // 来源③（计划 §7.37-4）：宿主 llm 的模型清单（dsh 写手真正能用的那些）。取不到就只保留现有两源；
     // 桥**配了但取不到**时附一条 host 诊断（不报错、不改候选）——静默少一源也是要能被查出来的。
+    // hostFetch 是**所有宿主桥调用**的注入点（这里 + 下面的 /api/ask/ai）；生产恒为全局 fetch，
+    // 单测注入假桥即可计数「一次都没调 / 恰好调了一次」。
     const host = await fetchHostLlmModels({ env: bridgeEnv, fetchFn: hostFetch });
     if (!host.ok) {
       if (host.reason === 'no-bridge') return sendJson(res, 200, base);

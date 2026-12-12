@@ -8,7 +8,8 @@ import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl } from '../server.js';
+import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl,
+  askHits, clampAskLimit, buildAskPrompt, ASK_PROMPT_SLICE_BUDGET, ASK_NEEDS_WRITER_MESSAGE } from '../server.js';
 import {
   buildCrossRepoIndex, buildHomeModel, renderHomeFailureBanner, renderPageFailureBanner,
 } from '../site/shell.mjs';
@@ -1902,6 +1903,240 @@ test('顶部「需要人工处理」横幅：首页失败（home:<材料哈希>�
   // 退避中的偶发失败不算「需要人工处理」（仍在右栏说明），不占顶部横幅。
   const backoff = buildHomeModel({ home: { materialHash: 'x' }, failures: [{ key: 'home:x', failures: 1, automatic: true, tier: 'transient', reasonKind: 'backend-exit' }] });
   assert.equal(renderHomeFailureBanner(backoff), '');
+});
+
+
+
+// ---------------------------------------------------------------------------
+// 计划 §7.39（台账 t-79）：页面内「问一句」——本地检索零 AI + 显式让写手回答 1 次
+// 纪律：GET /api/ask 不写盘、不调模型；POST /api/ask/ai 没桥就 400 且**零**调用，
+// 有桥就**恰好一次** POST（通用 prompt，不碰 writePage 的四段契约）。
+// ---------------------------------------------------------------------------
+const ASK_PAGE_MD = [
+  '# lib/auto.js',
+  '',
+  '## 01 一句话',
+  '',
+  'auto 档让 runner 在静默期结束时自动开始一轮。',
+  '',
+  '## 07 决策史',
+  '',
+  '- **自动档默认关闭** — 因为会花钱。 (abc1234, 2026-12-01)',
+].join('\n');
+
+// 大页：单节 3000 字（formatHits 的 sliceCap=1500 会截断）——用来测 8000 字符总量预算。
+const ASK_BIG_MD = ['# lib/big.js', '', '## 05 入口与约定', '', 'A'.repeat(3000)].join('\n');
+
+function askFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'lore-ask-srv-'));
+  mkdirSync(join(root, 'wiki', 'component'), { recursive: true });
+  const manifest = {
+    axes: [
+      { id: 'INDEX', pages: [{ id: 'INDEX', title: 'Index', summary: '目录', path: 'INDEX.md', sections: [] }] },
+      {
+        id: 'component',
+        pages: [
+          {
+            id: 'lib/auto.js', module: 'lib/auto.js', title: '自动档', summary: 'auto 档何时触发 runner',
+            path: 'component/lib__auto.js.md',
+            sections: [{ heading: '01 一句话', number: '01', line: 2 }, { heading: '07 决策史', number: '07', line: 6 }],
+          },
+          {
+            id: 'lib/runner.js', module: 'lib/runner.js', title: 'runner', summary: 'auto 档 ticker',
+            path: 'component/lib__runner.js.md', sections: [],
+          },
+          {
+            id: 'lib/big.js', module: 'lib/big.js', title: 'big', summary: '大页',
+            path: 'component/lib__big.js.md',
+            sections: [{ heading: '05 入口与约定', number: '05', line: 2 }],
+          },
+        ],
+      },
+    ],
+  };
+  writeFileSync(join(root, 'wiki', '.manifest.json'), JSON.stringify(manifest, null, 2));
+  writeFileSync(join(root, 'wiki', 'component', 'lib__auto.js.md'), ASK_PAGE_MD);
+  writeFileSync(join(root, 'wiki', 'component', 'lib__runner.js.md'), '# lib/runner.js\n\n## 01 一句话\n\n跑一轮。\n');
+  writeFileSync(join(root, 'wiki', 'component', 'lib__big.js.md'), ASK_BIG_MD);
+  return root;
+}
+
+// 假的插件桥响应（postWriterBridge 只读 response.text() / status / ok）。
+function bridgeReply(text) {
+  return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, text }) };
+}
+
+test('GET /api/ask: 本地检索零 AI——空 q 400 / 命中字段齐 / 无命中空数组 / limit 夹 1..8 / 不写盘', async () => {
+  const root = askFixture();
+  const server = createServer(root);
+  const port = await listen(server);
+  const base = 'http://127.0.0.1:' + port + '/api/ask';
+  try {
+    // ① 空 / 缺 q → 400（不是空命中）
+    assert.equal((await fetch(base)).status, 400);
+    assert.equal((await fetch(base + '?q=')).status, 400);
+    assert.equal((await fetch(base + '?q=%20%20')).status, 400);
+
+    // ② 有命中 → 字段齐（page/title/section/snippet/path），page 是壳的页面键
+    const r = await fetch(base + '?q=' + encodeURIComponent('决策史'));
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.ok(Array.isArray(body.hits) && body.hits.length >= 1, '「决策史」应命中 auto 页的 07 节');
+    const hit = body.hits[0];
+    assert.deepEqual(Object.keys(hit).sort(), ['page', 'path', 'section', 'snippet', 'title']);
+    assert.equal(hit.page, 'component/lib/auto.js');
+    assert.equal(hit.title, '自动档');
+    assert.equal(hit.section, '07 决策史');
+    assert.equal(hit.path, 'component/lib__auto.js.md');
+    assert.match(hit.snippet, /自动档默认关闭/);
+
+    // 标题命中但没有节命中 → section 为 null、snippet 为空串（字段仍然在，不省略）
+    const titleOnly = (await (await fetch(base + '?q=' + encodeURIComponent('自动档'))).json()).hits[0];
+    assert.equal(titleOnly.section, null);
+    assert.equal(titleOnly.snippet, '');
+
+    // ③ 无命中 → { hits: [] }（不是错误）
+    const none = await fetch(base + '?q=zzzz-not-here');
+    assert.equal(none.status, 200);
+    assert.deepEqual(await none.json(), { hits: [] });
+
+    // limit 夹在 1..8：'auto' 命中两页；limit=1 → 1 条，limit=99 → 2 条（页数不够 8），limit=0 → 1 条
+    const one = (await (await fetch(base + '?q=auto&limit=1')).json()).hits;
+    assert.equal(one.length, 1);
+    const max = (await (await fetch(base + '?q=auto&limit=99')).json()).hits;
+    assert.equal(max.length, 2);
+    const zero = (await (await fetch(base + '?q=auto&limit=0')).json()).hits;
+    assert.equal(zero.length, 1);
+    assert.deepEqual([clampAskLimit('99'), clampAskLimit('0'), clampAskLimit('x'), clampAskLimit(3)], [8, 1, 5, 3]);
+
+    // 非 GET → 405
+    assert.equal((await fetch(base, { method: 'POST' })).status, 405);
+    // 不写盘：检索不建 .state、不改 manifest
+    assert.equal(existsSync(join(root, '.state')), false, 'GET /api/ask 只读：不许写盘');
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('POST /api/ask/ai: 没桥 → 400 + 一次也不调用；空 q → 400 且同样零调用', async () => {
+  const root = askFixture();
+  const calls = [];
+  const fakeFetch = async (url, init) => { calls.push({ url, init }); return bridgeReply('不该到这里'); };
+  const server = createServer(root, { bridgeEnv: {}, hostFetch: fakeFetch });
+  const port = await listen(server);
+  const url = 'http://127.0.0.1:' + port + '/api/ask/ai';
+  try {
+    const r = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '自动档' }),
+    });
+    assert.equal(r.status, 400);
+    const body = await r.json();
+    assert.equal(body.error, ASK_NEEDS_WRITER_MESSAGE);
+    assert.match(body.error, /需要写手/);
+    assert.match(body.error, /只能看本地命中/);
+    assert.equal(calls.length, 0, '没桥时一次桥调用都不许发');
+
+    const noQ = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(noQ.status, 400);
+    assert.equal(calls.length, 0);
+
+    assert.equal((await fetch(url)).status, 405);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('POST /api/ask/ai: 有假桥 → 恰好一次 POST（通用 prompt）+ 返回 answer；切片超 8000 → 截断注明', async () => {
+  const root = askFixture();
+  const calls = [];
+  const fetchFn = async (url, init) => { calls.push({ url, init }); return bridgeReply('auto 档在静默期结束时触发。来源 component/lib__auto.js.md'); };
+  const env = { LORE_WRITER_BRIDGE: 'http://127.0.0.1:5999/dsh-lore/write', LORE_WRITER_TOKEN: 'tok-ask' };
+  const server = createServer(root, { bridgeEnv: env, hostFetch: fetchFn });
+  const port = await listen(server);
+  const url = 'http://127.0.0.1:' + port + '/api/ask/ai';
+  try {
+    const hits = askHits(root, '自动档', { limit: 8 });
+    assert.equal(hits.length, 1);
+    const r = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '自动档', hits }),
+    });
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.match(body.answer, /静默期结束时触发/);
+    assert.equal(body.usedHits, 1);
+    assert.equal(calls.length, 1, '每次点击恰好一次桥调用');
+    assert.equal(calls[0].url, env.LORE_WRITER_BRIDGE);
+    const payload = JSON.parse(calls[0].init.body);
+    assert.deepEqual(Object.keys(payload), ['prompt'], '不新增写手协议：只发通用 prompt');
+    assert.match(payload.prompt, /只依据下列文档切片回答问题/);
+    assert.match(payload.prompt, /不确定就说不确定/);
+    assert.match(payload.prompt, /不编造/);
+    assert.match(payload.prompt, /结尾附来源页/);
+    assert.ok(payload.prompt.trim().endsWith('问题：自动档'));
+
+    // 切片超 8000 字符 → 按序截断并注明（8 条大页命中，每条 sliceCap 1500）
+    const bigHits = Array.from({ length: 8 }, () => ({
+      page: 'component/lib/big.js', title: 'big', section: '05 入口与约定', path: 'component/lib__big.js.md',
+    }));
+    const big = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '入口约定', hits: bigHits }),
+    });
+    assert.equal(big.status, 200);
+    const bigBody = await big.json();
+    assert.equal(bigBody.ok, true);
+    assert.ok(bigBody.usedHits < 8, '超预算时要少用几条命中');
+    assert.equal(calls.length, 2);
+    const bigPrompt = JSON.parse(calls[1].init.body).prompt;
+    assert.match(bigPrompt, /已按顺序截断/);
+    assert.match(bigPrompt, /8000 字符/);
+    assert.ok(bigPrompt.length < ASK_PROMPT_SLICE_BUDGET + 1000, 'prompt 不应远超切片预算');
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('POST /api/ask/ai: 桥调用失败 → 200 {ok:false, reason, message}（不是 5xx）', async () => {
+  const root = askFixture();
+  const fetchFn = async () => ({
+    ok: false, status: 500,
+    text: async () => JSON.stringify({ ok: false, reason: 'timeout', message: '插件桥 120 秒内没有响应' }),
+  });
+  const server = createServer(root, {
+    bridgeEnv: { LORE_WRITER_BRIDGE: 'http://127.0.0.1:5999/dsh-lore/write', LORE_WRITER_TOKEN: 'tok-ask' },
+    hostFetch: fetchFn,
+  });
+  const port = await listen(server);
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/api/ask/ai', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '自动档' }),
+    });
+    assert.equal(r.status, 200, '这是「这次没答上」，不是服务器坏了');
+    const body = await r.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.reason, 'timeout');
+    assert.match(body.message, /没有响应/);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('buildAskPrompt: 命中切片总量 ≤8000 字符；超出按序截断并注明；不超时不出截断说明', () => {
+  const page = ASK_BIG_MD;
+  const hit = { path: 'component/lib__big.js.md', title: 'big', section: '05 入口与约定' };
+  const built = buildAskPrompt({ question: '自动档怎么触发', hits: Array.from({ length: 8 }, () => hit), readPage: () => page });
+  assert.equal(built.truncated, true);
+  assert.match(built.prompt, /已按顺序截断/);
+  assert.ok(built.usedHits < 8);
+  assert.ok(built.sliceChars <= ASK_PROMPT_SLICE_BUDGET);
+
+  const small = buildAskPrompt({ question: '自动档怎么触发', hits: [hit], readPage: () => '# x\n\n## 05 入口与约定\n\n很短的一节' });
+  assert.equal(small.truncated, false);
+  assert.doesNotMatch(small.prompt, /已按顺序截断/);
+  assert.equal(small.usedHits, 1);
+  assert.match(small.prompt, /很短的一节/);
+  assert.ok(small.prompt.trim().endsWith('问题：自动档怎么触发'));
+
+  // 没有命中切片也要如实说明（不让模型以为「没资料 = 可以编」）。
+  const empty = buildAskPrompt({ question: 'q', hits: [], readPage: () => '' });
+  assert.equal(empty.usedHits, 0);
+  assert.match(empty.prompt, /没有命中切片/);
 });
 
 test('页面级失败记录的汇总行移到顶部（次数/档位/原因/建议），与右栏检查卡并存', () => {

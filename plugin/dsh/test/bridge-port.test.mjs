@@ -28,7 +28,7 @@ import {
   recordBridgeStamp, startRepo, writerBridgeEnvForPort,
 } from '../lib/panel-route.mjs';
 import {
-  WRITER_TOKEN, apply, bridgeReconcileState, bridgeReconcileTick, resetBridgeReconcileState,
+  WRITER_TOKEN, apply, bridgeReadingOf, bridgeReconcileState, bridgeReconcileTick, resetBridgeReconcileState,
 } from '../lib/index.mjs';
 import { WRITER_BRIDGE_ENV, WRITER_TOKEN_ENV } from '../../../lib/backend.js';
 
@@ -680,6 +680,167 @@ test('repos⑥：每个已登记仓的 bridge{port,stale} 两态；不传 bridge
     { port: OLD_PORT, stale: true },
     { port: HOST_PORT, stale: false },
   ]);
+});
+
+// ⌁⌁⌁ t-86：repos 的 stale 也看令牌指纹（端口不变、令牌轮换也必须报 stale）⌁⌁⌁
+
+test('repos t-86①：端口一致 + 令牌指纹一致 → stale:false（令牌口径不制造假警报）', () => {
+  const repos = [{ name: 'a', loreDir: LORE_A }, { name: 'b', loreDir: LORE_B }];
+  const servers = [
+    { loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeTokenHash: TOKEN_HASH },
+    { loreDir: LORE_B, pid: 222, port: 7002, bridgePort: HOST_PORT, bridgeTokenHash: TOKEN_HASH },
+  ];
+  const view = buildReposView({
+    repos,
+    servers,
+    isAlive: () => true,
+    bridge: { available: true, hostPort: HOST_PORT, tokenHash: TOKEN_HASH },
+  });
+  assert.deepEqual(view.map((entry) => entry.bridge), [
+    { port: HOST_PORT, stale: false },
+    { port: HOST_PORT, stale: false },
+  ], '端口与令牌都一致 → 不 stale');
+  // 两样都一致时，新口径与旧口径（只比端口）的输出必须**逐字相同**——新参数不许改变正常读数。
+  assert.deepEqual(
+    buildReposView({ repos, servers, isAlive: () => true, bridge: { available: true, hostPort: HOST_PORT } }),
+    view,
+  );
+});
+
+test('repos t-86②：端口一致 + 令牌指纹不一致（含字段缺失）→ stale:true', () => {
+  const repos = [{ name: 'a', loreDir: LORE_A }];
+  const base = {
+    repos, isAlive: () => true, bridge: { available: true, hostPort: HOST_PORT, tokenHash: TOKEN_HASH },
+  };
+  // 令牌轮换了但端口没变（同端口复用）：对账会判 stale 并重启，UI 的读数必须同步，否则是假绿。
+  const rotated = buildReposView(Object.assign({}, base, {
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeTokenHash: OLD_TOKEN_HASH }],
+  }));
+  assert.deepEqual(rotated[0].bridge, { port: HOST_PORT, stale: true },
+    '端口相同但令牌指纹不同 → stale（t-86 要修的假读数）');
+  // 旧条目（升级前写入，没有 bridgeTokenHash）→ 记录侧读数 null ≠ 当前指纹 → 同样 stale。
+  const legacy = buildReposView(Object.assign({}, base, {
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT }],
+  }));
+  assert.deepEqual(legacy[0].bridge, { port: HOST_PORT, stale: true }, '字段缺失（旧条目）也算令牌不符');
+  // 形状不对的指纹按缺失处理（与 bridgeTokenHashRecorded 同口径：不猜、不认大写/短串）。
+  const malformed = buildReposView(Object.assign({}, base, {
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeTokenHash: 'ABC' }],
+  }));
+  assert.equal(malformed[0].bridge.stale, true);
+  // 端口不可知时端口不比（不猜端口），但令牌不符仍要报——令牌轮换与端口无关，漏判就是假绿。
+  const noPort = buildReposView(Object.assign({}, base, {
+    bridge: { available: true, hostPort: null, tokenHash: TOKEN_HASH },
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeTokenHash: OLD_TOKEN_HASH }],
+  }));
+  assert.deepEqual(noPort[0].bridge, { port: HOST_PORT, stale: true },
+    '端口不可知不判端口，但令牌不符照样 stale（不漏报真故障）');
+  // 两样都不符 → 仍只是一个布尔 stale（细分原因在自检的 bridgeRestarts.reason，不在 repos 形状里）。
+  const both = buildReposView(Object.assign({}, base, {
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: OLD_PORT, bridgeTokenHash: OLD_TOKEN_HASH }],
+  }));
+  assert.deepEqual(both[0].bridge, { port: OLD_PORT, stale: true });
+});
+
+test('repos t-86③：不传 tokenHash → 输出与旧形状**逐字一致**（深比较快照）', () => {
+  const repos = [{ name: 'a', loreDir: LORE_A }];
+  // 令牌已轮换（记录指纹与当前不同），但调用方没传当前指纹 → 只能按旧口径（只比端口）回答。
+  // 本用例锁「形状兼容」：新增的可选参数不许改变旧调用方的任何输出。
+  const servers = [{
+    loreDir: LORE_A,
+    pid: 111,
+    port: 7001,
+    started: 's',
+    bridgePort: HOST_PORT,
+    bridgeTokenHash: OLD_TOKEN_HASH,
+    bridgeInjectedAt: 'old',
+  }];
+  const legacyView = buildReposView({
+    repos, servers, isAlive: (pid) => pid === 111, bridge: { available: true, hostPort: HOST_PORT },
+  });
+  assert.deepEqual(legacyView, [{
+    name: 'a',
+    loreDir: LORE_A,
+    running: true,
+    port: 7001,
+    url: 'http://127.0.0.1:7001/site/',
+    bridge: { port: HOST_PORT, stale: false },
+  }], '不传 tokenHash 时输出与改动前逐字一致（端口一致即 false；多一个字段都不行）');
+
+  // 同一份输入 + 当前指纹 → stale:true：差异只来自新口径，不是别的语义漂移。
+  const withToken = buildReposView({
+    repos,
+    servers,
+    isAlive: (pid) => pid === 111,
+    bridge: { available: true, hostPort: HOST_PORT, tokenHash: TOKEN_HASH },
+  });
+  assert.deepEqual(withToken[0].bridge, { port: HOST_PORT, stale: true });
+  assert.deepEqual(Object.keys(withToken[0]), Object.keys(legacyView[0]), '形状不变（只改 stale 的值）');
+  // 空串 / 非字符串的 tokenHash 等同「没给」→ 旧口径（不因为一个坏参数把所有仓喊成 stale）。
+  for (const tokenHash of ['', null, 0, undefined]) {
+    assert.deepEqual(
+      buildReposView({
+        repos, servers, isAlive: (pid) => pid === 111,
+        bridge: { available: true, hostPort: HOST_PORT, tokenHash },
+      }),
+      legacyView,
+      'tokenHash=' + String(tokenHash) + ' 应按未提供处理',
+    );
+  }
+});
+
+test('repos t-86④：桥不可用 / 无桥 → stale:false 且不误报（记录再旧也不喊）', () => {
+  const repos = [{ name: 'a', loreDir: LORE_A }, { name: 'b', loreDir: LORE_B }];
+  const servers = [
+    { loreDir: LORE_A, pid: 111, port: 7001, bridgePort: OLD_PORT, bridgeTokenHash: OLD_TOKEN_HASH },
+    { loreDir: LORE_B, pid: 222, port: 7002 },   // 连桥记录都没有（从未注入过）
+  ];
+  const unavailable = buildReposView({
+    repos,
+    servers,
+    isAlive: () => true,
+    bridge: { available: false, hostPort: HOST_PORT, tokenHash: TOKEN_HASH },
+  });
+  assert.deepEqual(unavailable.map((entry) => entry.bridge), [
+    { port: OLD_PORT, stale: false },
+    { port: null, stale: false },
+  ], '没有桥就没有可坏的桥：端口与令牌再不符也一律 false（不误报）');
+  // 完全没传 bridge（旧调用方 / 旧宿主）→ 连 bridge 字段都不出现（旧形状）。
+  const none = buildReposView({ repos, servers, isAlive: () => true });
+  assert.deepEqual(
+    none.map((entry) => Object.prototype.hasOwnProperty.call(entry, 'bridge')),
+    [false, false],
+  );
+});
+
+test('repos t-86：本进程令牌指纹由 index.mjs 的 bridgeReadingOf 供给（不传明文令牌）', () => {
+  const ctx = { get: (key) => (key === 'llm' ? LLM : { port: HOST_PORT }) };
+  const reading = bridgeReadingOf(ctx);
+  assert.equal(reading.available, true);
+  assert.equal(reading.hostPort, HOST_PORT);
+  assert.equal(reading.tokenHash, fingerprint(WRITER_TOKEN), '指纹 = sha256(本进程令牌) 前 12 位');
+  assert.notEqual(reading.tokenHash, WRITER_TOKEN, '绝不把明文令牌交给端点');
+  assert.equal(JSON.stringify(reading).includes(WRITER_TOKEN), false);
+
+  // 端到端：宿主给的读数直接喂给 buildReposView —— 记录一致 → false；记录是旧的 → true。
+  const repos = [{ name: 'a', loreDir: LORE_A }];
+  assert.equal(buildReposView({
+    repos,
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeTokenHash: reading.tokenHash }],
+    isAlive: () => true,
+    bridge: reading,
+  })[0].bridge.stale, false);
+  assert.equal(buildReposView({
+    repos,
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeTokenHash: OLD_TOKEN_HASH }],
+    isAlive: () => true,
+    bridge: reading,
+  })[0].bridge.stale, true);
+
+  // 宿主没有 llm → available:false（端点据此不判 stale），端口拿不到 → null（不猜）。
+  assert.deepEqual(bridgeReadingOf({ get: () => null }), {
+    available: false, hostPort: null, tokenHash: fingerprint(WRITER_TOKEN),
+  });
 });
 
 // ⌁⌁⌁ 纯 I/O 边界 / startRepo 直调 ⌁⌁⌁

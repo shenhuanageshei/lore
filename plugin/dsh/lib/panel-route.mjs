@@ -5,7 +5,8 @@
 // 「看 stale 清单 / 排队改写 / 跑写手 / 读运行状态」（/dsh-lore/sync/*，t-72 / S3）。
 //   GET  /dsh-lore/repos → 200 { repos: [{ name, loreDir, running, port, url,
 //                                              bridge: { port, stale } }], note? }
-//                           bridge 是桥端口记忆的读数（计划 §7.43 / S3）：记录端口 + 是否已过时；
+//                           bridge 是桥记忆的读数（计划 §7.43 / S3 + 补丁 t-85 / t-86）：记录端口 + 是否已过时；
+//                           stale = 「记录端口 ≠ 当前端口」**或**「记录令牌指纹 ≠ 当前令牌指纹」（含字段缺失）；
 //                           只有宿主（index.mjs）传了 bridge 选项才出现（旧形状逐字不变）
 //   POST /dsh-lore/repos/add    请求体 { path: <项目根绝对路径> }（t-72 / S2）
 //                               → 200 { ok, loreDir, name, hook, discovered, initialized }
@@ -141,11 +142,17 @@ export function normalizePort(raw) {
 //   repos    repos.json 的内容（[{name,loreDir}]）；不是数组（读不到/坏）→ 按空数组处理，不抛。
 //   servers  servers.json 的内容（[{loreDir,pid,port,started,bridgePort?,bridgeTokenHash?,bridgeInjectedAt?}]）；同上。
 //   isAlive  (pid) => boolean；缺省用 isPidAlive（纯函数边界可注入假实现）。
-//   bridge   { available: boolean, hostPort: number|null }（计划 §7.43 / S3）。**给了才**给每仓加
-//            bridge:{port,stale}——不给时输出形状与 §7.21 的五个字段逐字一致（旧调用方零影响）：
-//              · port  = 注册表里记的注入端口（缺失/非法 → null，不编造）；
-//              · stale = 桥可用 && 当前宿主端口可知 && 记录端口 !== 当前端口（设计原式）。
-//            当前端口不可知时**不判 stale**（宁可不说，也不制造假警报）。
+//   bridge   { available: boolean, hostPort: number|null, tokenHash?: string }（计划 §7.43 / S3，
+//            §7.43 补丁 t-85 / t-86）。**给了才**给每仓加 bridge:{port,stale}——不给时输出形状与
+//            §7.21 的五个字段逐字一致（旧调用方零影响）：
+//              · port  = 注册表里记的注入端口（缺失/非法 → null，不编造）；语义与改动前逐字相同；
+//              · stale = 桥可用 && （记录端口 ≠ 当前端口 **或** 记录令牌指纹 ≠ 当前令牌指纹）。
+//                （设计 §7.43 补丁 t-85-2 的判据；t-86 把它并入本端点，否则同端口轮换令牌后 UI 会
+//                 读到 stale:false，而旧子进程的旧令牌早已被桥端点 401 拒掉。）
+//            tokenHash **可选**：不给 = 只比端口（输出与改动前逐字一致）；给了（本进程令牌的指纹，
+//            index.mjs 用 bridgeTokenHashOf(WRITER_TOKEN) 算）才启用令牌口径——记录侧缺字段 / 形状
+//            不对（旧条目）一律算不符。当前宿主端口不可知时端口不比（宁可不说，也不制造假警报），
+//            但令牌仍然比：令牌轮换与端口无关，漏判正是 t-86 要修的假读数。
 //
 // 规则（写死，别在客户端再猜一遍）：
 //   · 以 repos 的顺序输出（这是用户登记的顺序）；servers 里没有对应仓的条目**不输出**
@@ -164,6 +171,12 @@ export function buildReposView({ repos, servers, isAlive, bridge } = {}) {
   const bridgeAvailable = bridgeInfo !== null && bridgeInfo.available === true;
   const hostPort = bridgeInfo === null ? NaN : normalizePort(bridgeInfo.hostPort);
   const hostPortKnown = hostPort > 0 && hostPort <= 65535;
+  // 当前进程的令牌指纹（t-86）：**只有调用方给了**才启用令牌口径；缺省 / 空串 = 旧口径（只比端口），
+  // 输出与改动前逐字一致。给了就按原值比较（不猜、不换算）——它应由 bridgeTokenHashOf 算出。
+  const hostTokenHash = bridgeInfo === null || typeof bridgeInfo.tokenHash !== 'string'
+    || bridgeInfo.tokenHash === ''
+    ? null
+    : bridgeInfo.tokenHash;
 
   // loreDir → 第一条 server 条目
   const byLoreDir = new Map();
@@ -204,10 +217,15 @@ export function buildReposView({ repos, servers, isAlive, bridge } = {}) {
     if (bridgeInfo !== null) {
       // 记录端口是「插件上次注入的宿主端口」，与 running 无关（没在跑的仓也可能留有记录）。
       const recorded = server ? bridgePortOf(server) : NaN;
+      // 记录指纹与对账同一读数（缺字段 / 形状不对 → null，与当前指纹永不相等 → 旧条目算 stale）。
+      const recordedTokenHash = server ? bridgeTokenHashRecorded(server) : null;
+      // 端口不符只在当前端口**可知**时才算（不猜端口；与旧口径逐字一致）。
+      const portMismatch = hostPortKnown && recorded !== hostPort;
+      // 令牌不符：只有调用方给了当前指纹才判（没给 = 旧调用方，一条输出都不许变）。
+      const tokenMismatch = hostTokenHash !== null && recordedTokenHash !== hostTokenHash;
       entry.bridge = {
         port: recorded > 0 && recorded <= 65535 ? recorded : null,
-        // 零动作的判据同对账：相等即不 stale。缺记录（NaN）算 stale（含缺失，设计 §7.43-2）。
-        stale: bridgeAvailable && hostPortKnown && recorded !== hostPort,
+        stale: bridgeAvailable && (portMismatch || tokenMismatch),
       };
     }
     view.push(entry);
@@ -1384,8 +1402,9 @@ export function handleSelfcheckRoute(req, res, options = {}) {
 //   options.reposPath / options.serversPath  注册表路径（测试注入用；缺省 ~/.lore/*.json）
 //   options.isAlive                          (pid) => boolean（测试注入用）
 //   options.readFile                         (path, 'utf8') => string（测试注入用；缺省 readFileSync）
-//   options.bridge                           { available, hostPort }（§7.43 / S3：每仓 bridge{port,stale}）；
-//                                            缺省 = 不输出 bridge 字段（旧形状逐字不变）
+//   options.bridge                           { available, hostPort, tokenHash? }（§7.43 / S3 + t-86：
+//                                            每仓 bridge{port,stale}，stale 同时看端口与令牌指纹）；
+//                                            缺省 / 不给 tokenHash = 不输出 bridge 或只比端口（旧形状逐字不变）
 //
 // 返回面（不抛错、不 500）：
 //   · GET 正常                     → 200 { repos: [...] }
@@ -1531,6 +1550,8 @@ function sleep(ms) {
 //          任一不符（含字段缺失）才 kill + 重启 + 重记；
 //   S3 可观测：GET /dsh-lore/repos 的 bridge{port,stale} 与 /dsh-lore/selfcheck 的 bridgeRestarts
 //          （每条重启带 reason: 'port' | 'token' | 'both'，事后能分清是哪一类轮换）。
+//          **t-86**：repos 的 stale 也走令牌口径（宿主传 bridge.tokenHash 时）—— 只修对账、不修这个读数，
+//          同端口轮换令牌后 UI 会显示 stale:false，而桥其实已被旧令牌的 401 打断（假绿比不报更坏）。
 //
 // 纪律写死（与设计 §7.43 + t-85 补丁逐条对齐）：
 //   · **只记真的注入了桥的那次启动**；没注入就不写这三个字段（旧格式完全兼容）；

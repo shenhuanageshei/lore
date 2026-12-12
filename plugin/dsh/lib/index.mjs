@@ -52,7 +52,9 @@
 //     「注入令牌指纹 vs 本进程令牌指纹」（端口相同但令牌已轮换 = 必须重启的 stale，否则旧子进程拿着
 //     旧令牌问桥只会被拒），只在桥可用（宿主有 llm）且端口可知时动手，每个进程生命周期只跑一次
 //     （对账失败不重试）；跳过/失败的原因进 warn 环缓冲，重启记录进自检的 bridgeRestarts（每条带
-//     reason: 'port'|'token'|'both'）。GET /dsh-lore/repos 的每仓 bridge{port,stale} 也由同一份读数支撑。
+//     reason: 'port'|'token'|'both'）。GET /dsh-lore/repos 的每仓 bridge{port,stale} 也由同一份读数支撑，
+//     且 **t-86** 起 stale 与对账同一判据（端口 **或** 令牌指纹任一不符即为 true，记录字段缺失也算），
+//     不再只看端口——只修对账不修这个读数，UI 会在令牌轮换后读到假绿 stale:false。
 //
 // apply 的 config 参数（计划 §7.32-A 起支持 loreRoot）：
 //   受支持字段集 = { loreRoot }。**loreRoot 已启用**（原 §7.23.1 的「本期不启用」告警已删除）：
@@ -71,7 +73,7 @@ import { fileURLToPath } from 'node:url';
 import { makeLoreTools } from './tools.mjs';
 import {
   handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute, handleWriteRoute,
-  handleLlmModelsRoute, hostPortOf, reconcileBridgePorts,
+  handleLlmModelsRoute, bridgeTokenHashOf, hostPortOf, reconcileBridgePorts,
   headerValue, REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
   WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
 } from './panel-route.mjs';
@@ -90,6 +92,11 @@ export const inject = ['tools', 'webServer'];
 // wiki 子进程调用——所以插件启动子进程时把 (URL, 令牌) 注入环境，请求必须带上同一个令牌。
 // 令牌每个进程一份（模块级常量），绝不落盘、绝不进日志、绝不回给页面。
 export const WRITER_TOKEN = randomBytes(24).toString('hex');
+
+// 本进程令牌的**指纹**（§7.43 补丁 t-85 的 sha256 前 12 位；t-86 起也喂给 GET /dsh-lore/repos 的
+// stale 判据）。与 servers.json 里记的 bridgeTokenHash 同一口径；它**不是**令牌本身，明文令牌只在
+// 注入给插件的 wiki 子进程时出现在 env 里。
+const WRITER_TOKEN_HASH = bridgeTokenHashOf(WRITER_TOKEN);
 
 // 宿主的 llm 服务（与 dsh-pet 同款：ctx.get('llm')）。拿不到 / 形状不对（没有 stream）→ null：
 // 「仅在 llm 可用时注入 env」的判据就是这个 null（计划 §7.36-3）。
@@ -119,6 +126,19 @@ export function writerBridgeEnvFor(ctx, req) {
   const url = bridgeUrlFromRequest(req);
   if (!url) return null;
   return { [WRITER_BRIDGE_ENV]: url, [WRITER_TOKEN_ENV]: WRITER_TOKEN };
+}
+
+// 每仓的桥读数（计划 §7.43 / S3 + 补丁 t-85 / t-86）：交给 GET /dsh-lore/repos 的 bridge 选项。
+//   available = 宿主 llm 可用（桥能写页）；
+//   hostPort  = 当前宿主端口（WebServer 服务的 listening port；拿不到 → null，**绝不猜**）；
+//   tokenHash = 本进程令牌的**指纹**（不是令牌本身）——t-86 起 stale 判据同时看它：同端口轮换令牌时
+//               旧子进程的 env 里是旧令牌，桥会被 401 拒掉；只看端口会把这种坏桥读成 stale:false。
+export function bridgeReadingOf(ctx) {
+  return {
+    available: Boolean(hostLlm(ctx)),
+    hostPort: hostPortOf(ctx),
+    tokenHash: WRITER_TOKEN_HASH,
+  };
 }
 
 // 本期受支持的 config 字段：loreRoot（工具寻仓第④档；优先级见文件头）。
@@ -307,14 +327,13 @@ function registerPanelRoutes(ctx) {
   };
   // 写手桥环境（计划 §7.36 / t-76）：只在这个请求里算（端口来自请求的 host 头，llm 来自宿主服务）。
   const writerEnv = (request) => writerBridgeEnvFor(ctx, request);
-  // 每仓的桥读数（计划 §7.43 / S3）：available = 宿主 llm 可用（桥能写页），hostPort = 当前宿主端口
-  // （WebServer 服务的 listening port）。读不到端口时 stale 恒为 false（不制造假警报）。
+  // 每仓的桥读数（计划 §7.43 / S3 + t-85 / t-86）：available / hostPort / tokenHash 都由
+  // bridgeReadingOf 算（同一份口径，端点与自检不分叉）。端口读不到时不因端口报 stale，但令牌不符
+  // 照样报 true——假绿（坏桥显示 stale:false）比不报更坏。
   register({
     kind: 'prefix',
     path: REPOS_ROUTE_PATH,
-    handler: (req, res) => handleReposRoute(req, res, {
-      bridge: { available: Boolean(hostLlm(ctx)), hostPort: hostPortOf(ctx) },
-    }),
+    handler: (req, res) => handleReposRoute(req, res, { bridge: bridgeReadingOf(ctx) }),
   }, REPOS_ROUTE_PATH);
   // 启动端点**永不用 5xx、永不抛**（失败以 200 + error 文本回报，面板据此显示「重试」）。
   // 起 wiki 时把写手桥环境注入子进程（只在宿主 llm 可用时注；拿不到就不注，引擎回落 CLI）。

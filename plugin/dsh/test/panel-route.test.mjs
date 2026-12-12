@@ -677,20 +677,22 @@ function fakeEndpoints({ list, startPayload, onStart }) {
 }
 
 // 取出 LorePanel：走 bundle 真实的 apply(ctx, config)（槽位注册），不 import 组件内部。
-// config 只有一个可注入值 startRequestTimeoutMs（启动请求自身超时；单测传小值，不真等 15 秒）。
-function mountPanel(runtime, config, windowExtras) {
+// config 只有超时/轮询这类可注入值（单测传小值，不真等 15 秒）；
+// ctxExtras（t-74）往 apply 的 ctx 上补宿主服务——面板用 `ctx.get('uiWorkspace')` 取目录服务。
+function mountPanel(runtime, config, windowExtras, ctxExtras) {
   const bundle = loadClientBundle(windowExtras);
   const mod = bundle.factory((name) => {
     assert.equal(name, 'react', 'bundle 只允许 require("react")');
     return runtime.React;
   });
   const registrations = [];
-  mod.apply({
+  const ctx = Object.assign({
     slots: {
       inject(name, register) { register(); },
       register(slot, component) { registrations.push({ slot, component }); return () => {}; },
     },
-  }, config);
+  }, ctxExtras || {});
+  mod.apply(ctx, config);
   assert.equal(registrations.length, 2);
   assert.equal(registrations[1].slot.key, 'lore');
   runtime.mount(registrations[1].component);
@@ -1127,6 +1129,167 @@ test('面板：加仓请求悬挂 → 加仓单独超时（不是 sync 那 15 �
   assert.match(texts, /加仓超时/, '必须给出人话超时原因');
   assert.match(texts, /init 可能仍在后台继续/, '必须说明 init 可能还在跑（别让用户以为要重点一次）');
   assert.match(texts, /刷新状态/, '必须给出下一步动作（点「刷新状态」查看）');
+});
+
+// —— t-74（计划 §7.34）：加仓行的宿主原生目录选择器 ——
+//
+// 证的是**接线与降级**（不是画了按钮就算）：`ctx.get('uiWorkspace')?.pickDirectory()` 返回路径 →
+// 只填进输入框、**绝不自动加仓**；返回空/取消 → 原状不动且无任何提示；服务缺失 / pickDirectory
+// 不是函数 / 调用抛错 → 按钮置灰 + 一行说明，不抛异常、不卡面板（手动输入框照旧可用）。
+
+// 假宿主目录服务：`ctx.get('uiWorkspace')` 返回 `{ pickDirectory }`（宿主服务形状）。
+function fakeWorkspaceFor(pickDirectory) {
+  return { get(name) { return name === 'uiWorkspace' ? { pickDirectory } : null; } };
+}
+
+function repoFixture() {
+  return {
+    name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/',
+  };
+}
+
+// 只读仓库列表 + 加仓端点（其余 URL 一律报错，避免「乱发请求也算通过」）。
+function repoListFetch(repo, calls) {
+  return async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
+    }
+    if (url === '/dsh-lore/repos/add') {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, loreDir: '/picked/.lore' }) };
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+}
+
+function buttonByText(tree, text) {
+  return nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === text)[0];
+}
+
+async function openAddRow(runtime) {
+  const tree = await runtime.settle();
+  const addButton = buttonByText(tree, '＋ 加仓');
+  assert.ok(addButton, '工具栏必须有「＋ 加仓」');
+  addButton.props.onClick();
+  return runtime.settle();
+}
+
+test('面板 t-74：宿主返回目录 → 只填进路径输入框（不自动加仓）', async () => {
+  const runtime = hookRuntime();
+  const repo = repoFixture();
+  const calls = [];
+  const picked = 'G:/Code/picked-repo';
+  mountPanel(runtime, undefined, undefined, fakeWorkspaceFor(async () => picked));
+
+  let tree = null;
+  try {
+    await withFetch(repoListFetch(repo, calls), async () => {
+      tree = await openAddRow(runtime);
+      const browse = buttonByText(tree, '浏览…');
+      assert.ok(browse, '加仓行必须有「浏览…」');
+      assert.equal(browse.props.disabled, false, '宿主有目录服务时「浏览…」必须可点');
+      browse.props.onClick();
+      tree = await settleUntil(runtime, (frame) => {
+        const input = nodesOf(frame, 'input')[0];
+        return Boolean(input) && input.props.value === picked;
+      });
+      assert.equal(nodesOf(tree, 'input')[0].props.value, picked, '选中的目录必须填进路径输入框');
+      assert.equal(calls.some((call) => call.url === '/dsh-lore/repos/add'), false,
+        '填路径不得自动提交加仓（仍要用户点「确认加仓」）');
+      assert.doesNotMatch(nodeTexts(tree).join('\n'), /不支持目录选择/, '可用时不该出现降级说明');
+
+      // 两条入口并存（计划 §7.34 第 3 条）：手动输入框与「确认加仓」都还在，且提交的就是刚填入的路径。
+      const confirm = buttonByText(tree, '确认加仓');
+      assert.ok(confirm, '手动输入 + 「确认加仓」必须保留');
+      confirm.props.onClick();
+      tree = await settleUntil(runtime, () => calls.some((call) => call.url === '/dsh-lore/repos/add'));
+    });
+  } finally {
+    runtime.unmount();
+  }
+
+  const addCall = calls.find((call) => call.url === '/dsh-lore/repos/add');
+  assert.ok(addCall, '点「确认加仓」后才 POST 加仓端点');
+  assert.deepEqual(JSON.parse(addCall.init.body), { path: picked }, '提交的是宿主选中的路径');
+});
+
+test('面板 t-74：宿主目录框取消（返回空串）→ 输入框保持原状、无报错', async () => {
+  const runtime = hookRuntime();
+  const repo = repoFixture();
+  const calls = [];
+  mountPanel(runtime, undefined, undefined, fakeWorkspaceFor(async () => ''));
+
+  let tree = null;
+  try {
+    await withFetch(repoListFetch(repo, calls), async () => {
+      tree = await openAddRow(runtime);
+      nodesOf(tree, 'input')[0].props.onChange({ target: { value: 'G:/Code/manual-repo' } });
+      tree = await runtime.settle();
+      const browse = buttonByText(tree, '浏览…');
+      assert.equal(browse.props.disabled, false);
+      browse.props.onClick();
+      // 取消是「什么都没发生」：多跑几轮确认没有延迟改写 / 错误回落。
+      await runtime.settle();
+      tree = await runtime.settle();
+    });
+  } finally {
+    runtime.unmount();
+  }
+
+  assert.equal(nodesOf(tree, 'input')[0].props.value, 'G:/Code/manual-repo',
+    '取消必须保持原状（手输的路径不能被清掉）');
+  const texts = nodeTexts(tree).join('\n');
+  assert.doesNotMatch(texts, /失败|错误|不支持目录选择/, '取消不得有任何错误提示或降级提示');
+  assert.equal(buttonByText(tree, '浏览…').props.disabled, false, '取消不是失败：按钮仍可用');
+  assert.equal(calls.some((call) => call.url === '/dsh-lore/repos/add'), false, '取消绝不加仓');
+});
+
+test('面板 t-74：服务缺失 / pickDirectory 不是函数 / 调用抛错 → 按钮置灰 + 说明文案，不抛异常', async () => {
+  const scenarios = [
+    { name: 'ctx.get 取不到 uiWorkspace（老宿主）', ctx: { get() { return null; } }, failsOnCall: false },
+    { name: 'uiWorkspace 没有 pickDirectory', ctx: fakeWorkspaceFor(undefined), failsOnCall: false },
+    { name: 'pickDirectory 同步抛错', ctx: fakeWorkspaceFor(() => { throw new Error('boom'); }), failsOnCall: true },
+    { name: 'pickDirectory 拒绝（Promise reject）', ctx: fakeWorkspaceFor(async () => { throw new Error('nope'); }), failsOnCall: true },
+  ];
+
+  for (const scenario of scenarios) {
+    const runtime = hookRuntime();
+    const repo = repoFixture();
+    const calls = [];
+    mountPanel(runtime, undefined, undefined, scenario.ctx);
+
+    let tree = null;
+    try {
+      await withFetch(repoListFetch(repo, calls), async () => {
+        tree = await openAddRow(runtime);
+        const browse = buttonByText(tree, '浏览…');
+        assert.ok(browse, scenario.name + '：「浏览…」必须存在（降级，不是消失）');
+
+        if (!scenario.failsOnCall) {
+          assert.equal(browse.props.disabled, true, scenario.name + '：按钮必须置灰');
+        } else {
+          // 服务形状是好的：先可点，点下去才暴露失败 → 静默降级成同一条说明。
+          assert.equal(browse.props.disabled, false, scenario.name + '：调用前按钮可用');
+          assert.doesNotThrow(() => browse.props.onClick(), scenario.name + '：绝不把异常抛给用户');
+          await runtime.settle();
+          tree = await runtime.settle();
+          assert.equal(buttonByText(tree, '浏览…').props.disabled, true,
+            scenario.name + '：调用失败后按钮必须置灰');
+        }
+
+        const texts = nodeTexts(tree).join('\n');
+        assert.match(texts, /此版本宿主不支持目录选择，请手动粘贴路径/,
+          scenario.name + '：必须有一行说明（请手动粘贴路径）');
+        assert.doesNotMatch(texts, /boom|nope/, scenario.name + '：宿主异常文本不得弹给用户');
+        // 面板没有因为目录入口失效而卡住：手动输入框还在，且没有任何加仓请求被发出。
+        assert.ok(nodesOf(tree, 'input')[0], scenario.name + '：手动输入框必须保留');
+        assert.equal(calls.some((call) => call.url === '/dsh-lore/repos/add'), false,
+          scenario.name + '：降级不得触发加仓');
+      });
+    } finally {
+      runtime.unmount();
+    }
+  }
 });
 
 // 计划 §7.33 #9：写手跑完 stale 清单已经变了：面板要自动重拉一次 plan，

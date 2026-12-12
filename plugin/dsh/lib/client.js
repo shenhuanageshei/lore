@@ -28,6 +28,10 @@
 //     15 秒；超时文案明说「init 可能仍在后台继续，稍后点『刷新状态』查看」。
 //   · **写手结束自动刷新 stale 清单**（计划 §7.33 #9）：轮询到 running:false 后重拉一次 plan，
 //     否则面板还显示跑之前的清单，用户得手动点「刷新 stale」。
+//   · **加仓用宿主原生目录选择器**（计划 §7.34 / t-74）：「浏览…」调 `ctx.get("uiWorkspace")?.pickDirectory()`
+//     弹**系统**目录框——面板不自己造浏览器、也不在宿主侧起子进程弹窗（真机教训：插件自己起的对话框
+//     会跑到浏览器窗口后面）。只把选中的路径**填进输入框**，不自动加仓；老宿主没有这个服务 →
+//     按钮置灰 + 一行「请手动粘贴路径」的说明，手动输入框照旧可用。
 //
 // 样式只用内联 style（不引入构建、不读主题 token）：颜色用 currentColor / 半透明灰，
 // 深色与浅色主题都能看。
@@ -79,6 +83,14 @@ window.__ModuleLoader__.load({
     // 而面板原来复用 sync 的 15 秒 → 面板先报「超时」，init 其实还在后台跑（用户以为失败、再点一次）。
     // 这里给 60 秒服务端上限 + 15 秒余量（余量盖住「init 跑完 → 重读注册表 → 回包」这一段）。
     var ADD_REQUEST_TIMEOUT_MS = 75000
+    // 计划 §7.34 / t-74：宿主原生目录选择器的服务键——与设计档取证逐字相同（`ctx.get("uiWorkspace")`）。
+    // 它是**可选依赖，绝不写进 exports.inject**：声明必选服务时，老宿主上整个客户端半边会永久 pending
+    // （本机 dsh-thincoder-suite 客户端记过同一条教训），这里只在需要时 `ctx.get` 并全程兜底。
+    var WORKSPACE_SERVICE = 'uiWorkspace'
+    var PICKER_UNSUPPORTED_HINT = '此版本宿主不支持目录选择，请手动粘贴路径'
+    // apply 时记下的客户端上下文：组件（factory 层）默认拿不到 apply 的 ctx，与 dsh-thincoder-suite
+    // 用模块级变量把服务带回组件的做法同一形态。只读，渲染期不改动它。
+    var panelContext = null
     // 可注入（apply 的第二个参数）：单测传小值，不真等 15 秒 / 10 秒；生产永远走缺省。
     var panelConfig = {
       startRequestTimeoutMs: START_REQUEST_TIMEOUT_MS,
@@ -108,6 +120,8 @@ window.__ModuleLoader__.load({
     var CONTROLS = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 12px', borderBottom: '1px solid rgba(127,127,127,.18)', fontSize: '13px' }
     var INPUT = { flex: '1 1 260px', minWidth: '200px', padding: '4px 8px', fontSize: '13px', color: 'inherit', background: 'transparent', border: '1px solid rgba(127,127,127,.45)', borderRadius: '4px' }
     var ERROR_LINE = { padding: '4px 12px', fontSize: '12px', color: '#c0392b', wordBreak: 'break-word' }
+    // t-74 降级说明：flexBasis 100% 让它在加仓那一行里**独占一行**（不被挤在按钮中间）。
+    var PICKER_HINT = { flexBasis: '100%', fontSize: '12px', opacity: 0.72 }
     var WRITE_PANEL = { flex: '0 0 auto', maxHeight: '46%', overflow: 'auto', padding: '6px 12px', borderBottom: '1px solid rgba(127,127,127,.28)', fontSize: '12px' }
     var WRITE_BODY = { display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '4px' }
     var PLAN_ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', padding: '3px 0' }
@@ -184,6 +198,22 @@ window.__ModuleLoader__.load({
     // 注入值 / 缺省值的统一判定（apply 与各请求共用一份，别再各写一遍）。
     function validTimeoutMs(value) {
       return typeof value === 'number' && isFinite(value) && value > 0
+    }
+
+    // t-74：现取宿主目录服务。**不缓存取到的结果**（尤其不缓存 null）：服务可能晚于本插件装配才
+    // provide，缓存一次落空就会让按钮永久置灰——本机 dsh-thincoder-suite 客户端记过同源真机事故。
+    // ctx / get 本身也可能不可用或抛错（老宿主 / 服务未注册），一律收敛成「没有」。
+    function workspaceService() {
+      if (!panelContext || typeof panelContext.get !== 'function') return null
+      try { return panelContext.get(WORKSPACE_SERVICE) || null } catch (e) { return null }
+    }
+
+    // 可用的目录选择服务：服务不存在 / pickDirectory 不是函数（老宿主）→ null。
+    // 属性访问也兜住：宿主若用 getter 暴露服务，读它本身可能抛。
+    function directoryPicker() {
+      var service = workspaceService()
+      if (!service) return null
+      try { return typeof service.pickDirectory === 'function' ? service : null } catch (e) { return null }
     }
 
     // 自身超时的失败文案（t-63 确认评审 ①）。说清「等什么 / 为什么可能有这回事 / 下一步」，
@@ -378,6 +408,12 @@ window.__ModuleLoader__.load({
       var addErrorState = React.useState('')
       var addError = addErrorState[0]
       var setAddError = addErrorState[1]
+
+      // t-74：「浏览…」是否已**因调用失败而降级**（宿主拒了 / pickDirectory 抛错）。
+      // 服务不存在不写进状态——它在渲染时现取，老宿主一进来就置灰，不必等用户点一次。
+      var pickerBrokenState = React.useState(false)
+      var pickerBroken = pickerBrokenState[0]
+      var setPickerBroken = pickerBrokenState[1]
 
       var removePhaseState = React.useState('idle')
       var removePhase = removePhaseState[0]
@@ -602,6 +638,40 @@ window.__ModuleLoader__.load({
       }
 
       // —— t-72 / S2：加仓 / 移除登记（都只在用户点击后发生；没有自动扫描）——
+      // t-74：把选中的目录填进输入框。**只填、不提交**——加仓仍必须点「确认加仓」（安全边界不变：
+      // 没有自动加仓、后端只跑 init）。返回空串 / 非字符串（取消）→ 原状不动，也不给任何错误提示。
+      function fillPickedPath(value) {
+        if (typeof value !== 'string') return
+        var picked = value.trim()
+        if (!picked) return
+        setAddPath(picked)
+        setAddError('')
+      }
+
+      // t-74：「浏览…」→ 宿主系统目录框。三种收场：
+      //   · 返回字符串 → 只填空（见上）；· 返回空/取消 → 保持原状、无提示；
+      //   · 抛错 / 被拒 → **静默降级**成「老宿主」那条说明（按钮置灰），绝不把异常抛给用户。
+      function browseDirectory() {
+        var service = directoryPicker()
+        if (!service) {
+          setPickerBroken(true)
+          return
+        }
+        var pending = null
+        try {
+          pending = service.pickDirectory()
+        } catch (error) {
+          setPickerBroken(true)
+          return
+        }
+        // 宿主可能返回 Promise（系统对话框是异步的），也可能直接给字符串/空值——两种都接住。
+        if (!pending || typeof pending.then !== 'function') {
+          fillPickedPath(pending)
+          return
+        }
+        pending.then(fillPickedPath, function onPickFailed() { setPickerBroken(true) })
+      }
+
       function confirmAdd() {
         var target = addPath.trim()
         if (!target || addBusy) return
@@ -879,6 +949,10 @@ window.__ModuleLoader__.load({
       }
 
       // —— t-72 / S2：加仓行 / 移除确认行（都只在用户点击后出现）——
+      // t-74：目录选择入口的可用性在**渲染时**现取（服务可能晚于装配才 provide，所以每次渲染都重查）；
+      // pickerBroken 只由「调用失败」置真。老宿主 → 按钮置灰 + 一行说明，手动输入框照旧可用。
+      var pickerAvailable = Boolean(directoryPicker()) && !pickerBroken
+      var browseDisabled = !pickerAvailable || addBusy
       var addRow = addOpen
         ? h('div', { style: CONTROLS },
           h('input', {
@@ -888,6 +962,13 @@ window.__ModuleLoader__.load({
             onChange: function onAddPath(event) { setAddPath(event.target.value) },
             style: INPUT,
           }),
+          h('button', {
+            type: 'button',
+            onClick: browseDirectory,
+            disabled: browseDisabled,
+            title: pickerAvailable ? '用系统的目录对话框选一个项目根' : PICKER_UNSUPPORTED_HINT,
+            style: browseDisabled ? BUTTON_DISABLED : BUTTON,
+          }, '浏览…'),
           h('button', {
             type: 'button',
             onClick: confirmAdd,
@@ -902,7 +983,8 @@ window.__ModuleLoader__.load({
             },
             disabled: addBusy,
             style: addBusy ? BUTTON_DISABLED : BUTTON,
-          }, '取消'))
+          }, '取消'),
+          pickerAvailable ? null : h('span', { style: PICKER_HINT }, PICKER_UNSUPPORTED_HINT))
         : null
       var removeRow = removePhase === 'confirm' && active
         ? h('div', { style: CONTROLS },
@@ -1047,6 +1129,8 @@ window.__ModuleLoader__.load({
     //   addRequestTimeoutMs（t-73：加仓请求，默认 75000ms——服务端 init 上限 60 秒 + 余量）
     function apply(ctx, config) {
       var injected = config && typeof config === 'object' ? config : {}
+      // t-74：把客户端上下文留给组件（factory 层拿不到 apply 的 ctx）。只读引用，不缓存服务实例。
+      panelContext = ctx || null
       panelConfig.startRequestTimeoutMs = validTimeoutMs(injected.startRequestTimeoutMs)
         ? injected.startRequestTimeoutMs
         : START_REQUEST_TIMEOUT_MS

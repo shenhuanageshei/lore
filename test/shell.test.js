@@ -816,6 +816,48 @@ test('route band: 首页 + 路线步；无页面的步不可点；箭头只落�
   assert.match(lastBand, /data-route="1" disabled/);
 });
 
+// t-83 / S1：旧 map.json 的 tour[].module 是**整个模块对象**（mal-analyze-cli 仓实测 14 处被渲染成
+// [object Object]）。第一层保险是 lib/mapload.js 的 normalizeMapTour（读 map 的唯一入口）；
+// 壳有自己的数据通道（直接 fetch map.json），所以 buildRouteOrder / renderRouteBand / renderHome*
+// 也要各自兜一层：只把字符串 id 插进 HTML，对象绝不打到页面上。
+test('旧 map 的 tour[].module 是模块对象 → 壳渲染 0 个 [object Object]（路线带 / 首页 / 地图）', () => {
+  const moduleOf = id => MAP.modules.find(m => m.id === id);
+  const legacyMap = {
+    ...MAP,
+    tour: [
+      { step: 1, module: moduleOf('lib/cli.js'), why: '入口层 · 从这里顺着依赖读' },
+      { step: 2, module: moduleOf('lib/hook.js'), why: '每次提交悄悄记一笔' },
+    ],
+  };
+
+  // 路线顺序：label / title 取字符串 id（以前对象会被当 label 插进按钮）
+  const order = buildRouteOrder({ map: legacyMap, manifest: MANIFEST });
+  assert.deepEqual(order.map(item => item.label), ['首页', 'lib/cli.js', 'lib/hook.js']);
+  assert.equal(order.every(item => typeof item.label === 'string'), true);
+
+  // 首页模型：步骤的 module 归一成字符串 id（地图 / 路线列表 / 元信息查找都靠它）
+  const model = buildHomeModel({ map: legacyMap, manifest: MANIFEST, glossary: GLOSSARY });
+  assert.deepEqual(model.tour.map(step => step.module), ['lib/cli.js', 'lib/hook.js']);
+  assert.equal(model.meta['lib/hook.js'].step, 2);
+
+  const html = [
+    renderRouteBand({ map: legacyMap, manifest: MANIFEST }, 'home'),
+    renderLeftRail(model, MANIFEST, 'home'),
+    renderHomeMap(model),
+    renderTourList(model, MANIFEST),
+    renderHomeHero(model),
+    renderHomeTiles(model),
+    renderHomeIntro(model),
+    renderHomeRail(model),
+  ].join('\n');
+  assert.equal(html.includes('[object Object]'), false);
+  assert.match(html, /lib\/hook\.js/);
+  // 层标题的「路线第 N 步」按字符串 id 查到（旧格式以前整段丢掉）
+  assert.match(renderHomeMap(model), /路线第 1, 2 步/);
+  // buildWhere 的路线说明同理：拿得到步号，就不会把「路线第 2 步」显示成「不在路线里」
+  assert.equal(buildWhere(legacyMap, 'lib/hook.js').step, 2);
+});
+
 test('home map: 节点带 data-id、边带 data-edges；点选/搜索所需的 meta 都在', () => {
   const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
   const html = renderHomeMap(model);

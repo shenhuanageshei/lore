@@ -3,8 +3,8 @@ title: lib/sync.js
 summary: 同步三步：算工单、AI写页、盖章组装
 last_updated: 2026-12-12
 code_sha: 8afcd10
-atoms: 53
-commits: 53
+atoms: 54
+commits: 54
 map_fp: 432f71fc67163b037bc8eb8f816b3ca3d63583e8b4ef73cbb111cc0a24f8631f
 glossary_fp: ae13f4b0996ffa645d2ae2144fdd80d6eada2b5df05da57bc91e6688dc45823e
 module: lib/sync.js
@@ -47,8 +47,8 @@ tour_step: 12
 
 - 源文件：`lib/sync.js`
 - 解析：已抽取（js）
-- 对外出口：`buildIndex` · `finalizeSync` · `foldJournal` · `homeFailureSnapshot` · `homeFreshness` · `planSync` · `refreshHome` · `renderDecisionHistory` · `resolveConfiguredDeep` · `stampFrontmatter` · `terminologyTermsForPage` · `writeHomeMarkdown` …共 13 个（已列前 12 个）
-- 符号规模：函数 35 · 常量 11 · 共 46 个符号
+- 对外出口：`HOME_ACCEPTS_FILE` · `acceptHomeReject` · `buildIndex` · `finalizeSync` · `foldJournal` · `homeFailureSnapshot` · `homeFreshness` · `planSync` · `refreshHome` · `renderDecisionHistory` · `resolveConfiguredDeep` · `stampFrontmatter` …共 15 个（已列前 12 个）
+- 符号规模：函数 37 · 常量 14 · 共 51 个符号
 - 入口分：2（一层深；扇出前 10%）
 - 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
@@ -70,6 +70,7 @@ tour_step: 12
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat(t-82): 首页防编造 owner 裁决 A+B+C —— 两段式（仅中文覆盖超阈值才自动回退复用原句，latin 不重试）、中文闸放宽（整体 20%、prose 40%、通用词表）、人工放行（home-reject + /api/home/accept + 审计行 + 页面按钮）** — homeseg 33/33、server+shell+failures 180/180；真实 fixture a1/a2 issues=0、latin-fabricated 仍被拒；真机两段式：第1次 47s ok:false、第2次 15s ok:true → .home.json fallback=false。 (c8a7b36, 2026-12-12)
 - **feat(t-81): 首页刷新失败可见化 —— failures 存 lastMessage、新增 GET /api/home/failure、refresh 支持 ?backend= 透传；页面失败横幅（人话原因+无法溯源片段+换写手重试/确定性版本/去设置+下次自动重试时间）** — failures+server+shell 175/175；真机：/api/home/failure 返回 anti-fabrication+lastMessage；ego 实测 mal 首页横幅渲染完整。 (b4ec266, 2026-12-12)
 - **fix(scope): 跨 root 同基名 deep 的源范围改取并集，不再 last-wins 丢覆盖** — config.deep 里两个不同 root 下的同名模块（m3_nlp/pipeline.py 与 (1badf70, 2026-10-20)
 - **fix(shell,server): 遗留 🔵 清理第 1 批 —— 低风险缺陷 8 条** — 业主批准的分批方案：第 1 批（低风险缺陷）本轮做完，#6（preprocessWikilinks (2c9c6e3, 2026-09-10)

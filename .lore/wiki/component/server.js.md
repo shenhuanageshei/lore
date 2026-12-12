@@ -3,8 +3,8 @@ title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
 last_updated: 2026-12-12
 code_sha: b52fbe1
-atoms: 40
-commits: 39
+atoms: 41
+commits: 40
 map_fp: 637c8811a97d35f08fae0c04bd4e0ba9c1269336b4df93b9aeea00d00fe6a68e
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
@@ -64,6 +64,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat(t-82): 首页防编造 owner 裁决 A+B+C —— 两段式（仅中文覆盖超阈值才自动回退复用原句，latin 不重试）、中文闸放宽（整体 20%、prose 40%、通用词表）、人工放行（home-reject + /api/home/accept + 审计行 + 页面按钮）** — homeseg 33/33、server+shell+failures 180/180；真实 fixture a1/a2 issues=0、latin-fabricated 仍被拒；真机两段式：第1次 47s ok:false、第2次 15s ok:true → .home.json fallback=false。 (c8a7b36, 2026-12-12)
 - **feat(t-81): 首页刷新失败可见化 —— failures 存 lastMessage、新增 GET /api/home/failure、refresh 支持 ?backend= 透传；页面失败横幅（人话原因+无法溯源片段+换写手重试/确定性版本/去设置+下次自动重试时间）** — failures+server+shell 175/175；真机：/api/home/failure 返回 anti-fabrication+lastMessage；ego 实测 mal 首页横幅渲染完整。 (b4ec266, 2026-12-12)
 - **fix(t-80): 切写手立即重渲染（模型下拉当场按新写手重算）+ 空答案不再当成功（桥统计块类型，reasoning-only/空白→empty-answer；/api/ask/ai 绝不 ok:true+空串）** — shell 79/79、server+backend 129/129、插件 162/162。 (bce2992, 2026-12-12)
 - **feat(t-79): 页面内问一句 —— /api/ask 本地检索（零 AI，命中可点跳页）+ /api/ask/ai 显式写手归纳（1 次调用，无桥则给可操作提示）；壳副本随 migrate 刷新** — server+shell 151/151；ego 实测：问「写手」→ 命中 lib/backend.js、lib/glossary.js；点让写手回答 → 可操作失败文案（桥未配置）。 (43e03ae, 2026-12-12)

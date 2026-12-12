@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T09:09:37.932Z",
-    "sha": "b4ec266",
+    "at": "2026-12-12T09:23:25.786Z",
+    "sha": "c8a7b36",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -4989,7 +4989,7 @@
       "sources": [
         "lib/homeseg.js"
       ],
-      "loc": 959,
+      "loc": 1162,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -5002,7 +5002,19 @@
           "kind": "const"
         },
         {
+          "name": "CJK_ALLOWED_ADDITIONS",
+          "kind": "const"
+        },
+        {
           "name": "CJK_CHAR_RE",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_FIELD_MAX_DEFAULT",
+          "kind": "const"
+        },
+        {
+          "name": "CJK_FIELD_MAX_PROSE",
           "kind": "const"
         },
         {
@@ -5070,6 +5082,10 @@
           "kind": "const"
         },
         {
+          "name": "HOME_REJECT_REL",
+          "kind": "const"
+        },
+        {
           "name": "HOME_SEGMENT_SCHEMA",
           "kind": "const"
         },
@@ -5095,6 +5111,10 @@
         },
         {
           "name": "POSIX",
+          "kind": "const"
+        },
+        {
+          "name": "PROSE_FIELD_RE",
           "kind": "const"
         },
         {
@@ -5134,8 +5154,16 @@
           "kind": "function"
         },
         {
+          "name": "cjkFieldMaxFor",
+          "kind": "function"
+        },
+        {
           "name": "cjkNgramCache",
           "kind": "const"
+        },
+        {
+          "name": "clearHomeReject",
+          "kind": "function"
         },
         {
           "name": "confirmedDecisionAtoms",
@@ -5206,6 +5234,10 @@
           "kind": "const"
         },
         {
+          "name": "homeRejectPath",
+          "kind": "function"
+        },
+        {
           "name": "isPlainObject",
           "kind": "const"
         },
@@ -5231,6 +5263,10 @@
         },
         {
           "name": "readHomeCache",
+          "kind": "function"
+        },
+        {
+          "name": "readHomeReject",
           "kind": "function"
         },
         {
@@ -5278,12 +5314,19 @@
           "kind": "function"
         },
         {
+          "name": "writeHomeReject",
+          "kind": "function"
+        },
+        {
           "name": "writerOf",
           "kind": "function"
         }
       ],
       "exports": [
         "ALLOWED_TOKENS",
+        "CJK_ALLOWED_ADDITIONS",
+        "CJK_FIELD_MAX_DEFAULT",
+        "CJK_FIELD_MAX_PROSE",
         "CJK_FRAGMENT_LIMIT",
         "CJK_MIN_FIELD_CHARS",
         "CJK_NGRAM_MAX",
@@ -5296,6 +5339,7 @@
         "HOME_DECISION_HINT_LIMIT",
         "HOME_OUTPUT_SCHEMA",
         "HOME_PAGE_ID",
+        "HOME_REJECT_REL",
         "HOME_SEGMENT_SCHEMA",
         "HomeSegmentError",
         "README_PROMPT_LIMIT",
@@ -5306,6 +5350,8 @@
         "buildHomePrompt",
         "changedComponents",
         "cjkCoverage",
+        "cjkFieldMaxFor",
+        "clearHomeReject",
         "confirmedDecisionAtoms",
         "decisionTitlesForMaterial",
         "describeHomeSchema",
@@ -5317,14 +5363,17 @@
         "homeCopyCoverage",
         "homeCopyFields",
         "homeFailureKey",
+        "homeRejectPath",
         "materialComponents",
         "materialHash",
         "parseHomeSegments",
         "readHomeCache",
+        "readHomeReject",
         "sha256Hex",
         "tokenizeHomeCopy",
         "validateHomeSegments",
-        "writeHomeCache"
+        "writeHomeCache",
+        "writeHomeReject"
       ],
       "defaultExport": null,
       "imports": [
@@ -5442,8 +5491,18 @@
           "kind": "call"
         },
         {
+          "name": "cjkFieldMaxFor",
+          "localName": "cjkFieldMaxFor",
+          "kind": "call"
+        },
+        {
           "name": "classifyFailure",
           "localName": "classifyFailure",
+          "kind": "call"
+        },
+        {
+          "name": "clearHomeReject",
+          "localName": "clearHomeReject",
           "kind": "call"
         },
         {
@@ -5519,6 +5578,11 @@
         {
           "name": "homeCopyFields",
           "localName": "homeCopyFields",
+          "kind": "call"
+        },
+        {
+          "name": "homeRejectPath",
+          "localName": "homeRejectPath",
           "kind": "call"
         },
         {
@@ -5639,6 +5703,11 @@
         {
           "name": "writeHomeCache",
           "localName": "writeHomeCache",
+          "kind": "call"
+        },
+        {
+          "name": "writeHomeReject",
+          "localName": "writeHomeReject",
           "kind": "call"
         },
         {
@@ -12542,7 +12611,7 @@
       "sources": [
         "lib/sync.js"
       ],
-      "loc": 1137,
+      "loc": 1258,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -12571,8 +12640,16 @@
           "kind": "const"
         },
         {
+          "name": "HOME_ACCEPTS_FILE",
+          "kind": "const"
+        },
+        {
           "name": "JOURNAL_TOKEN",
           "kind": "const"
+        },
+        {
+          "name": "acceptHomeReject",
+          "kind": "function"
         },
         {
           "name": "atomsForExistingPage",
@@ -12627,6 +12704,14 @@
           "kind": "function"
         },
         {
+          "name": "homeAcceptError",
+          "kind": "const"
+        },
+        {
+          "name": "homeAcceptsPath",
+          "kind": "const"
+        },
+        {
           "name": "homeFailureSnapshot",
           "kind": "function"
         },
@@ -12676,6 +12761,10 @@
         },
         {
           "name": "readGates",
+          "kind": "function"
+        },
+        {
+          "name": "readHomeAcceptLines",
           "kind": "function"
         },
         {
@@ -12732,6 +12821,8 @@
         }
       ],
       "exports": [
+        "HOME_ACCEPTS_FILE",
+        "acceptHomeReject",
         "buildIndex",
         "finalizeSync",
         "foldJournal",
@@ -12882,6 +12973,12 @@
         },
         {
           "from": "lib/homeseg.js",
+          "specifier": "HOME_REJECT_REL",
+          "localName": "HOME_REJECT_REL",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
           "specifier": "buildHomeMaterial",
           "localName": "buildHomeMaterial",
           "kind": "named"
@@ -12914,6 +13011,12 @@
           "from": "lib/homeseg.js",
           "specifier": "readHomeCache",
           "localName": "readHomeCache",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "readHomeReject",
+          "localName": "readHomeReject",
           "kind": "named"
         },
         {
@@ -13185,6 +13288,16 @@
           "kind": "call"
         },
         {
+          "name": "homeAcceptError",
+          "localName": "homeAcceptError",
+          "kind": "call"
+        },
+        {
+          "name": "homeAcceptsPath",
+          "localName": "homeAcceptsPath",
+          "kind": "call"
+        },
+        {
           "name": "homeFailureKey",
           "localName": "homeFailureKey",
           "kind": "call"
@@ -13320,8 +13433,18 @@
           "kind": "call"
         },
         {
+          "name": "readHomeAcceptLines",
+          "localName": "readHomeAcceptLines",
+          "kind": "call"
+        },
+        {
           "name": "readHomeCache",
           "localName": "readHomeCache",
+          "kind": "call"
+        },
+        {
+          "name": "readHomeReject",
+          "localName": "readHomeReject",
           "kind": "call"
         },
         {
@@ -14536,7 +14659,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1366,
+      "loc": 1392,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -15007,6 +15130,12 @@
         },
         {
           "from": "lib/sync.js",
+          "specifier": "acceptHomeReject",
+          "localName": "acceptHomeReject",
+          "kind": "named"
+        },
+        {
+          "from": "lib/sync.js",
           "specifier": "homeFailureSnapshot",
           "localName": "homeFailureSnapshot",
           "kind": "named"
@@ -15067,6 +15196,11 @@
         }
       ],
       "calls": [
+        {
+          "name": "acceptHomeReject",
+          "localName": "acceptHomeReject",
+          "kind": "call"
+        },
         {
           "name": "appendHuman",
           "localName": "appendHuman",

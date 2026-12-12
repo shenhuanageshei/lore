@@ -3,6 +3,8 @@
 // 零网络：fake req/res + 假 llm（记录每次 llm.stream 调用）。覆盖 S1 的四条验收：
 //   ① 成功路径：所有 type:'text' 块按序拼接后原样返回；请求形状照抄宿主 llm.stream 契约；
 //   ② 无 llm / 无 model 都返回**结构化失败**（reason:'no-llm' / 'no-model'），不用 5xx；
+//      t-83 / S2 起：没给 model 时先取宿主默认模型（第一个 provider 的第一个 model）；
+//      取不到 → no-model 且**零 stream 调用**；只回 finish 块 → empty-answer 且 stopReason 原样透出。
 //   ③ 三道闸（令牌 / 同源 / content-type）与请求体超限 → 400 且**零 llm 调用**（用假 llm 计数断言）；
 //   ④ 探活 probe 也是零 llm 调用（探测不能烧钱）。
 // 另附：parseWriterModel / writerTokenMatches 的纯函数细节，以及非 POST 405 / 非本路径 404。
@@ -56,9 +58,11 @@ function fakeReq({ method = 'POST', url = WRITE_ROUTE_PATH, headers = {}, body =
 }
 
 // 假 llm：记录每次 stream 的请求；chunks 按序吐出（可混入非 text 块），throwError 模拟宿主拒绝。
-function fakeLlm({ chunks = [], throwError = null } = {}) {
+// providers / models 模拟宿主模型目录（t-83 / S2 的默认模型解析用）：数组 = 直接返回，
+// 函数 = 原样挂上（便于注入「抛错」）。
+function fakeLlm({ chunks = [], throwError = null, providers = null, models = null } = {}) {
   const calls = [];
-  return {
+  const llm = {
     calls,
     stream(request) {
       calls.push(request);
@@ -68,6 +72,10 @@ function fakeLlm({ chunks = [], throwError = null } = {}) {
       })();
     },
   };
+  if (typeof providers === 'function') llm.listProviders = providers;
+  else if (Array.isArray(providers)) llm.listProviders = () => providers;
+  if (typeof models === 'function') llm.listModels = models;
+  return llm;
 }
 
 async function callWrite(options, request) {
@@ -111,6 +119,8 @@ test('写手桥成功路径：type:text 块按序拼接；请求形状照抄宿�
 // 计划 §7.40-2（真机缺陷②）：桥「成功收完流」但正文是空的——真机里只回了 reasoning，
 // 上游拿到 {ok:true, text:""} 就把空答案当答案。桥侧必须自己判失败，并把块类型计数带回去。
 test('写手桥：只回 reasoning / 空白正文 / 空流 → 200 {ok:false, reason:\'empty-answer\'} + 块类型计数', async () => {
+  // 显式给模型：本用例只测「空答案判定」，不掺默认模型解析（那条另有专门用例）。
+  const MODEL = 'deepseek-official/deepseek-flash';
   // ① 只回 reasoning（一个字正文都没有）
   const reasoningOnly = fakeLlm({
     chunks: [
@@ -118,7 +128,7 @@ test('写手桥：只回 reasoning / 空白正文 / 空流 → 200 {ok:false, re
       { type: 'reasoning', text: '再想想……' },
     ],
   });
-  const res = await callWrite({ llm: reasoningOnly }, fakeReq({ body: okBody({ prompt: '写一页' }) }));
+  const res = await callWrite({ llm: reasoningOnly }, fakeReq({ body: okBody({ prompt: '写一页', model: MODEL }) }));
   assert.equal(res.statusCode, 200, '空答案是结构化失败，不是 5xx');
   assert.deepEqual(res.json(), {
     ok: false, reason: 'empty-answer', chunkTypes: { reasoning: 2 }, chars: 0,
@@ -126,26 +136,70 @@ test('写手桥：只回 reasoning / 空白正文 / 空流 → 200 {ok:false, re
 
   // ② 有 text 块但正文全是空白 → 同一判定（trim 后为空）
   const blank = fakeLlm({ chunks: [{ type: 'text', text: '   \n\t ' }] });
-  const blankBody = (await callWrite({ llm: blank }, fakeReq({ body: okBody({ prompt: '写一页' }) }))).json();
+  const blankBody = (await callWrite({ llm: blank }, fakeReq({ body: okBody({ prompt: '写一页', model: MODEL }) }))).json();
   assert.equal(blankBody.ok, false);
   assert.equal(blankBody.reason, 'empty-answer');
   assert.equal(blankBody.chunkTypes.text, 1);
   assert.equal(blankBody.chars, 6, '空白也有字符数：诊断要能区分「没正文」与「根本没有块」');
 
   // ③ 空流（宿主什么都没吐）也是空答案：chunkTypes 是空对象——计数确实做过了，不是漏记
-  const emptyBody = (await callWrite({ llm: fakeLlm({ chunks: [] }) }, fakeReq({ body: okBody({ prompt: '写一页' }) }))).json();
+  const emptyBody = (await callWrite({ llm: fakeLlm({ chunks: [] }) }, fakeReq({ body: okBody({ prompt: '写一页', model: MODEL }) }))).json();
   assert.deepEqual(emptyBody, { ok: false, reason: 'empty-answer', chunkTypes: {}, chars: 0 });
 });
 
-test('写手桥：没给 system / model 时省略这两个字段（不编造 provider/model）', async () => {
-  const llm = fakeLlm({ chunks: [{ type: 'text', text: 'ok' }] });
+// t-83 / S2 ②（真机缺陷）：宿主只回**一个 finish 块**（没有任何 text 块）——修复前上游只拿到
+// {ok:false, reason:'empty-answer', detail:{chunkTypes:{finish:1}}}，宿主为什么没给正文被整块丢掉。
+// 现在 finish 块的 reason / error / stopReason 原样带出，诊断可见。
+test('写手桥：只收到一个 finish 块 → empty-answer 且 stopReason 原样透出', async () => {
+  const onlyFinish = fakeLlm({ chunks: [{ type: 'finish', stopReason: 'provider returned no content' }] });
+  const res = await callWrite({ llm: onlyFinish }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), {
+    ok: false,
+    reason: 'empty-answer',
+    chunkTypes: { finish: 1 },
+    chars: 0,
+    stopReason: 'provider returned no content',
+  }, '真机读数 {chunkTypes:{finish:1}} 必须带上宿主原文原因');
+
+  // 字段别名也认（不同宿主版本写法不同）：reason / error 一律原样带出，不改写、不概括。
+  const viaReason = fakeLlm({ chunks: [{ type: 'finish', reason: 'max_tokens' }] });
+  const byReason = (await callWrite({ llm: viaReason }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }))).json();
+  assert.equal(byReason.stopReason, 'max_tokens');
+  const viaError = fakeLlm({ chunks: [{ type: 'finish', error: 'upstream 502' }] });
+  const byError = (await callWrite({ llm: viaError }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }))).json();
+  assert.equal(byError.stopReason, 'upstream 502');
+
+  // 正常 text 流不受影响：没有 finish 原因时响应里**不出现** stopReason 键。
+  const normal = fakeLlm({ chunks: [{ type: 'text', text: '正文' }, { type: 'finish' }] });
+  const ok = (await callWrite({ llm: normal }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }))).json();
+  assert.deepEqual(ok, { ok: true, text: '正文' });
+});
+
+// t-83 / S2 ③：没给 model 时**不再发空请求**——先问宿主目录要默认模型（第一个 provider 的第一个
+// model）再调用；请求形状仍必须带 purpose / sessionId / messages 完整形状（宿主按这几个字段认写页调用）。
+test('写手桥：没给 model → 自动取宿主默认模型（第一个 provider 的第一个 model）再调用', async () => {
+  const llm = fakeLlm({
+    chunks: [{ type: 'text', text: 'ok' }],
+    providers: [{ id: 'deepseek-official', name: 'DeepSeek' }],
+    models: () => [{ id: 'deepseek-flash', name: 'DeepSeek Flash' }],
+  });
   const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '只给 prompt' }) }));
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.json(), { ok: true, text: 'ok' });
+  assert.equal(llm.calls.length, 1, '解析出默认模型后只调一次');
   const request = llm.calls[0];
-  assert.equal('provider' in request, false, '没给 model 就不该凭空塞 provider');
-  assert.equal('model' in request, false);
-  assert.equal('system' in request, false);
+  assert.equal(request.provider, 'deepseek-official', '默认模型来自宿主目录，不是凭空编造');
+  assert.equal(request.model, 'deepseek-flash');
+  // 请求形状：即使没有显式 provider/model，关键字段也必须齐全（S2 ①）。
+  assert.equal(request.sessionId, 'dsh-lore-writer');
+  assert.equal(request.purpose, 'lore-write');
+  assert.deepEqual(request.messages, [{
+    role: 'user',
+    content: [{ type: 'text', text: '只给 prompt' }],
+    source: { kind: 'user' },
+  }]);
+  assert.equal('system' in request, false, '没给 system 就不塞 system');
 });
 
 test('写手桥：宿主没有 llm 服务 → {ok:false, reason:\'no-llm\'}（200，不用 5xx、不抛）', async () => {
@@ -159,17 +213,23 @@ test('写手桥：宿主没有 llm 服务 → {ok:false, reason:\'no-llm\'}（20
   }
 });
 
-test('写手桥：没给 model 且省略 provider/model 也失败 → reason:no-model + 指路去设置里选模型', async () => {
-  const llm = fakeLlm({ throwError: new Error('provider/model is required') });
-  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页' }) }));
-  assert.equal(res.statusCode, 200);
-  const body = res.json();
-  assert.equal(body.ok, false);
-  assert.equal(body.reason, 'no-model');
-  assert.match(body.message, /设置页选一个模型/, '文案必须告诉用户去哪儿选模型');
-  assert.match(body.message, /provider\/model/);
-  assert.match(body.message, /provider\/model is required/, '宿主原文要保留，别概括成「失败」');
-  assert.equal(llm.calls.length, 1, '先按「省略 provider/model」试了一次');
+// t-83 / S2 ④：列不出默认模型 → no-model + **零 llm.stream 调用**（绝不用空请求去赌宿主默认值）。
+test('写手桥：没给 model 且宿主列不出模型 → reason:no-model + 指路去设置里选模型（零 stream 调用）', async () => {
+  const cases = [
+    ['没有 listProviders/listModels', fakeLlm({ chunks: [{ type: 'text', text: '不该被调用' }] })],
+    ['目录为空', fakeLlm({ chunks: [{ type: 'text', text: '不该被调用' }], providers: [], models: () => [] })],
+    ['listProviders 抛错', fakeLlm({ chunks: [], providers: () => { throw new Error('catalog down'); }, models: () => [{ id: 'm' }] })],
+  ];
+  for (const [label, llm] of cases) {
+    const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页' }) }));
+    assert.equal(res.statusCode, 200, label + '：结构化失败，不是 5xx');
+    const body = res.json();
+    assert.equal(body.ok, false, label);
+    assert.equal(body.reason, 'no-model', label);
+    assert.match(body.message, /设置页选一个模型/, label + '：文案必须告诉用户去哪儿选模型');
+    assert.match(body.message, /provider\/model/, label);
+    assert.equal(llm.calls.length, 0, label + '：拿不到默认模型时绝不许打空请求');
+  }
 });
 
 test('写手桥：给了 model 但 llm 抛错 → {ok:false, reason:\'llm-error\'} 且保留原文', async () => {
@@ -409,7 +469,16 @@ test('apply：写手桥端点真的挂上了 webServer，并用宿主 llm 出文
   const ctx = {
     tools: { register() {} },
     webServer: { register(options) { routes.push(options); return () => {}; } },
-    get(name) { return name === 'llm' ? { stream: async function* () { yield { type: 'text', text: '宿主 llm 出的文本' }; } } : null; },
+    get(name) {
+      if (name !== 'llm') return null;
+      // 真机宿主（t-77 实测）同一份服务面既有 stream 也有模型目录方法：写手桥没给 model 时
+      // 它会先取默认模型，再 call stream（t-83 / S2）。
+      return {
+        stream: async function* () { yield { type: 'text', text: '宿主 llm 出的文本' }; },
+        listProviders: () => [{ id: 'deepseek-official' }],
+        listModels: () => [{ id: 'deepseek-flash' }],
+      };
+    },
   };
   apply(ctx);
 

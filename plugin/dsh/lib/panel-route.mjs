@@ -27,7 +27,11 @@
 //   GET  /dsh-lore/sync/run/status?repo=          → { running, pid, tail, startedAt }
 //   POST /dsh-lore/write  请求体 { prompt, system?, model? }（计划 §7.36 / t-76 写手桥）
 //                        → 200 { ok:true, text }（宿主 llm 服务出的文本）
-//                        | 200 { ok:false, reason }（no-llm / no-model / llm-error；**永不 5xx 裸抛**）
+//                        | 200 { ok:false, reason }（no-llm / no-model / llm-error /
+//                          empty-answer + chunkTypes + stopReason；**永不 5xx 裸抛**）
+//                          · 没给 model 时先取宿主目录的默认模型（第一个 provider 的第一个 model）；
+//                            取不到 → no-model（**绝不发省略 provider/model 的空请求**，t-83 / S2）
+//                          · finish 块带 reason/error/stopReason 时原样带出（t-83 / S2）
 //                        | 400 { ok:false, reason:'bad-request' | 'body-too-large' }
 //                          （缺令牌 / 跨源 / content-type 不是 JSON / 请求体 > 256 KiB：**零 llm 调用**）
 //   GET  /dsh-lore/llm/models（计划 §7.37 / t-77：设置页模型下拉的**来源③**）
@@ -1860,12 +1864,14 @@ export async function handleStartRoute(req, res, options = {}) {
 //
 // 返回面（**永不 5xx 裸抛**——引擎据 ok/reason 决定失败文案，端点崩了只会让失败原因变成一句 HTTP）：
 //   · 200 { ok:true, text }                       成功（所有 type:'text' 块按序拼接）
-//   · 200 { ok:false, reason:'empty-answer', chunkTypes, chars }
-//                                                  收集结束但正文 trim 后为空（reasoning-only / 空白正文）
-//                                                  ——**空答案不是成功**（计划 §7.40-2）；块类型计数供诊断
+//   · 200 { ok:false, reason:'empty-answer', chunkTypes, chars[, stopReason] }
+//                                                  收集结束但正文 trim 后为空（reasoning-only / 空白正文 /
+//                                                  **只回一个 finish 块**）——**空答案不是成功**（计划 §7.40-2）；
+//                                                  块类型计数供诊断；finish 块的 reason/error/stopReason 原样带出（t-83 / S2）
 //   · 200 { ok:true, probe:true }                 探活（**零 llm 调用**；探测端点据此判「桥可达」）
 //   · 200 { ok:false, reason:'no-llm' }           宿主没有 llm 服务（或没有 stream）
-//   · 200 { ok:false, reason:'no-model' }         没给 model 且省略 provider/model 也失败（去设置里选模型）
+//   · 200 { ok:false, reason:'no-model' }         没给 model，且向宿主目录要默认模型也取不到（去设置里选模型）
+//                                                  —— 此时**零 llm.stream 调用**，绝不发空请求（t-83 / S2）
 //   · 200 { ok:false, reason:'llm-error', message }  llm.stream 抛错（模型名不对 / 宿主拒绝等）
 //   · 400 { ok:false, reason:'bad-request' | 'body-too-large', error }  闸门 / 请求体坏（零 llm 调用）
 export const WRITE_ROUTE_PATH = '/dsh-lore/write';
@@ -1958,7 +1964,14 @@ function resolveLlmService(options = {}) {
 // 计划 §7.40-2（真机缺陷②：「空答案被当成功」）：光拼文本不够——**只回 reasoning** 的流在宿主侧是
 // 成功结束，对写页却等于空答案。所以这里顺带统计**收到了哪些类型的块**（{text:n, reasoning:m}）
 // 与正文总字符数，交给 handleWriteRoute 判「空答案」并把诊断带回去（只在失败路径出现）。
+// stopReason 的来源（t-83 / S2）：宿主「只回一个 finish 块」时，真因通常写在 finish 块的
+// reason / error / stopReason 上，而它此前被整块丢掉，用户只看到「空答案」。这里按这三个键
+// 依次取第一个非空字符串，**原样**带给失败路径（不概括、不改写）。
+const FINISH_REASON_KEYS = ['stopReason', 'reason', 'error'];
+
 export async function collectLlmChunks(llm, { provider, model, system, prompt } = {}) {
+  // 请求形状与宿主 llm.stream 契约逐字一致：**即使没有 provider/model**，purpose / sessionId /
+  // messages 也必须显式齐全（宿主按这几个字段认「这是一次写页调用」；缺了会被当成残缺请求）。
   const request = {
     sessionId: WRITE_LLM_SESSION_ID,
     purpose: WRITE_LLM_PURPOSE,
@@ -1969,14 +1982,21 @@ export async function collectLlmChunks(llm, { provider, model, system, prompt } 
   if (typeof model === 'string' && model !== '') request.model = model;
   const parts = [];
   const chunkTypes = {};
+  let stopReason = null;
   for await (const chunk of llm.stream(request)) {
     if (!chunk || typeof chunk !== 'object') continue;
     const type = typeof chunk.type === 'string' && chunk.type !== '' ? chunk.type : 'unknown';
     chunkTypes[type] = (chunkTypes[type] || 0) + 1;
     if (chunk.type === 'text' && typeof chunk.text === 'string') parts.push(chunk.text);
+    if (chunk.type === 'finish' && stopReason === null) {
+      for (const key of FINISH_REASON_KEYS) {
+        const value = chunk[key];
+        if (typeof value === 'string' && value.trim() !== '') { stopReason = value; break; }
+      }
+    }
   }
   const text = parts.join('');
-  return { text, chunkTypes, chars: text.length };
+  return { text, chunkTypes, chars: text.length, stopReason };
 }
 
 // 老签名（只取文本）：给「不关心诊断」的调用方用，含真机已确认的 reasoning-only 空文本场景。
@@ -1984,6 +2004,33 @@ export async function collectLlmText(llm, options = {}) {
   const { text } = await collectLlmChunks(llm, options);
   return text;
 }
+
+// 没选模型时的默认写手模型（t-83 / S2 ②）：取「第一个 provider 的第一个 model」。
+// 读法与 GET /dsh-lore/llm/models 同口径（providerEntryOf / modelEntryOf 的宽容字段），不编造。
+// 拿不到（没有 listProviders/listModels、目录为空、抛错）→ null；调用方据此回 no-model 并指路设置页。
+// **绝不**改用「省略 provider/model 的空请求」去赌宿主默认值——真机缺陷正是那样换回一个 finish 块。
+export async function firstHostLlmModel(llm) {
+  if (!llm || typeof llm.listProviders !== 'function' || typeof llm.listModels !== 'function') return null;
+  try {
+    const providers = await Promise.resolve(llm.listProviders());
+    for (const entry of Array.isArray(providers) ? providers : []) {
+      const provider = providerEntryOf(entry);
+      if (!provider) continue;
+      let listed = [];
+      try { listed = await Promise.resolve(llm.listModels(provider.provider)); }
+      catch { continue; }                       // 单个 provider 抛错 → 试下一个（与模型清单端点同口径）
+      for (const raw of Array.isArray(listed) ? listed : []) {
+        const model = modelEntryOf(raw);
+        if (model) return { provider: provider.provider, model: model.id };
+      }
+    }
+  } catch { return null; }                       // listProviders 抛错也算「取不到」，不是 llm-error
+  return null;
+}
+
+// no-model 的人话：说清「没得用」与「去哪选」。逐字固定，测试按此断言。
+export const NO_MODEL_MESSAGE = '没有选模型，且宿主没有默认模型可列（listProviders / listModels 取不到）——'
+  + '请去 lore 设置页选一个模型（形如 provider/model），再点一次「现在刷新」或「重试」。';
 
 // handleWriteRoute(req, res, options) —— 只认 POST /dsh-lore/write。
 //
@@ -2073,34 +2120,33 @@ export async function handleWriteRoute(req, res, options = {}) {
       return;
     }
     const system = typeof body.system === 'string' && body.system.trim() !== '' ? body.system : null;
-    const modelSpec = parseWriterModel(body.model);
 
     if (!llm) {
       sendJson(res, 200, { ok: false, reason: 'no-llm', message: NO_LLM_MESSAGE });
       return;
     }
 
-    let collected = null;
-    try {
-      collected = await collectLlmChunks(llm, {
-        provider: modelSpec.provider,
-        model: modelSpec.model,
-        system,
-        prompt,
-      });
-    } catch (e) {
-      const message = String(e?.message ?? e);
-      if (!modelSpec.model) {
-        // 没给模型 → 省略 provider/model 先试了一次；宿主不接受缺省时**明确**指路去设置里选模型
-        // （计划 §7.36：{ok:false, reason:'no-model'} + 文案）。
-        sendJson(res, 200, {
-          ok: false,
-          reason: 'no-model',
-          message: '宿主不接受省略 provider/model 的调用，请去 lore 设置页选一个模型（形如 provider/model）：' + message,
-        });
+    // 模型解析（t-83 / S2 ②）：给了 model 就用它；没给就向宿主目录要默认模型（第一个 provider 的
+    // 第一个 model）。**绝不发空请求**——真机缺陷正是「省略 provider/model」的请求只换回一个 finish 块。
+    const modelSpec = parseWriterModel(body.model);
+    let provider = modelSpec.provider;
+    let model = modelSpec.model;
+    if (!model) {
+      const fallback = await firstHostLlmModel(llm);
+      if (!fallback) {
+        sendJson(res, 200, { ok: false, reason: 'no-model', message: NO_MODEL_MESSAGE });
         return;
       }
-      sendJson(res, 200, { ok: false, reason: 'llm-error', message });
+      provider = fallback.provider;
+      model = fallback.model;
+    }
+
+    let collected = null;
+    try {
+      collected = await collectLlmChunks(llm, { provider, model, system, prompt });
+    } catch (e) {
+      // 到这里 provider/model 一定已确定（空模型不会走到 stream）→ 失败就是 llm-error（保留原文）。
+      sendJson(res, 200, { ok: false, reason: 'llm-error', message: String(e?.message ?? e) });
       return;
     }
 
@@ -2108,12 +2154,16 @@ export async function handleWriteRoute(req, res, options = {}) {
     // 上游却把它当答案显示。判据只看正文 trim 后的内容——reasoning / tool 块本来就不拼进正文，
     // 所以「只有 reasoning」与「空白正文」落到同一条失败上，块类型计数（chunkTypes）随失败带回去。
     if (collected.text.trim() === '') {
-      sendJson(res, 200, {
+      const payload = {
         ok: false,
         reason: 'empty-answer',
         chunkTypes: collected.chunkTypes,
         chars: collected.chars,
-      });
+      };
+      // finish 块带 reason / error / stopReason 时**原样带出**（t-83 / S2 ①）：
+      // 真机只有 { chunkTypes: { finish: 1 } }，用户看不到宿主为什么没给正文。
+      if (collected.stopReason !== null) payload.stopReason = collected.stopReason;
+      sendJson(res, 200, payload);
       return;
     }
     sendJson(res, 200, { ok: true, text: collected.text });

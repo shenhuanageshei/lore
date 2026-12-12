@@ -12,7 +12,7 @@ import {
   EMPTY_GRAPH_NOTE, FIX, MAP_ARRAY_FIELDS, MAP_HINT,
   readJsonSource, sourceDegradation, fieldDegradation, entryDegradation, withDegradation,
   isModuleEntry, isEdgeEntry, isTourEntry, isEntryPointEntry,
-  takeEntries, takeMap, mapSkeleton,
+  takeEntries, takeMap, mapSkeleton, normalizeMapTour,
 } from '../lib/mapload.js';
 
 // 文案基准 = 迁移前 lib/loregraph.js 的现状文案（计划 §7.12 评审 #1），逐字钉死。
@@ -307,6 +307,49 @@ test('takeMap: 四类条目级过滤（modules/edges/tour/entryPoints）各自�
     'map.json 有 1 条 tour 条目结构不合规，已跳过；' + FIXED + '。',
     'map.json 有 1 条 entryPoints 条目结构不合规，已跳过；' + FIXED + '。',
   ]);
+});
+
+// t-83 / S1：旧 map.json 的 tour[].module 可能是**整个模块对象**（mal-analyze-cli 仓实测 14 处
+// 被壳渲染成 [object Object]）。读侧唯一归一点 = normalizeMapTour；takeMap 在条目级校验**之前**
+// 调用它，所以旧 tour 不会被 isTourEntry 整条丢掉（用户不该看到「路线空了」，只该看到能用的路线）。
+// 归一不了的那些条目（module 是数字 / 对象但没有字符串 id / 缺字段 / 条目不是对象）照旧如实报数：
+// 降级行的文案与位置都必须与归一前完全一致（既有用例逐字锁 modules → edges → tour → entryPoints）。
+test('normalizeMapTour: 旧格式 tour[].module 是模块对象 → 换成字符串 id；解析不出来就丢该项', () => {
+  const legacy = {
+    generated: { at: 'T', sha: 'abc123' },
+    modules: [{ id: 'lib/a.js', layer: 0, fanIn: 3 }, { id: 'lib/b.js', layer: 1 }],
+    edges: [],
+    entryPoints: [],
+    unresolved: [],
+    tour: [
+      { step: 1, module: { id: 'lib/a.js', kind: 'js', sources: ['lib/a.js'], fanIn: 3 }, why: '从这里读' },
+      { step: 2, module: 'lib/b.js', why: '再读这里' },
+      { step: 3, module: 42 },                 // module 既不是字符串也不是对象 → 丢
+      { step: 4, module: { kind: 'js' } },     // 对象但没有字符串 .id → 丢
+      { step: 5 },                             // 缺 module → 丢
+      null,                                    // 条目本身不是对象 → 丢
+    ],
+  };
+
+  const normalized = normalizeMapTour(legacy);
+  assert.deepEqual(normalized.tour, [
+    { step: 1, module: 'lib/a.js', why: '从这里读' },
+    { step: 2, module: 'lib/b.js', why: '再读这里' },
+  ]);
+  assert.equal(typeof normalized.tour[0].module, 'string');
+  assert.deepEqual(normalized.modules, legacy.modules, '其它字段原样透传');
+  assert.notEqual(normalized, legacy, '返回浅拷贝，不改调用方对象');
+  assert.equal(typeof legacy.tour[0].module, 'object', '原对象没有被就地改写');
+
+  // tour 不是数组 → 原样返回（字段级校验是 takeMap 的活，这里不抢）
+  const noTour = { modules: [] };
+  assert.equal(normalizeMapTour(noTour), noTour);
+  assert.equal(normalizeMapTour(null), null);
+
+  // takeMap（读 map 的唯一入口）走同一条归一：旧 tour 保留，归一不了的 4 条仍按条目级违约报数
+  const { map, degradation } = takeMap(legacy);
+  assert.deepEqual(map.tour.map(step => step.module), ['lib/a.js', 'lib/b.js']);
+  assert.deepEqual(degradation, ['map.json 有 4 条 tour 条目结构不合规，已跳过；' + FIXED + '。']);
 });
 
 // 计划 §7.12 验收 3 / 4：这两种载荷只差「有没有丢条目」，处置必须不同。

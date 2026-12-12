@@ -544,6 +544,33 @@ export function layerWording(text) {
   return String(text ?? '').replace(/(^|[^度])第 (\d+) 层/g, '$1依赖深度第 $2 层');
 }
 
+// tour[].module 取字符串 id（**壳侧第二层保险**）。
+// 第一层在 lib/mapload.js 的 normalizeMapTour（读 map 的唯一入口）；但壳有自己的数据通道
+// （site/index.html 直接 fetch map.json，旧副本 / 旧缓存可能绕过 mapload），而旧 map 的
+// tour[].module 可能是**整个模块对象**——直接插进 HTML 就是 [object Object]
+// （mal-analyze-cli 仓实测 14 处）。所以任何消费 tour[].module 的渲染点都先过这一道：
+// 字符串直接用；对象取 .id（字符串）；其它一律空串（调用方据此跳过，不伪造）。
+export function tourModuleId(step) {
+  const value = step && typeof step === 'object' ? step.module : null;
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && typeof value.id === 'string') return value.id;
+  return '';
+}
+
+// 把 map.tour 归一成「module 一定是字符串」的步骤数组：解析不出 id 的项直接丢掉（不猜）。
+// 与 lib/mapload.js 的 normalizeMapTour 同一口径（那边返回整张 map；壳这里只取路线数组）。
+export function normalizeTourSteps(map) {
+  const tour = Array.isArray(map?.tour) ? map.tour : [];
+  const out = [];
+  for (const step of tour) {
+    if (!step || typeof step !== 'object') continue;
+    const module = tourModuleId(step);
+    if (!module) continue;
+    out.push(module === step.module ? step : { ...step, module });
+  }
+  return out;
+}
+
 export function modulePageKey(manifest, moduleId) {
   for (const axis of manifest?.axes ?? []) {
     for (const page of axis.pages ?? []) {
@@ -560,7 +587,11 @@ export function buildWhere(map, moduleId) {
   const downstream = (module?.downstream ?? []).map(String);
   // 外部包住模块自己的 external 字段（规格 §6.1）；旧 map.json 混在 upstream 里的形态也认。
   const external = (module?.external ?? []).map(String);
-  const step = (map?.tour ?? []).find(t => t && (t.module === moduleId || t.module === module?.id)) ?? null;
+  // 旧 map 的 tour[].module 可能是模块对象：先取字符串 id 再比较（见 tourModuleId）。
+  const step = (map?.tour ?? []).find(t => {
+    const id = tourModuleId(t);
+    return Boolean(id) && (id === moduleId || id === module?.id);
+  }) ?? null;
   return {
     module,
     id: module?.id ?? String(moduleId ?? ''),
@@ -996,7 +1027,8 @@ export function buildHomeModel({
 } = {}) {
   const modules = (map?.modules ?? []).filter(m => m && m.id);
   const ids = new Set(modules.map(m => m.id));
-  const tour = (map?.tour ?? []).filter(Boolean);
+  // 路线步骤归一（旧 map 的 tour[].module 可能是模块对象）：首页/地图/路线带都只吃字符串 id。
+  const tour = normalizeTourSteps(map);
   const edges = (map?.edges ?? []).filter(e => e && ids.has(e.from) && ids.has(e.to)).map(e => [e.from, e.to]);
   const pages = [];
   for (const axis of manifest?.axes ?? []) {
@@ -1137,12 +1169,15 @@ export function moduleMatches(meta, module, term) {
   return hay.includes(needle);
 }
 
+// 路线顺序。tour 先过 normalizeTourSteps：旧 map 的 tour[].module 是整个模块对象时，
+// 以前会把它当 label/title 插进 HTML → 路线带显示 [object Object]（见 tourModuleId）。
 export function buildRouteOrder({ map = null, manifest = null } = {}) {
   const order = [{ key: 'home', label: '首页', title: '从零开始' }];
-  for (const step of map?.tour ?? []) {
-    if (!step || !step.module) continue;
-    const key = modulePageKey(manifest, step.module);
-    order.push({ key: key ?? '', label: step.module, title: step.module, step: step.step, why: layerWording(step.why ?? '') });
+  for (const step of normalizeTourSteps(map)) {
+    const moduleId = step.module;                      // 归一后一定是字符串
+    if (!moduleId) continue;
+    const key = modulePageKey(manifest, moduleId);
+    order.push({ key: key ?? '', label: moduleId, title: moduleId, step: step.step, why: layerWording(step.why ?? '') });
   }
   return order;
 }
@@ -1168,12 +1203,15 @@ export function renderRouteBand({ map = null, manifest = null } = {}, currentKey
   const pos = routePosition(order, currentKey);
   const nav = routeNeighbors(order, currentKey);
   const stops = order.map((item, i) => {
+    // 名字只认字符串（旧 map 的 tour[].module 是对象时会把 [object Object] 插进按钮）——
+    // 路线步已由 buildRouteOrder 归一，这里再兜一层：非字符串渲染成空串，绝不输出对象。
+    const label = typeof item.label === 'string' ? item.label : '';
     const cls = i === pos.index ? 'stop now' : (pos.index >= 0 && i < pos.index ? 'stop done' : 'stop');
     const disabled = item.key ? '' : ' disabled';
     const go = item.key ? ' data-go="' + escapeHtml(item.key) + '"' : '';
     return (i ? '<i class="leg' + (pos.index >= 0 && i <= pos.index ? ' done' : '') + '"></i>' : '')
-      + '<button class="' + cls + '"' + go + disabled + ' title="' + escapeHtml(item.label) + (item.key ? '' : '（还没有页面）') + '">'
-      + '<i class="d"></i>' + escapeHtml(item.label) + '</button>';
+      + '<button class="' + cls + '"' + go + disabled + ' title="' + escapeHtml(label) + (item.key ? '' : '（还没有页面）') + '">'
+      + '<i class="d"></i>' + escapeHtml(label) + '</button>';
   }).join('');
   return '<span class="lbl">阅读路线</span><div class="stops">' + stops + '</div>'
     + '<div class="rnav"><button class="rbtn" data-route="-1"' + (nav.prev ? '' : ' disabled') + '>← 上一步</button>'
@@ -1228,7 +1266,8 @@ export function renderHomeMap(model) {
         + '<span class="n-top"><i>' + escapeHtml((group.layer === 0 ? '入口' : group.layer === 1 ? '编排' : '基础')) + '</i><i>模块</i></span>'
         + '<b>' + escapeHtml(m.id) + '</b><span class="n-sum">' + escapeHtml(summary) + '</span>' + go + '</div>';
     }).join('');
-    const steps = model.tour.filter(t => (model.meta[t.module]?.layer ?? -1) === group.layer).map(t => t.step);
+    // 旧 map 的 tour[].module 可能是模块对象：先取字符串 id 再查元信息（见 tourModuleId）。
+    const steps = model.tour.filter(t => (model.meta[tourModuleId(t)]?.layer ?? -1) === group.layer).map(t => t.step);
     const stepText = steps.length ? ' · 路线第 ' + steps.join(', ') + ' 步' : '';
     return '<div class="band" data-layer="' + group.layer + '"><div class="band-h"><b>' + escapeHtml(group.name)
       + ' · ' + escapeHtml(layerDepthLabel(group.layer)) + '</b>'
@@ -1263,14 +1302,18 @@ export function renderTourList(model, manifest = null) {
   const summary = '<p class="note tour-note">完整路线 ' + model.tour.length
     + ' 步，其余在第 2–3 层，可直接点地图或在搜索框输入模块名。</p>';
   const items = model.tour.map(step => {
-    const key = modulePageKey(manifest, step.module);
-    const info = model.meta[step.module] ?? {};
+    // 旧 map 的 tour[].module 可能是模块对象：先取字符串 id（见 tourModuleId），
+    // 解析不出来就跳过这一行——绝不把对象插进 HTML 变成 [object Object]。
+    const moduleId = tourModuleId(step);
+    if (!moduleId) return '';
+    const key = modulePageKey(manifest, moduleId);
+    const info = model.meta[moduleId] ?? {};
     // 路线行只写「路线第 M 步」；层号留给层标题写「依赖深度第 N 层」，两套编号不混用。
     const where = '路线第 ' + step.step + ' 步'
       + (info.layerName ? ' · ' + info.layerName : '')
       + ' · 扇入 ' + (info.fanIn ?? 0);
     return '<li><span class="step-no">' + escapeHtml(step.step) + '</span><div><b>'
-      + (key ? '<a href="#' + escapeHtml(key) + '">' + escapeHtml(step.module) + '</a>' : codeHtml(step.module))
+      + (key ? '<a href="#' + escapeHtml(key) + '">' + escapeHtml(moduleId) + '</a>' : codeHtml(moduleId))
       + '</b><span class="note">' + escapeHtml(where) + '</span></div></li>';
   }).join('');
   return summary + '<ol class="tourlist">' + items + '</ol>';

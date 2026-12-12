@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T09:09:37.973Z",
-  "current_code_sha": "b4ec266",
+  "generated": "2026-12-12T09:23:22.287Z",
+  "current_code_sha": "c8a7b36",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "b4ec266",
+          "code_sha": "c8a7b36",
           "synthesized_from": {
-            "atoms": 591,
-            "commits": 570
+            "atoms": 592,
+            "commits": 571
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "b4ec266",
+          "code_sha": "c8a7b36",
           "synthesized_from": {
-            "atoms": 591,
-            "commits": 570
+            "atoms": 592,
+            "commits": 571
           },
           "group": "",
           "paired_plan": "",
@@ -3580,11 +3580,11 @@
           "summary": "同步三步：算工单、AI写页、盖章组装",
           "last_updated": "2026-12-12",
           "path": "component/lib__sync.js.md",
-          "stale": 4,
+          "stale": 5,
           "code_sha": "8afcd10",
           "synthesized_from": {
-            "atoms": 53,
-            "commits": 53
+            "atoms": 54,
+            "commits": 54
           },
           "group": "",
           "paired_plan": "",
@@ -3642,7 +3642,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 113,
+              "line": 114,
               "kind": "md"
             }
           ],
@@ -3936,11 +3936,11 @@
           "summary": "本机 lore 静态服务与 API 的总闸门",
           "last_updated": "2026-12-12",
           "path": "component/server.js.md",
-          "stale": 12,
+          "stale": 13,
           "code_sha": "b52fbe1",
           "synthesized_from": {
-            "atoms": 40,
-            "commits": 39
+            "atoms": 41,
+            "commits": 40
           },
           "group": "",
           "paired_plan": "",
@@ -3998,7 +3998,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 94,
+              "line": 95,
               "kind": "md"
             }
           ],

@@ -2,9 +2,9 @@
 title: Index
 summary: table of contents
 last_updated: 2026-12-12
-code_sha: b4ec266
-atoms: 591
-commits: 570
+code_sha: c8a7b36
+atoms: 592
+commits: 571
 ---
 # lore wiki — index
 

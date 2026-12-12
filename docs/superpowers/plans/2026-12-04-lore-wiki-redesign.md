@@ -2104,6 +2104,28 @@ for await (const chunk of llm.stream({
 1. 单测：① `renderConfigView` 传入 `writerPick/modePick` 时选中态跟随 pick（不传时行为不变）；② 保存成功消息在重渲染后仍可见；③ `bin-missing` 在「本地化错误文案」与「空输出 exit 1」两种输入下都判对；④ `/dsh-lore/llm/models` 的令牌/同源/失败降级三态。
 2. **浏览器实测（ego，写进报告）**：选 dsh → 点测试 → **仍选中 dsh**；选 auto → 点测试 → **仍选中 auto**；探测失败文案**无乱码**且含 `dsh`/`PATH`；dsh 时模型下拉出现宿主 provider 项。
 3. 窄测试全绿；报告写明「没有跑全量」。
+### 7.39 t-79 页面内「问一句」：本地检索（零 AI）+ 显式让写手回答（1 次调用）
+
+**owner 需求（2026-12-12）**：「页面加一个提问框 → 后端调本地检索（零 AI、不花钱）返回命中切片；需要 AI 归纳时再显式点『让写手回答』」——可以。
+
+**已具备**：`lib/ask.js` 的 `searchPages(manifest, query)` 与 `formatHits(hits, {readPage, limit, sliceCap})` 就是 CLI/MCP 用的同一份检索（零 AI）；页面已有的搜索框只查 manifest/术语，不做问答。
+
+**设计**
+1. `GET /api/ask?q=<问题>&limit=<1..8>`：用 `searchPages` + `formatHits` 返回 `{ hits:[{page, title, section, snippet, path}] }`；空查询 400；无命中返回空数组（不是错误）。零 AI、不写盘。
+2. `POST /api/ask/ai { q, hits? }`：**显式**用写手归纳。仅当写手桥可用（`LORE_WRITER_BRIDGE`+令牌）时执行；组装 prompt =「只依据下列文档切片回答；不确定就说不确定；不编造」+ 命中切片（≤8000 字符）+ 问题 → 调桥一次（沿用 `postWriterBridge` 的超时与失败映射）→ 返回 `{ok:true, answer, usedHits:n}`。桥不可用 → `400 {error:'需要写手（插件桥或 CLI）：本机未配置，只能看本地命中'}`。**每次点击只调用一次**，UI 明写「会调用写手 1 次」。
+3. UI（`site/index.html` + `shell.mjs`）：
+   - 顶栏搜索框旁加「问一句」按钮，或页面右栏一个问答卡片；
+   - 提交 → 显示「本地命中」列表（可点跳页）+ 「让写手回答（1 次调用）」按钮；
+   - 写手回答区显示文本 + 来源页链接 + 一行「AI 可能不准，请以命中页面为准」。
+4. 不新增写手协议：AI 路径**直接复用插件桥的通用 prompt**（`/dsh-lore/write`），不碰 `writePage` 的四段契约。
+
+**影响文件**：`server.js`、`site/index.html`、`site/shell.mjs` + 测试（`test/server.test.js`、`test/shell.test.js`）。
+
+**验收**
+1. `GET /api/ask?q=自动档` 返回命中（本仓库应命中 sync/runner 相关页）；`q` 空 → 400；无命中 → `{hits:[]}`。
+2. `POST /api/ask/ai` 在**无桥**时 400 且不 spawn/不调用；有假桥时恰好一次 POST、返回 answer。
+3. 浏览器实测：页面输入问题 → 出现命中列表 → 点「让写手回答」→ 出答案或可操作的失败文案（不出现乱码/黑话）。
+4. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

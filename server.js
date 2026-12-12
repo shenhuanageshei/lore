@@ -991,26 +991,35 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
       url: bridge.url, token: bridge.token, origin: bridge.origin,
       body: { prompt: built.prompt }, timeoutMs: ASK_BRIDGE_TIMEOUT_MS, fetchFn: hostFetch,
     });
-    // 空答案的块类型计数（计划 §7.40-2）：桥侧统计后经 postWriterBridge 的 detail 带回来；
-    // 只有失败路径才用它（成功路径不带这个字段）。
-    const emptyAnswerDetail = () => ({
-      chunkTypes: reply.detail && typeof reply.detail.chunkTypes === 'object' && reply.detail.chunkTypes
-        ? reply.detail.chunkTypes : null,
-    });
-    const emptyAnswer = () => sendJson(res, 200, {
-      ok: false,
-      reason: 'empty-answer',
-      message: ASK_EMPTY_ANSWER_MESSAGE,
-      detail: emptyAnswerDetail(),
-    });
+    // 桥返回的 detail **原样合并**（计划 §7.40-2 / 台账 t-88）：诊断不止块类型计数——
+    // stopReason / sampleChunkKeys / textDeltaKeys / chars 才是定位「空答案真因」的读数。
+    // 只挑 chunkTypes 会让上游看不见（真机：text-delta 28 段却正文空 = 字段名猜错，
+    // 插件回来的 sampleChunkKeys 被这一层整段丢掉，于是只能看到块类型）。
+    // 没有 detail 就是空对象：一个诊断字段都不编造。
+    const failureDetail = () => (reply.detail && typeof reply.detail === 'object' && !Array.isArray(reply.detail)
+      ? { ...reply.detail } : {});
+    const emptyAnswer = () => {
+      const detail = failureDetail();
+      // 形状不回归：空答案的 detail 里 chunkTypes 键**恒在**（桥没给就是 null，与旧版逐字一致）。
+      if (!('chunkTypes' in detail)) detail.chunkTypes = null;
+      return sendJson(res, 200, {
+        ok: false,
+        reason: 'empty-answer',
+        message: ASK_EMPTY_ANSWER_MESSAGE,
+        detail,
+      });
+    };
     // 调用失败 → 200 {ok:false, reason, message}（不是 5xx：这是「这次没答上」，不是服务器坏了）。
     if (!reply.ok) {
-      // 桥已经判定「空答案」→ 统一成本端这句文案（带上块类型计数）；其余失败照旧透传原因。
+      // 桥已经判定「空答案」→ 统一成本端这句文案（带上完整诊断）；其余失败照旧透传原因。
       if (reply.reason === 'empty-answer') return emptyAnswer();
       return sendJson(res, 200, {
         ok: false,
         reason: reply.reason ?? 'bridge-failed',
         message: reply.message || '写手桥没有给出原因',
+        // 其它失败如果桥也带了 detail（诊断），同样原样合并；没有就**不出现**该键（形状不回归）。
+        ...(reply.detail && typeof reply.detail === 'object' && !Array.isArray(reply.detail)
+          ? { detail: failureDetail() } : {}),
       });
     }
     const answer = typeof reply.text === 'string' ? reply.text : '';

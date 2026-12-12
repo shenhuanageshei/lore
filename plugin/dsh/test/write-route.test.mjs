@@ -168,8 +168,8 @@ test('写手桥：只发 text-delta（多段增量块）→ ok:true 且正文按
   });
   const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.json(), { ok: true, text: '{"summary":"一句话，够短"}' },
-    '真机 26 段 text-delta 必须逐段拼进正文，不能只剩空答案');
+  assert.deepEqual(res.json(), { ok: true, text: '{"summary":"一句话，够短"}', textDeltaKeys: ['type', 'text'] },
+    '真机 26 段 text-delta 必须逐段拼进正文，不能只剩空答案；成功路径也带键名（t-88）');
 });
 
 test('写手桥：只发旧形状 type:text → 仍 ok:true（向后兼容）', async () => {
@@ -197,7 +197,8 @@ test('写手桥：reasoning-delta + text-delta 混合 → 正文只含 text 部�
   });
   const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.json(), { ok: true, text: '正文一正文二' }, 'reasoning-delta 只计数，绝不拼进页面文本');
+  assert.deepEqual(res.json(), { ok: true, text: '正文一正文二', textDeltaKeys: ['type', 'text'] },
+    'reasoning-delta 只计数，绝不拼进页面文本');
 });
 
 test('写手桥：只发 reasoning-delta → 200 empty-answer 且 chunkTypes 正确', async () => {
@@ -228,8 +229,9 @@ test('写手桥：text-delta 的正文在 delta / deltaText 字段 → 仍能取
   });
   const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.json(), { ok: true, text: '兜底字段优先' },
-    '字段名按 text → delta → deltaText 取第一个字符串；同一块有 text 时以 text 为准（不重复拼）');
+  assert.deepEqual(res.json(), {
+    ok: true, text: '兜底字段优先', textDeltaKeys: ['type', 'delta', 'deltaText', 'text'],
+  }, '字段名按 text → delta → deltaText 取第一个字符串；同一块有 text 时以 text 为准（不重复拼）');
 });
 
 // t-87 取证：text-delta 收到了却拼不出正文 = 字段名猜错。此时只回**键名**（最多 3 块），绝不回内容。
@@ -251,6 +253,65 @@ test('写手桥：text-delta 但字段名全不认识 → empty-answer + sampleC
   assert.equal(body.sampleChunkKeys.length, 3, '样本块最多 3 个');
   assert.deepEqual(body.sampleChunkKeys[0], ['type', 'content'], '只回键名，便于定位字段名');
   assert.equal(JSON.stringify(body).includes('SECRET'), false, 'sampleChunkKeys 绝不带内容');
+});
+
+// ————————— t-88：textDeltaKeys（成功/失败都带；前 3 个 text-delta 块的键名并集，绝无值）—————————
+//
+// 真机读数（2026-12-12 重启后）：chunkTypes 里 text-delta 有 28 段，正文却仍是空，sampleChunkKeys
+// 只出现在失败路径、且引擎以前只透 chunkTypes——所以「宿主到底把正文放在哪个键」无从查证。
+// 这里把**键名并集**补成成功与失败都带的读数（只是键名，绝不带值），供上游一路透到 HTTP 响应。
+test('写手桥 t-88：text-delta 键名全不认识 → empty-answer + textDeltaKeys（仅键名，不含任何文本值）', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'text-delta', value: 'SECRET-A' },
+      { type: 'text-delta', value: 'SECRET-B' },
+      { type: 'finish' },
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.equal(body.ok, false, '正文仍是空 → 空答案（t-87 的判据不变，本轮只加诊断）');
+  assert.equal(body.reason, 'empty-answer');
+  assert.deepEqual(body.textDeltaKeys, ['type', 'value'],
+    '前 3 个 text-delta 块 Object.keys() 的并集（去重、首见顺序）');
+  assert.deepEqual(body.sampleChunkKeys, [['type', 'value'], ['type', 'value']], '原有样本块语义不变');
+  assert.equal(JSON.stringify(body).includes('SECRET'), false, 'textDeltaKeys 绝不带值');
+});
+
+test('写手桥 t-88：text-delta 也有成功路径（键名照带）；没有 text-delta 时该键不出现', async () => {
+  const okStream = (await callWrite(
+    { llm: fakeLlm({ chunks: [{ type: 'text-delta', text: '正文' }, { type: 'finish' }] }) },
+    fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }),
+  )).json();
+  assert.deepEqual(okStream, { ok: true, text: '正文', textDeltaKeys: ['type', 'text'] },
+    '成功路径同样附 textDeltaKeys（只含键名）');
+
+  const oldShape = (await callWrite(
+    { llm: fakeLlm({ chunks: [{ type: 'text', text: '旧形状' }] }) },
+    fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }),
+  )).json();
+  assert.deepEqual(oldShape, { ok: true, text: '旧形状' }, '没有 text-delta 的老形状一个字节都不多');
+
+  const reasoningOnly = (await callWrite(
+    { llm: fakeLlm({ chunks: [{ type: 'reasoning-delta', text: '想' }, { type: 'finish' }] }) },
+    fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }),
+  )).json();
+  assert.equal('textDeltaKeys' in reasoningOnly, false, '失败路径同样只在出现过 text-delta 时才带');
+});
+
+test('写手桥 t-88：textDeltaKeys 只取前 3 个 text-delta 块（第 4 块才有的新键不进并集）', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'text-delta', text: 'a' },
+      { type: 'text-delta', text: 'b' },
+      { type: 'text-delta', text: 'c' },
+      { type: 'text-delta', text: 'd', extra: 'LATE-KEY' },
+    ],
+  });
+  const body = (await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }))).json();
+  assert.deepEqual(body.textDeltaKeys, ['type', 'text'], '并集只由前 3 块决定（与样本块同口径）');
+  assert.equal(JSON.stringify(body).includes('LATE-KEY'), false, '键名并集绝不带值');
 });
 
 // t-83 / S2 ②（真机缺陷）：宿主只回**一个 finish 块**（没有任何 text 块）——修复前上游只拿到

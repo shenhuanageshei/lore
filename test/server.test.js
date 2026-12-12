@@ -2336,6 +2336,60 @@ test('POST /api/ask/ai: 空答案 → 200 {ok:false, reason:\'empty-answer\'} + 
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+// 台账 t-88（诊断增强）：`/api/ask/ai` 的失败分支必须把桥返回的 detail **原样合并**进 HTTP 响应——
+// 只挑 chunkTypes 会让「text-delta 有 28 段却正文空」的真因（宿主正文键名猜错）止步于引擎：
+// 插件回来的 stopReason / sampleChunkKeys / textDeltaKeys / chars 都要看得见；桥没给的字段**不出现**。
+test('POST /api/ask/ai t-88: 桥的 detail 原样合并（chunkTypes/stopReason/sampleChunkKeys/textDeltaKeys/chars）', async () => {
+  const root = askFixture();
+  const env = { LORE_WRITER_BRIDGE: 'http://127.0.0.1:5999/dsh-lore/write', LORE_WRITER_TOKEN: 'tok-ask' };
+  // ① 完整诊断（真机形状：text-delta 有数却空 + 键名样本）  ② 老桥：只给块类型计数
+  const replies = [
+    {
+      ok: false,
+      reason: 'empty-answer',
+      chunkTypes: { 'text-delta': 2, finish: 1 },
+      chars: 0,
+      stopReason: 'max_tokens',
+      sampleChunkKeys: [['type', 'value'], ['type', 'value']],
+      textDeltaKeys: ['type', 'value'],
+    },
+    { ok: false, reason: 'empty-answer', chunkTypes: { reasoning: 12 } },
+  ];
+  const fetchFn = async () => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify(replies.length > 1 ? replies.shift() : replies[0]),
+  });
+  const server = createServer(root, { bridgeEnv: env, hostFetch: fetchFn });
+  const port = await listen(server);
+  const url = 'http://127.0.0.1:' + port + '/api/ask/ai';
+  try {
+    const post = () => fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q: '自动档' }),
+    });
+
+    const full = await (await post()).json();
+    assert.equal(full.ok, false);
+    assert.equal(full.reason, 'empty-answer');
+    assert.deepEqual(full.detail, {
+      chunkTypes: { 'text-delta': 2, finish: 1 },
+      chars: 0,
+      stopReason: 'max_tokens',
+      sampleChunkKeys: [['type', 'value'], ['type', 'value']],
+      textDeltaKeys: ['type', 'value'],
+    }, '桥回来的 detail 原样合并（一个字段都不许挑）');
+
+    const legacy = await (await post()).json();
+    assert.equal(legacy.ok, false);
+    assert.deepEqual(legacy.detail, { chunkTypes: { reasoning: 12 } },
+      '只给 chunkTypes 时形状与旧版逐字一致');
+    assert.equal('stopReason' in legacy.detail, false);
+    assert.equal('sampleChunkKeys' in legacy.detail, false);
+    assert.equal('textDeltaKeys' in legacy.detail, false);
+    assert.equal('chars' in legacy.detail, false);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('buildAskPrompt: 命中切片总量 ≤8000 字符；超出按序截断并注明；不超时不出截断说明', () => {
   const page = ASK_BIG_MD;
   const hit = { path: 'component/lib__big.js.md', title: 'big', section: '05 入口与约定' };

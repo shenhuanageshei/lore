@@ -988,6 +988,29 @@ test('postWriterBridge: text-only → ok + 文本；empty-answer → ok:false + 
   assert.match(empty.message, /没有返回正文/);
   assert.doesNotMatch(empty.message, /HTTP 200/, '空答案不能退化成「插件桥返回 HTTP 200」这种黑话');
 
+  // t-88：桥给的诊断必须原样进 detail——上层（/api/ask/ai）只做原样合并，真因能不能到 HTTP 响应
+  // 取决于这一层有没有把它丢掉。stopReason / sampleChunkKeys / textDeltaKeys 都是键名类读数（无正文）。
+  const diagnosed = await postWriterBridge({
+    url: BRIDGE_URL, token: BRIDGE_TOKEN, body: { prompt: 'x' },
+    fetchFn: async () => ({
+      ok: true, status: 200,
+      text: async () => JSON.stringify({
+        ok: false, reason: 'empty-answer',
+        chunkTypes: { 'text-delta': 2 }, chars: 0,
+        stopReason: 'max_tokens',
+        sampleChunkKeys: [['type', 'value'], ['type', 'value']],
+        textDeltaKeys: ['type', 'value'],
+      }),
+    }),
+  });
+  assert.deepEqual(diagnosed.detail, {
+    chunkTypes: { 'text-delta': 2 },
+    chars: 0,
+    stopReason: 'max_tokens',
+    sampleChunkKeys: [['type', 'value'], ['type', 'value']],
+    textDeltaKeys: ['type', 'value'],
+  }, '诊断字段原样带出（不重写、不概括）');
+
   // 写页链路：普通失败（unavailable=false → 不触发 failover），消息里点名 empty-answer 便于诊断。
   await assert.rejects(
     dshBackend({

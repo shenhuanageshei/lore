@@ -31,10 +31,11 @@
 //                                                | 400（mode 非法 / write 无 confirm:true：**零 spawn**）
 //   GET  /dsh-lore/sync/run/status?repo=          → { running, pid, tail, startedAt }
 //   POST /dsh-lore/write  请求体 { prompt, system?, model? }（计划 §7.36 / t-76 写手桥）
-//                        → 200 { ok:true, text }（宿主 llm 服务出的文本；text 与 text-delta 块都收，t-87）
+//                        → 200 { ok:true, text[, textDeltaKeys] }（宿主 llm 服务出的文本；text 与 text-delta 块都收，t-87；
+//                          textDeltaKeys = 前 3 个 text-delta 块的键名并集，**只有键名**，t-88）
 //                        | 200 { ok:false, reason }（no-llm / no-model / llm-error /
-//                          empty-answer + chunkTypes + stopReason [+ sampleChunkKeys 仅 text-delta 空]；
-//                          **永不 5xx 裸抛**）
+//                          empty-answer + chunkTypes + stopReason [+ sampleChunkKeys 仅 text-delta 空]
+//                          [+ textDeltaKeys 出现过 text-delta 时]；**永不 5xx 裸抛**）
 //                          · 没给 model 时先取宿主目录的默认模型（第一个 provider 的第一个 model）；
 //                            取不到 → no-model（**绝不发省略 provider/model 的空请求**，t-83 / S2）
 //                          · finish 块带 reason/error/stopReason 时原样带出（t-83 / S2）
@@ -2347,8 +2348,9 @@ export async function handleStartRoute(req, res, options = {}) {
 //   ⑤ 不写文件、不起子进程、不把 prompt 落盘（纯转发）。
 //
 // 返回面（**永不 5xx 裸抛**——引擎据 ok/reason 决定失败文案，端点崩了只会让失败原因变成一句 HTTP）：
-//   · 200 { ok:true, text }                       成功（`text` 旧块与 `text-delta` 增量块按序拼接；t-87）
-//   · 200 { ok:false, reason:'empty-answer', chunkTypes, chars[, stopReason][, sampleChunkKeys] }
+//   · 200 { ok:true, text[, textDeltaKeys] }      成功（`text` 旧块与 `text-delta` 增量块按序拼接；t-87）
+//                                                 出现过 text-delta 就附 textDeltaKeys（前 3 块的键名并集，t-88）
+//   · 200 { ok:false, reason:'empty-answer', chunkTypes, chars[, stopReason][, sampleChunkKeys][, textDeltaKeys] }
 //                                                  收集结束但正文 trim 后为空（reasoning-only / 空白正文 /
 //                                                  **只回一个 finish 块**）——**空答案不是成功**（计划 §7.40-2）；
 //                                                  块类型计数供诊断；finish 块的 reason/error/stopReason 原样带出（t-83 / S2）；
@@ -2458,6 +2460,10 @@ function resolveLlmService(options = {}) {
 // 与正文总字符数，交给 handleWriteRoute 判「空答案」并把诊断带回去（只在失败路径出现）。
 // 若 `text-delta` 收到了却仍拼不出正文，说明字段名猜错：额外留下最多 3 个样本块的 `Object.keys`
 // （**只有键名，不含任何内容**），随失败路径带出（t-87）。
+// t-88（诊断增强）：只要本轮流里出现过 `text-delta`，就再算一份 **textDeltaKeys** =
+// 前 3 个 text-delta 块各自 `Object.keys()` 的**键名并集**（去重、首见顺序、**绝不含值**）。
+// 它与 sampleChunkKeys 的差别：后者只在**失败**且仍空时出现（数组的数组，逐块看样本），
+// 前者**成功与失败都带**（扁平的键名清单，一眼看出宿主到底用了哪个正文键）。
 // stopReason 的来源（t-83 / S2）：宿主「只回一个 finish 块」时，真因通常写在 finish 块的
 // reason / error / stopReason 上，而它此前被整块丢掉，用户只看到「空答案」。这里按这三个键
 // 依次取第一个非空字符串，**原样**带给失败路径（不概括、不改写）。
@@ -2491,6 +2497,10 @@ export async function collectLlmChunks(llm, { provider, model, system, prompt } 
   const parts = [];
   const chunkTypes = {};
   const sampleChunkKeys = [];
+  // t-88：前 3 个 text-delta 块的**键名并集**（扁平、去重、首见顺序）——成功路径也要能看出宿主
+  // 用的正文键名（真机「有 text-delta 却空」正是键名猜错，而 sampleChunkKeys 只在失败路径出现）。
+  const textDeltaKeys = [];
+  let textDeltaKeyChunks = 0;
   let stopReason = null;
   for await (const chunk of llm.stream(request)) {
     if (!chunk || typeof chunk !== 'object') continue;
@@ -2503,6 +2513,13 @@ export async function collectLlmChunks(llm, { provider, model, system, prompt } 
     if (type === 'text-delta' && sampleChunkKeys.length < SAMPLE_CHUNK_KEYS_LIMIT) {
       sampleChunkKeys.push(Object.keys(chunk));
     }
+    // 键名并集只取前 3 个 text-delta 块（与样本块同口径；再多也不会带来新键）。
+    if (type === 'text-delta' && textDeltaKeyChunks < SAMPLE_CHUNK_KEYS_LIMIT) {
+      textDeltaKeyChunks += 1;
+      for (const key of Object.keys(chunk)) {
+        if (!textDeltaKeys.includes(key)) textDeltaKeys.push(key);
+      }
+    }
     if (chunk.type === 'finish' && stopReason === null) {
       for (const key of FINISH_REASON_KEYS) {
         const value = chunk[key];
@@ -2511,7 +2528,7 @@ export async function collectLlmChunks(llm, { provider, model, system, prompt } 
     }
   }
   const text = parts.join('');
-  return { text, chunkTypes, chars: text.length, sampleChunkKeys, stopReason };
+  return { text, chunkTypes, chars: text.length, sampleChunkKeys, textDeltaKeys, stopReason };
 }
 
 // 老签名（只取文本）：给「不关心诊断」的调用方用，含真机已确认的 reasoning-only 空文本场景。
@@ -2683,10 +2700,17 @@ export async function handleWriteRoute(req, res, options = {}) {
       if ((collected.chunkTypes['text-delta'] || 0) > 0 && collected.sampleChunkKeys.length > 0) {
         payload.sampleChunkKeys = collected.sampleChunkKeys;
       }
+      // t-88：只要出现过 text-delta，失败路径也带键名并集（扁平清单，与上一条逐块样本互补）。
+      if ((collected.chunkTypes['text-delta'] || 0) > 0) {
+        payload.textDeltaKeys = collected.textDeltaKeys;
+      }
       sendJson(res, 200, payload);
       return;
     }
-    sendJson(res, 200, { ok: true, text: collected.text });
+    // t-88：成功路径同样带 textDeltaKeys（只在出现过 text-delta 时出现——旧形状一个字节都不多）。
+    const okPayload = { ok: true, text: collected.text };
+    if ((collected.chunkTypes['text-delta'] || 0) > 0) okPayload.textDeltaKeys = collected.textDeltaKeys;
+    sendJson(res, 200, okPayload);
   } catch (e) {
     // 兜底：桥端点**永不 5xx 裸抛**（引擎拿到的永远是一个可读的失败原因）。
     sendJson(res, 200, { ok: false, reason: 'bridge-error', message: String(e?.message ?? e) });

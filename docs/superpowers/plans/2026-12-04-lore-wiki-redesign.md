@@ -2014,6 +2014,42 @@ output: {
 1. 三态用例：① 服务返回路径 → 输入框被填、按钮可用；② 服务返回空（取消）→ 输入框不变、无报错；③ 服务缺失/抛错 → 按钮置灰 + 说明文案，不抛异常。
 2. 真机（重启后）：点「浏览…」弹系统目录框，选中后路径出现在输入框，点「确认加仓」走既有 add 流程。
 3. 既有 135 条插件用例全绿；报告写明「没有跑全量」。
+### 7.35 t-75 页面内动作补全 + 写手取数/报错修正（owner 2026-12-12 实测四问）
+
+**owner 原话要点**：① 首页提示「点页面上的『现在刷新』」但**看不到按钮**；② 「某一页不满意怎么重新生成？某一段不满意呢？某个名词不懂怎么问？必须回 DSH 会话吗？」；③ 选 `dsh` 写手「测试失败：写手不可用」且无法选模型；④ 选 `mcode` 时模型下拉**没有已登录的 minimax 系列**。
+
+**根因（实测定位）**
+| 现象 | 根因（文件:行） |
+|---|---|
+| 看不到「现在刷新」 | 首页「AI 段还没生成」的空态只渲染提示文字，**没有渲染按钮**；`data-home-refresh` 按钮只出现在「过期/需人工」横幅里（`site/shell.mjs:1276` vs `:1337/:1365`） |
+| 段落级重写无处点 | 排队重写支持 `instruction`（`site/index.html:1072`），但 UI 只有整页入口（右栏「改这一页」`shell.mjs:1521`），没有「只改第 N 节」 |
+| dsh 写手不可用 | 本机 **PATH 里没有 `dsh`**（全局 npm/安装目录均无）；`resolveBackendChain('dsh')` 仍返回 dsh 一项，探测失败后只给「写手不可用」一句 |
+| mcode 下拉缺 minimax | `/api/writer/options` 只读 `mcode provider list --json`，而托管 provider 的 `models: []` 为空；真实模型清单在 `~/.minimax/config.yaml` 的 `provider.<name>.models` 键下（实测含 `MiniMax-M3` 等） |
+
+#### A. 首页空态补按钮（一行渲染 + 失败原因具体化）
+- 「AI 段还没生成」这一屏也渲染 `data-home-refresh` 按钮（与过期横幅同一个动作、同一条 POST `/api/home/refresh`）。
+- 刷新端点失败时，返回文案必须点名**哪个写手**、**为什么**：`dsh CLI 不在 PATH`／`mcode 未登录`／`超时`，而不是「写手不可用」。
+
+#### B. 写手下拉取数补全（mcode/minimax）
+- `GET /api/writer/options` 在现有 `mcode provider list --json` 之外，再读 `~/.minimax/config.yaml`（YAML 用**受限**解析：只取 `provider.*.models` 的键名），合并为 `provider/model` 形式候选（如 `minimax/MiniMax-M3`），去重、稳定排序；读不到文件就跳过（不报错）。
+- 仍然允许手填（「自定义…」保留）；不猜任何不存在的模型名。
+
+#### C. dsh 写手状态说人话
+- 探测失败按原因分档：`bin-missing`（PATH 找不到 dsh）→ 文案「本机没有 dsh 命令；装 dsh CLI 或改选 mcode」；`timeout` → 「dsh 响应超时」；其他 → 原文 + 建议。
+- 设置页在 `dsh` 选项旁显示该原因（探测后），不让人对着「写手不可用」猜。模型字段对 dsh 保持「dsh 不接受模型覆盖」的解释。
+
+#### D. 段落级重写入口（不花钱，只排队）
+- 每个节标题右侧加「改这节」按钮：点击 → 排队重写该页，`instruction` 预填「只重写第 <N> 节（<标题>）：<可选补充要求>」；行为与整页排队一致（零 AI，只是入队）。
+- 术语解释维持现状（页内术语可点，弹层给一句人话）；**页面内自由问答**（输入问题 → 本地检索命中切片）登记为下一阶段 t-76，不在本批。
+
+**影响文件**：`site/shell.mjs`、`site/index.html`、`server.js`（writer/options + 刷新端点文案）、`lib/backend.js`（探测原因分档）、对应测试。
+
+**验收**
+1. 首页空态**有按钮**且点击发出 `POST /api/home/refresh`（用例断言节点存在 + 端点被调）。
+2. `/api/writer/options` 在只有 `~/.minimax/config.yaml`（无 mcode provider models）时仍返回 minimax 系列候选；文件缺失 → 空列表不报错。
+3. dsh 探测失败文案含 `dsh` 与「PATH」字样（`bin-missing` 档）；设置页可见该原因。
+4. 节级「改这节」排队后，该页在 `sync/plan` 里变 `user-requested`，且 `instruction` 含「第 N 节」。
+5. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

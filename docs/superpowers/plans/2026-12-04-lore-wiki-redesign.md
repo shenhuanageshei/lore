@@ -2050,6 +2050,35 @@ output: {
 3. dsh 探测失败文案含 `dsh` 与「PATH」字样（`bin-missing` 档）；设置页可见该原因。
 4. 节级「改这节」排队后，该页在 `sync/plan` 里变 `user-requested`，且 `instruction` 含「第 N 节」。
 5. 窄测试全绿；报告写明「没有跑全量」。
+### 7.36 t-76 dsh 写手改为「插件桥」：用宿主自己的 llm 服务写页面（无需 CLI、无需 PATH）
+
+**owner 提问**：「dsh 写手不可用——dsh 有无头模式，dsh-lore 更是应该可以起会话来写吧？」
+
+**事实（实测）**：本机 PATH 里**没有 `dsh`**（全局 npm、安装目录都没有可执行入口），所以现有 `dsh` 写手必然探测失败。但**插件运行在 DSH 进程内**，可直接拿宿主的模型服务：
+
+```js
+const llm = ctx.get('llm');                       // dsh-pet / better-sidebar 同款
+for await (const chunk of llm.stream({
+  provider, model,                               // 例如 deepseek-official / deepseek-flash
+  sessionId: 'dsh-lore-writer', purpose: 'lore-write',
+  system, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }],
+})) collector.push(chunk);                        // 块形状：{ type:'text', text }
+```
+
+**设计**
+1. 插件新增 `POST /dsh-lore/write`：同源闸 + `content-type: application/json` + **共享令牌**（`LORE_WRITER_TOKEN`，插件启动 wiki 时通过环境变量传给子进程）+ 请求体上限；参数 `{prompt, system?, model?}`（`model` 形如 `provider/model`）；返回 `{ok, text}` 或 `{ok:false, reason}`。内部用 `ctx.get('llm').stream(...)` 收集文本；**无 provider/model 时先尝试省略**，失败回 `{ok:false, reason:'no-model'}` 并提示在设置里选模型。
+2. 引擎 `lib/backend.js` 的 `dsh` 后端增加**桥接模式**：当环境有 `LORE_WRITER_BRIDGE`（URL）+ `LORE_WRITER_TOKEN` 时，写页改为 `POST` 到该 URL（不再 spawn 进程）；否则维持现状（spawn CLI）。探测（`/api/backend/probe`）同样走桥：桥可达即「可用」，并回报 `via:'plugin-bridge'`。
+3. 插件在启动 wiki 子进程时注入上述两个环境变量（仅当它能拿到宿主 llm 服务时）；拿不到就不注入（引擎回落到 CLI 行为，不会假装可用）。
+4. 设置页：`dsh` 写手的可用性文案改为「可用（经 DSH 插件桥）」；模型字段对 dsh **不再禁用**——桥接受 `provider/model`，由 `~/.minimax/config.yaml` + 现有 options 端点提供候选。
+
+**安全边界**：桥只绑回环；要求同源 + 令牌；请求体 ≤ 256 KiB；不写文件、不起子进程；不把 prompt 落盘。
+
+**影响文件**：`plugin/dsh/lib/panel-route.mjs`（write 端点）、`plugin/dsh/lib/index.mjs`（注入 env/llm 可用性）、`lib/backend.js`（桥接分支 + 探测）、`server.js`（probe 透传 via）、`site/*`（文案/模型可选）、测试三处。
+
+**验收**
+1. 单测：① 桥可达 → `dsh` 探测返回可用且 `via:'plugin-bridge'`；② 桥不可达 → 回落 CLI 行为（有 CLI 就 spawn、没有就如实失败）；③ 无令牌/跨源/大 body → 400，且**零 llm 调用**。
+2. 真机：设置里选 `dsh` → 测试连接**通过**（文案含「插件桥」）；点首页「现在刷新」→ 生成出 AI 段（或明确失败原因）。
+3. 窄测试全绿；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

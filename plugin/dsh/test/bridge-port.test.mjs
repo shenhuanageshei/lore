@@ -2,19 +2,28 @@
 //
 // 真机问题：DSH 重启后宿主端口变了，上一实例起的 wiki 子进程还活着、env 里的 LORE_WRITER_BRIDGE
 // 指向旧端口 → POST /api/ask/ai 得到 {ok:false, reason:'unreachable'}。设计三件事：
-//   S1 记录注入端口：插件起 wiki（startRepo）且**真的注入了桥 env** 时，把 bridgePort / bridgeInjectedAt
-//      记进 ~/.lore/servers.json 该条目；没注入就不写（旧格式完全兼容）。
-//   S2 attach 时一次性对账：桥可用（宿主有 llm）且 entry.bridgePort !== 当前宿主端口（含缺失）→
-//      先核对（entry.port 探活**且** isAlive(entry.pid)）→ 才 kill → 重启（注入新端口）→ 重记。
-//   S3 可观测：GET /dsh-lore/repos 每仓 bridge{port,stale}；/dsh-lore/selfcheck 的 bridgeRestarts。
+//   S1 记录注入端口：插件起 wiki（startRepo）且**真的注入了桥 env** 时，把 bridgePort /
+//      bridgeTokenHash / bridgeInjectedAt 记进 ~/.lore/servers.json 该条目；没注入就不写（旧格式完全兼容）。
+//   S2 attach 时一次性对账：桥可用（宿主有 llm）且「entry.bridgePort !== 当前宿主端口」**或**
+//      「entry.bridgeTokenHash !== 当前令牌指纹」（两者含字段缺失）→ 先核对（entry.port 探活**且**
+//      isAlive(entry.pid)）→ 才 kill → 重启（注入新端口 + 新令牌）→ 重记。
+//   S3 可观测：GET /dsh-lore/repos 每仓 bridge{port,stale}；/dsh-lore/selfcheck 的 bridgeRestarts
+//      （每条带 reason: 'port'|'token'|'both'）。
+//
+// t-85（同端口复用）：DSH 重启后端口**恰好相同**时端口对账会判「一致」而放行，但插件已生成**新令牌**，
+// 旧子进程 env 里是旧令牌 → 桥端点拒绝。所以 stale 判据必须同时看令牌指纹；本文件覆盖验收 ①–⑤。
 //
 // 本文件刻意**零真实进程、零真实磁盘**：readFile / writeFile / rename / mkdir / isAlive / kill /
-// probe / spawnFn 全部注入假实现（内存注册表）。覆盖验收 ①–⑦ + S1 + hostPortOf。
+// probe / spawnFn 全部注入假实现（内存注册表）。覆盖验收 ①–⑦ + S1 + hostPortOf，以及 t-85 验收
+// ①–⑤（同端口同令牌 = 零动作 / 同端口异令牌 = reason:token / 端口与令牌都异 = 一次 reason:both /
+// 字段缺失 = stale / servers.json 无明文令牌）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  REPOS_ROUTE_PATH, START_ROUTE_PATH, bridgePortOf, bridgePortOfEnv, buildReposView,
+  BRIDGE_TOKEN_HASH_KEY, REPOS_ROUTE_PATH, START_ROUTE_PATH, bridgePortOf, bridgePortOfEnv,
+  bridgeStampPatch, bridgeTokenHashOf, bridgeTokenHashOfEnv, bridgeTokenHashRecorded, buildReposView,
   buildSelfcheckPayload, handleReposRoute, handleStartRoute, hostPortOf, reconcileBridgePorts,
   recordBridgeStamp, startRepo, writerBridgeEnvForPort,
 } from '../lib/panel-route.mjs';
@@ -27,6 +36,12 @@ const LORE_A = join(process.cwd(), 'bridge-repo-a', '.lore');
 const LORE_B = join(process.cwd(), 'bridge-repo-b', '.lore');
 const HOST_PORT = 54551;          // 本次启动的宿主端口（真机读数）
 const OLD_PORT = 61294;           // 上次实例的宿主端口（wiki env 里还指向它）
+const TOKEN = 'tok-xyz';          // 本进程令牌（对账注入它的 env）
+const OLD_TOKEN = 'tok-from-previous-process';   // 上次实例的令牌（旧子进程 env 里还挂着它）
+// 指纹独立算一遍（不借被测函数），否则「指纹对得上」可能只是同一段代码自己承认自己。
+const fingerprint = (token) => createHash('sha256').update(token, 'utf8').digest('hex').slice(0, 12);
+const TOKEN_HASH = fingerprint(TOKEN);
+const OLD_TOKEN_HASH = fingerprint(OLD_TOKEN);
 const NOW = new Date('2026-12-12T10:00:00.000Z');
 const LLM = { stream: async function* () { /* 对账只看服务面形状，不调 stream */ } };
 
@@ -114,7 +129,7 @@ function bridgeHarness({ servers, repos = [{ name: 'a', loreDir: LORE_A }], aliv
 function reconcileOptions(h, extra = {}) {
   return Object.assign({
     hostPort: HOST_PORT,
-    token: 'tok-xyz',
+    token: TOKEN,
     serversPath: 'servers.json',
     reposPath: 'repos.json',
     readFile: h.readFile,
@@ -172,6 +187,8 @@ test('S1：起 wiki 且真的注入了桥 → servers.json 记 bridgePort / brid
   const entry = fs.json('servers.json')[0];
   assert.equal(entry.bridgePort, HOST_PORT, '记录的是**注入的宿主端口**');
   assert.equal(entry.bridgeInjectedAt, NOW.toISOString(), '注入时间是 ISO 串');
+  assert.equal(entry.bridgeTokenHash, TOKEN_HASH, '令牌指纹 = sha256(注入的令牌) 前 12 位');
+  assert.equal(fs.text('servers.json').includes(TOKEN), false, 'servers.json 里**没有明文令牌**');
   assert.equal(entry.pid, 4001, '其余字段原样保留（旧格式兼容）');
   assert.equal(spawnCalls[0].opts.env[WRITER_BRIDGE_ENV], 'http://127.0.0.1:' + HOST_PORT + '/dsh-lore/write');
 });
@@ -245,6 +262,23 @@ test('S1：env 里没有端口 / 不是 URL → bridgePortOfEnv 返回 null（�
   assert.equal(bridgePortOf({ bridgePort: String(HOST_PORT) }), HOST_PORT, '数字字符串按 Number 归一（与端口口径一致）');
 });
 
+test('S1/t-85：令牌指纹 = sha256 前 12 位 hex；缺失/非法 → null；记录读数只认合法形状', () => {
+  assert.equal(bridgeTokenHashOf(TOKEN), TOKEN_HASH);
+  assert.match(bridgeTokenHashOf(TOKEN), /^[0-9a-f]{12}$/);
+  assert.notEqual(bridgeTokenHashOf(TOKEN), TOKEN, '指纹不是令牌本身（明文绝不外露）');
+  assert.equal(bridgeTokenHashOf(''), null);
+  assert.equal(bridgeTokenHashOf(null), null);
+  assert.equal(bridgeTokenHashOf(12345), null);
+  assert.equal(bridgeTokenHashOfEnv({ [WRITER_TOKEN_ENV]: TOKEN }), TOKEN_HASH);
+  assert.equal(bridgeTokenHashOfEnv({}), null);
+  assert.equal(bridgeTokenHashOfEnv(null), null);
+  assert.equal(bridgeTokenHashRecorded({ [BRIDGE_TOKEN_HASH_KEY]: TOKEN_HASH }), TOKEN_HASH);
+  assert.equal(bridgeTokenHashRecorded({}), null, '旧条目没有该字段 → null（对账视为 stale）');
+  assert.equal(bridgeTokenHashRecorded({ [BRIDGE_TOKEN_HASH_KEY]: 'ABC' }), null, '形状不对 → null（不猜）');
+  assert.equal(bridgeTokenHashRecorded({ [BRIDGE_TOKEN_HASH_KEY]: TOKEN_HASH.toUpperCase() }), null);
+  assert.equal(bridgeTokenHashRecorded(null), null);
+});
+
 // ⌁⌁⌁ 宿主端口来源 / 注入 env 形状 ⌁⌁⌁
 
 test('hostPortOf：读宿主 WebServer 服务的 listening port；拿不到一律 null（绝不猜）', () => {
@@ -277,7 +311,10 @@ test('writerBridgeEnvForPort：端口/令牌不合法 → null（不注入假 en
 
 test('对账①：bridgePort 不匹配 → kill 恰一次 + 重启恰一次 + 条目更新（再跑 = 零动作）', async () => {
   const h = bridgeHarness({
-    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, started: 'old', bridgePort: OLD_PORT, bridgeInjectedAt: 'old' }],
+    servers: [{
+      loreDir: LORE_A, pid: 111, port: 7001, started: 'old',
+      bridgePort: OLD_PORT, bridgeTokenHash: TOKEN_HASH, bridgeInjectedAt: 'old',
+    }],
     alive: [111],
     onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7102, started: 'now' }],
   });
@@ -293,11 +330,14 @@ test('对账①：bridgePort 不匹配 → kill 恰一次 + 重启恰一次 + �
     '重启必须注入**当前**端口的桥 env');
   assert.equal(h.calls.spawn[0].options.env[WRITER_TOKEN_ENV], 'tok-xyz');
 
-  assert.deepEqual(result.restarted, [{ repo: 'a', from: OLD_PORT, to: HOST_PORT, at: NOW.toISOString() }]);
+  assert.deepEqual(result.restarted, [
+    { repo: 'a', from: OLD_PORT, to: HOST_PORT, reason: 'port', at: NOW.toISOString() },
+  ], '只有端口变了 → reason:port');
   assert.deepEqual(result.skipped, []);
 
   const entry = h.fs.json('servers.json')[0];
   assert.equal(entry.bridgePort, HOST_PORT);
+  assert.equal(entry.bridgeTokenHash, TOKEN_HASH, '重启后写入的是**当前**令牌指纹');
   assert.equal(entry.bridgeInjectedAt, NOW.toISOString());
   assert.equal(entry.bridgeRestartedAt, NOW.toISOString(), '对账重启额外留 bridgeRestartedAt（§7.43-2）');
   assert.equal(entry.pid, 9002, '条目跟着重启后的新服务走');
@@ -313,9 +353,12 @@ test('对账①：bridgePort 不匹配 → kill 恰一次 + 重启恰一次 + �
   assert.equal(h.fs.writes.length, writesBefore, '幂等：零写入');
 });
 
-test('对账②：bridgePort 已等于当前端口 → 零动作（不探活 / 不 kill / 不 spawn / 零写入）', async () => {
+test('对账②：端口与令牌指纹都一致 → 零动作（不探活 / 不 kill / 不 spawn / 零写入）', async () => {
   const h = bridgeHarness({
-    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeInjectedAt: 'old' }],
+    servers: [{
+      loreDir: LORE_A, pid: 111, port: 7001,
+      bridgePort: HOST_PORT, bridgeTokenHash: TOKEN_HASH, bridgeInjectedAt: 'old',
+    }],
     alive: [111],
   });
   const result = await reconcileBridgePorts(reconcileOptions(h));
@@ -328,6 +371,104 @@ test('对账②：bridgePort 已等于当前端口 → 零动作（不探活 / �
   assert.deepEqual(h.calls.spawn, []);
   assert.deepEqual(h.calls.probe, [], '连探活都不做（幂等 = 完全零动作）');
   assert.equal(h.fs.writes.length, 0, '零写入');
+});
+
+test('对账 t-85②：同端口 + 异令牌 → 重启恰一次且 reason:token（写回新指纹；再跑 = 零动作）', async () => {
+  const h = bridgeHarness({
+    servers: [{
+      loreDir: LORE_A, pid: 111, port: 7001, started: 'old',
+      bridgePort: HOST_PORT, bridgeTokenHash: OLD_TOKEN_HASH, bridgeInjectedAt: 'old',
+    }],
+    alive: [111],
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7001, started: 'now' }],
+  });
+
+  const result = await reconcileBridgePorts(reconcileOptions(h));
+  assert.equal(result.ran, true);
+  assert.equal(result.unchanged, 0);
+  assert.deepEqual(h.calls.kill, [111], 'kill 恰一次');
+  assert.equal(h.calls.spawn.length, 1, '重启恰一次');
+  assert.equal(h.calls.spawn[0].options.env[WRITER_TOKEN_ENV], TOKEN, '重启必须注入**当前**令牌');
+  assert.equal(h.calls.spawn[0].options.env[WRITER_BRIDGE_ENV],
+    'http://127.0.0.1:' + HOST_PORT + '/dsh-lore/write');
+  assert.deepEqual(result.restarted, [
+    { repo: 'a', from: HOST_PORT, to: HOST_PORT, reason: 'token', at: NOW.toISOString() },
+  ], '端口没变、只有令牌轮换 → reason:token');
+
+  const entry = h.fs.json('servers.json')[0];
+  assert.equal(entry.bridgePort, HOST_PORT);
+  assert.equal(entry.bridgeTokenHash, TOKEN_HASH, '条目指纹更新为当前令牌');
+
+  // 幂等（设计 t-85-3）：端口与指纹都一致 → 零动作零写入
+  const writesBefore = h.fs.writes.length;
+  const again = await reconcileBridgePorts(reconcileOptions(h));
+  assert.equal(again.unchanged, 1);
+  assert.deepEqual(again.restarted, []);
+  assert.equal(h.calls.kill.length, 1, '幂等：不再 kill');
+  assert.equal(h.calls.spawn.length, 1, '幂等：不再启动');
+  assert.equal(h.fs.writes.length, writesBefore, '幂等：零写入');
+});
+
+test('对账 t-85③：端口异 + 令牌异 → **一次**重启且 reason:both（绝不重启两次）', async () => {
+  const h = bridgeHarness({
+    servers: [{
+      loreDir: LORE_A, pid: 111, port: 7001, started: 'old',
+      bridgePort: OLD_PORT, bridgeTokenHash: OLD_TOKEN_HASH, bridgeInjectedAt: 'old',
+    }],
+    alive: [111],
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7001, started: 'now' }],
+  });
+
+  const result = await reconcileBridgePorts(reconcileOptions(h));
+  assert.deepEqual(h.calls.kill, [111], 'kill 恰一次（两类不符合并成一次重启）');
+  assert.equal(h.calls.spawn.length, 1, '重启恰一次');
+  assert.deepEqual(result.restarted, [
+    { repo: 'a', from: OLD_PORT, to: HOST_PORT, reason: 'both', at: NOW.toISOString() },
+  ]);
+  assert.equal(h.fs.json('servers.json')[0].bridgeTokenHash, TOKEN_HASH);
+});
+
+test('对账 t-85④：旧条目缺 bridgeTokenHash → 视为 stale 并重启一次（缺指纹 / 两者都缺）', async () => {
+  // 升级后的第一次启动：端口记录在、指纹字段还没有
+  const onlyHash = bridgeHarness({
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: HOST_PORT, bridgeInjectedAt: 'old' }],
+    alive: [111],
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7001, started: 'now' }],
+  });
+  const r1 = await reconcileBridgePorts(reconcileOptions(onlyHash));
+  assert.equal(onlyHash.calls.spawn.length, 1, '缺指纹 → 重启一次');
+  assert.equal(r1.restarted[0].reason, 'token', '端口一致、只缺指纹 → reason:token');
+  assert.equal(onlyHash.fs.json('servers.json')[0].bridgeTokenHash, TOKEN_HASH, '重启后补上指纹');
+
+  // 更旧的条目：端口与指纹都没有 → 两样都 stale，但**仍只重启一次**
+  const both = bridgeHarness({
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001 }],
+    alive: [111],
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7001, started: 'now' }],
+  });
+  const r2 = await reconcileBridgePorts(reconcileOptions(both));
+  assert.equal(both.calls.kill.length, 1);
+  assert.equal(both.calls.spawn.length, 1, '两样都缺也只重启一次');
+  assert.equal(r2.restarted[0].reason, 'both');
+  assert.equal(r2.restarted[0].from, null, '没记录过端口 → from:null（不编造）');
+});
+
+test('对账 t-85⑤：重启后的 servers.json 不含明文令牌（只留 sha256 前 12 位）', async () => {
+  const h = bridgeHarness({
+    servers: [{
+      loreDir: LORE_A, pid: 111, port: 7001,
+      bridgePort: HOST_PORT, bridgeTokenHash: OLD_TOKEN_HASH,
+    }],
+    alive: [111],
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7001, started: 'now' }],
+  });
+  await reconcileBridgePorts(reconcileOptions(h));
+
+  const text = h.fs.text('servers.json');
+  assert.equal(text.includes(TOKEN), false, '明文令牌绝不落盘');
+  assert.equal(text.includes(OLD_TOKEN), false, '旧令牌同样不该出现');
+  assert.equal(text.includes(TOKEN_HASH), true, '写的是指纹');
+  assert.equal(h.fs.json('servers.json')[0].bridgeTokenHash, fingerprint(TOKEN));
 });
 
 test('对账③：桥不可用（无 llm）/ 端口不可知 → 零动作且不消耗一次性标记', async () => {
@@ -381,7 +522,8 @@ test('对账③：桥不可用（无 llm）/ 端口不可知 → 零动作且不
   assert.equal(result.restarted.length, 1);
   assert.deepEqual(bridgeReconcileState(), {
     reconciled: true,
-    restarts: [{ repo: LORE_A, from: OLD_PORT, to: HOST_PORT, at: NOW.toISOString() }],
+    // 条目没有 bridgeTokenHash（旧格式）→ 端口与令牌都 stale → 合并成一次重启 reason:'both'
+    restarts: [{ repo: LORE_A, from: OLD_PORT, to: HOST_PORT, reason: 'both', at: NOW.toISOString() }],
   }, 'restarts 只报本进程做过的（无仓名时用 loreDir 作 label，不编造）');
   assert.equal(bridgeReconcileTick(ready, deps), null, '每进程生命周期只跑一次（失败也不重试）');
   resetBridgeReconcileState();
@@ -474,19 +616,21 @@ test('自检⑦：bridgeRestarts 只报本进程做过的重启；空 = []; 坏�
   assert.deepEqual(
     buildSelfcheckPayload({
       bridgeRestarts: [
-        { repo: 'a', from: OLD_PORT, to: HOST_PORT, at: NOW.toISOString() },
-        { repo: 'b', from: null, to: HOST_PORT, at: NOW.toISOString() },
-        { repo: 'bad-from', from: '61294', to: 54551, at: 5 },
+        { repo: 'a', from: OLD_PORT, to: HOST_PORT, reason: 'both', at: NOW.toISOString() },
+        { repo: 'b', from: null, to: HOST_PORT, reason: 'token', at: NOW.toISOString() },
+        { repo: 'c', from: HOST_PORT, to: HOST_PORT, reason: 'port', at: NOW.toISOString() },
+        { repo: 'bad-from', from: '61294', to: 54551, reason: 'nope', at: 5 },
         { nope: true },
         null,
       ],
     }).bridgeRestarts,
     [
-      { repo: 'a', from: OLD_PORT, to: HOST_PORT, at: NOW.toISOString() },
-      { repo: 'b', from: null, to: HOST_PORT, at: NOW.toISOString() },
-      { repo: 'bad-from', from: null, to: 54551, at: null },
+      { repo: 'a', from: OLD_PORT, to: HOST_PORT, reason: 'both', at: NOW.toISOString() },
+      { repo: 'b', from: null, to: HOST_PORT, reason: 'token', at: NOW.toISOString() },
+      { repo: 'c', from: HOST_PORT, to: HOST_PORT, reason: 'port', at: NOW.toISOString() },
+      { repo: 'bad-from', from: null, to: 54551, reason: null, at: null },
     ],
-    '形状固定为 {repo, from, to, at}；缺 repo 的条目跳过（不编造）',
+    '形状固定为 {repo, from, to, reason, at}；reason 只认 port/token/both，其余 null（不编造）；缺 repo 的条目跳过',
   );
 });
 
@@ -559,6 +703,34 @@ test('recordBridgeStamp：无命中条目 / 非法端口 / 注册表缺失 → �
   assert.equal(fs.writes.length, 0, '失败路径零写入');
 });
 
+test('recordBridgeStamp / bridgeStampPatch：端口与指纹同写同清（拿不到指纹就清掉旧的，绝不留半截）', () => {
+  const fs = memoryFs({
+    'servers.json': JSON.stringify([{ loreDir: LORE_A, pid: 1, port: 7002, bridgeTokenHash: OLD_TOKEN_HASH }]),
+  });
+  const write = { writeFile: fs.writeFile, mkdir: fs.mkdir, rename: fs.rename, readFile: fs.readFile };
+
+  const ok = recordBridgeStamp(Object.assign({
+    serversPath: 'servers.json', loreDir: LORE_A, bridgePort: HOST_PORT, tokenHash: TOKEN_HASH,
+  }, write));
+  assert.equal(ok.ok, true);
+  assert.equal(fs.json('servers.json')[0].bridgeTokenHash, TOKEN_HASH, '有指纹就一起写');
+
+  const cleared = recordBridgeStamp(Object.assign({
+    serversPath: 'servers.json', loreDir: LORE_A, bridgePort: HOST_PORT,
+  }, write));
+  assert.equal(cleared.ok, true);
+  assert.equal('bridgeTokenHash' in fs.json('servers.json')[0], false,
+    '没有指纹的记录不保留旧指纹（旧指纹会演成「看起来已轮换」）');
+
+  const patched = bridgeStampPatch(
+    [{ loreDir: LORE_A, bridgeTokenHash: OLD_TOKEN_HASH }],
+    LORE_A,
+    { bridgePort: HOST_PORT, tokenHash: 'not-a-hash', at: 'x' },
+  );
+  assert.equal('bridgeTokenHash' in patched.entry, false, '形状不合法的指纹按缺失处理（不写假指纹）');
+  assert.equal(patched.entry.bridgePort, HOST_PORT, '端口照常记');
+});
+
 test('startRepo 直调：注入桥 env 时返回 bridge 记账结果；写不进去也如实带回 error', async () => {
   const fs = memoryFs({ 'servers.json': JSON.stringify([]) });
   const ok = await startRepo({
@@ -582,6 +754,8 @@ test('startRepo 直调：注入桥 env 时返回 bridge 记账结果；写不进
   assert.equal(ok.running, true);
   assert.deepEqual(ok.bridge, { port: HOST_PORT, recorded: true, error: null });
   assert.equal(fs.json('servers.json')[0].bridgePort, HOST_PORT);
+  assert.equal(fs.json('servers.json')[0].bridgeTokenHash, fingerprint('tok'),
+    '指纹从**注入给子进程的 env** 里读回（与端口同一真源）');
 
   // 写入失败（rename 抛错）→ startRepo 不崩，把失败原因带回。
   // 先把注册表清空，否则上次启动留下的存活条目会让本行走「已经在跑」分支（那条路不记账）。

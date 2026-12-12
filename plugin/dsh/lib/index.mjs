@@ -46,11 +46,13 @@
 //     同一个 ctx 只注册一次（WeakMap 守卫），不会出现「两份路由 / 十六个工具」。
 //   · 释放（disposer 被调用）时摘掉 WeakMap 条目：热重载后在同一 ctx 上重新 apply 会**重新**注册
 //     工具与路由；未释放时仍幂等（既有行为不变）。
-//   · **桥端口记忆**（计划 §7.43 / t-84）：apply 末尾调一次 scheduleBridgeReconcile（内部 = 一次
-//     bridgeReconcileTick，带 ≤10 秒的有界就绪等待）—— 按 servers.json 的 bridgePort 记录对账
-//     「注入端口 vs 当前宿主端口」，只在桥可用（宿主有 llm）且端口可知时动手，每个进程生命周期只跑
-//     一次（对账失败不重试）；跳过/失败的原因进 warn 环缓冲，重启记录进自检的 bridgeRestarts。
-//     GET /dsh-lore/repos 的每仓 bridge{port,stale} 也由同一份读数支撑。
+//   · **桥端口 + 令牌记忆**（计划 §7.43 / t-84、§7.43 补丁 / t-85）：apply 末尾调一次
+//     scheduleBridgeReconcile（内部 = 一次 bridgeReconcileTick，带 ≤10 秒的有界就绪等待）—— 按
+//     servers.json 的 bridgePort / bridgeTokenHash 记录对账「注入端口 vs 当前宿主端口」**且**
+//     「注入令牌指纹 vs 本进程令牌指纹」（端口相同但令牌已轮换 = 必须重启的 stale，否则旧子进程拿着
+//     旧令牌问桥只会被拒），只在桥可用（宿主有 llm）且端口可知时动手，每个进程生命周期只跑一次
+//     （对账失败不重试）；跳过/失败的原因进 warn 环缓冲，重启记录进自检的 bridgeRestarts（每条带
+//     reason: 'port'|'token'|'both'）。GET /dsh-lore/repos 的每仓 bridge{port,stale} 也由同一份读数支撑。
 //
 // apply 的 config 参数（计划 §7.32-A 起支持 loreRoot）：
 //   受支持字段集 = { loreRoot }。**loreRoot 已启用**（原 §7.23.1 的「本期不启用」告警已删除）：
@@ -177,6 +179,8 @@ function warn(message) {
 //
 // 真机：DSH 重启后宿主端口变了，而上一实例起的 wiki 子进程还活着、env 里的 LORE_WRITER_BRIDGE 指向旧端口
 // → POST /api/ask/ai 得到 {ok:false, reason:'unreachable'}。手动重启后立刻恢复。
+// 同端口复用（t-85）：端口恰好相同时，插件仍是**新令牌**而旧子进程拿着旧令牌 → 桥端点拒绝 → 同样写不出页。
+// 所以对账的 stale 判据同时包含「令牌指纹」，本模块只负责把本进程的 WRITER_TOKEN 交给对账（它自己算指纹）。
 //
 // 这里的一次性对账 **每个进程生命周期只跑一次**（设计写死：失败不重试）：
 //   · 桥不可用（宿主没有 llm 服务）→ 一律不动；

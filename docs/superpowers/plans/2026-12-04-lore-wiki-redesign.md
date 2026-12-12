@@ -1926,6 +1926,50 @@ output: {
 2. 单测：① exports 排序稳定且截断带总数；② 空 exports → 明确写「无对外出口（模块靠副作用工作）」；③ 无 entryScore → 该行不出现（不写 `null`）；④ 未解析引用仍逐条。
 3. `lore_map {module:'lib/remind.js'}` 的 `why` 不再是裸 `null` 且有 reasons 时改为理由行（或明确写「不在路线里」）。
 4. 明确写出「没有跑全量」。
+### 7.32 t-72 插件自动寻仓 + 面板仓库管理 + 面板写页控制（owner 2026-12-12 裁决：三项都做）
+
+**背景（实测）**：① 工具寻仓只有「会话 cwd 往上找 `.lore`」与「显式 `repo` 参数」两条路，会话不在仓库目录时八个工具全部报「找不到仓库」，而 `~/.lore/repos.json` 里其实已登记三个仓；`loreRoot` 目前**显式禁用**（只打一行 warn，见 §7.23.1）。② 面板只能「选仓 + 启动 wiki」，加仓要跑 `node lib/init.js <路径>`，重写要进 wiki 页点「改这一页」再命令行跑 sync。
+
+#### A. t-60 自动寻仓链（含可操作的错误）
+
+解析顺序（后者只在前者全落空时使用）：
+1. 工具参数 `repo`（现状不变：非法/不存在仍是既有三种错误文案）；
+2. 会话 cwd 向上找 `.lore`（现状不变）；
+3. **cwd 落在某个已登记仓目录内** → 取**最长前缀**匹配那一仓（避免嵌套仓误判）；
+4. 配置 `loreRoot`（现在启用）：值是目录时，若其下含 `.lore` 直接用，否则在该目录下按一层子目录找 `.lore`；值是 `.lore` 路径时直接用；
+5. 全落空 → 错误文案**列出已登记仓**（最多 8 条，含名字），并提示可传 `repo` 或先 `init`。
+
+约束：注册表坏 JSON / 不存在 → 当作空表（不抛错）；第 3/4 步命中后仍在返回里带 `resolvedBy`（`arg|updir|registry|loreRoot`），便于诊断。
+
+#### B. 面板仓库管理（新增端点 + 面板控件）
+
+| 端点 | 语义 | 安全边界 |
+|---|---|---|
+| `POST /dsh-lore/repos/add` `{path}` | 校验绝对路径存在 → 若已含 `.lore` 只做登记；否则执行 `node <引擎根>/lib/init.js <path>`（60s 超时）后重读注册表 | **只写 `.lore/` 与注册表 + 装 post-commit 钩子**（init 既有行为）；不覆盖已有 config.yml；返回 `{ok, loreDir, hook, discovered}` |
+| `POST /dsh-lore/repos/remove` `{loreDir}` | 从 `~/.lore/repos.json` 摘掉该条（按 `resolve` 精确匹配） | **绝不删仓库文件**；返回 `{ok, removed}`；不在册 → 400 |
+| `GET /dsh-lore/repos` | 现状（含 running/port/url） | 只读 |
+
+面板：仓库下拉旁加「＋ 加仓」（输入路径 + 确认）、每条仓旁「移除登记」（二次确认文案写明「不会删文件」）。所有写操作**必须点击触发**，无自动扫描。
+
+#### C. 面板写页控制（新增端点 + 面板控件）
+
+| 端点 | 语义 | 说明 |
+|---|---|---|
+| `GET /dsh-lore/sync/plan?repo=` | spawn `node <引擎根>/lib/sync.js plan <loreDir>`（15s 超时）→ 原样返回 JSON（stale 清单与原因） | 零 AI |
+| `POST /dsh-lore/sync/rewrite` `{repo, page, instruction?}` | 代理到该仓 server 的 `POST /api/sync/rewrite-requests` | 仓 server 未运行 → 400 并提示先启动 |
+| `POST /dsh-lore/sync/run` `{repo, mode:'plan'|'write'|'finalize', confirm?}` | `plan/finalize` 同步跑（零 AI）；`write` **必须 `confirm:true`**，先跑 plan 得到将重写页数并随返回值给出，然后**单飞后台**执行 `node lib/sync.js write <loreDir>`，日志落 `<lore>/.state/sync-run.log` | 写手会花钱：无 `confirm:true` 一律 400，**绝不默认开跑** |
+| `GET /dsh-lore/sync/run/status?repo=` | `{running, pid, tail, startedAt}` | 轮询用 |
+
+面板：显示 stale 清单（页 + 原因）、每页「排队改写（可填要求）」、底部「跑写手（N 页）」——点开先展示 plan 结果与页数，二次确认后才发 `confirm:true`。
+
+#### 影响文件
+`plugin/dsh/lib/tools.mjs`（寻仓链 + 错误文案 + `resolvedBy`）、`plugin/dsh/lib/index.mjs`（启用 `loreRoot`）、`plugin/dsh/lib/panel-route.mjs`（新端点 + 单飞/超时/日志）、`plugin/dsh/lib/client.js`（面板控件）、`plugin/dsh/test/*.test.mjs`。
+
+#### 验收
+1. **寻仓**：cwd 在非仓库目录 → 报错列出已登记仓；cwd 在某仓子目录 → 自动命中（`resolvedBy:'registry'`）；`loreRoot` 指向仓目录 → 命中（`resolvedBy:'loreRoot'`）；注册表坏 JSON → 当空表不抛错。
+2. **仓库管理**：`repos/add` 对临时目录执行后注册表出现该条、`.lore/config.yml` 生成、钩子已装；重复 add 幂等；`repos/remove` 只摘登记（`.lore/` 仍在）。
+3. **写页控制**：`sync/plan` 返回 stale 清单；`rewrite` 排队后该页在 plan 里变 `user-requested`；`sync/run write` 无 `confirm` → 400 且零子进程；带 `confirm` → 恰好一次单飞、status 可读。
+4. 全部窄测试；报告写明「没有跑全量」。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

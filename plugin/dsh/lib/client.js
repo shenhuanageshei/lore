@@ -24,6 +24,10 @@
 //   · **记住所选仓**（计划 §7.26-3）：选择存 DSH 侧的 localStorage（顶层同源，**不受** iframe
 //     第三方存储分区影响——分区键含宿主端口，宿主每次重启都变）。键名 STORAGE_KEY；
 //     下次打开优先选中它；仓不在列表里（被移除）→ 回落第一个 running 的仓。
+//   · **加仓单独一档超时**（计划 §7.33 #2）：服务端 add 会跑 init（上限 60 秒），面板不能复用 sync 的
+//     15 秒；超时文案明说「init 可能仍在后台继续，稍后点『刷新状态』查看」。
+//   · **写手结束自动刷新 stale 清单**（计划 §7.33 #9）：轮询到 running:false 后重拉一次 plan，
+//     否则面板还显示跑之前的清单，用户得手动点「刷新 stale」。
 //
 // 样式只用内联 style（不引入构建、不读主题 token）：颜色用 currentColor / 半透明灰，
 // 深色与浅色主题都能看。
@@ -71,12 +75,17 @@ window.__ModuleLoader__.load({
     // 客户端给同样的余量；写手轮询默认 2s（本地回环，够快也不打满宿主）。
     var SYNC_REQUEST_TIMEOUT_MS = 15000
     var SYNC_POLL_MS = 2000
+    // **加仓**单独一档超时（计划 §7.33 #2）：服务端 add 会跑 node lib/init.js，它自己的上限是 60 秒，
+    // 而面板原来复用 sync 的 15 秒 → 面板先报「超时」，init 其实还在后台跑（用户以为失败、再点一次）。
+    // 这里给 60 秒服务端上限 + 15 秒余量（余量盖住「init 跑完 → 重读注册表 → 回包」这一段）。
+    var ADD_REQUEST_TIMEOUT_MS = 75000
     // 可注入（apply 的第二个参数）：单测传小值，不真等 15 秒 / 10 秒；生产永远走缺省。
     var panelConfig = {
       startRequestTimeoutMs: START_REQUEST_TIMEOUT_MS,
       listRequestTimeoutMs: LIST_REQUEST_TIMEOUT_MS,
       syncRequestTimeoutMs: SYNC_REQUEST_TIMEOUT_MS,
       syncPollMs: SYNC_POLL_MS,
+      addRequestTimeoutMs: ADD_REQUEST_TIMEOUT_MS,
     }
 
     var BLOCK = { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, color: 'inherit', fontFamily: 'inherit' }
@@ -172,6 +181,11 @@ window.__ModuleLoader__.load({
       return ms >= 1000 ? (ms / 1000) + ' 秒' : ms + ' 毫秒'
     }
 
+    // 注入值 / 缺省值的统一判定（apply 与各请求共用一份，别再各写一遍）。
+    function validTimeoutMs(value) {
+      return typeof value === 'number' && isFinite(value) && value > 0
+    }
+
     // 自身超时的失败文案（t-63 确认评审 ①）。说清「等什么 / 为什么可能有这回事 / 下一步」，
     // 不谎报有服务端诊断（拿不到就是拿不到）：
     var START_REQUEST_TIMEOUT_HINT = '可能是宿主路由卡住或连接中断——点「重试」再来一次，或按下面的命令手动起服务。'
@@ -247,12 +261,27 @@ window.__ModuleLoader__.load({
       return fetchJsonWithTimeout(url, { headers: { accept: 'application/json' } }, label || '请求')
     }
 
-    function postJson(url, payload, label) {
-      return fetchJsonWithTimeout(url, {
+    // 通用 POST（自带超时）。timeoutMs / timeoutHint 缺省走 sync 的一档与普通重试文案；
+    // 加仓显式传 addRequestTimeoutMs 与「init 可能仍在后台继续」的专用提示（计划 §7.33 #2）。
+    function postJsonWithTimeout(url, payload, label, timeoutMs, timeoutHint) {
+      var ctl = typeof AbortController === 'function' ? new AbortController() : null
+      var init = {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(payload),
-      }, label || '请求')
+      }
+      if (ctl) init.signal = ctl.signal
+      var ms = validTimeoutMs(timeoutMs) ? timeoutMs : panelConfig.syncRequestTimeoutMs
+      var hint = typeof timeoutHint === 'string' && timeoutHint ? timeoutHint : '点「重试」再来一次。'
+      var request = fetch(url, init).then(readJsonResponse)
+      return withStartTimeout(request, ms, function onPostTimeout() {
+        try { if (ctl) ctl.abort() } catch (e) { /* 已结束 */ }
+        return new Error((label || '请求') + '超时：' + waitText(ms) + '内没有等到宿主回应——' + hint)
+      })
+    }
+
+    function postJson(url, payload, label) {
+      return postJsonWithTimeout(url, payload, label, panelConfig.syncRequestTimeoutMs)
     }
 
     // 不可变地写一个键（bundle 里保持 ES5 风格，不引 Object.assign）。
@@ -537,6 +566,9 @@ window.__ModuleLoader__.load({
               setRunStatus(status)
               if (status && status.running === false) {
                 setRunPhase('done')
+                // 写手跑完 stale 清单已经变了（重写过的页不再 stale）：自动重拉一次，
+                // 否则面板还显示着跑之前的清单，用户必须手动点「刷新 stale」才能看到真实状态（§7.33 #9）。
+                loadPlan()
                 return
               }
               timer = setTimeout(tick, panelConfig.syncPollMs)
@@ -575,7 +607,10 @@ window.__ModuleLoader__.load({
         if (!target || addBusy) return
         setAddPhase('busy')
         setAddError('')
-        postJson(REPOS_ADD_ENDPOINT, { path: target }, '加仓')
+        // 加仓用**单独的超时**（服务端 init 上限 60 秒，见 ADD_REQUEST_TIMEOUT_MS）：超时时说清
+        // 「init 可能仍在后台继续」，别让用户以为失败又点一次（那会再跑一次 init）。
+        postJsonWithTimeout(REPOS_ADD_ENDPOINT, { path: target }, '加仓',
+          panelConfig.addRequestTimeoutMs, 'init 可能仍在后台继续，稍后点「刷新状态」查看。')
           .then(function onAdded(data) {
             if (data && data.ok === true) {
               setAddPhase('idle')
@@ -1004,28 +1039,29 @@ window.__ModuleLoader__.load({
         body)
     }
 
-    // apply(ctx, config)：config 只有四个可注入值（全为**可测性**存在，生产宿主不传、走缺省）：
+    // apply(ctx, config)：config 只有五个可注入值（全为**可测性**存在，生产宿主不传、走缺省）：
     //   startRequestTimeoutMs（启动请求自身，默认 15000ms）
     //   listRequestTimeoutMs（仓库列表请求，默认 10000ms）
     //   syncRequestTimeoutMs（t-72：sync plan/rewrite/run 请求，默认 15000ms）
     //   syncPollMs（t-72：写手状态轮询间隔，默认 2000ms）
+    //   addRequestTimeoutMs（t-73：加仓请求，默认 75000ms——服务端 init 上限 60 秒 + 余量）
     function apply(ctx, config) {
       var injected = config && typeof config === 'object' ? config : {}
-      var validTimeout = function validTimeout(value) {
-        return typeof value === 'number' && isFinite(value) && value > 0
-      }
-      panelConfig.startRequestTimeoutMs = validTimeout(injected.startRequestTimeoutMs)
+      panelConfig.startRequestTimeoutMs = validTimeoutMs(injected.startRequestTimeoutMs)
         ? injected.startRequestTimeoutMs
         : START_REQUEST_TIMEOUT_MS
-      panelConfig.listRequestTimeoutMs = validTimeout(injected.listRequestTimeoutMs)
+      panelConfig.listRequestTimeoutMs = validTimeoutMs(injected.listRequestTimeoutMs)
         ? injected.listRequestTimeoutMs
         : LIST_REQUEST_TIMEOUT_MS
-      panelConfig.syncRequestTimeoutMs = validTimeout(injected.syncRequestTimeoutMs)
+      panelConfig.syncRequestTimeoutMs = validTimeoutMs(injected.syncRequestTimeoutMs)
         ? injected.syncRequestTimeoutMs
         : SYNC_REQUEST_TIMEOUT_MS
-      panelConfig.syncPollMs = validTimeout(injected.syncPollMs)
+      panelConfig.syncPollMs = validTimeoutMs(injected.syncPollMs)
         ? injected.syncPollMs
         : SYNC_POLL_MS
+      panelConfig.addRequestTimeoutMs = validTimeoutMs(injected.addRequestTimeoutMs)
+        ? injected.addRequestTimeoutMs
+        : ADD_REQUEST_TIMEOUT_MS
       ctx.slots.inject('sidebar.panellist', function registerSidebar() {
         return ctx.slots.register({
           name: 'sidebar.panellist',

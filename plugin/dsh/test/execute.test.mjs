@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -223,6 +223,42 @@ test('缺索引（.lore 存在但没有索引文件）：返回既有 notice 文
     assert.deepEqual(readdirSync(empty.lore), [], '插件不得往 .lore 里写任何索引/缓存');
   } finally {
     rmSync(empty.root, { recursive: true, force: true });
+  }
+});
+
+// 计划 §7.33 #5：resolvedBy 的预算判定必须按**各工具自己的上限**。
+// lore_page 的上限是 20,000（lib/payloads.js 的 PAGE_LIMIT），聚合工具才是 6,000；
+// 以前统一按 6,000 判，于是 6,000–20,000 的页面会把故障诊断字段白丢（页面内容本身没事）。
+test('t-73 / #5：6,000–20,000 字符的页面仍带 resolvedBy（按 PAGE_LIMIT 判定，不再一刀切 6,000）', async () => {
+  const fx = createFixture({ moduleId: 'lib/big.js' });
+  try {
+    // 夹具页本身很短：把它换成一份 >6,000 且 <20,000 的正经页面（含节标题，避免走单块截断分支）。
+    const big = [
+      '## 01 一句话',
+      '',
+      '这是 lib/big.js 的一句话说明。',
+      '',
+      '## 02 类比',
+      '',
+      '像一本很厚的账本。'.repeat(3),
+      '',
+      '## 03 机制',
+      '',
+      '说明文字 '.repeat(1400),
+      '',
+    ].join('\n');
+    assert.ok(big.length > 6000 && big.length < 20000, '夹具必须落在 6,000–20,000 之间');
+    writeFileSync(join(fx.lore, 'wiki', 'component', 'lib__big.js.md'), big);
+
+    const t = byName(makeLoreTools({}));
+    const text = await t.lore_page.execute({ id: 'lib/big.js' }, execIn(fx.root));
+    const out = JSON.parse(text);
+    assert.ok(JSON.stringify(out).length > 6000, '载荷确实超过聚合工具的 6,000 预算（否则本用例没覆盖到目标区间）');
+    assert.ok(JSON.stringify(out).length <= 20000, '页面上限仍是 20,000');
+    assert.equal(out.resolvedBy, 'updir', '页面预算内必须保留诊断字段（旧实现会在这里丢掉）');
+    assert.equal(out.truncated, undefined, '还没到 20,000，不该有截断');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
   }
 });
 

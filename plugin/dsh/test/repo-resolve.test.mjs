@@ -2,10 +2,11 @@
 //
 // 覆盖解析顺序的五档（返回 resolvedBy，便于诊断「这次读的是哪个仓、走的是哪一档」）：
 //   ① 显式 repo 参数 → 'arg'（既有三种错误文案不变）；
-//   ② 会话 cwd 自带 .lore → 'updir'；
+//   ② 会话 cwd **逐级向上**找 .lore → 未登记目录 'updir' / 已登记仓 'registry'（最长前缀）；跳过 ~/.lore；
 //   ③ cwd 落在已登记仓目录内 → 'registry'（**最长前缀**，嵌套仓取更深的）；
 //   ④ 配置 loreRoot（目录含 .lore / 一层子目录含 .lore / 直接 .lore 路径）→ 'loreRoot'；
-//   ⑤ 全落空 → 报错**列出已登记仓**（最多 8 条含名字）并提示传 repo 或先 init。
+//   ⑤ 全落空 → 报错**列出已登记仓**（最多 8 条含名字）并提示传 repo 或先 init；
+//      **注册表有条目但 .lore 已失效**时另给一档文案（§7.33 #12）。
 // 另：注册表坏 JSON / 不存在 → 当空表、不抛错。
 //
 // 全部用系统临时目录（mkdtempSync），跑完即删；不读本机真实 ~/.lore。
@@ -53,23 +54,45 @@ test('S1 寻仓①：显式 repo 参数 → resolvedBy=arg（既有语义不变�
   }
 });
 
-test('S1 寻仓②：会话 cwd 自带 .lore → resolvedBy=updir', () => {
+// 计划 §7.32-A 第 2 条 / §7.33 #1：② 是「cwd 起**逐级向上**找 .lore」，不是只看 cwd/.lore。
+// 本用例锁两条：① cwd 自带 .lore → updir；② cwd 在**未登记**仓的子目录 → 向上命中（updir）。
+test('S1 寻仓②：逐级向上找 .lore —— cwd 自带 → updir；cwd 在未登记仓的深层子目录 → 也向上命中', () => {
   const repo = makeRepo('cwded');
   const emptyRegistry = join(tempDir(), 'repos.json');
   try {
     const target = resolveLoreTarget({ agentCwd: repo.root, reposPath: emptyRegistry });
     assert.deepEqual(target, { loreDir: repo.loreDir, resolvedBy: 'updir' });
-    // cwd 没有 .lore（只是仓的子目录）→ 第②档不得命中（否则第③档永远轮不到）。
-    const sub = join(repo.root, 'src');
-    mkdirSync(sub);
-    const viaRegistry = resolveLoreTarget({
-      agentCwd: sub,
-      reposPath: emptyRegistry,
-    });
-    assert.equal(viaRegistry.resolvedBy, undefined, '没有注册表条目时子目录不该被第②档命中');
-    assert.equal(viaRegistry.error, 'repo-missing');
+
+    // §7.33 #1 的新用例：cwd 落在**未登记**仓的子目录，仍要向上命中那个 .lore（旧实现只看 cwd/.lore，
+    // 于是八个工具在这种目录里一律报「找不到仓库」）。
+    const sub = join(repo.root, 'src', 'deep');
+    mkdirSync(sub, { recursive: true });
+    const upward = resolveLoreTarget({ agentCwd: sub, reposPath: emptyRegistry });
+    assert.equal(upward.resolvedBy, 'updir', '未登记仓的子目录也必须向上命中');
+    assert.equal(upward.loreDir, repo.loreDir);
   } finally {
     cleanup([repo.root, dirname(emptyRegistry)]);
+  }
+});
+
+// 注册表根（~/.lore = defaultReposPath() 的父目录）不是任何项目的 loreDir：向上找时必须跳过它，
+// 否则 home 之下任意目录都会被解析成它，「列出已登记仓」的可操作提示永远出不来（§7.33 #1 副作用）。
+test('S1 寻仓②：向上找跳过注册表根（~/.lore 不是项目仓）', () => {
+  const homeDir = tempDir('dsh-lore-fakehome-');
+  const cwd = join(homeDir, 'AppData', 'Local', 'Temp', 'work');
+  mkdirSync(cwd, { recursive: true });
+  mkdirSync(join(homeDir, '.lore'), { recursive: true });
+  const emptyRegistry = join(homeDir, '.lore', 'repos.json');
+  try {
+    const target = resolveLoreTarget({
+      agentCwd: cwd,
+      reposPath: emptyRegistry,
+      loreRoot: null,
+    });
+    assert.notEqual(target.loreDir, join(homeDir, '.lore'), '绝不该把注册表根当成项目仓');
+    assert.equal(target.error, 'repo-missing');
+  } finally {
+    cleanup([homeDir]);
   }
 });
 
@@ -159,6 +182,43 @@ test('S1 寻仓：注册表坏 JSON / 不存在 → 当空表，不抛错', () =
     const missing = resolveLoreTarget({ agentCwd: cwd, reposPath: join(homeDir, 'nope.json') });
     assert.equal(missing.error, 'repo-missing');
     assert.deepEqual(missing.candidates, []);
+  } finally {
+    cleanup([cwd, homeDir]);
+  }
+});
+
+// 计划 §7.33 #12：第⑤档必须分清「没登记过」与「登记过但 .lore 已失效」。
+// listRepos 会过滤失效条目（候选为空），所以失效条数要单独数（staleRegistryCount）并交给文案层。
+test('S1 寻仓⑤：注册表有条目但目录不存在 → 说「登记已失效」，不说「还没登记任何仓」', async () => {
+  const cwd = tempDir('dsh-lore-stale-cwd-');
+  const homeDir = tempDir('dsh-lore-stale-home-');
+  const reposPath = join(homeDir, 'repos.json');
+  const gone = join(homeDir, 'gone-repo', '.lore');
+  try {
+    writeFileSync(reposPath, JSON.stringify([{ name: 'gone', loreDir: gone }]));
+
+    const target = resolveLoreTarget({ agentCwd: cwd, reposPath });
+    assert.equal(target.error, 'repo-missing');
+    assert.deepEqual(target.candidates, [], '失效条目被过滤掉（候选为空）');
+    assert.equal(target.staleCount, 1, '但要报出「有 1 条登记已失效」');
+
+    const message = repoMissingMessage(target.candidates, { staleCount: target.staleCount });
+    assert.match(message, /已不存在/, '必须说明 .lore 目录已不存在');
+    assert.match(message, /移除登记/, '必须给出可执行出口（重新 init 或从面板移除登记）');
+    assert.doesNotMatch(message, /本机还没有登记任何 lore 仓/, '绝不冒充「从没登记过」');
+
+    // 工具层接线：错误文本走同一份文案（带工具名前缀）。
+    const t = byName(makeLoreTools({ reposPath }));
+    const text = await t.lore_map.execute({}, execIn(cwd));
+    assert.ok(text.startsWith('lore_map: '));
+    assert.match(text, /已不存在/);
+    assert.doesNotMatch(text, /本机还没有登记任何 lore 仓/);
+
+    // 对照：注册表真的空 → 仍是既有文案（不误报失效）。
+    writeFileSync(reposPath, '[]');
+    const fresh = resolveLoreTarget({ agentCwd: cwd, reposPath });
+    assert.equal(fresh.staleCount, 0);
+    assert.match(repoMissingMessage(fresh.candidates, { staleCount: fresh.staleCount }), /本机还没有登记任何 lore 仓/);
   } finally {
     cleanup([cwd, homeDir]);
   }

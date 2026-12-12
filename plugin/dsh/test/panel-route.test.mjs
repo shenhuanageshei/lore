@@ -17,7 +17,11 @@ import { join } from 'node:path';
 import {
   buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
   START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
+  // t-73 / §7.33 #10：路径单一真源（与引擎既有导出逐字相同）
+  defaultReposPath as panelReposPath, defaultServersPath as panelServersPath,
 } from '../lib/panel-route.mjs';
+import { defaultReposPath as engineReposPath } from '../../../lib/repos.js';
+import { registryPath as engineRegistryPath } from '../../../lib/registry.js';
 import { apply } from '../lib/index.mjs';
 
 function fakeRes() {
@@ -56,6 +60,18 @@ function routeWith({ files = {}, isAlive = () => true, reposPath = 'repos.json',
 const REPO_LORE = join(process.cwd(), 'demo-repo', '.lore');
 // 同一个目录的「绕路」写法（**手工拼接**，别让 join 提前归一）：resolve 后必须与 REPO_LORE 相等。
 const REPO_LORE_DETOUR = REPO_LORE + '/nested/..';
+
+// 计划 §7.33 #10：注册表路径只该有**一份**实现（lib/repos.js / lib/registry.js）。
+// 面板原来各写第三份 join(home, '.lore', '*.json')——两份迟早分叉；本用例锁「同源」。
+test('路径单一真源：defaultReposPath / defaultServersPath 必须是 lib 导出的**同一个函数对象**', () => {
+  // 断言函数身份而不是「拼出来的字符串相等」：第三份实现（自己写 join(home, '.lore', '...')）
+  // 拼出来的字符串当然也一样，但它是另一个函数——本用例因此能真正变红。
+  assert.equal(panelReposPath, engineReposPath, 'repos.json 路径必须原样再导出 lib/repos.js 的实现');
+  assert.equal(panelServersPath, engineRegistryPath, 'servers.json 路径必须原样再导出 lib/registry.js 的实现');
+  const home = join(process.cwd(), 'fake-home');
+  assert.equal(panelReposPath(home), engineReposPath(home));
+  assert.equal(panelServersPath(home), engineRegistryPath(home));
+});
 
 test('buildReposView：按 resolve(loreDir) 关联命中，running 时 url 指向该端口', () => {
   const view = buildReposView({
@@ -1009,6 +1025,115 @@ test('面板：移除登记二次确认写明「不会删文件」，确认后�
   const removeCall = calls.find((call) => call.url === '/dsh-lore/repos/remove');
   assert.ok(removeCall, '确认后必须 POST 移除登记端点');
   assert.deepEqual(JSON.parse(removeCall.init.body), { loreDir: repo.loreDir });
+});
+
+// 计划 §7.33 #2：加仓走**单独一档超时**（服务端 init 上限 60 秒），且超时文案要说明 init 可能仍在后台。
+// 以前复用 sync 的 15 秒：面板先报超时，init 其实还在跑，用户以为失败又点一次 → 再跑一次 init。
+test('面板：加仓请求悬挂 → 加仓单独超时（不是 sync 那 15 秒），文案说明 init 可能仍在后台继续', async () => {
+  const runtime = hookRuntime();
+  mountPanel(runtime, { addRequestTimeoutMs: 200 });
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
+  const adds = [];
+  const hung = new Promise(() => {});          // 宿主那边还在跑 init：请求永远不 settle
+  const fetchFn = async (url, init = {}) => {
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
+    }
+    if (url === '/dsh-lore/repos/add') {
+      adds.push(init);
+      await hung;
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => {
+      tree = await runtime.settle();
+      const addButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '＋ 加仓')[0];
+      addButton.props.onClick();
+      tree = await runtime.settle();
+      const input = nodesOf(tree, 'input')[0];
+      input.props.onChange({ target: { value: 'G:/Code/new-repo' } });
+      tree = await runtime.settle();
+      const confirm = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '确认加仓')[0];
+      confirm.props.onClick();
+      tree = await settleUntil(runtime, (frame) => /加仓超时/.test(nodeTexts(frame).join('\n')));
+    });
+  } finally {
+    runtime.unmount();
+  }
+
+  assert.equal(adds.length, 1, '加仓请求只发一次');
+  assert.ok(adds[0].signal, '加仓超时要能真的收尾（AbortController）');
+  assert.equal(adds[0].signal.aborted, true, '到点后挂住的请求必须被 abort');
+  const texts = nodeTexts(tree).join('\n');
+  assert.match(texts, /加仓超时/, '必须给出人话超时原因');
+  assert.match(texts, /init 可能仍在后台继续/, '必须说明 init 可能还在跑（别让用户以为要重点一次）');
+  assert.match(texts, /刷新状态/, '必须给出下一步动作（点「刷新状态」查看）');
+});
+
+// 计划 §7.33 #9：写手跑完 stale 清单已经变了：面板要自动重拉一次 plan，
+// 否则还显示跑之前的清单（用户得手动点「刷新 stale」才看到真实状态）。
+test('面板：写手结束（done）→ 自动重拉 stale 清单，界面从「lib/a.js」变成「没有 stale 页」', async () => {
+  const runtime = mountPanelConfig();
+  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
+  let planCalls = 0;
+  const fetchFn = async (url) => {
+    if (url === '/dsh-lore/repos') {
+      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
+    }
+    if (url.indexOf('/dsh-lore/sync/plan') === 0) {
+      planCalls += 1;
+      // 前两次（展开写页面板 / 点「跑写手」前再读一次）都是 1 条 stale；**写手跑完之后**那次已经清空。
+      const payload = planCalls <= 2
+        ? { worklist: [{ page: 'lib/a.js', reason: 'source-changed', ai: true }], ai: 1, mechanical: 0, blocked: [], issues: [] }
+        : { worklist: [], ai: 0, mechanical: 0, blocked: [], issues: [] };
+      return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
+    }
+    if (url === '/dsh-lore/sync/run') {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          ok: true, started: true, running: true, pages: 1, ai: 1, pid: 4242, startedAt: '2026-12-12T00:00:00.000Z',
+        }),
+      };
+    }
+    if (url.indexOf('/dsh-lore/sync/run/status') === 0) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ running: false, pid: 4242, tail: 'done', startedAt: '2026-12-12T00:00:00.000Z' }),
+      };
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  let tree = null;
+  try {
+    await withFetch(fetchFn, async () => {
+      tree = await runtime.settle();
+      const open = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '写页…')[0];
+      open.props.onClick();
+      tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('lib/a.js') >= 0);
+      const before = planCalls;
+      const runButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '跑写手（1 页）')[0];
+      runButton.props.onClick();
+      tree = await settleUntil(runtime, (frame) => /确认开跑/.test(nodeTexts(frame).join('\n')));
+      const confirm = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '确认开跑（1 页）')[0];
+      confirm.props.onClick();
+      tree = await settleUntil(runtime, (frame) => /写手已结束/.test(nodeTexts(frame).join('\n')));
+      // done 之后必须再读一次 plan，并且界面换成「没有 stale 页」。
+      tree = await settleUntil(runtime, (frame) => /没有 stale 页/.test(nodeTexts(frame).join('\n')));
+      assert.ok(planCalls > before, '写手结束后必须重新拉取 stale 清单');
+    });
+  } finally {
+    runtime.unmount();
+  }
+  const texts = nodeTexts(tree).join('\n');
+  assert.match(texts, /没有 stale 页/, '跑完后界面显示真实状态（而不是跑之前的清单）');
+  assert.doesNotMatch(texts, /lib\/a\.js/, '已重写过的页不该还挂在 stale 清单里');
 });
 
 // 写页用例需要短轮询 / 短请求超时（不真等 2s / 15s）。

@@ -17,7 +17,7 @@
 //                        | 400 { error }（请求体坏 / 缺 repo / 仓不在注册表：仓名与 loreDir 都匹配不上
 //                                        / content-type 不是 application/json / Origin 不是宿主自身源）
 //                        | 405 { error, allow: 'POST' }（非 POST）
-//   GET  /dsh-lore/sync/plan?repo=                → 200 plan JSON（stale 清单）
+//   GET  /dsh-lore/sync/plan?repo=                → 200 plan JSON（stale 清单）；同源闸 + 同仓 15 秒单飞缓存
 //   POST /dsh-lore/sync/rewrite { repo, page, instruction? }
 //                                                → 200 该仓 server 的回包（代理 POST /api/sync/rewrite-requests）
 //                                                | 400（仓未运行 / 参数坏）| 502（代理失败）
@@ -40,14 +40,18 @@
 // 纯函数边界：buildReposView 不碰文件系统、不读进程状态（isAlive 由调用方注入），便于单测；
 //   I/O 只发生在 handleReposRoute 的边界上。
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import net from 'node:net';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseConfigCodeRoots } from '../../../lib/config.js';
 import { HOOK_MARKER } from '../../../lib/migrate.js';
-import { registerRepo } from '../../../lib/repos.js';
+// 路径**单一真源**（计划 §7.33 #10）：两个注册表路径不再在本文件里写第三份，
+// 一律复用引擎侧既有导出（测试注入口不变：本文件仍导出同名函数、仍接受 home 参数）。
+import { defaultReposPath, registerRepo } from '../../../lib/repos.js';
+import { registryPath } from '../../../lib/registry.js';
 
 // 端点路径。客户端 bundle（lib/client.js）里有同一个字面量（两个 bundle 无法共享模块）——
 // 改这里必须同步改 client.js 的 REPOS_ENDPOINT。
@@ -61,15 +65,15 @@ export const REGISTRY_UNREADABLE_NOTES = {
   servers: 'servers 注册表读不到',
 };
 
-// ~/.lore/repos.json：[{ name, loreDir }]（lib/repos.js 写入；loreDir 是 .lore 目录）。
-export function defaultReposPath(home = homedir()) {
-  return join(home, '.lore', 'repos.json');
-}
+// ~/.lore/repos.json：[{ name, loreDir }]（loreDir 是 .lore 目录）。
+// **单一真源**（计划 §7.33 #10）：直接复用 lib/repos.js 的实现并原样再导出（同名同签名），
+// 本文件不再拼一遍路径——两处路径迟早分叉。
+export { defaultReposPath };
 
-// ~/.lore/servers.json：[{ loreDir, pid, port, started }]（lib/registry.js 写入）。
-export function defaultServersPath(home = homedir()) {
-  return join(home, '.lore', 'servers.json');
-}
+// ~/.lore/servers.json：[{ loreDir, pid, port, started }]。
+// **单一真源**（计划 §7.33 #10）：直接把 lib/registry.js 的 registryPath 以既有名字再导出——
+// 同一个函数对象（签名也一致：registryPath(home = homedir())），不是又包一层。
+export { registryPath as defaultServersPath };
 
 // 进程存活判定：与 lib/serve.js 的 isAlive 同口径（EPERM = 进程存在但不属于我们）。
 // 只回答「这个 pid 现在有进程」，不回答「还是我上次启动的那个」——那是 pid 复用问题，
@@ -223,7 +227,10 @@ export const REPOS_ADD_ROUTE_PATH = '/dsh-lore/repos/add';
 export const REPOS_REMOVE_ROUTE_PATH = '/dsh-lore/repos/remove';
 export const REPOS_ADD_TIMEOUT_MS = 60000;
 
-const MAX_CHILD_OUTPUT_BYTES = 64 * 1024;
+// 子进程 stdout / stderr 各自保留的**尾部**上限（计划 §7.33 #7：原 64 KiB 太小，大仓的 plan JSON
+// 会被静默截成半截 → 502「输出不是 JSON」，用户完全看不出是截断。256 KiB 对本仓量级足够宽裕。
+// **导出**给测试用（别让测试里再写一份数字）。
+export const MAX_CHILD_OUTPUT_BYTES = 256 * 1024;
 const MAX_ERROR_TEXT = 500;
 
 // 子进程输出 / 错误文本的有界摘要（stderr 优先，诊断别被 stdout 噪音淹没）。
@@ -249,14 +256,60 @@ async function readJsonBody(req, options = {}) {
 }
 
 // 注册表整写（仅 remove 用）：保留其余条目原样，缩进/尾换行与 lib/repos.js 一致。
-function writeRegistryFile(path, entries, writeFile = writeFileSync) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFile(path, JSON.stringify(entries, null, 2) + '\n');
+// **原子写**（计划 §7.33 #11）：同目录 tmp 文件写完后 rename 覆盖——崩在写一半不会把
+// ~/.lore/repos.json 写成半截 JSON（那等于把用户所有登记一次抹掉）。失败时清掉 tmp 再抛。
+// 与 lib/readstate.js / lib/migrate.js 的写法同款（tmp + rename）。
+function writeRegistryFile(path, entries, writeFile = writeFileSync, { rename = renameSync } = {}) {
+  const dir = dirname(path);
+  mkdirSync(dir, { recursive: true });
+  const tmp = join(dir, '.' + basename(path) + '.tmp-' + process.pid + '-' + Date.now().toString(36)
+    + '-' + Math.random().toString(36).slice(2, 8));
+  try {
+    writeFile(tmp, JSON.stringify(entries, null, 2) + '\n');
+    rename(tmp, path);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch { /* 已不存在 */ }
+    throw e;
+  }
+}
+
+// 子进程序列化输出的**唯一**收集器（stdout / stderr 各一个）：按**字节**累积、只留尾部 N 字节、
+// 结束时**一次性**解码 UTF-8（计划 §7.33 #6）。
+// 为什么不再逐块 String(chunk)：中文 / emoji 被 chunk 边界劈开时，两块各自解码会各出一个 U+FFFD，
+// 拼起来就是坏 JSON（大仓 plan 才会复现，本机小仓永远看不到）。真实流优先交给 setEncoding('utf8')
+// （Node 自己按字符边界切）；没有 setEncoding 的流（单测里的假 child）走 Buffer.concat 后 toString。
+function makeOutputSink() {
+  const chunks = [];
+  let bytes = 0;
+  let truncated = false;
+  return {
+    push(chunk) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+      if (buf.length === 0) return;
+      chunks.push(buf);
+      bytes += buf.length;
+      while (bytes > MAX_CHILD_OUTPUT_BYTES && chunks.length > 1) {
+        const dropped = chunks.shift();
+        bytes -= dropped.length;
+        truncated = true;
+      }
+      if (bytes > MAX_CHILD_OUTPUT_BYTES) {          // 单块自身就超限：只留它的尾部
+        const tail = chunks[0].subarray(bytes - MAX_CHILD_OUTPUT_BYTES);
+        chunks[0] = tail;
+        bytes = tail.length;
+        truncated = true;
+      }
+    },
+    text() { return Buffer.concat(chunks, bytes).toString('utf8'); },
+    get truncated() { return truncated; },
+  };
 }
 
 // 跑一个**有界**子进程并收集输出（add 的 init / sync 的 plan|finalize 共用）。
 // 永不 reject：启动失败 / 超时 / 非零退出都收敛成结构化结果（调用方决定人话文案）。
-//   { ok, code, timedOut, stdout, stderr, error }
+//   { ok, code, timedOut, stdout, stderr, error, stdoutTruncated, stderrTruncated }
+// stdoutTruncated / stderrTruncated：命中 MAX_CHILD_OUTPUT_BYTES 上限时为 true——**必须报出来**，
+// 否则「输出不是 JSON」会被当成写手/引擎的错，而真相是微信道被砍（计划 §7.33 #7）。
 export function runProcess({
   command,
   args = [],
@@ -268,20 +321,19 @@ export function runProcess({
     let child = null;
     let timer = null;
     let settled = false;
-    let stdout = '';
-    let stderr = '';
+    const out = makeOutputSink();
+    const err = makeOutputSink();
+    const sample = () => ({
+      stdout: out.text(),
+      stderr: err.text(),
+      stdoutTruncated: out.truncated,
+      stderrTruncated: err.truncated,
+    });
     const finish = (result) => {
       if (settled) return;
       settled = true;
       if (timer) { clearTimeout(timer); timer = null; }
-      settleProcess(result);
-    };
-    const collect = (stream, target) => {
-      const chunk = String(stream);
-      const next = (target === 'out' ? stdout : stderr) + chunk;
-      const bounded = next.length > MAX_CHILD_OUTPUT_BYTES ? next.slice(-MAX_CHILD_OUTPUT_BYTES) : next;
-      if (target === 'out') stdout = bounded;
-      else stderr = bounded;
+      settleProcess(Object.assign({}, result, sample()));
     };
     try {
       child = spawnFn(command, args, {
@@ -291,25 +343,33 @@ export function runProcess({
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (e) {
-      finish({ ok: false, code: null, timedOut: false, stdout: '', stderr: '', error: String(e?.message ?? e) });
+      finish({ ok: false, code: null, timedOut: false, error: String(e?.message ?? e) });
       return;
     }
     if (!child || typeof child.once !== 'function') {
-      finish({ ok: false, code: null, timedOut: false, stdout: '', stderr: '', error: '子进程没有返回可监听的句柄' });
+      finish({ ok: false, code: null, timedOut: false, error: '子进程没有返回可监听的句柄' });
       return;
     }
-    if (child.stdout && typeof child.stdout.on === 'function') child.stdout.on('data', (chunk) => collect(chunk, 'out'));
-    if (child.stderr && typeof child.stderr.on === 'function') child.stderr.on('data', (chunk) => collect(chunk, 'err'));
+    const watch = (stream, sink) => {
+      if (!stream || typeof stream.on !== 'function') return;
+      // 真实流：让 Node 按 UTF-8 字符边界切（比逐块 Buffer 再拼更省事，也绝不出 U+FFFD）。
+      if (typeof stream.setEncoding === 'function') {
+        try { stream.setEncoding('utf8'); } catch { /* 某些流不支持：退回字节路径 */ }
+      }
+      stream.on('data', (chunk) => sink.push(chunk));
+    };
+    watch(child.stdout, out);
+    watch(child.stderr, err);
     // 不用 unref：这是一次**有界等待**（调用方在等这个 promise），计时器必须撑着，否则等待方可能误判。
     timer = setTimeout(() => {
       try { child.kill(); } catch { /* 已退出 */ }
-      finish({ ok: false, code: null, timedOut: true, stdout, stderr, error: '超时' });
+      finish({ ok: false, code: null, timedOut: true, error: '超时' });
     }, timeoutMs);
     child.once('error', (e) => finish({
-      ok: false, code: null, timedOut: false, stdout, stderr, error: String(e?.message ?? e),
+      ok: false, code: null, timedOut: false, error: String(e?.message ?? e),
     }));
     child.once('exit', (code) => finish({
-      ok: code === 0, code: typeof code === 'number' ? code : null, timedOut: false, stdout, stderr, error: null,
+      ok: code === 0, code: typeof code === 'number' ? code : null, timedOut: false, error: null,
     }));
   });
 }
@@ -540,17 +600,22 @@ async function handleReposRemove(req, res, options = {}) {
 // 四个端点（计划 §7.32-C），全部**用户点击才发生**，没有任何自动同步：
 //   GET  /dsh-lore/sync/plan?repo=<仓名|loreDir>   spawn node lib/sync.js plan <loreDir>（15s 超时）
 //                                                  → 200 原样返回 plan JSON（stale 清单 + reason）
+//                                                  **同源闸**（只判 Origin，GET 无 content-type）+ **同仓
+//                                                  15 秒单飞缓存**（评审 §7.33 #3：本机任意网页的简单 GET
+//                                                  都能把它反复打起来；缓存顺带消掉面板轮询的重复 spawn）
 //   POST /dsh-lore/sync/rewrite {repo, page, instruction?}
 //                                                  代理到该仓 server 的 POST /api/sync/rewrite-requests；
 //                                                  仓未运行 → 400 提示先启动（零 fetch）
 //   POST /dsh-lore/sync/run {repo, mode, confirm?}
 //                                                  plan|finalize 同步跑（零 AI）；write **必须 confirm:true**
-//                                                  → 先跑 plan 取页数，再**单飞后台** spawn write，日志落
-//                                                  <lore>/.state/sync-run.log；无 confirm → 400 **零 spawn**
+//                                                  → **先占单飞位**（占位早于 plan，§7.33 #4），再跑 plan 取页数，
+//                                                  然后后台 spawn write，日志落 <lore>/.state/sync-run.log；
+//                                                  无 confirm → 400 **零 spawn**；占位在 plan 失败 / spawn 抛错时清除
 //   GET  /dsh-lore/sync/run/status?repo=          {running, pid, tail, startedAt}（轮询用）
 //
 // 安全边界：plan/finalize 是确定性零 AI；write 会花钱，所以 confirm 是服务端硬门（绝不相信前端文案）。
 // spawn 的脚本路径只从插件自身位置推（ENGINE_ROOT），仓必须命中 ~/.lore/repos.json，loreDir 只用于选中。
+// plan 端点虽然零 AI 但**会 spawn**，所以也过同源闸（只判 Origin）并带 15 秒同仓单飞缓存（§7.33 #3）。
 export const SYNC_ROUTE_PATH = '/dsh-lore/sync';
 export const SYNC_PLAN_ROUTE_PATH = '/dsh-lore/sync/plan';
 export const SYNC_REWRITE_ROUTE_PATH = '/dsh-lore/sync/rewrite';
@@ -564,9 +629,22 @@ export const SYNC_RUN_TAIL_LINES = 20;
 const SYNC_TAIL_MAX_LINES = 200;
 const SYNC_TAIL_MAX_BYTES = 64 * 1024;
 
-// 单飞表：loreDir(resolve) → 最近一次后台 write 的 {child, pid, startedAt, logPath, exited, exitCode, pages}。
+// 单飞表：loreDir(resolve) → 后台 write 的运行条目。两种形态：
+//   · **占位**（pending:true，pid:null）：从「决定开跑」到「write 子进程起来」之间先占位，
+//     并发的第二个 confirm 直接看到它 → 不会再跑一次 plan、不会再 spawn 第二个写手（§7.33 #4）；
+//   · **运行条目**：{child, pid, startedAt, logPath, exited, exitCode, pages}。
 // 进程级共享（同一宿主里的所有面板请求）；跑完不删条目——status 要继续能读到「已结束 + 尾巴」。
+// 占位在 plan 失败 / spawn 抛错时**清除**（不然一次失败会把该仓永久卡在「有人跑」）。
 const SYNC_RUNS = new Map();
+
+// plan 端点缓存（§7.33 #3）：loreDir(resolve) → { at, value } 或 { at, pending }。
+// 15 秒内同仓直接复用上一次结果；并发（pending）共用同一个 promise——**单飞**，绝不重复 spawn。
+const SYNC_PLAN_CACHE = new Map();
+export const SYNC_PLAN_CACHE_TTL_MS = 15000;
+
+function planCacheOf(options = {}) {
+  return options.planCache instanceof Map ? options.planCache : SYNC_PLAN_CACHE;
+}
 
 function queryParam(rawUrl, name) {
   const raw = typeof rawUrl === 'string' && rawUrl !== '' ? rawUrl : '/';
@@ -633,13 +711,26 @@ function parseJsonText(text) {
   try { return JSON.parse(String(text)); } catch { return null; }
 }
 
+// 截断**必须可见**（计划 §7.33 #7）：命中 MAX_CHILD_OUTPUT_BYTES 时补一句，绝不把「我们砍了输出」
+// 说成「引擎输出不是 JSON」——否则用户会去查写手/引擎，而真相是取证窗口不够大。
+function truncationNote(result) {
+  if (!result) return '';
+  const parts = [];
+  if (result.stdoutTruncated) parts.push('stdout');
+  if (result.stderrTruncated) parts.push('stderr');
+  if (!parts.length) return '';
+  return '（' + parts.join(' / ') + ' 输出超过上限被截断：只保留了末尾 '
+    + Math.round(MAX_CHILD_OUTPUT_BYTES / 1024) + ' KiB）';
+}
+
 function syncFailureText({ mode, timeoutMs, target, result }) {
   if (result.timedOut) {
     return 'sync ' + mode + ' 超时：' + waitHuman(timeoutMs) + '内没有返回（仓：' + target.name + '）'
       + '——页面多时先在引擎目录跑 node lib/sync.js ' + mode + ' ' + target.loreDir + ' 看输出。';
   }
   return 'sync ' + mode + ' 失败（退出码 ' + String(result.code) + '，仓：' + target.name + '）：'
-    + shortText(result.stderr || result.stdout || result.error || '没有输出');
+    + shortText(result.stderr || result.stdout || result.error || '没有输出')
+    + truncationNote(result);
 }
 
 // 后台 write 的日志文件：截断式（每次 run 一份，tail 就是本轮）；fd 直接交给子进程，插件不持有流。
@@ -653,9 +744,14 @@ function defaultOpenLog(logPath) {
   };
 }
 
-// 起后台 write（detached + unref）：返回条目放进 SYNC_RUNS。语义与 /dsh-lore/start 的子进程一致：
+// 起后台 write（detached + unref）：成功返回 { ok:true, entry }（条目放进 SYNC_RUNS），
+// 失败返回 { ok:false, error }（**结构化**，不靠抛错穿过端点）。语义与 /dsh-lore/start 的子进程一致：
 // 不 kill、不写注册表；忙等由 status 轮询。
-function startSyncWrite({
+//
+// 失败路径**先 closeLog 再回报**（计划 §7.33 #8）：spawn 同步抛错（EMFILE / EINVAL / 假 spawn）时，
+// 日志 fd 是插件自己 openSync 出来的，调用方根本不持有它——不在这里关就是**每次失败泄漏一个 fd**，
+// 面板反复点几次「跑写手」就能把宿主进程的 fd 用光。
+export function startSyncWrite({
   loreDir,
   repoRoot,
   engineRoot,
@@ -668,12 +764,19 @@ function startSyncWrite({
   mkdir(stateDir, { recursive: true });
   const logPath = join(stateDir, 'sync-run.log');
   const log = openLog(logPath);
-  const child = spawnFn(process.execPath, [syncScriptPath(engineRoot), 'write', loreDir], {
-    cwd: repoRoot,
-    detached: true,
-    stdio: ['ignore', log.fd, log.fd],
-    windowsHide: true,
-  });
+  const closeLog = () => { try { log.close(); } catch { /* 已关闭 */ } };
+  let child = null;
+  try {
+    child = spawnFn(process.execPath, [syncScriptPath(engineRoot), 'write', loreDir], {
+      cwd: repoRoot,
+      detached: true,
+      stdio: ['ignore', log.fd, log.fd],
+      windowsHide: true,
+    });
+  } catch (e) {
+    closeLog();                                      // ★ 先关 fd，再回报
+    return { ok: false, error: String(e?.message ?? e) };
+  }
   const at = typeof now === 'function' ? now() : now;
   const entry = {
     child,
@@ -684,7 +787,6 @@ function startSyncWrite({
     exitCode: null,
     pages: null,
   };
-  const closeLog = () => { try { log.close(); } catch { /* 已关闭 */ } };
   if (child && typeof child.once === 'function') {
     child.once('error', () => { entry.exited = true; closeLog(); });
     child.once('exit', (code) => {
@@ -694,7 +796,7 @@ function startSyncWrite({
     });
   }
   try { child?.unref?.(); } catch { /* 假 spawn / 已回收 */ }
-  return entry;
+  return { ok: true, entry };
 }
 
 function clampTailLines(raw) {
@@ -716,11 +818,65 @@ function readRunTail(logPath, lineCount, options = {}) {
   return lines.slice(-lineCount).join('\n');
 }
 
+// plan 的单飞结果 → { status, body }（端点只负责 sendJson，判定留在这里可被缓存复用）。
+async function planResponseOf({ target, options, timeoutMs }) {
+  const result = await runSyncCli({
+    mode: 'plan', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs,
+  });
+  if (!result.ok) {
+    return { status: 502, body: { error: syncFailureText({ mode: 'plan', timeoutMs, target, result }) } };
+  }
+  const plan = parseJsonText(result.stdout);
+  if (!plan || typeof plan !== 'object') {
+    return {
+      status: 502,
+      body: {
+        error: 'sync plan 的输出不是 JSON（仓：' + target.name + '）：'
+          + shortText(result.stdout || result.stderr || '没有输出') + truncationNote(result),
+      },
+    };
+  }
+  return { status: 200, body: plan };
+}
+
+// 同仓 plan 的**单飞 + 15 秒缓存**（计划 §7.33 #3）：并发共用一次 spawn；TTL 内直接复用上次结果。
+// 只缓存成功：一次故障不该把该仓锁 15 秒（失败立刻放开，下一次重试照常 spawn）。
+async function planWithCache({ key, options, make }) {
+  const cache = planCacheOf(options);
+  const nowMs = typeof options.nowMs === 'function' ? options.nowMs : Date.now;
+  const cached = cache.get(key);
+  if (cached) {
+    if (cached.pending) return cached.pending;                          // 单飞：共用同一份结果
+    if (nowMs() - cached.at < SYNC_PLAN_CACHE_TTL_MS) return cached.value;
+    cache.delete(key);
+  }
+  const pending = (async () => {
+    let value;
+    try {
+      value = await make();
+    } catch (e) {
+      value = { status: 502, body: { error: 'sync plan 异常：' + String(e?.message ?? e) } };
+    }
+    if (value && value.status === 200) cache.set(key, { at: nowMs(), value });
+    else if (cache.get(key)?.pending === pending) cache.delete(key);
+    return value;
+  })();
+  cache.set(key, { at: nowMs(), pending });
+  return pending;
+}
+
 async function handleSyncPlanRoute(req, res, options = {}) {
   const method = String(req?.method ?? 'GET').toUpperCase();
   if (method !== 'GET') {
     if (typeof res?.setHeader === 'function') res.setHeader('allow', 'GET');
     sendJson(res, 405, { error: 'method not allowed', allow: 'GET' });
+    return;
+  }
+  // 同源闸（§7.33 #3）：本端点会 spawn 子进程，不设闸时**本机任意网页**都能用简单 GET 反复触发。
+  // GET 没有 content-type，故只判 Origin；没有 Origin 头的调用方（curl / 宿主内部）按既有降级口径放行。
+  const originError = originGuardError(req);
+  if (originError !== null) {
+    sendJson(res, 400, { error: originError });
     return;
   }
   const target = resolveSyncTarget(options, queryParam(req?.url, 'repo'), queryParam(req?.url, 'loreDir'));
@@ -731,22 +887,13 @@ async function handleSyncPlanRoute(req, res, options = {}) {
   const timeoutMs = Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
     ? options.planTimeoutMs
     : SYNC_PLAN_TIMEOUT_MS;
-  const result = await runSyncCli({
-    mode: 'plan', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs,
+  const key = loreKey(target.loreDir) ?? target.loreDir;
+  const outcome = await planWithCache({
+    key,
+    options,
+    make: () => planResponseOf({ target, options, timeoutMs }),
   });
-  if (!result.ok) {
-    sendJson(res, 502, { error: syncFailureText({ mode: 'plan', timeoutMs, target, result }) });
-    return;
-  }
-  const plan = parseJsonText(result.stdout);
-  if (!plan || typeof plan !== 'object') {
-    sendJson(res, 502, {
-      error: 'sync plan 的输出不是 JSON（仓：' + target.name + '）：'
-        + shortText(result.stdout || result.stderr || '没有输出'),
-    });
-    return;
-  }
-  sendJson(res, 200, plan);
+  sendJson(res, outcome.status, outcome.body);
 }
 
 async function handleSyncRewriteRoute(req, res, options = {}) {
@@ -906,13 +1053,42 @@ async function handleSyncRunRoute(req, res, options = {}) {
         started: false,
         alreadyRunning: true,
         running: true,
+        pending: existing.pending === true,
         pid: existing.pid ?? null,
         startedAt: existing.startedAt,
       });
       return;
     }
 
-    // 先跑 plan 得到「将重写多少页」（AI 工单）。失败 → 不启动写手（人话错误）。
+    // —— 单飞**占位提前**（计划 §7.33 #4）——
+    // 旧实现在 await plan **之后**才写 runs，两个并发的 confirm 会各跑一次 plan、各 spawn 一个写手，
+    // 而且两个写手往同一个 .state/sync-run.log 里写（互截日志）。现在先占位再做任何 await：
+    // 第二个请求立刻看到 exited:false 的占位 → 走上面的 alreadyRunning 分支；status 也照常报 running:true
+    // （占位条目 pending:true、pid:null，与「真跑起来」在同一张表里）。plan 失败 / spawn 抛错时**清除**占位。
+    const clock = typeof options.now === 'function' ? options.now : () => new Date();
+    const at = clock();
+    const placeholder = {
+      child: null,
+      pid: null,
+      startedAt: at instanceof Date ? at.toISOString() : String(at),
+      logPath: null,
+      exited: false,
+      exitCode: null,
+      pages: null,
+      pending: true,
+    };
+    if (key !== null) runs.set(key, placeholder);
+    // 占位前那一条若是**已结束**的运行，失败时要把它放回去——它的尾巴仍是 status 的有效读数，
+    // 不该因为一次启动失败被抹掉。身份比较保证绝不删/覆盖别人（已真跑起来）的条目。
+    const previous = existing && existing.exited === true ? existing : null;
+    const dropPlaceholder = () => {
+      if (key === null) return;
+      if (runs.get(key) !== placeholder) return;
+      if (previous) runs.set(key, previous);
+      else runs.delete(key);
+    };
+
+    // 先跑 plan 得到「将重写多少页」（AI 工单）。失败 → 不启动写手（人话错误），并放开占位。
     const planTimeoutMs = Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
       ? options.planTimeoutMs
       : SYNC_PLAN_TIMEOUT_MS;
@@ -920,6 +1096,7 @@ async function handleSyncRunRoute(req, res, options = {}) {
       mode: 'plan', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs: planTimeoutMs,
     });
     if (!planResult.ok) {
+      dropPlaceholder();
       sendJson(res, 502, {
         error: '启动写手前先跑 plan 失败，未启动写手：'
           + syncFailureText({ mode: 'plan', timeoutMs: planTimeoutMs, target, result: planResult }),
@@ -928,8 +1105,10 @@ async function handleSyncRunRoute(req, res, options = {}) {
     }
     const plan = parseJsonText(planResult.stdout);
     if (!plan || !Array.isArray(plan.worklist)) {
+      dropPlaceholder();
       sendJson(res, 502, {
-        error: '启动写手前先跑 plan 失败，未启动写手：sync plan 的输出不是可用的 JSON（仓：' + target.name + '）',
+        error: '启动写手前先跑 plan 失败，未启动写手：sync plan 的输出不是可用的 JSON（仓：' + target.name + '）'
+          + truncationNote(planResult),
       });
       return;
     }
@@ -947,23 +1126,30 @@ async function handleSyncRunRoute(req, res, options = {}) {
         spawnFn: typeof options.spawnFn === 'function' ? options.spawnFn : spawn,
         openLog: typeof options.openLog === 'function' ? options.openLog : defaultOpenLog,
         mkdir: typeof options.mkdirSync === 'function' ? options.mkdirSync : mkdirSync,
-        now: typeof options.now === 'function' ? options.now : () => new Date(),
+        now: clock,
       });
     } catch (e) {
+      dropPlaceholder();
       sendJson(res, 200, { ok: false, error: '启动写手失败：' + String(e?.message ?? e) });
       return;
     }
-    started.pages = pages;
-    if (key !== null) runs.set(key, started);
+    if (!started || started.ok !== true || !started.entry) {
+      dropPlaceholder();
+      sendJson(res, 200, { ok: false, error: '启动写手失败：' + ((started && started.error) || '未知原因') });
+      return;
+    }
+    const entry = started.entry;
+    entry.pages = pages;
+    if (key !== null) runs.set(key, entry);
     sendJson(res, 200, {
       ok: true,
       started: true,
       running: true,
       pages,
       ai: pages,
-      pid: started.pid,
-      startedAt: started.startedAt,
-      logPath: started.logPath,
+      pid: entry.pid,
+      startedAt: entry.startedAt,
+      logPath: entry.logPath,
     });
     return;
   }
@@ -1320,6 +1506,16 @@ export function isSameOriginRequest(req) {
   return parsed.host.toLowerCase() === ownHost.trim().toLowerCase();
 }
 
+// 同源闸的**单一实现**：null = 放行；否则是人话错误文本。
+// 抽出来是因为 GET 端点（/dsh-lore/sync/plan）只判 Origin、不判 content-type（GET 根本没有 body），
+// 但错误文案必须与 POST 端点逐字一致（计划 §7.33 #3）。
+export function originGuardError(req) {
+  if (isSameOriginRequest(req)) return null;
+  const origin = headerValue(req, 'origin');
+  return 'Origin 不是宿主自身源（收到：' + (origin === null ? '（缺失）' : origin)
+    + '）——本端点只接受宿主页面自己的请求';
+}
+
 // 两道闸的合并判定：null = 放行；否则是**人话**错误文本（调用方直接 400 回出去）。逐字固定，测试按此断言。
 export function startRequestGuardError(req) {
   const contentType = headerValue(req, 'content-type');
@@ -1327,12 +1523,7 @@ export function startRequestGuardError(req) {
     return 'content-type 必须是 application/json（收到：'
       + (contentType === null ? '（缺失）' : contentType) + '）——本端点只接受宿主页面自己的 JSON 请求';
   }
-  if (!isSameOriginRequest(req)) {
-    const origin = headerValue(req, 'origin');
-    return 'Origin 不是宿主自身源（收到：' + (origin === null ? '（缺失）' : origin)
-      + '）——本端点只接受宿主页面自己的请求';
-  }
-  return null;
+  return originGuardError(req);
 }
 
 // 仓名 → 注册表条目。**精确相等**（不 trim、不模糊、不按 loreDir 猜）——计划 §7.25 写死

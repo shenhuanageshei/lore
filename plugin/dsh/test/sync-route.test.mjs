@@ -15,8 +15,8 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import {
-  handleSyncRoute, SYNC_PLAN_ROUTE_PATH, SYNC_REWRITE_ROUTE_PATH,
-  SYNC_RUN_ROUTE_PATH, SYNC_RUN_STATUS_ROUTE_PATH,
+  handleSyncRoute, runProcess, MAX_CHILD_OUTPUT_BYTES, SYNC_PLAN_CACHE_TTL_MS, SYNC_PLAN_ROUTE_PATH,
+  SYNC_REWRITE_ROUTE_PATH, SYNC_RUN_ROUTE_PATH, SYNC_RUN_STATUS_ROUTE_PATH,
 } from '../lib/panel-route.mjs';
 
 const LORE_DIR = join(process.cwd(), 'sync-fake-repo', '.lore');
@@ -114,7 +114,8 @@ const PLAN = {
 test('sync/plan：spawn sync.js plan <loreDir>，原样返回 stale 清单 JSON；未登记仓 400 零 spawn', async () => {
   const calls = [];
   const spawnFn = (cmd, args) => { calls.push({ cmd, args }); return fakeChild({ stdout: JSON.stringify(PLAN) }); };
-  const options = baseOptions(memoryRegistry(), { spawnFn });
+  // 每个用例自带一份 plan 缓存（§7.33 #3 起同仓 15 秒内复用）：否则前一个用例的结果会当成本用例的「缓存命中」。
+  const options = baseOptions(memoryRegistry(), { spawnFn, planCache: new Map() });
 
   const res = await callPlan(options);
   assert.equal(res.statusCode, 200);
@@ -130,7 +131,9 @@ test('sync/plan：spawn sync.js plan <loreDir>，原样返回 stale 清单 JSON�
   assert.match(unknown.json().error, /未登记的仓/);
 
   // 面板发的是 loreDir（不是仓名）：同一条入口必须能按 resolve(loreDir) 命中。
-  const byLoreDir = await callPlan(options, LORE_DIR);
+  // 用**新的缓存**跑这条：同一个仓的 15 秒缓存会命中上一次结果（那是另一个用例的事）。
+  const byLoreDirOptions = Object.assign({}, options, { planCache: new Map() });
+  const byLoreDir = await callPlan(byLoreDirOptions, LORE_DIR);
   assert.equal(byLoreDir.statusCode, 200, 'repo 参数也接受 loreDir（面板就是这样发的）');
   assert.deepEqual(byLoreDir.json(), PLAN);
   assert.equal(calls.length, 2);
@@ -269,6 +272,174 @@ test('sync/run plan|finalize：同步跑（零 AI），返回 { ok, mode, result
   const badMode = await callPost(SYNC_RUN_ROUTE_PATH, { repo: 'demo', mode: 'nope' }, options);
   assert.equal(badMode.statusCode, 400);
   assert.equal(calls.length, 2, '非法 mode 零 spawn');
+});
+
+// —— 计划 §7.33 整改（t-73）新增用例 ——
+
+// #3 同源闸 + 同仓 15 秒单飞缓存：本端点会 spawn 子进程，挡的是「本机任意网页的简单 GET」。
+test('sync/plan：跨源 Origin → 400 且零 spawn；同源两次 → 同仓 15 秒内只 spawn 一次（缓存/单飞）', async () => {
+  const calls = [];
+  const spawnFn = (cmd, args) => { calls.push({ cmd, args }); return fakeChild({ stdout: JSON.stringify(PLAN) }); };
+  let clock = 1000;
+  const options = baseOptions(memoryRegistry(), { spawnFn, planCache: new Map(), nowMs: () => clock });
+
+  const cross = fakeRes();
+  await handleSyncRoute(
+    {
+      method: 'GET',
+      url: SYNC_PLAN_ROUTE_PATH + '?repo=demo',
+      headers: { origin: 'http://evil.example', host: '127.0.0.1:52094' },
+    },
+    cross,
+    options,
+  );
+  assert.equal(cross.statusCode, 400, '跨源 Origin 必须 400');
+  assert.match(cross.json().error, /Origin 不是宿主自身源/);
+  assert.equal(calls.length, 0, '跨源必须**零 spawn**');
+
+  const sameOrigin = { origin: 'http://127.0.0.1:52094', host: '127.0.0.1:52094' };
+  const ask = async () => {
+    const res = fakeRes();
+    await handleSyncRoute({ method: 'GET', url: SYNC_PLAN_ROUTE_PATH + '?repo=demo', headers: sameOrigin }, res, options);
+    return res;
+  };
+  const first = await ask();
+  assert.equal(first.statusCode, 200);
+  assert.deepEqual(first.json(), PLAN);
+  clock += 1000;
+  const second = await ask();
+  assert.equal(second.statusCode, 200);
+  assert.deepEqual(second.json(), PLAN);
+  assert.equal(calls.length, 1, '同仓 15 秒内第二次命中缓存：只 spawn 一次');
+
+  // 并发单飞：同一 tick 打两次，第二次共用第一次的 pending，不再起第二个子进程。
+  clock += SYNC_PLAN_CACHE_TTL_MS + 1;
+  const [a, b] = await Promise.all([ask(), ask()]);
+  assert.equal(a.statusCode, 200);
+  assert.equal(b.statusCode, 200);
+  assert.equal(calls.length, 2, '同仓并发只 spawn 一次（单飞）');
+
+  // TTL 过期 → 重新 spawn（缓存不是永久的）。
+  clock += SYNC_PLAN_CACHE_TTL_MS + 1;
+  await ask();
+  assert.equal(calls.length, 3, '超过 15 秒必须重新跑 plan');
+
+  // 缺 Origin（curl / 宿主内部调用）按既有降级口径放行（§7.25 的同一口径）。
+  const noOrigin = fakeRes();
+  await handleSyncRoute({ method: 'GET', url: SYNC_PLAN_ROUTE_PATH + '?repo=demo', headers: {} }, noOrigin, options);
+  assert.equal(noOrigin.statusCode, 200, '没有 Origin 头不得被误杀');
+});
+
+// #4 写手单飞占位提前：并发两个 confirm 只能起一个写手，且第二个连 plan 都不再跑。
+test('sync/run write：并发两个 confirm:true → 只 spawn 一次 write；plan 失败清除占位（不永久卡住）', async () => {
+  const planCalls = [];
+  const writeCalls = [];
+  let planOutput = JSON.stringify(PLAN);
+  const spawnFn = (cmd, args) => {
+    if (args[1] === 'plan') {
+      planCalls.push(args);
+      return fakeChild({ stdout: planOutput });
+    }
+    writeCalls.push(args);
+    return fakeChild({ hang: true, pid: 4242 });
+  };
+  const runs = new Map();
+  const base = {
+    spawnFn,
+    syncRuns: runs,
+    mkdirSync: () => {},
+    openLog: () => ({ fd: 0, close() {} }),
+    readLog: () => '',
+    isAlive: () => true,
+    planTimeoutMs: 200,
+  };
+  const options = baseOptions(memoryRegistry(), base);
+  const body = { repo: 'demo', mode: 'write', confirm: true };
+
+  const [a, b] = await Promise.all([
+    callPost(SYNC_RUN_ROUTE_PATH, body, options),
+    callPost(SYNC_RUN_ROUTE_PATH, body, options),
+  ]);
+  const payloads = [a.json(), b.json()];
+  assert.equal(payloads.filter((p) => p.started === true).length, 1, '恰好一个请求真正开跑');
+  assert.equal(payloads.filter((p) => p.alreadyRunning === true).length, 1, '另一个看到占位 → alreadyRunning');
+  assert.equal(writeCalls.length, 1, '只 spawn 一次 write（旧实现会起两个并互截日志）');
+  assert.equal(planCalls.length, 1, '占位早于 plan：第二个请求不再跑 plan');
+  assert.equal(runs.get(LORE_DIR)?.pid, 4242, '跑起来后表里是真运行条目');
+
+  // plan 失败 → 502，且占位必须清除（否则该仓被永久卡在「有人跑」，再点也不会启动写手）。
+  const failedRuns = new Map();
+  planOutput = 'not json at all';
+  const failed = await callPost(SYNC_RUN_ROUTE_PATH, body, {
+    ...options,
+    syncRuns: failedRuns,
+  });
+  assert.equal(failed.statusCode, 502);
+  assert.match(failed.json().error, /先跑 plan 失败/);
+  assert.equal(failedRuns.size, 0, 'plan 失败必须清除占位');
+  const statusAfterFail = await callStatus({ ...options, syncRuns: failedRuns });
+  assert.equal(statusAfterFail.json().running, false, '占位清除后 status 不得再报 running');
+});
+
+// #6 多字节字符跨 chunk：以前逐块 String(chunk) 会在 chunk 边界把 UTF-8 字符劈成 U+FFFD。
+test('runProcess：多字节字符被 chunk 边界劈开 → 仍按 UTF-8 正确解码（JSON 可解析）', async () => {
+  const text = JSON.stringify({ worklist: [{ page: 'lib/中文模块.js', reason: '源码已变更' }] });
+  const bytes = Buffer.from(text, 'utf8');
+  const firstMultiByte = bytes.findIndex((byte) => byte >= 0x80);
+  assert.ok(firstMultiByte > 0, '夹具里必须有多字节字符');
+  const cut = firstMultiByte + 1;          // 正好切在一个 3 字节汉字的中间
+  const child = new EventEmitter();
+  child.pid = 5555;
+  child.killed = false;
+  child.kill = () => { child.killed = true; };
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  setImmediate(() => {
+    child.stdout.emit('data', bytes.subarray(0, cut));
+    child.stdout.emit('data', bytes.subarray(cut));
+    child.emit('exit', 0, null);
+  });
+
+  const result = await runProcess({ command: process.execPath, args: [], spawnFn: () => child });
+  assert.equal(result.ok, true);
+  assert.doesNotMatch(result.stdout, /\uFFFD/, '不得出现替换字符（跨 chunk 乱码）');
+  assert.deepEqual(JSON.parse(result.stdout), JSON.parse(text), '分块后仍可 JSON 解析');
+});
+
+// #7 截断必须可见：输出被我们砍掉时，错误文案要明说是「超过上限被截断」，不是「引擎输出不是 JSON」。
+test('sync/plan：stdout 超过上限被截断 → 错误文案明说「输出超过上限被截断」', async () => {
+  const bloated = 'x'.repeat(MAX_CHILD_OUTPUT_BYTES + 4096);
+  const spawnFn = () => fakeChild({ stdout: bloated });
+  const options = baseOptions(memoryRegistry(), { spawnFn, planCache: new Map() });
+  const res = await callPlan(options);
+  assert.equal(res.statusCode, 502);
+  assert.match(res.json().error, /超过上限被截断/, '必须报出是我们截断了输出');
+  assert.match(res.json().error, /256 KiB|KiB/, '顺带给出上限量级');
+});
+
+// #8 日志 fd 不泄漏：spawn 同步抛错时，插件自己 openSync 的那一个 fd 必须先关掉。
+test('sync/run write：write 的 spawn 同步抛错 → 先关日志 fd 再回报结构化错误（占位同时清除）', async () => {
+  const closed = [];
+  const spawnFn = (cmd, args) => {
+    if (args[1] === 'plan') return fakeChild({ stdout: JSON.stringify(PLAN) });
+    throw new Error('spawn EMFILE');
+  };
+  const runs = new Map();
+  const options = baseOptions(memoryRegistry(), {
+    spawnFn,
+    syncRuns: runs,
+    mkdirSync: () => {},
+    openLog: () => ({ fd: 7, close() { closed.push(7); } }),
+    readLog: () => '',
+    isAlive: () => true,
+    planTimeoutMs: 200,
+  });
+  const res = await callPost(SYNC_RUN_ROUTE_PATH, { repo: 'demo', mode: 'write', confirm: true }, options);
+  assert.equal(res.statusCode, 200, '运行期失败不用 5xx');
+  assert.equal(res.json().ok, false);
+  assert.match(res.json().error, /spawn EMFILE/);
+  assert.equal(closed.length, 1, '日志 fd 必须被关掉（否则每次失败泄漏一个 fd）');
+  assert.equal(runs.size, 0, '失败后占位必须清除');
 });
 
 test('sync 路由面：未知子路径 404；非 GET/POST 405', async () => {

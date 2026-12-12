@@ -40,12 +40,15 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { buildGraphPayload } from '../../../lib/loregraph.js';
 import {
   mapPayload, tourPayload, glossaryPayload, pagePayload, askPayload,
-  contextPayload, impactPayload, isInputError,
+  contextPayload, impactPayload, isInputError, PAGE_LIMIT,
 } from '../../../lib/payloads.js';
 import { DEFAULT_IMPACT_DEPTH, DEFAULT_IMPACT_LIMIT } from '../../../lib/impact.js';
 import { DEFAULT_LIMIT } from '../../../lib/outcap.js';
 import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.mjs';
 import { defaultReposPath, listRepos } from '../../../lib/repos.js';
+// 「两个 loreDir 是不是同一个仓」的**唯一**判定（lib/registry.js 既有实现：resolve 相等 +
+// win32 忽略大小写）。② 命中后要判它是不是已登记仓——不在插件里另写一份比较。
+import { sameLoreDir } from '../../../lib/registry.js';
 import { ENGINE_ROOT } from './panel-route.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
@@ -252,19 +255,26 @@ export function createMapFreshnessGuard({
 
 // ——————————————————— t-72 / S1：自动寻仓链（计划 §7.32-A）———————————————————
 //
-// 解析顺序（后者只在前者全落空时使用；逐条与计划 §7.32-A 对齐）：
+// 解析顺序（后者只在前者全落空时使用）：
 //   ① 工具参数 repo           —— 既有三种错误文案**逐字不变**（非法 / 相对路径无 cwd / 解析不出）；
-//   ② 会话 cwd 自带 .lore     —— cwd/.lore 真实存在才算命中（resolvedBy:'updir'；不在父目录链上乱猜，
-//                                否则「cwd 落在已登记仓的子目录」会被误判成这里，第③档永远轮不到）；
+//   ② 会话 cwd **逐级向上**找 .lore —— 从 cwd 起一层层往上，第一个存在的 .lore 就是**最近的项目边界**
+//                                （等于最长前缀）。命中已登记仓 → 仍按最长前缀语义报 resolvedBy:'registry'
+//                                （与第③档同一判定，嵌套仓取更深的那个）；命中未登记目录 → resolvedBy:'updir'；
 //   ③ 已登记仓目录内           —— cwd 落在某个 ~/.lore/repos.json 条目的项目根内 → **最长前缀**命中
-//                                （resolvedBy:'registry'；嵌套仓取更深的那个，避免外层仓抢答）；
+//                                （resolvedBy:'registry'）；② 已经能覆盖绝大多数情况，本档留作兜底
+//                                （例如注册表条目与 cwd 之间隔着一层符号链接）；
 //   ④ 配置 loreRoot            —— 目录含 .lore 直接用；否则找**一层**子目录的 .lore；值本身是 .lore
 //                                路径时直接用（resolvedBy:'loreRoot'）；
-//   ⑤ 全落空                   —— 错误文案列出已登记仓（最多 8 条含名字）并提示传 repo 或先 init。
+//   ⑤ 全落空                   —— 错误文案列出已登记仓（最多 8 条含名字）并提示传 repo 或先 init；
+//                                **注册表有条目但 .lore 全已失效**时另给一档文案（提示重新 init 或从面板
+//                                移除登记），绝不把它说成「还没登记任何仓」。
 //
 // 注册表坏 JSON / 不存在 → **当空表**（lib/repos.js 的 listRepos 是唯一读取实现：ENOENT / 坏 JSON 都返回
 // 空数组、且过滤掉 loreDir 已不存在的失效条目），绝不因此抛错。命中时返回里带 resolvedBy，
 // 供调用方/自检诊断「这次读的是哪个仓、为什么是它」。
+//
+// 2026-12-12 评审（计划 §7.33 #1）收口：② 原先只查 cwd/.lore，与「向上找」的书面语义不符（cwd 落在
+// 仓的子目录时八个工具全报「找不到仓库」）——现在真的逐级向上；注释同步改写，不再声称「逐条对齐」却少一步。
 export const MAX_REPO_CANDIDATES = 8;
 
 export const RESOLVED_BY = Object.freeze({
@@ -295,11 +305,67 @@ export function registryCandidates(reposPath = defaultReposPath()) {
     }));
 }
 
+// 注册表里「有条目、但 .lore 已不存在」的条数（计划 §7.33 #12）。
+// 为什么需要它：listRepos 会**过滤掉**失效条目（best-effort 自愈），于是「登记过但目录被删/搬家」与
+// 「从来没登记过」在候选清单上长得一模一样——第⑤档文案要是只说「本机还没有登记任何 lore 仓」，
+// 用户会去 init 一个新仓，而真正该做的是恢复/移除那几条失效登记。
+// 只读、零写盘：读不懂 / 文件不存在 → 0（绝不因此抛错）。loreDir 缺失的坏条目不计（那是「坏」，不是「失效」）。
+export function staleRegistryCount(reposPath = defaultReposPath(), { readFile = readFileSync } = {}) {
+  let entries = [];
+  try {
+    const parsed = JSON.parse(String(readFile(reposPath, 'utf8')));
+    entries = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return 0;
+  }
+  let stale = 0;
+  for (const entry of entries) {
+    if (!entry || typeof entry.loreDir !== 'string' || entry.loreDir.trim() === '') continue;
+    if (!existsSync(entry.loreDir)) stale += 1;
+  }
+  return stale;
+}
+
+// ②：从 cwd 起**逐级向上**找 .lore（第一个存在的就是最近的项目边界 = 最长前缀）。
+// 到盘符根 / 文件系统根即停（dirname 收敛），绝不上网、绝不猜。
+//
+// **必须跳过「注册表根」**（~/.lore，即 defaultReposPath() 的父目录）：它在本机几乎必然存在
+// （repos.json / servers.json 就住那儿），而它**不是任何项目的 loreDir**。不跳过时，cwd 在 home 之下
+// 的任意临时目录都会被解析成 home/.lore（真机实测：C:/Users/<user>/.lore 命中），于是第⑤档
+// 「列出已登记仓」的可操作提示永远出不来。跳过的是**未登记**的那一个：若用户真把 home 登记成仓，
+// 第③档的注册表匹配仍会正常命中。
+export function registryLoreDir() {
+  return dirname(defaultReposPath());
+}
+
+export function findLoreUpward(cwd, exists = existsSync, { skip = [registryLoreDir()] } = {}) {
+  if (typeof cwd !== 'string' || cwd.trim() === '') return null;
+  const skipped = (Array.isArray(skip) ? skip : []).filter((p) => typeof p === 'string' && p.trim() !== '');
+  let dir;
+  try { dir = resolve(cwd.trim()); } catch { return null; }
+  for (;;) {
+    const loreDir = join(dir, '.lore');
+    const isSkipped = skipped.some((p) => sameLoreDir(p, loreDir));
+    if (!isSkipped && exists(loreDir)) return { loreDir, repoRoot: dir };
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
 // 第⑤档的错误文案：基础句（三条固定文案之一）保持不变，后面补「已登记仓」候选与下一步动作。
 // 候选最多 8 条（计划 §7.32-A 写死），超出时给出总数，绝不静默截断。
-export function repoMissingMessage(candidates = []) {
+//
+// 两种「空候选」必须分开说（计划 §7.33 #12）：注册表**有条目但 .lore 已失效**（staleCount > 0）时
+// 说「登记已失效、请重新 init 或从面板移除」，绝不冒充「还没登记任何仓」——后者会把用户指去 init 新仓。
+export function repoMissingMessage(candidates = [], { staleCount = 0 } = {}) {
   const list = Array.isArray(candidates) ? candidates.filter((c) => c && typeof c.name === 'string') : [];
   if (list.length === 0) {
+    if (Number.isSafeInteger(staleCount) && staleCount > 0) {
+      return REPO_MISSING_MESSAGE + '；注册表里有 ' + staleCount + ' 条登记，但它们的 .lore 目录已不存在'
+        + '（被删、被移动或盘符变了）：先在那个项目里重新跑一次 init（如 /lore:init）恢复，'
+        + '或在 DSH 面板「移除登记」清掉失效条目；也可直接传 repo=<项目根>。';
+    }
     return REPO_MISSING_MESSAGE + '；本机还没有登记任何 lore 仓：先在项目里跑一次 init（如 /lore:init）登记，'
       + '或直接传 repo=<项目根>。';
   }
@@ -307,6 +373,16 @@ export function repoMissingMessage(candidates = []) {
   const rest = list.length > MAX_REPO_CANDIDATES ? ' 等 ' + list.length + ' 个' : '';
   return REPO_MISSING_MESSAGE + '；已登记的仓（最多列 ' + MAX_REPO_CANDIDATES + ' 个）：'
     + shown.join('、') + rest + '。可传 repo=<项目根> 指定，或先在项目里跑一次 init 登记新仓。';
+}
+
+// 注册表里与这个 .lore 等价的条目（② 命中后判「是不是已登记仓」）：命中返回**注册表那条**的 loreDir，
+// 否则 null。判定复用 lib/registry.js 的 sameLoreDir（resolve 相等 + win32 忽略大小写）。
+function registeredLoreDirFor(candidates, loreDir) {
+  for (const entry of Array.isArray(candidates) ? candidates : []) {
+    if (!entry || typeof entry.loreDir !== 'string' || entry.loreDir.trim() === '') continue;
+    if (sameLoreDir(entry.loreDir, loreDir)) return entry.loreDir;
+  }
+  return null;
 }
 
 // 第④档：loreRoot 值的三种形态（目录含 .lore / 目录下一层子目录含 .lore / 直接是 .lore 路径）。
@@ -356,15 +432,30 @@ export function resolveLoreTarget({
 
   const cwd = typeof agentCwd === 'string' && agentCwd.trim() !== '' ? resolve(agentCwd.trim()) : null;
 
-  // ② 会话 cwd 自带 .lore（必须真实存在——否则第③档的「仓子目录」永远到达不了）。
-  if (cwd) {
-    const local = join(cwd, '.lore');
-    if (exists(local)) return { loreDir: local, resolvedBy: RESOLVED_BY.updir };
-  }
-
-  // ③ 已登记仓目录内 → 最长前缀。注册表坏/缺 → list 返回空数组（绝不抛）。
+  // 注册表候选（② 判定「命中的是不是已登记仓」也要用它）。注册表坏/缺 → 空数组（绝不抛）。
   let candidates = [];
   try { candidates = list(reposPath); } catch { candidates = []; }
+
+  // ② 会话 cwd **逐级向上**找 .lore（计划 §7.32-A 第 2 条，§7.33 #1 修正）。
+  // 命中的是**已登记仓** → 仍按最长前缀语义（第③档的判定）：登记表是真源，报 resolvedBy:'registry'，
+  // 且返回的 loreDir 取注册表那一条（两边 resolve 相等，仅口径统一）；其余命中报 'updir'。
+  if (cwd) {
+    // 跳过「注册表根」：本次解析用的 reposPath 的父目录 + 缺省 defaultReposPath() 的父目录（~/.lore）。
+    // 两个都跳过是为了让注入路径的单测与生产同口径（见 findLoreUpward 的注释）。
+    const registryRoots = [
+      typeof reposPath === 'string' && reposPath.trim() !== '' ? dirname(reposPath) : null,
+      registryLoreDir(),
+    ].filter(Boolean);
+    const upward = findLoreUpward(cwd, exists, { skip: registryRoots });
+    if (upward) {
+      const registered = registeredLoreDirFor(candidates, upward.loreDir);
+      return registered
+        ? { loreDir: registered, resolvedBy: RESOLVED_BY.registry }
+        : { loreDir: upward.loreDir, resolvedBy: RESOLVED_BY.updir };
+    }
+  }
+
+  // ③ 已登记仓目录内 → 最长前缀（② 已覆盖绝大多数情况；本档兜底，例如路径中间隔着符号链接）。
   if (cwd) {
     let best = null;
     let bestLength = -1;
@@ -386,8 +477,13 @@ export function resolveLoreTarget({
   const viaRoot = loreDirUnderRoot(loreRoot, { exists, readDir });
   if (viaRoot) return { loreDir: viaRoot, resolvedBy: RESOLVED_BY.loreRoot };
 
-  // ⑤ 全落空：把候选带回去，文案由 repoMissingMessage 组装。
-  return { error: 'repo-missing', candidates };
+  // ⑤ 全落空：把候选与「失效登记」条数一起带回去（文案由 repoMissingMessage 组装）。
+  // 候选为空但 staleCount > 0 ⇒ 「登记过、但 .lore 全已失效」，与「从没登记过」必须分开说（§7.33 #12）。
+  let staleCount = 0;
+  if (candidates.length === 0) {
+    try { staleCount = staleRegistryCount(reposPath); } catch { staleCount = 0; }
+  }
+  return { error: 'repo-missing', candidates, staleCount };
 }
 
 // 命中时把 resolvedBy 并进载荷（所有载荷都是 JSON 对象；数组/原始值保持原样，不硬塞字段）。
@@ -396,11 +492,11 @@ export function resolveLoreTarget({
 // 已过 `capPayload`（6,000 字符），而 resolvedBy 是**截断之后**才补进来的。直接并进去会把本就贴着
 // 预算的输出顶破：2026-12-12 实测 lore_impact 大图用例 5,995 字符，加上 resolvedBy 变 6,016，宿主用例红。
 // 所以这里把**合并后的对象**序列化后再量一次：
-//   · 放得下（≤ limit）→ 用合并版（诊断字段照常带）；
-//   · 放不下 → **放弃 resolvedBy**、原样返回 build 的载荷。诊断字段可丢，预算不可破——绝不为它顶破 6,000。
-// 注：lore_page 自身的上限是 20,000（`lib/payloads.js` 的 PAGE_LIMIT，未导出），本守卫统一按**聚合工具的**
-// 6,000 预算判定 ⇒ 6,000–20,000 的页面会丢诊断（页面内容不受影响）。要与页面预算对齐需把 PAGE_LIMIT 导出，
-// 属另外一条（本条只收「不为诊断顶破预算」这一个失败点）。
+//   · 放得下（≤ 本工具预算）→ 用合并版（诊断字段照常带）；
+//   · 放不下 → **放弃 resolvedBy**、原样返回 build 的载荷。诊断字段可丢，预算不可破。
+// **预算按各工具自己的上限**（计划 §7.33 #5）：lore_page 是 20,000（`lib/payloads.js` 的 PAGE_LIMIT，
+// 已导出），聚合工具是 6,000（outcap 的 DEFAULT_LIMIT）。以前固定按 6,000 判，于是 6,000–20,000 的
+// 页面会把诊断字段白丢（页面内容本身没事）。
 function withResolvedBy(value, resolvedBy, limit = DEFAULT_LIMIT) {
   if (resolvedBy == null) return value;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -442,11 +538,13 @@ export function makeLoreTools({
 
   // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → 地图新鲜度 → asText）；工具名用于错误文本前缀与 warn。
   // 守卫文案也带前缀：三条常量本身逐字不变，前缀只在本渲染层加（与载荷错误同一口径）。
-  const runTool = async (name, args, exec, build) => {
+  const runTool = async (name, args, exec, build, limit) => {
     const resolved = resolveTarget(args, exec);
     if (resolved.error === 'repo-invalid') return name + ': ' + REPO_INVALID_MESSAGE;
     if (resolved.error === 'repo-unresolved') return name + ': ' + REPO_UNRESOLVED_MESSAGE;
-    if (resolved.error === 'repo-missing') return name + ': ' + repoMissingMessage(resolved.candidates);
+    if (resolved.error === 'repo-missing') {
+      return name + ': ' + repoMissingMessage(resolved.candidates, { staleCount: resolved.staleCount });
+    }
     // t-69 / S2：构建 payload 之前做一次带 5 秒缓存的过期检查。守卫内部已把失败降级成「返回旧地图」，
     // 这里再兜一层：任何异常（含注入的假守卫）都不得让工具调用失败——最多一行 warn。
     try {
@@ -455,13 +553,15 @@ export function makeLoreTools({
       console.warn('[dsh-lore] ' + name + ' 前的地图新鲜度检查异常（忽略，返回旧地图）：' + String(e?.message ?? e));
     }
     // t-72：命中路径写进返回（resolvedBy），便于诊断「这次读的是哪个仓、走的是哪一档」。
-    // 先量后并（withResolvedBy 内部按 DEFAULT_LIMIT 判定）：诊断只在不顶破 6,000 字符预算时才带。
-    return asText(name, () => withResolvedBy(build(resolved.loreDir, args ?? {}), resolved.resolvedBy));
+    // 先量后并（withResolvedBy 按**本工具预算**判定，§7.33 #5）：诊断只在不顶破该工具预算时才带。
+    return asText(name, () => withResolvedBy(build(resolved.loreDir, args ?? {}), resolved.resolvedBy, limit));
   };
 
   // 单个工具 = 声明 name / description / parameters / output + build 闭包；execute 统一由 runTool 驱动。
   // output 是宿主硬前置（见文件头）：runTool 恒返回字符串，故 schema 恒 string、render 恒一片纯文本。
-  const defineTool = ({ name, description, parameters, build }) => ({
+  // limit：该工具的**载荷预算**（与 lib/payloads.js 里 build 用的同一档）：聚合工具缺省 6,000，
+  //   lore_page 显式传 PAGE_LIMIT（20,000）——resolvedBy 守卫据此判定，不再一刀切按 6,000。
+  const defineTool = ({ name, description, parameters, build, limit = DEFAULT_LIMIT }) => ({
     name,
     description,
     parameters,
@@ -470,7 +570,7 @@ export function makeLoreTools({
       render: (_args, value) => [{ type: 'text', text: String(value ?? '') }],
     },
     async execute(args, exec) {
-      return runTool(name, args, exec, build);
+      return runTool(name, args, exec, build, limit);
     },
   });
 
@@ -506,6 +606,8 @@ export function makeLoreTools({
         },
         required: ['id'],
       },
+      // 页面预算与聚合工具不同（20,000）：resolvedBy 守卫按这一档判定（§7.33 #5）。
+      limit: PAGE_LIMIT,
       build: (loreDir, args) => pagePayload(loreDir, args, { readstate: false }),
     }),
     defineTool({

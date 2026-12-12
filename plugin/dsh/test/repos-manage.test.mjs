@@ -6,7 +6,8 @@
 //   · 无 .lore → 恰好一次 spawn node lib/init.js，之后重读注册表、返回 hook / discovered；
 //   · init 超时 → 人话错误（200 + ok:false），不抛、不登记；
 //   · POST /dsh-lore/repos/remove：只摘登记，**绝不删文件**（.lore 内文件数前后一致）；
-//   · 不在册 → 400。
+//   · 不在册 → 400；
+//   · 注册表整写是 **tmp + rename**（§7.33 #11）：不就地半截写，失败不破坏原文件、不留 tmp 文件。
 //
 // 全部用系统临时目录（mkdtempSync），跑完即删；spawn 一律注入假实现（零真实子进程）。
 import test from 'node:test';
@@ -259,6 +260,65 @@ test('repos/remove：只摘登记、绝不删文件（.lore 文件数前后一�
     const missing = await callPost(REPOS_REMOVE_ROUTE_PATH, { loreDir: loreB }, { reposPath });
     assert.equal(missing.statusCode, 400, '不在册 → 400');
     assert.match(missing.json().error, /不会删任何文件/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// 计划 §7.33 #11：注册表整写必须**原子**（同目录 tmp → rename）。
+// 直接 writeFileSync 到目标路径时，崩在写一半就会把 ~/.lore/repos.json 写成半截 JSON——
+// 那等于把用户所有登记一次抹掉（读侧会把坏 JSON 当空表）。
+test('repos/remove：注册表写盘走 tmp+rename（不就地半截写；失败不破坏原文件、不留 tmp 文件）', async () => {
+  const home = tempDir();
+  const repoA = join(home, 'a');
+  const repoB = join(home, 'b');
+  const loreA = join(repoA, '.lore');
+  const loreB = join(repoB, '.lore');
+  const reposPath = join(home, 'repos.json');
+  try {
+    writeConfig(loreA);
+    writeConfig(loreB);
+    writeFileSync(reposPath, JSON.stringify([
+      { name: 'a', loreDir: loreA },
+      { name: 'b', loreDir: loreB },
+    ], null, 2) + '\n');
+
+    const written = [];
+    const options = {
+      reposPath,
+      writeFile: (path, text) => { written.push({ path, text }); writeFileSync(path, text); },
+    };
+    const res = await callPost(REPOS_REMOVE_ROUTE_PATH, { loreDir: loreB }, options);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().ok, true);
+
+    assert.equal(written.length, 1, '一次整写 = 一次落盘');
+    assert.notEqual(written[0].path, reposPath, '必须先写**同目录 tmp**，绝不能就地写目标文件');
+    assert.match(written[0].path.split(/[\\/]/).pop(), /^\.repos\.json\.tmp-/, 'tmp 文件名可识别（隐藏 + 带 pid/随机段）');
+    assert.deepEqual(
+      readdirSync(home).filter((name) => name.indexOf('.tmp-') >= 0),
+      [],
+      'rename 之后不得留下 tmp 文件',
+    );
+    assert.deepEqual(JSON.parse(readFileSync(reposPath, 'utf8')).map((entry) => entry.name), ['a'],
+      '内容仍正确（只摘掉匹配的那一条）');
+
+    // 写失败（磁盘满 / 权限）：原注册表必须逐字节不变，tmp 也要清掉。
+    const before = readFileSync(reposPath, 'utf8');
+    const failing = {
+      reposPath,
+      writeFile: () => { throw Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' }); },
+    };
+    const failed = await callPost(REPOS_REMOVE_ROUTE_PATH, { loreDir: loreA }, failing);
+    assert.equal(failed.statusCode, 200, '运行期失败不用 5xx');
+    assert.equal(failed.json().ok, false);
+    assert.match(failed.json().error, /ENOSPC/);
+    assert.equal(readFileSync(reposPath, 'utf8'), before, '原子写失败绝不能破坏原注册表');
+    assert.deepEqual(
+      readdirSync(home).filter((name) => name.indexOf('.tmp-') >= 0),
+      [],
+      '失败路径必须清掉 tmp 文件',
+    );
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

@@ -169,6 +169,26 @@ test('assemblePage: invalid write artifact fails loudly', () => {
   );
 });
 
+// t-71 打磨批：手改 / 旧地图可能缺 tour[].why。缺了就只写「第 N 步」——不渲染成
+// 「第 N 步（undefined）」，也不拿别的字段冒充路线说明（"缺失也不冒充"）。
+test('04 节: 路线 why 缺失 / 空白时不渲染「第 N 步（undefined）」', () => {
+  const cases = [
+    [{ step: 1, module: 'lib/a.js' }, '第 1 步'],                    // 字段缺失
+    [{ step: 1, module: 'lib/a.js', why: '' }, '第 1 步'],           // 空串
+    [{ step: 1, module: 'lib/a.js', why: '   ' }, '第 1 步'],        // 纯空白
+    [{ step: 1, module: 'lib/a.js', why: '入口层 · 从这里顺着依赖读' }, '第 1 步（入口层 · 从这里顺着依赖读）'],
+  ];
+  for (const [step, expected] of cases) {
+    const map = fixtureMap();
+    map.tour = [step];
+    const md = assemblePage({ page: { id: 'lib/a.js' }, map, write: fixtureWrite() });
+    const sec04 = md.slice(md.indexOf('## 04 '), md.indexOf('## 05 '));
+    assert.match(sec04, new RegExp('- 路线：' + expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'm'));
+    assert.equal(sec04.includes('undefined'), false, '缺 why 时不得渲染 undefined');
+    if (expected === '第 1 步') assert.equal(sec04.includes('第 1 步（'), false, '没有 why 时不带括号');
+  }
+});
+
 test('assemblePage: module not in the tour says so instead of faking a step', () => {
   const md = assemblePage({ page: { id: 'lib/b.js' }, map: fixtureMap(), write: fixtureWrite({ page: 'lib/b.js' }) });
   assert.match(md, /不在路线里/);

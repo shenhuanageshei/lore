@@ -3,7 +3,7 @@
 // 仓库既有约定 = 测试自建隔离目录、不碰真实 .lore。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -629,6 +629,29 @@ test('writeMap: 写 .lore/map.json（合法 JSON、结尾换行）', () => {
     assert.equal(parsed.modules.length, map.modules.length);
     assert.equal(parsed.tour.length, map.tour.length);
   } finally { cleanup(src); cleanup(outRoot); }
+});
+
+// 原子写（计划 §6 的 t-71 打磨批）：map.json 的读方（serve / 插件兜底 / lore_map）随时可能在读。
+// 旧实现 writeFileSync(target) 是**原地截断**：写一半被读到 = 半截 JSON → 被当成「地图坏了」。
+// 用硬链接作证：target 与别名同 inode，原地写会让别名一起变；tmp+rename 只换 target 这个目录项。
+test('writeMap: 原子写（tmp + rename）——不原地覆盖既有文件、不残留临时文件', () => {
+  const outRoot = tmp();
+  try {
+    const loreDir = join(outRoot, '.lore');
+    mkdirSync(loreDir, { recursive: true });
+    const target = join(loreDir, 'map.json');
+    const alias = join(loreDir, 'map.prev');
+    writeFileSync(alias, '{"version":1}\n');
+    linkSync(alias, target);                 // 同一 inode 的两个名字（旧写法的「半截」从这里可见）
+    const map = {
+      version: 5, modules: [], edges: [], entryPoints: [], tour: [], tests: [], docs: [], unresolved: [],
+    };
+    const out = writeMap(loreDir, map);
+    assert.equal(out, target);
+    assert.equal(readFileSync(alias, 'utf8'), '{"version":1}\n', '既有文件不得被原地覆盖（应整体替换目录项）');
+    assert.equal(JSON.parse(readFileSync(target, 'utf8')).version, 5);
+    assert.deepEqual(readdirSync(loreDir).filter(name => name.includes('.tmp-')), [], '原子写不应残留临时文件');
+  } finally { cleanup(outRoot); }
 });
 
 test('buildMap: config.map.entry 覆盖入口；未知 id 明确报错（不静默）', () => {

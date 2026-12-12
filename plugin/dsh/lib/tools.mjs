@@ -321,7 +321,7 @@ export function makeLoreTools({ loreRoot = null, mapFreshness = null } = {}) {
     }),
     defineTool({
       name: 'lore_map',
-      description: '仓库地图（只读）：模块 / 层 / 依赖边（谁用谁）/ 路线 / 入口 / 未解析引用。传 module 查单个模块的上游（谁用它）与下游（它用谁）；不传返回全图。全图输出有 6,000 字符预算，超了按优先级丢字段/截条目并在 truncated 里报被丢数量。',
+      description: '仓库地图（只读）：模块 / 层 / 依赖边（谁用谁）/ 路线 / 入口 / 未解析引用。传 module 查单个模块的上游（谁用它）与下游（它用谁），并附入口打分（entryScore / reasons）；不在路线里时给 routeNote。不传返回全图。全图输出有 6,000 字符预算，超了按优先级丢字段/截条目并在 truncated 里报被丢数量。',
       parameters: { type: 'object', properties: { module: moduleParam, repo: repoParam } },
       build: (loreDir, args) => mapPayload(loreDir, args),
     }),

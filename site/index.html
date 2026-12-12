@@ -453,6 +453,7 @@ let HOME_ERROR = null;
 let FAILURES = null;        // /api/failures：失败三档的只读读数（页面右栏明示「已失败 N 次 · 档位 · 建议」）
 let BOOT_ERROR = null;
 let MAP_ERROR = null;
+let MAP_MISSING = false;    // 404 = 还没跑 lore map；空态照常渲染，红条只接真异常（与 manifest 同口径）
 let GLOSSARY_ERROR = null;
 let GATES_ERROR = null;
 let CONFIG_ERROR = null;
@@ -550,6 +551,14 @@ async function fetchJson(url, init) {
   return body;
 }
 
+// /api/map 的失败分类与 manifest 同口径（classifyManifestFailure 在 shell.mjs）：
+// 404 = 还没跑 lore map → 空态提示；非 404 / 坏 JSON / 网络失败才是真异常 → 红条。
+// 坏 JSON 由 fetchJson 抛成 status 200 的 httpError，故不会被误当成空态。
+function classifyMapFailure(e) {
+  if (e && e.status === 404) return { missing: true, error: null };
+  return { missing: false, error: (e && e.message) ? e.message : String(e || '未知错误') };
+}
+
 // ---------------------------------------------------------------------------
 // 状态片段
 // ---------------------------------------------------------------------------
@@ -563,6 +572,19 @@ function errorHtml(title, error, hint) {
 }
 function emptyHtml(title, hint) {
   return '<div class="empty-state"><b>' + escapeHtml(title) + '</b><span>' + hint + '</span></div>';
+}
+// 地图提示：404 空态（柔和、不挡其余正文）与真异常红条分开——「还没跑 lore map」不是错误。
+function mapNoticeHtml(state) {
+  if (state && state.missing) {
+    return emptyHtml('还没有地图。', '先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，地图与阅读路线就会出现。');
+  }
+  return errorHtml('地图取不到', (state && state.error) || '未知错误',
+    '先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，再刷新。');
+}
+// 闸门读数取不到的柔和提示（页面右栏）：只说明读数缺失，不挡正文、不冒充「检查全过」。
+function gatesErrorNote(gatesError) {
+  if (!gatesError) return '';
+  return '<p class="note" data-gates-error>闸门读数取不到：' + escapeHtml(String(gatesError)) + '；不影响正文。</p>';
 }
 
 // ---------------------------------------------------------------------------
@@ -614,7 +636,7 @@ function renderHome(scrollTarget) {
   left.innerHTML = renderLeftRail(HOME_MODEL, MANIFEST, 'home');
   let html = '';
   if (BOOT_ERROR) html += errorHtml('页面目录加载失败', BOOT_ERROR, '外壳其余部分照常可用；目录恢复后刷新本页即可。');
-  if (MAP_ERROR) html += errorHtml('地图取不到', MAP_ERROR, '先跑 <code>lore map</code> 生成 <code>.lore/map.json</code>，再刷新。');
+  if (MAP_MISSING || MAP_ERROR) html += mapNoticeHtml({ missing: MAP_MISSING, error: MAP_ERROR });
   if (HOME_ERROR) html += errorHtml('首页介绍取不到', HOME_ERROR, '修好 <code>.lore/wiki/.home.json</code> 后刷新；页面其余部分照常可用。');
   html += renderHomeFailureBanner(HOME_MODEL);   // 顶部「需要人工处理」：首页失败也要可见（规格 §2.1-3）
   html += renderHomeStaleBanner(HOME_MODEL);
@@ -673,6 +695,21 @@ function renderHome(scrollTarget) {
 // 20+ 分钟，旧的 90 秒上限会在生成中途 reload，读者看到旧内容、再点还撞 busy。
 const HOME_REFRESH_POLL_MS = 1500;
 const HOME_REFRESH_POLL_TRIES = Math.ceil((25 * 60 * 1000) / HOME_REFRESH_POLL_MS);
+
+// 刷新失败提示**复用同一节点**（data-refresh-error）：连点「现在刷新」不许把 warn span 堆成一排。
+// 节点挂在按钮的父容器里（顶部可能同时有两个横幅按钮，各自容器各自一条），插入前先找旧的。
+function setRefreshError(host, message) {
+  if (!host) return null;
+  let node = host.querySelector('[data-refresh-error]');
+  if (!node) {
+    node = document.createElement('span');
+    node.className = 'warn-text';
+    node.setAttribute('data-refresh-error', '');
+    host.appendChild(node);
+  }
+  node.textContent = message;
+  return node;
+}
 async function waitForHomeRefresh(startedAt, tries) {
   for (let i = 0; i < (tries || HOME_REFRESH_POLL_TRIES); i++) {
     await new Promise(function (r) { setTimeout(r, HOME_REFRESH_POLL_MS); });
@@ -706,10 +743,7 @@ function wireHomeRefresh() {
       } catch (e) {
         btn.disabled = false;
         btn.textContent = label;
-        const msg = document.createElement('span');
-        msg.className = 'warn-text';
-        msg.textContent = '刷新失败：' + (e && e.message ? e.message : String(e || '未知错误'));
-        btn.parentNode.appendChild(msg);
+        setRefreshError(btn.parentNode, '刷新失败：' + (e && e.message ? e.message : String(e || '未知错误')));
       }
     };
   });
@@ -978,7 +1012,9 @@ async function renderPage(key) {
   if (seq !== ROUTE_SEQ) return;
   // 页面级失败记录位置按设计移到顶部区域：汇总行在正文最前（右栏检查卡继续并存）。
   prose.innerHTML = renderPageHeader(model) + renderPageFailureBanner(model) + renderPageBody(model);
-  rail.innerHTML = renderPageRail(model, { wikiHref: BASE + 'wiki/' });
+  // GATES_ERROR 以前是死状态（赋值但没人渲染）：闸门读不到时在右栏给一条柔和提示，
+  // 不挡正文、也不让「五道闸没读数」看起来像「全过了」。
+  rail.innerHTML = gatesErrorNote(GATES_ERROR) + renderPageRail(model, { wikiHref: BASE + 'wiki/' });
   wirePage();
   annotateTerms(prose);
   window.scrollTo({ top: 0 });
@@ -1491,12 +1527,18 @@ async function boot() {
     const key = item[0];
     try {
       const body = await fetchJson(BASE + item[1]);
-      if (key === 'map') { MAP = body; MAP_ERROR = null; }
+      if (key === 'map') { MAP = body; MAP_ERROR = null; MAP_MISSING = false; }
       else if (key === 'glossary') { GLOSSARY = body; GLOSSARY_ERROR = null; }
       else if (key === 'gates') { GATES = body; GATES_ERROR = null; }
       else { CONFIG = body; CONFIG_ERROR = null; }
     } catch (e) {
-      if (key === 'map') { MAP = null; MAP_ERROR = e.message || String(e); }
+      if (key === 'map') {
+        // 404 = 还没跑 lore map → 空态（与 manifest 同口径）；其余失败仍是红条。
+        const state = classifyMapFailure(e);
+        MAP = null;
+        MAP_MISSING = state.missing;
+        MAP_ERROR = state.error;
+      }
       else if (key === 'glossary') { GLOSSARY = null; GLOSSARY_ERROR = e.message || String(e); }
       else if (key === 'gates') { GATES_ERROR = e.message || String(e); }
       else { CONFIG = null; CONFIG_ERROR = e.message || String(e); }

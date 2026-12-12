@@ -1099,6 +1099,95 @@ test('index.html: 首页刷新轮询上限对齐 25 分钟生成 TTL（不再 90
   assert.match(SHELL_HTML, /homeRefresh|HOME_REFRESH_TTL_MS|25 分钟/, '注释里写明与服务端 TTL 对齐');
 });
 
+// t-71 打磨批（5）：/api/map 404（还没跑 lore map）与 manifest 同口径走**空态**，
+// 只有非 404 / 坏 JSON / 网络失败才用红条。404 以前被当成硬错误，首页顶一条红字。
+test('/api/map 404 → 空态（与 manifest 同口径）；500 / 坏 JSON / 网络失败才是红条', () => {
+  const factory = new Function(
+    'emptyHtml', 'errorHtml',
+    sliceShellFn('function classifyMapFailure') + '\n'
+    + sliceShellFn('function mapNoticeHtml') + '\n'
+    + 'return { classifyMapFailure, mapNoticeHtml };',
+  );
+  const empty = (title, hint) => '<div class="empty-state"><b>' + title + '</b><span>' + hint + '</span></div>';
+  const error = (title, err, hint) => '<div class="error-state"><b>' + title + '</b><span>'
+    + (err && err.message ? err.message : String(err || '未知错误')) + '</span><span>' + hint + '</span></div>';
+  const { classifyMapFailure, mapNoticeHtml } = factory(empty, error);
+
+  // 404 = 还没跑 lore map → 空态；不出现红条，并提示先跑 lore map。
+  const notFound = Object.assign(new Error('HTTP 404'), { status: 404 });
+  assert.deepEqual(classifyMapFailure(notFound), { missing: true, error: null });
+  const emptyState = mapNoticeHtml(classifyMapFailure(notFound));
+  assert.match(emptyState, /class="empty-state"/);
+  assert.doesNotMatch(emptyState, /error-state/);
+  assert.match(emptyState, /lore map/);
+
+  // 非 404 一律红条（500 / 坏 JSON 是 status 200 的解析错 / 网络失败），错误原文保留。
+  for (const e of [
+    Object.assign(new Error('HTTP 500'), { status: 500 }),
+    Object.assign(new Error('响应不是 JSON（HTTP 200）'), { status: 200 }),
+    new Error('Failed to fetch'),
+  ]) {
+    const state = classifyMapFailure(e);
+    assert.equal(state.missing, false);
+    const html = mapNoticeHtml(state);
+    assert.match(html, /class="error-state"/);
+    assert.equal(html.includes(e.message), true, '错误原文必须可见：' + e.message);
+  }
+
+  // 结构：boot 用同一个分类器落状态，首页只经 mapNoticeHtml 渲染（404 不再走红条分支）。
+  assert.match(SHELL_HTML, /MAP_MISSING = state\.missing;/);
+  assert.match(SHELL_HTML, /if \(MAP_MISSING \|\| MAP_ERROR\) html \+= mapNoticeHtml\(/);
+});
+
+// t-71 打磨批（4）：GATES_ERROR 以前是死状态（赋值但无人渲染）。读不到闸门时右栏给一条
+// 柔和提示（不挡正文），但不能冒充「检查全过」。
+test('闸门读数取不到不静默：页面右栏一条柔和提示（GATES_ERROR 不再是死状态）', () => {
+  const factory = new Function('escapeHtml',
+    sliceShellFn('function gatesErrorNote') + '\nreturn gatesErrorNote;');
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const note = factory(esc);
+  assert.equal(note(null), '');
+  assert.equal(note(''), '');
+  const html = note('HTTP 500');
+  assert.match(html, /data-gates-error/);
+  assert.match(html, /闸门读数取不到：HTTP 500；不影响正文/);
+  assert.doesNotMatch(html, /error-state/);
+  assert.doesNotMatch(html, /全过|全部通过/);
+  // 右栏真的消费它（否则又回到「赋值但无人渲染」的死状态）。
+  assert.match(SHELL_HTML, /rail\.innerHTML = gatesErrorNote\(GATES_ERROR\) \+ renderPageRail\(/);
+});
+
+// t-71 打磨批（6）：刷新失败每次都 append 一个 warn span，连点会堆一排。
+// 现在复用同一节点（data-refresh-error）：先找旧的、没有才创建。
+test('刷新失败提示复用同一节点：连点两次不堆叠（data-refresh-error）', () => {
+  const factory = new Function('document',
+    sliceShellFn('function setRefreshError') + '\nreturn setRefreshError;');
+  let created = 0;
+  const children = [];
+  const host = {
+    querySelector(sel) {
+      assert.equal(sel, '[data-refresh-error]');
+      return children.find(n => Object.prototype.hasOwnProperty.call(n.attrs, 'data-refresh-error')) || null;
+    },
+    appendChild(node) { children.push(node); },
+  };
+  const doc = {
+    createElement() {
+      created++;
+      return { className: '', textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+    },
+  };
+  const set = factory(doc);
+  const first = set(host, '刷新失败：第一次');
+  const second = set(host, '刷新失败：第二次');
+  assert.equal(created, 1, '只创建一个提示节点');
+  assert.equal(children.length, 1, '连点两次不得堆叠');
+  assert.equal(first, second);
+  assert.equal(children[0].className, 'warn-text');
+  assert.equal(children[0].textContent, '刷新失败：第二次');
+  assert.equal(set(null, '刷新失败：无宿主'), null);
+});
+
 test('index.html: 加载态 / 错误态 / 空态都有可见文案（不是空白骨架）', () => {
   assert.match(SHELL_HTML, /class="loading-state"/);
   assert.match(SHELL_HTML, /class="error-state"/);

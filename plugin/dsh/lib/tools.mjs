@@ -17,6 +17,9 @@
 // 只读承诺：八个工具只读 .lore 下的数据源；插件代码**零写盘**（不写文件、不建目录）。
 //   注意 lore_page：payloads 的整档读默认会记读态（写 .lore/.state/reads.json，MCP 面的既有行为），
 //   本插件传 { readstate: false } 关掉它——只读宿主面不许写盘，也不注入 relatedUnread。
+//   **唯一例外（计划 §7.30 / t-69，设计 B）**：地图过期（map.generated.sha ≠ HEAD）时，工具调用前会
+//   单飞跑一次引擎自己的确定性重建（node <引擎根>/lib/cli.js map），由**引擎**写 .lore/map.json 与抽取缓存。
+//   插件自己仍然零写盘：它只起子进程，不直接写任何文件；重建失败 / 超时照常返回旧地图（绝不让工具失败）。
 //
 // 失败面：单次调用错误（未知模块 / 页 / 节、越界路径、非法 depth / limit）→ 返回**错误文本**，不抛给宿主
 //   （工具层自己判定 isError）；数据源缺失 / 损坏仍返回既有 notice / degradation 载荷。
@@ -31,7 +34,9 @@
 //   t-52（计划 §7.22）再增 lore_context / lore_impact：载荷构建在 lib/payloads.js，与 payloads 测试
 //   共用同一份地图夹具工厂；**MCP 面仍是五工具**（工具面允许不同，README / 规格分别陈述）。
 //   **非法 repo 判定单一实现**：复用 resolve.mjs 的 isRepoArgInvalid / isRepoArgMissing，本文件不再自写。
-import { join } from 'node:path';
+import { execFile, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { buildGraphPayload } from '../../../lib/loregraph.js';
 import {
   mapPayload, tourPayload, glossaryPayload, pagePayload, askPayload,
@@ -39,6 +44,7 @@ import {
 } from '../../../lib/payloads.js';
 import { DEFAULT_IMPACT_DEPTH, DEFAULT_IMPACT_LIMIT } from '../../../lib/impact.js';
 import { isRepoArgInvalid, isRepoArgMissing, resolveRepoRoot } from './resolve.mjs';
+import { ENGINE_ROOT } from './panel-route.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
 // 这三条常量是**文案本体**（不带前缀）：runTool 返回时统一加 `<工具名>: ` 前缀，
@@ -106,18 +112,156 @@ function asText(name, build) {
   }
 }
 
+// ——————————————————————— t-69 / S2：地图过期兜底（计划 §7.30 设计 B）———————————————————————
+//
+// post-commit hook（设计 A）保证「提交后就新」；这里兜的是「钩子没装 / 别的机器 / 钩子失败」。
+// 判定 = map.generated.sha 与当前 HEAD 是否一致（常数成本，不扫源码 mtime）：
+//   · 检查结果按 loreDir 缓存 5 秒——不是每次工具调用都起 git 子进程；
+//   · 过期 → **单飞**（并发调用只跑一次）执行引擎的确定性重建（node <引擎根>/lib/cli.js map，10 秒超时）；
+//   · 重建成功 → 本次调用读到新地图；失败 / 超时 / git 不可用 → **照常返回旧地图**，绝不抛给工具。
+// 引擎根沿用 panel-route.mjs 的既有解析（从插件自身文件位置推，绝不读 process.cwd()）。
+export const MAP_STALE_TTL_MS = 5000;
+export const MAP_REBUILD_TIMEOUT_MS = 10000;
+// HEAD 探测的超时：git rev-parse HEAD 实测 ≤10ms，2 秒已是极宽冗余（卡住时按「无从判断」处理）。
+const MAP_HEAD_TIMEOUT_MS = 2000;
+
+// map.generated.sha 是**短 sha**（lib/map.js 的 git rev-parse --short），HEAD 是全长 sha——
+// 只比前缀，别把「短/长形态不同」误判成过期（那会让兜底每次都重建）。
+function shaMatches(headSha, mapSha) {
+  const head = String(headSha ?? '').trim();
+  const map = String(mapSha ?? '').trim();
+  if (!head || !map) return false;
+  return head === map || head.startsWith(map) || map.startsWith(head);
+}
+
+// createMapFreshnessGuard(options) → { check(loreDir) }
+//   check 永不 reject、永不直接写盘：所有失败都在内部降级成「返回旧地图」（最多一行 warn）。
+// 可注入项全部只为测试（零真实子进程）：now / readFile / execFn / spawnFn / engineRoot / 超时。
+export function createMapFreshnessGuard({
+  engineRoot = ENGINE_ROOT,
+  ttlMs = MAP_STALE_TTL_MS,
+  rebuildTimeoutMs = MAP_REBUILD_TIMEOUT_MS,
+  headTimeoutMs = MAP_HEAD_TIMEOUT_MS,
+  now = () => Date.now(),
+  readFile = readFileSync,
+  execFn = execFile,
+  spawnFn = spawn,
+  warn = (...args) => console.warn(...args),
+} = {}) {
+  const checked = new Map();    // loreDir 键 → { at, fresh, reason }（5 秒窗口内直接复用，失败也退避）
+  const inflight = new Map();   // loreDir 键 → Promise（单飞：并发只跑一次重建）
+
+  const readMapSha = (loreDir) => {
+    try {
+      const map = JSON.parse(readFile(join(loreDir, 'map.json'), 'utf8'));
+      const sha = map?.generated?.sha;
+      return typeof sha === 'string' && sha.trim() !== '' ? sha.trim() : null;
+    } catch {
+      return null;              // 没地图 / 坏 JSON：无从对照（交给既有的 notice / degradation 语义）
+    }
+  };
+
+  const headOf = (repoRoot) => new Promise((done) => {
+    try {
+      execFn('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, windowsHide: true, timeout: headTimeoutMs },
+        (error, stdout) => done(error ? null : (String(stdout ?? '').trim() || null)));
+    } catch {
+      done(null);
+    }
+  });
+
+  // 引擎自己的地图重建：Windows 上 node 直接执行脚本路径（shell:false，不经 cmd）。
+  // 10 秒超时 → kill 并把本次判为失败；调用方随后照常返回旧地图。
+  const rebuild = (repoRoot) => new Promise((done) => {
+    let child = null;
+    let timer = null;
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      done(ok);
+    };
+    try {
+      child = spawnFn(process.execPath, [join(engineRoot, 'lib', 'cli.js'), 'map'], {
+        cwd: repoRoot, stdio: 'ignore', windowsHide: true, shell: false,
+      });
+    } catch (e) {
+      // 启动期抛错（ENOENT / EMFILE 之类）不再被吞掉：照常返回旧地图，但必须留**恰一行**可诊断的 warn——
+      // 否则「重建从未真正跑过」与「重建跑了但失败」在外部完全不可区分（t-69 交付缺陷即藏在这里）。
+      warn('[dsh-lore] 地图重建子进程启动失败（返回旧地图）：' + String(e?.message ?? e));
+      done(false);
+      return;
+    }
+    if (typeof child?.on !== 'function' || typeof child?.kill !== 'function') {
+      done(false);   // 形状不对的 child（含假实现）按失败处理，绝不挂住工具调用
+      return;
+    }
+    timer = setTimeout(() => {
+      try { child.kill(); } catch { /* 已退出 */ }
+      finish(false);
+    }, rebuildTimeoutMs);
+    child.on('error', () => finish(false));
+    child.on('exit', (code) => finish(code === 0));
+  });
+
+  const refresh = async (loreDir, repoRoot) => {
+    const mapSha = readMapSha(loreDir);
+    if (mapSha === null) return { fresh: true, reason: 'no-sha' };   // 没有可对照的 sha：零子进程、保持旧行为
+    const head = await headOf(repoRoot);
+    if (head === null) return { fresh: true, reason: 'no-head' };    // git 不可用：无从判断，绝不因此重建
+    if (shaMatches(head, mapSha)) return { fresh: true, reason: 'fresh' };
+    const ok = await rebuild(repoRoot);
+    return { fresh: ok, reason: ok ? 'rebuilt' : 'rebuild-failed' };
+  };
+
+  return {
+    async check(loreDir) {
+      if (!loreDir) return { fresh: true, reason: 'no-lore' };
+      let key;
+      try { key = resolve(loreDir); } catch { key = String(loreDir); }
+      const cached = checked.get(key);
+      if (cached && now() - cached.at < ttlMs) return cached;
+      const running = inflight.get(key);
+      if (running) return running;
+      const task = (async () => {
+        let result;
+        try {
+          result = await refresh(loreDir, dirname(key));
+        } catch (e) {
+          // 兜底自身出错（配置坏 / 注入的实现抛错）：照常返回旧地图，只留一行可诊断的 warn。
+          warn('[dsh-lore] map 新鲜度检查失败（返回旧地图）：' + String(e?.message ?? e));
+          result = { fresh: false, reason: 'error' };
+        }
+        const entry = { ...result, at: now() };
+        checked.set(key, entry);
+        return entry;
+      })();
+      inflight.set(key, task);
+      try {
+        return await task;
+      } finally {
+        inflight.delete(key);
+      }
+    },
+  };
+}
+
 // loreRoot 本期不启用的**唯一文案**（makeLoreTools 的形参与 index.mjs 的 config 字段共用这一份，
 // 避免两处措辞漂移；计划 §7.23.1 / 延期登记 t-60）。
 export const LORE_ROOT_IGNORED_WARNING = '本期忽略 loreRoot（工作区只认宿主会话 cwd 或显式 repo；自动发现见 t-60）';
 
-// makeLoreTools({ loreRoot }) → 恰好八个工具对象（前六个顺序与计划 §7.19.3 一致，t-52 的两个追加在后）。
+// makeLoreTools({ loreRoot, mapFreshness }) → 恰好八个工具对象（前六个顺序与计划 §7.19.3 一致，t-52 的两个追加在后）。
 //   loreRoot：**本期明确不启用**（计划 §7.23.1）：签名保留给后续接入，但传入非空值只打**恰一行**
 //   warn 并忽略——工作区根只认宿主会话 cwd 或显式 repo 参数。不收 loreRoot 的理由：它大概率指向
 //   **另一个项目**（自动发现仓库登记为台账 t-60，不在本期）。它**不是** process.cwd()：绝不把进程目录当项目根。
-export function makeLoreTools({ loreRoot = null } = {}) {
+//   mapFreshness：t-69 / S2 的地图新鲜度守卫（缺省 createMapFreshnessGuard()；测试注入假实现，
+//   生产不传——引擎根与子进程能力都由守卫自己解析，index.mjs 无需注入任何东西）。
+export function makeLoreTools({ loreRoot = null, mapFreshness = null } = {}) {
   if (loreRoot !== null && loreRoot !== undefined && String(loreRoot).trim() !== '') {
     console.warn('[dsh-lore] ' + LORE_ROOT_IGNORED_WARNING);
   }
+  const mapGuard = mapFreshness ?? createMapFreshnessGuard();
 
   // 每次调用的解析结果：{ loreDir } 或 { error }。三条失败路径必须可区分：
   //   repo-invalid    显式 repo 类型非法；
@@ -136,13 +280,20 @@ export function makeLoreTools({ loreRoot = null } = {}) {
     return { error: 'repo-missing' };
   };
 
-  // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → asText）；工具名用于错误文本前缀与 warn。
+  // 八个工具共用的唯一一份执行序（守卫 → 取 loreDir → 地图新鲜度 → asText）；工具名用于错误文本前缀与 warn。
   // 守卫文案也带前缀：三条常量本身逐字不变，前缀只在本渲染层加（与载荷错误同一口径）。
-  const runTool = (name, args, exec, build) => {
+  const runTool = async (name, args, exec, build) => {
     const resolved = loreDirOf(args, exec);
     if (resolved.error === 'repo-invalid') return name + ': ' + REPO_INVALID_MESSAGE;
     if (resolved.error === 'repo-unresolved') return name + ': ' + REPO_UNRESOLVED_MESSAGE;
     if (resolved.error === 'repo-missing') return name + ': ' + REPO_MISSING_MESSAGE;
+    // t-69 / S2：构建 payload 之前做一次带 5 秒缓存的过期检查。守卫内部已把失败降级成「返回旧地图」，
+    // 这里再兜一层：任何异常（含注入的假守卫）都不得让工具调用失败——最多一行 warn。
+    try {
+      await mapGuard?.check?.(resolved.loreDir);
+    } catch (e) {
+      console.warn('[dsh-lore] ' + name + ' 前的地图新鲜度检查异常（忽略，返回旧地图）：' + String(e?.message ?? e));
+    }
     return asText(name, () => build(resolved.loreDir, args ?? {}));
   };
 

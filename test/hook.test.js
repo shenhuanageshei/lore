@@ -1,11 +1,11 @@
 // test/hook.test.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { captureHead } from '../lib/hook.js';
+import { captureHead, refreshMap, runPostCommit } from '../lib/hook.js';
 import { readAllAtoms } from '../lib/journal.js';
 import { validateAtom } from '../lib/atom.js';
 import { init } from '../lib/init.js';
@@ -331,6 +331,93 @@ test('isPrimaryCheckout: hook 注入 GIT_DIR 指 worktree → false（cwd 是主
   assert.equal(isPrimaryCheckout('D:/repo', { exec, env: { GIT_DIR: 'D:/repo/.git/worktrees/dsh-x' } }), false);
   assert.equal(isPrimaryCheckout('D:/repo', { exec, env: { GIT_DIR: 'D:/repo/.git' } }), true);
   assert.equal(isPrimaryCheckout('D:/repo', { exec, env: {} }), true);
+});
+
+// ---------- t-69 / S1（计划 §7.30 设计 A）：提交即刷新地图，best-effort ----------
+// 三态验收（由宿主跑 `node --test test/hook.test.js`）：
+//   ① 提交后 .lore/map.json 的 generated.sha 跟随新 HEAD（真实 CLI 进程）；
+//   ② 抽取器抛错 → 退出码仍 0，stderr **只多一行** `lore: map refresh failed: …`；
+//   ③ LORE_NO_MAP_HOOK=1 → 整步跳过（不写地图）。
+function writeLoreConfig(root, body) {
+  mkdirSync(join(root, '.lore'), { recursive: true });
+  writeFileSync(join(root, '.lore', 'config.yml'), body);
+}
+
+test('t-69 S1①：提交后地图 generated.sha 跟随新 HEAD（第二次提交也跟随）', () => {
+  const root = gitRepo();
+  try {
+    writeLoreConfig(root, 'axes:\n  component:\n    code_roots: [lib]\n');
+    commitFile(root, 'lib/a.js', 'export const a = 1;', 'add lib/a');
+    const first = spawnSync(process.execPath, ['lib/hook.js', root], { cwd: process.cwd(), encoding: 'utf8' });
+    assert.equal(first.status, 0);
+    assert.equal(first.stderr, '', '正常路径不打任何 stderr：' + first.stderr);
+    const head1 = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
+    const map1 = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    assert.equal(map1.generated.sha, head1, '生成时的 sha 必须就是本次 HEAD');
+    assert.deepEqual(map1.modules.map(m => m.id), ['lib/a.js'], '地图里要有刚提交的模块');
+
+    commitFile(root, 'lib/b.js', 'export const b = 2;', 'add lib/b');
+    const second = spawnSync(process.execPath, ['lib/hook.js', root], { cwd: process.cwd(), encoding: 'utf8' });
+    assert.equal(second.status, 0);
+    assert.equal(second.stderr, '', '第二次提交同样不打 stderr：' + second.stderr);
+    const head2 = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root }).toString().trim();
+    const map2 = JSON.parse(readFileSync(join(root, '.lore', 'map.json'), 'utf8'));
+    assert.notEqual(head2, head1);
+    assert.equal(map2.generated.sha, head2, '每次提交后 sha 都要跟上（这就是「地图永不过期」的第一条腿）');
+    assert.deepEqual(map2.modules.map(m => m.id), ['lib/a.js', 'lib/b.js']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('t-69 S1②：注入抛错的抽取器 → 退出码仍 0，stderr 恰多一行警告，不落半份地图', () => {
+  const root = gitRepo();
+  try {
+    writeLoreConfig(root, 'axes:\n  component:\n    code_roots: [lib]\n');
+    commitFile(root, 'lib/a.js', 'export const a = 1;', 'add lib/a');
+    const lines = [];
+    const code = runPostCommit({
+      repoRoot: root,
+      buildMapFn: () => { throw new Error('boom-extractor'); },
+      err: (line) => lines.push(line),
+    });
+    assert.equal(code, 0, 'post-commit 钩子绝不挡提交（退出码恒 0）');
+    assert.deepEqual(lines, ['lore: map refresh failed: boom-extractor'], '恰一行、且只点名刷新失败');
+    assert.equal(existsSync(join(root, '.lore', 'map.json')), false, '刷新失败不得留下半份地图');
+    // 捕获这一步不受影响：commit 原子照常落盘（刷新只是追加的一步）。
+    assert.equal(readAllAtoms(join(root, '.lore', 'journal')).length, 1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('t-69 S1②（CLI 级）：真实快照失败（坏 map 块）→ 退出码 0 且 stderr 只多一行', () => {
+  const root = gitRepo();
+  try {
+    // 坏 map 块：parseConfigMap fail-closed 抛错 → 地图刷新失败，但提交语义不变。
+    writeLoreConfig(root, 'axes:\n  component:\n    code_roots: [lib]\nmap:\n  bogus: 1\n');
+    commitFile(root, 'lib/a.js', 'export const a = 1;', 'add lib/a');
+    const r = spawnSync(process.execPath, ['lib/hook.js', root], { cwd: process.cwd(), encoding: 'utf8' });
+    assert.equal(r.status, 0);
+    const stderrLines = r.stderr.split(/\r?\n/).filter(Boolean);
+    assert.equal(stderrLines.length, 1, '只该有一行警告：' + JSON.stringify(stderrLines));
+    assert.match(stderrLines[0], /^lore: map refresh failed: /);
+    assert.equal(existsSync(join(root, '.lore', 'map.json')), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('t-69 S1③：LORE_NO_MAP_HOOK=1 → 整步跳过（不写地图，也不报警）', () => {
+  const root = gitRepo();
+  try {
+    writeLoreConfig(root, 'axes:\n  component:\n    code_roots: [lib]\n');
+    commitFile(root, 'lib/a.js', 'export const a = 1;', 'add lib/a');
+    const r = spawnSync(process.execPath, ['lib/hook.js', root], {
+      cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, LORE_NO_MAP_HOOK: '1' },
+    });
+    assert.equal(r.status, 0);
+    assert.equal(r.stderr, '');
+    assert.equal(existsSync(join(root, '.lore', 'map.json')), false, '开关打开时整步跳过（不刷新、不告警）');
+    // 捕获逻辑不受开关影响：原子照常写。
+    assert.equal(readAllAtoms(join(root, '.lore', 'journal')).length, 1);
+    // 直接调 refreshMap 也认这个开关（返回可读原因，不抛）。
+    assert.deepEqual(refreshMap({ repoRoot: root, loreDir: join(root, '.lore'), env: { LORE_NO_MAP_HOOK: '1' } }), { refreshed: false, reason: 'disabled' });
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('maybeRefresh: 链接 worktree 的 commit 不写 pending、不 spawn finalize', () => {

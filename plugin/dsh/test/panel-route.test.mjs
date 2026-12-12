@@ -12,8 +12,9 @@
 //     **仓库列表请求自身超时**（同类缺陷：否则 loading 态永久无逃生口）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import {
   buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
   START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
@@ -298,6 +299,61 @@ test('handleReposRoute：非本路径 → 404', () => {
   handleReposRoute({ method: 'GET', url: '/dsh-lore/repos/extra' }, res, {});
   assert.equal(res.statusCode, 404);
   assert.deepEqual(res.json(), { error: 'not found' });
+});
+
+// 真机回归（2026-12-12）：`export { registryPath as defaultServersPath }` 只建立**导出面**、
+// **不产生本地绑定**，于是本文件内部那几处 `defaultServersPath(...)` 调用在运行时抛 ReferenceError；
+// 单测全都注入 reposPath/serversPath，所以一直是绿的。真机表现：GET /dsh-lore/repos 返回
+// `{"repos":[],"note":"看板端点异常：defaultServersPath is not defined"}`（面板仓列表变空）。
+//
+// 这条用例故意**不注入** reposPath/serversPath：把 homedir 的来源（Windows 的 USERPROFILE / POSIX 的
+// HOME）指到临时目录，构造真实的 ~/.lore/repos.json + servers.json，然后走真实默认路径调用路由。
+// 修复前它会红在「repos 里没有那条仓」+「note 含 is not defined」。
+test('handleReposRoute：真实默认路径（不注入 reposPath/serversPath）不抛错、不丢仓、note 不含 is not defined', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'lore-panel-home-'));
+  const previous = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+  try {
+    // Windows 的 homedir() 取 USERPROFILE；POSIX 取 HOME。两个都指到临时目录，用例才与平台无关。
+    process.env.USERPROFILE = home;
+    process.env.HOME = home;
+    // 前提单独立锁：homedir 没跟着环境变量走的话，本用例会在**真实 home**上跑（读不到夹具、断言失去意义）。
+    assert.equal(resolve(homedir()), resolve(home), '前提：homedir 必须跟着 USERPROFILE/HOME 走');
+
+    const loreDir = join(home, 'temp-registry-repo', '.lore');
+    mkdirSync(loreDir, { recursive: true });
+    mkdirSync(join(home, '.lore'), { recursive: true });
+    writeFileSync(
+      join(home, '.lore', 'repos.json'),
+      JSON.stringify([{ name: 'temp-registry-repo', loreDir }]) + '\n',
+    );
+    writeFileSync(
+      join(home, '.lore', 'servers.json'),
+      JSON.stringify([{ loreDir, pid: 4321, port: 7122, started: 's' }]) + '\n',
+    );
+
+    const res = fakeRes();
+    // 只注入 isAlive（判活是纯函数边界，不是路径）——**路径一律不注入**，走的就是缺省值。
+    await assert.doesNotReject(
+      handleReposRoute({ method: 'GET', url: REPOS_ROUTE_PATH }, res, { isAlive: (pid) => pid === 4321 }),
+      '真实默认路径下 repos 路由不得抛错（ReferenceError 会被 catch 吞成空列表 + note）',
+    );
+
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.deepEqual(body.repos, [{
+      name: 'temp-registry-repo',
+      loreDir,
+      running: true,
+      port: 7122,
+      url: 'http://127.0.0.1:7122/site/',
+    }], '真实默认路径必须读到临时 home 里的注册表（re-export 缺本地绑定会让它整段丢掉）');
+    assert.doesNotMatch(String(body.note ?? ''), /is not defined/, 'note 不得出现 ReferenceError 原文');
+    assert.equal('note' in body, false, '两个注册表都读到时不该有 note（降级提示会被这条掩盖）');
+  } finally {
+    process.env.USERPROFILE = previous.USERPROFILE;
+    process.env.HOME = previous.HOME;
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 // —— 装配面：apply 注册一次路由，且服务缺失不阻断八个工具 ——

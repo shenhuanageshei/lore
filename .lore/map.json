@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T03:59:59.635Z",
-    "sha": "a437060",
+    "at": "2026-12-12T04:08:32.204Z",
+    "sha": "b5395e7",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -9871,7 +9871,7 @@
       "sources": [
         "lib/payloads.js"
       ],
-      "loc": 836,
+      "loc": 839,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -10046,6 +10046,7 @@
         "HINT_FIELD",
         "HINT_JOIN",
         "NOTICE",
+        "PAGE_LIMIT",
         "askPayload",
         "contextPayload",
         "findPage",

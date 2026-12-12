@@ -71,9 +71,14 @@ export const REGISTRY_UNREADABLE_NOTES = {
 export { defaultReposPath };
 
 // ~/.lore/servers.json：[{ loreDir, pid, port, started }]。
-// **单一真源**（计划 §7.33 #10）：直接把 lib/registry.js 的 registryPath 以既有名字再导出——
-// 同一个函数对象（签名也一致：registryPath(home = homedir())），不是又包一层。
-export { registryPath as defaultServersPath };
+// **单一真源**（计划 §7.33 #10）：直接复用 lib/registry.js 的 registryPath——同一个函数对象
+// （签名也一致：registryPath(home = homedir())），不是又包一层。
+// **必须是本地绑定**（真机回归 2026-12-12）：`export { registryPath as defaultServersPath }` 只建立
+// 导出面、**不产生本地绑定**，而本文件内部（handleReposRoute / sync rewrite / startRepo）要调用它——
+// 只写 re-export 时那些调用在运行时抛 ReferenceError，GET /dsh-lore/repos 降级成
+// `{"repos":[],"note":"看板端点异常：defaultServersPath is not defined"}`（面板仓列表变空）。
+const defaultServersPath = registryPath;
+export { defaultServersPath };
 
 // 进程存活判定：与 lib/serve.js 的 isAlive 同口径（EPERM = 进程存在但不属于我们）。
 // 只回答「这个 pid 现在有进程」，不回答「还是我上次启动的那个」——那是 pid 复用问题，

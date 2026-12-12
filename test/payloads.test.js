@@ -350,43 +350,39 @@ test('payloads: 轴缺 id 时 lore_ask 条目 id 用 AXIS_NO_ID 回退 —— �
   }
 });
 
-// ---------- t-70（计划 §7.31）：lore_map 单模块返回的 why 不再是裸 null ----------
-// why 是**路线说明**字段：只有模块在 map.tour 里才有值。不在路线里时以前返回 null，
-// 调用方只能猜。现在：有入口打分依据（entryScore / reasons）就给依据，没有就明确写「不在路线里」。
-// entryScore / reasons 同时进载荷，调用方不必再自己翻 map.json。
-test('payloads: lore_map 单模块 —— 不在路线里时 why 给入口理由（不再是裸 null）', () => {
+// ---------- t-70（计划 §7.31）：lore_map 单模块返回补入口打分依据 ----------
+// why 是**路线说明**字段：只有模块在 map.tour 里才有值，不在路线里时它就是 null。
+// 契约（只加不删）：① entryScore / reasons 恒在；② 不在路线里 → why 仍 null，另加一行可读的
+// routeNote；③ 在路线里 → why 是路线原文、routeNote 不出现。
+// 三态各一条用例（对应交付验收 3），第四条锁「地图里缺字段时字段仍恒在」。
+test('payloads: lore_map 单模块 —— 不在路线 + 有 reasons → routeNote 出现、why 仍 null', () => {
   const fx = createMapFixture({
-    modules: [
-      { id: 'lib/hub.js', layer: 1, layerName: '基础层', entryScore: 7, reasons: ['文件名命中入口词', '根级'] },
-      { id: 'lib/zero.js', layer: 1, entryScore: 0, reasons: [] },
-      { id: 'lib/bare.js', layer: 1 },
-    ],
+    modules: [{ id: 'lib/hub.js', layer: 1, layerName: '基础层', entryScore: 7, reasons: ['文件名命中入口词', '根级'] }],
   });
   try {
-    const hub = mapPayload(fx.lore, { module: 'lib/hub.js' });
-    assert.equal(typeof hub.why, 'string', 'why 必须是字符串，不能是 null');
-    assert.equal(hub.why, '不在路线里（入口分 7：文件名命中入口词；根级）');
-    assert.equal(hub.entryScore, 7);
-    assert.deepEqual(hub.reasons, ['文件名命中入口词', '根级']);
-
-    // 没有加分理由 → 明确说「不在路线里」（不编造理由）
-    const zero = mapPayload(fx.lore, { module: 'lib/zero.js' });
-    assert.equal(zero.why, '不在路线里');
-    assert.equal(zero.entryScore, 0);
-    assert.equal('reasons' in zero, false, '空理由数组不输出');
-
-    // 地图里连 entryScore 都没有 → 不输出该字段（不写 null 冒充 0 分）
-    const bare = mapPayload(fx.lore, { module: 'lib/bare.js' });
-    assert.equal(bare.why, '不在路线里');
-    assert.equal('entryScore' in bare, false);
-    assert.equal('reasons' in bare, false);
-    assert.ok(size(hub) <= 6000);
+    const out = mapPayload(fx.lore, { module: 'lib/hub.js' });
+    assert.equal(out.why, null, 'why 保留既有语义：不在路线里就是 null（字段只加不删）');
+    assert.equal(out.routeNote, '不在路线里（入口分 7：文件名命中入口词；根级）');
+    assert.equal(out.entryScore, 7);
+    assert.deepEqual(out.reasons, ['文件名命中入口词', '根级']);
+    assert.ok(size(out) <= 6000);
   } finally {
     fx.cleanup();
   }
+
+  // 加分理由超过上限时 routeNote 仍是有界的，且如实报总条数（不静默截断）。
+  const many = createMapFixture({
+    modules: [{ id: 'lib/many.js', layer: 2, entryScore: 9, reasons: ['a', 'b', 'c', 'd', 'e', 'f'] }],
+  });
+  try {
+    const out = mapPayload(many.lore, { module: 'lib/many.js' });
+    assert.equal(out.routeNote, '不在路线里（入口分 9：a；b；c；d；e…共 6 条）');
+  } finally {
+    many.cleanup();
+  }
 });
 
-test('payloads: lore_map 单模块 —— 在路线里时 why 仍原样给路线说明（并补 entryScore / reasons）', () => {
+test('payloads: lore_map 单模块 —— 在路线里 → routeNote 不出现、why 是路线原文', () => {
   const fx = createMapFixture({
     map: {
       version: 5,
@@ -401,9 +397,43 @@ test('payloads: lore_map 单模块 —— 在路线里时 why 仍原样给路线
   try {
     const out = mapPayload(fx.lore, { module: 'lib/hub.js' });
     assert.equal(out.why, '入口层 · 从这里顺着依赖读', '在路线里 → 路线说明逐字不变');
+    assert.equal('routeNote' in out, false, '在路线里不出现 routeNote（保持现状语义）');
     assert.equal(out.tourStep, 1);
     assert.equal(out.entryScore, 6);
     assert.deepEqual(out.reasons, ['根级']);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: lore_map 单模块 —— entryScore 为 0 照实输出 0（不被当缺省丢）', () => {
+  const fx = createMapFixture({
+    modules: [{ id: 'lib/zero.js', layer: 1, entryScore: 0, reasons: [] }],
+  });
+  try {
+    const out = mapPayload(fx.lore, { module: 'lib/zero.js' });
+    assert.equal(out.entryScore, 0, '0 是真值：没拿到任何加分，不是缺省');
+    assert.equal('entryScore' in out, true);
+    assert.deepEqual(out.reasons, [], 'reasons 可空但字段恒在');
+    assert.equal(out.why, null);
+    assert.equal(out.routeNote, '不在路线里', '没有加分理由 → 只说不在路线里，不编造理由');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('payloads: lore_map 单模块 —— 地图记录缺 entryScore/reasons 时字段仍恒在（0 / []）', () => {
+  const fx = createMapFixture({
+    modules: [{ id: 'lib/bare.js', layer: 1 }],
+  });
+  try {
+    const out = mapPayload(fx.lore, { module: 'lib/bare.js' });
+    // 地图生产者对未打分模块本就记 0 / []（lib/map.js 的 scoreEntries 结果取 score ?? 0 / reasons ?? []）；
+    // 载荷沿用同一语义 ⇒ 旧地图 / 手写地图里字段也不突变。
+    assert.equal(out.entryScore, 0);
+    assert.deepEqual(out.reasons, []);
+    assert.equal(out.why, null);
+    assert.equal(out.routeNote, '不在路线里');
   } finally {
     fx.cleanup();
   }

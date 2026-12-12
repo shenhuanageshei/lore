@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T02:09:34.842Z",
-  "current_code_sha": "f59142b",
+  "generated": "2026-12-12T02:09:52.661Z",
+  "current_code_sha": "499a108",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "f59142b",
+          "code_sha": "499a108",
           "synthesized_from": {
-            "atoms": 562,
-            "commits": 541
+            "atoms": 563,
+            "commits": 542
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "f59142b",
+          "code_sha": "499a108",
           "synthesized_from": {
-            "atoms": 562,
-            "commits": 541
+            "atoms": 563,
+            "commits": 542
           },
           "group": "",
           "paired_plan": "",
@@ -279,11 +279,11 @@
           "summary": "把四段写稿、地图切片和术语表拼成一页 wiki",
           "last_updated": "2026-12-12",
           "path": "component/lib__assemble.js.md",
-          "stale": 0,
+          "stale": 1,
           "code_sha": "05ea1c2",
           "synthesized_from": {
-            "atoms": 0,
-            "commits": 0
+            "atoms": 1,
+            "commits": 1
           },
           "group": "",
           "paired_plan": "",

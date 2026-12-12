@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T02:04:53.776Z",
-    "sha": "f59142b",
+    "at": "2026-12-12T02:09:52.627Z",
+    "sha": "499a108",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -96,12 +96,20 @@
       "sources": [
         "lib/assemble.js"
       ],
-      "loc": 196,
+      "loc": 305,
       "extracted": true,
       "language": "js",
       "symbols": [
         {
           "name": "BT",
+          "kind": "const"
+        },
+        {
+          "name": "EXPORT_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "EXTERNAL_LIMIT",
           "kind": "const"
         },
         {
@@ -117,8 +125,36 @@
           "kind": "const"
         },
         {
+          "name": "NO_EXPORT_LINE",
+          "kind": "const"
+        },
+        {
+          "name": "OLD_MAP_EXPORT_LINE",
+          "kind": "const"
+        },
+        {
+          "name": "REASON_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "SYMBOL_KIND_LABEL",
+          "kind": "const"
+        },
+        {
+          "name": "SYMBOL_KIND_ORDER",
+          "kind": "const"
+        },
+        {
           "name": "assemblePage",
           "kind": "function"
+        },
+        {
+          "name": "boundedList",
+          "kind": "function"
+        },
+        {
+          "name": "cmpStr",
+          "kind": "const"
         },
         {
           "name": "code",
@@ -126,6 +162,10 @@
         },
         {
           "name": "entriesSection",
+          "kind": "function"
+        },
+        {
+          "name": "entryScoreLine",
           "kind": "function"
         },
         {
@@ -169,6 +209,10 @@
           "kind": "function"
         },
         {
+          "name": "symbolScaleLine",
+          "kind": "function"
+        },
+        {
           "name": "termsSection",
           "kind": "function"
         },
@@ -209,6 +253,16 @@
       ],
       "calls": [
         {
+          "name": "boundedList",
+          "localName": "boundedList",
+          "kind": "call"
+        },
+        {
+          "name": "cmpStr",
+          "localName": "cmpStr",
+          "kind": "call"
+        },
+        {
           "name": "code",
           "localName": "code",
           "kind": "call"
@@ -216,6 +270,11 @@
         {
           "name": "entriesSection",
           "localName": "entriesSection",
+          "kind": "call"
+        },
+        {
+          "name": "entryScoreLine",
+          "localName": "entryScoreLine",
           "kind": "call"
         },
         {
@@ -266,6 +325,11 @@
         {
           "name": "section",
           "localName": "section",
+          "kind": "call"
+        },
+        {
+          "name": "symbolScaleLine",
+          "localName": "symbolScaleLine",
           "kind": "call"
         },
         {
@@ -9807,7 +9871,7 @@
       "sources": [
         "lib/payloads.js"
       ],
-      "loc": 796,
+      "loc": 833,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -9841,6 +9905,14 @@
         },
         {
           "name": "NOTICE",
+          "kind": "const"
+        },
+        {
+          "name": "NO_TOUR_REASON_LIMIT",
+          "kind": "const"
+        },
+        {
+          "name": "NO_TOUR_WHY",
           "kind": "const"
         },
         {
@@ -9957,6 +10029,10 @@
         },
         {
           "name": "viewPageKey",
+          "kind": "function"
+        },
+        {
+          "name": "withEntryWhy",
           "kind": "function"
         }
       ],
@@ -10297,6 +10373,11 @@
         {
           "name": "withDegradation",
           "localName": "withDegradation",
+          "kind": "call"
+        },
+        {
+          "name": "withEntryWhy",
+          "localName": "withEntryWhy",
           "kind": "call"
         }
       ],

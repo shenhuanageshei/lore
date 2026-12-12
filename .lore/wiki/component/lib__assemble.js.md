@@ -3,8 +3,8 @@ title: lib/assemble.js
 summary: 把四段写稿、地图切片和术语表拼成一页 wiki
 last_updated: 2026-12-12
 code_sha: 05ea1c2
-atoms: 0
-commits: 0
+atoms: 1
+commits: 1
 map_fp: 3446eda796200a64f04ff68a7d246a3b2fc891847d6b34f96ba5f282cdd3d057
 glossary_fp: e8e237c92fa195b915b0f3efcd73f1883bb79b88d399f435e8e1113d87425924
 module: lib/assemble.js
@@ -47,7 +47,7 @@ assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表�
 - 源文件：`lib/assemble.js`
 - 解析：已抽取（js）
 - 对外出口：`JOURNAL_END` · `JOURNAL_PLACEHOLDER` · `JOURNAL_START` · `assemblePage` · `pageRelFor` · `pageSlug` · `sectionsOf`（共 7 个）
-- 符号规模：函数 14 · 常量 5 · 共 19 个符号
+- 符号规模：函数 17 · 常量 13 · 共 30 个符号
 - 入口分：1（一层深）
 - 外部依赖：无
 - 未解析的引用：无
@@ -65,7 +65,7 @@ assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表�
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
-暂无 journal 原子（跑 /lore:mine 补全）。
+- **feat(t-70): 05 入口与约定 补实料（exports/入口分/符号规模/外部依赖，全部有界）+ 45 页零 AI 重新物化** — assemble+payloads 测试 32/32；真机 lore_page section=05 已返回 19 个出口/28 符号/4 外部包。 (499a108, 2026-12-12)
 <!-- LORE_JOURNAL:END -->
 
 ## 08 本页用到的词

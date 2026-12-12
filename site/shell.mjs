@@ -1269,19 +1269,30 @@ export function renderHomeRail(model) {
 export function renderHomeHero(model) {
   const intro = model?.screens?.intro ?? {};
   const hasStory = typeof intro.oneLiner === 'string' && intro.oneLiner.trim() !== '';
+  const hasPain = typeof intro.painPoint === 'string' && intro.painPoint.trim() !== '';
   const lede = model.empty
     ? '地图还没算出来：先跑 <code>lore map</code>，再把源码扫一遍，这里就会出现分层、路线和每页的位置。'
-    : (typeof intro.painPoint === 'string' && intro.painPoint.trim()
+    : (hasPain
       ? escapeHtml(intro.painPoint)
-      : '这一屏讲「这是什么、解决谁的什么痛点」。AI 段还没生成 —— 跑 <code>lore home</code>，或点页面上的「现在刷新」。');
+      : '这一屏讲「这是什么、解决谁的什么痛点」。AI 段还没生成 —— 跑 <code>lore home</code>，或点下面的「现在刷新」。');
   const users = (intro.users ?? []).length
     ? '<div class="intents">' + intro.users.map((u, i) =>
       '<div class="intent"><span class="k">谁在用 ' + (i + 1) + '</span><b>' + escapeHtml(u) + '</b></div>').join('') + '</div>'
     : '';
+  // 「AI 段还没生成」空态必须自己带按钮（owner 2026-12-12 实测：文案写「点页面上的『现在刷新』」，
+  // 页面上却看不到按钮——按钮原先只出现在过期 / 失败横幅里，见计划 §7.35-A）。
+  // 动作与横幅完全相同：index.html 的 wireHomeRefresh 绑 [data-home-refresh] → POST /api/home/refresh，
+  // **不新增端点**。横幅已经在场时不再渲染第二个入口（同一屏不出现两个「现在刷新」）。
+  const bannerShown = model?.stale === true || model?.home?.fallback === true
+    || (Boolean(model?.homeFailure) && model.homeFailure.automatic !== true);
+  const refresh = (!model?.empty && !hasPain && !bannerShown)
+    ? '<div class="row" style="margin-top:18px"><button class="btn primary" data-home-refresh>现在刷新</button>'
+      + '<span class="note">只跑本地 <code>lore home</code>，让写手补上这一屏的介绍。</span></div>'
+    : '';
   return '<section class="hero-band"><div class="hb"><div class="hb-copy">'
     + '<p class="eyebrow">LORE 仓库 · 活文档</p>'
     + '<h1>' + escapeHtml(hasStory ? intro.oneLiner : (model.empty ? '从零开始读懂这个仓库' : '这个项目是什么')) + '</h1>'
-    + '<p class="lede">' + lede + '</p>' + users
+    + '<p class="lede">' + lede + '</p>' + users + refresh
     + '</div>' + HOME_ART + '</div></section>';
 }
 
@@ -1485,13 +1496,36 @@ export function renderPageHeader(model) {
     + '<div class="tiles">' + tiles + '</div>';
 }
 
+// 节级重写的排队指令（计划 §7.35-D）：纯函数，壳与 index.html 共用同一份措辞。
+// 预填形式 = 「只重写第 <N> 节（<标题>）：」+ 用户可选补充；没有补充就只写节号说明。
+// **零 AI**：它只是排队文案，点击走既有的 POST /api/sync/rewrite-requests（写手不会自动开跑）。
+export function sectionRewriteInstruction(section, supplement = '') {
+  const number = String(section?.number ?? '').trim();
+  const extra = String(supplement ?? '').trim();
+  if (!number) return extra;
+  const title = String(section?.title ?? '').trim();
+  return '只重写第 ' + number + ' 节' + (title ? '（' + title + '）' : '') + '：' + extra;
+}
+
+// 「改这节」按钮：与整页「排队重写」共用同一套数据钩子（data-rewrite-page + data-rewrite-section），
+// 由 index.html 的既有排队逻辑处理——**不新增端点、不在渲染期发请求**。
+// 页面路径缺失时不渲染（不制造点了会 400 的死按钮）。
+function sectionRewriteButton(model, section) {
+  const path = String(model?.path ?? '');
+  if (!path) return '';
+  return '<button class="btn sec-rewrite" data-rewrite-page="' + escapeHtml(path)
+    + '" data-rewrite-section="' + escapeHtml(section.number) + '"'
+    + ' title="只把「改这一节」排进重写队列（不花钱、不自动跑写手）">改这节</button>';
+}
+
 export function renderPageBody(model) {
   return model.sections.map(section => {
     const empty = section.empty ? '<p class="note">' + EMPTY_SECTION_TEXT + '</p>' : section.html;
     const deepOnly = ['05', '06', '07'].includes(section.number) ? ' dp' : '';
     return '<section class="sec' + deepOnly + '" id="' + section.id + '">'
       + '<div class="sec-h"><span class="sec-n">' + section.number + '</span><h2>' + escapeHtml(section.title) + '</h2>'
-      + '<span class="src ' + section.source + '">' + (section.source === 'ai' ? 'AI 写' : '程序算的') + '</span></div>'
+      + '<span class="src ' + section.source + '">' + (section.source === 'ai' ? 'AI 写' : '程序算的') + '</span>'
+      + sectionRewriteButton(model, section) + '</div>'
       + empty + '</section>';
   }).join('');
 }
@@ -1659,6 +1693,34 @@ function renderConfigField(key, current, options, hint, placeholder) {
     + '<div class="hint">' + hint + '</div>';
 }
 
+// 探测失败的原因分档（计划 §7.35-C）：设置页在**写手选项旁**直接说「哪一行不可用、为什么」——
+// 不让人对着一句「写手不可用」猜该装 dsh、重新登录 mcode，还是等超时缓解。
+// 数据源＝GET /api/backend/probe 的 reasons（{ name: { kind, message } }，lib/backend.js 分档）；
+// 拿不到原因时如实说「没有给出原因」，绝不退回笼统的「写手不可用」。
+export const PROBE_REASON_KINDS = Object.freeze(['bin-missing', 'timeout', 'other']);
+
+export function probeReasonEntries(probeResult) {
+  const reasons = probeResult && typeof probeResult.reasons === 'object' && probeResult.reasons ? probeResult.reasons : {};
+  return Object.keys(reasons)
+    .filter(name => reasons[name] && typeof reasons[name] === 'object')
+    .sort((a, b) => a.localeCompare(b))
+    .map(name => {
+      const reason = reasons[name];
+      const message = typeof reason.message === 'string' && reason.message.trim() ? reason.message.trim() : '';
+      const kind = typeof reason.kind === 'string' && reason.kind.trim() ? reason.kind.trim() : null;
+      return { name, kind, message: message || ('没有给出原因（' + (kind ?? '未记录') + '）') };
+    });
+}
+
+// 探测失败的一句话：逐个点名不可用的写手与原因（bin-missing / timeout / other 原文）。
+export function probeFailureText(probeResult) {
+  if (!probeResult) return '写手不可用';
+  const entries = probeReasonEntries(probeResult);
+  if (entries.length) return entries.map(entry => entry.name + '：' + entry.message).join('；');
+  if (typeof probeResult.error === 'string' && probeResult.error.trim()) return probeResult.error.trim();
+  return '写手不可用（探测没有给出原因，跑 lore doctor 看细节）';
+}
+
 export function normalizeConfig(config = null) {
   const raw = config && typeof config === 'object' ? config : {};
   const writer = ENABLED_WRITERS.includes(raw.writer) ? raw.writer : ENABLED_WRITERS[0];
@@ -1733,12 +1795,18 @@ export function renderConfigView(config = null, { stateFile = '.lore/.state/sync
   const probeText = probeResult
     ? (probeResult.ok
       ? '测试通过：' + ((probeResult.available ?? []).join(' / ') || '无可用写手') + ' · ' + (probeResult.elapsedMs ?? '?') + ' ms'
-      : '测试失败：' + (probeResult.error || '写手不可用'))
+      : '测试失败：' + probeFailureText(probeResult))
     : '还没测试过。测试只探活，不写任何配置。';
+  // 每个不可用的写手一条原因（排在写手选项下面，紧挨着按钮组）——dsh 找不到命令时，
+  // 这里会写「本机 PATH 里找不到 dsh 命令…」，而不是让人对着「写手不可用」猜。
+  const writerReasons = probeReasonEntries(probeResult)
+    .map(entry => '<div class="hint" data-writer-reason="' + escapeHtml(entry.name) + '">'
+      + '原因：' + escapeHtml(entry.message) + '</div>').join('');
   return '<p class="eyebrow">设置 · 谁来写页面</p><h1>谁来写页面</h1>'
     + '<p class="lede">每页只有四小段由 AI 写：一句话、类比、300 字大白话、坑清单。其余全是程序算的。这里选让哪个程序来写。</p>'
     + '<div class="form" data-config-form>'
     + '<div class="field"><label>写手</label><div class="seg">' + writerButtons + '</div>'
+    + writerReasons
     + '<div class="hint">后三个先留着不启用——它们按同一套接口写，哪天要开只是点一下。</div></div>'
     + '<div class="field"><label>模型</label>'
     + renderConfigField('model', cfg.model ?? '', modelOptions, modelHint, '例如 minimax-cn/MiniMax-M4') + '</div>'

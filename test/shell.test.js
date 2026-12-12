@@ -13,11 +13,13 @@ import {
   stripFrontmatter, parseFrontmatter, renderMarkdown, escapeHtml,
   buildHomeModel, statByLabel, buildRouteOrder, routePosition, routeNeighbors, renderRouteBand, renderLeftRail,
   layerRoleText, layerDepthLabel, layerWording, buildWhere,
-  renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail,
+  renderHomeHero, renderHomeTiles, renderHomeMap, renderTourList, renderHomeRail, renderHomeStaleBanner,
   emptyManifest, isEmptyManifest, classifyManifestFailure, emptyPagesNote, EMPTY_PAGES_HINT,
   buildPageModel, renderPageHeader, renderPageBody, renderPageRail,
+  sectionRewriteInstruction,
   buildGlossaryModel, renderGlossaryView,
   normalizeConfig, validateConfigPatch, renderConfigView, renderConfigRail,
+  probeFailureText, probeReasonEntries,
   searchManifestPages, searchGlossaryTerms, renderSearchResults, buildCrossRepoIndex,
   moduleMatches, baseFromPathname,
   syncPillText, syncPillClass,
@@ -593,6 +595,35 @@ test('renderPageHeader / renderPageBody / renderPageRail: 设计稿组件与右�
   assert.match(rail, /class="nb"/);
 });
 
+// 计划 §7.35-D（owner：某一段不满意怎么办）：每个节标题右侧一个「改这节」按钮——
+// 点击走既有排队（POST /api/sync/rewrite-requests + instruction），**零 AI、不自动跑写手**。
+test('节级重写：每节都有「改这节」按钮（data-rewrite-section），排队 instruction 含「第 N 节」', () => {
+  const model = pageModel();
+  const body = renderPageBody(model);
+  for (const n of PAGE_SECTION_ORDER) {
+    assert.match(body, new RegExp('data-rewrite-page="component\\/lib__hook\\.js\\.md" data-rewrite-section="' + n + '"'), n);
+  }
+  assert.equal((body.match(/data-rewrite-section=/g) || []).length, 8, '八节各一个入口，不多不少');
+  assert.match(body, /改这节/);
+  assert.equal(/fetch\(/.test(body), false, '渲染期不发请求：它只是按钮');
+
+  // instruction 预填「只重写第 N 节（标题）：」；有补充就接在后面，没补充就只写节号说明。
+  assert.equal(sectionRewriteInstruction({ number: '03', title: '30 秒看懂' }, ''), '只重写第 03 节（30 秒看懂）：');
+  assert.equal(
+    sectionRewriteInstruction({ number: '03', title: '30 秒看懂' }, '把例子换成快递驿站'),
+    '只重写第 03 节（30 秒看懂）：把例子换成快递驿站',
+  );
+  assert.equal(sectionRewriteInstruction({ number: '06', title: '坑与边界' }), '只重写第 06 节（坑与边界）：');
+  assert.match(sectionRewriteInstruction({ number: '01', title: '一句话' }, '  '), /只重写第 01 节/);
+  assert.equal(sectionRewriteInstruction(null, '整页随便改'), '整页随便改');
+
+  // 壳（index.html）真的消费这些钩子：同一条既有端点，不新增 POST。
+  assert.match(SHELL_HTML, /sectionRewriteInstruction\(/);
+  assert.match(SHELL_HTML, /rewrite\.dataset\.rewriteSection/);
+  assert.match(SHELL_HTML, /'api\/sync\/rewrite-requests'/);
+  assert.match(SHELL_HTML, /instruction: instruction \|\| undefined/);
+});
+
 test('buildPageModel: gates 记录 → 过关检查读真实 warning；模型被替换 → 明说不假装', () => {
   const gates = { pages: { 'lib/hook.js': { warnings: [{ gate: 'structure', id: 'x', message: '位置与地图不一致' }] } } };
   const model = pageModel({ gates });
@@ -917,6 +948,41 @@ test('renderHomeHero/Tiles/Rail/LeftRail: 无 undefined、统计数字与状态�
   assert.match(renderLeftRail(model, MANIFEST, 'component/lib/hook.js'), /class="here"/);
 });
 
+// 计划 §7.35-A（owner 2026-12-12 实测）：首页「AI 段还没生成」的空态以前只渲染提示文字——
+// 文案让你「点页面上的『现在刷新』」，而按钮只出现在过期 / 失败横幅里，于是那句提示指向一个不存在的按钮。
+test('首页空态：AI 段还没生成时 hero 里有「现在刷新」按钮（data-home-refresh），横幅在场时不重复渲染', () => {
+  const model = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY });
+  assert.equal(model.empty, false);
+  assert.equal(model.screens.intro.painPoint, null);
+  const hero = renderHomeHero(model);
+  assert.match(hero, /AI 段还没生成/);
+  assert.match(hero, /<button class="btn primary" data-home-refresh>现在刷新<\/button>/);
+  // 同一个动作：index.html 的 wireHomeRefresh 绑 [data-home-refresh] → POST /api/home/refresh（不新增端点）。
+  assert.match(SHELL_HTML, /\$\$\('\[data-home-refresh\]'\)/);
+  assert.match(SHELL_HTML, /HOME_REFRESH_ENDPOINT, \{ method: 'POST' \}/);
+
+  // 横幅已经在场（过期 / 确定性回退）→ hero 不再出第二个「现在刷新」，同一屏只有一个入口。
+  for (const home of [{ stale: true, staleReason: ['readme'] }, { fallback: true }]) {
+    const m = buildHomeModel({ map: MAP, manifest: MANIFEST, glossary: GLOSSARY, home });
+    assert.doesNotMatch(renderHomeHero(m), /data-home-refresh/);
+    assert.match(renderHomeStaleBanner(m), /data-home-refresh/);
+  }
+
+  // 有 AI 段 → 空态文案与按钮都不出现（不拿按钮冒充「还没生成」）。
+  const filled = buildHomeModel({
+    map: MAP, manifest: MANIFEST, glossary: GLOSSARY,
+    home: {
+      segments: {
+        oneLiner: '一句话定位说得清这个仓库。',
+        painPoint: '解决接手动笔前先读三天源码的痛点。',
+        users: ['新人'], userFlow: [], dataFlow: [],
+      },
+    },
+  });
+  assert.doesNotMatch(renderHomeHero(filled), /data-home-refresh/);
+  assert.doesNotMatch(renderHomeHero(filled), /AI 段还没生成/);
+});
+
 // ---------------------------------------------------------------------------
 // 术语表（规格 §11）
 // ---------------------------------------------------------------------------
@@ -998,6 +1064,37 @@ test('config: 有模型列表 → 模型/effort 是 <select>（含自定义…�
     assert.match(text, /<input class="input" data-config="effort" value="high"/);
     assert.doesNotMatch(text, /data-config-custom/);
   }
+});
+
+// 计划 §7.35-C：选 dsh 写手时「测试失败：写手不可用」是 owner 的原话痛点——
+// 设置页必须在写手选项旁说清哪个写手、为什么（bin-missing / timeout / 其它原文）。
+test('config: 探测失败 → 写手选项旁显示原因分档（dsh bin-missing 文案含 dsh 与 PATH）', () => {
+  const probeResult = {
+    ok: false, available: [], elapsedMs: 42,
+    reasons: {
+      dsh: { kind: 'bin-missing', message: '本机 PATH 里找不到 dsh 命令（dsh CLI 不在 PATH；装 dsh CLI 或改选 mcode）' },
+      mcode: { kind: 'timeout', message: 'mcode 命令 20000ms 内没有响应（探测超时）' },
+    },
+  };
+  const html = renderConfigView({ writer: 'dsh' }, { probeResult });
+  assert.match(html, /data-writer-reason="dsh"/);
+  assert.match(html, /本机 PATH 里找不到 dsh 命令/);
+  assert.match(html, /data-writer-reason="mcode"/);
+  assert.match(html, /20000ms 内没有响应/);
+  assert.doesNotMatch(html, /测试失败：写手不可用/, '旧文案只说一句「写手不可用」，正是这次要修的');
+  assert.match(html, /测试失败：dsh：本机 PATH 里找不到 dsh 命令/);
+  // 原因按写手名稳定排序：dsh 在前（与选项顺序一致，便于对着读）。
+  assert.ok(html.indexOf('data-writer-reason="dsh"') < html.indexOf('data-writer-reason="mcode"'));
+  // dsh 不接受模型覆盖的解释保持原样（不因本次改动被冲掉）。
+  assert.match(html, /选 dsh 时这一项会灰掉/);
+
+  // 探测成功 → 不出现原因行（不给可用写手编理由）。
+  assert.doesNotMatch(renderConfigView({ writer: 'mcode' }, { probeResult: { ok: true, available: ['mcode'], reasons: {} } }), /data-writer-reason=/);
+  // 没有 reasons（老端点 / 探测没给原因）→ 如实说没给原因，绝不冒充「写手不可用」。
+  assert.match(probeFailureText({ ok: false, available: [] }), /没有给出原因/);
+  assert.match(probeFailureText({ ok: false, available: [], error: 'HTTP 500' }), /HTTP 500/);
+  assert.equal(probeFailureText(null), '写手不可用');
+  assert.deepEqual(probeReasonEntries(null), []);
 });
 
 test('validateConfigPatch: 合法 patch 归一化；未知字段 / 未启用写手 / 超长 / 非法档位都报错', () => {

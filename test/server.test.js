@@ -1373,7 +1373,8 @@ test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；�
     });
   };
   let clock = 1000;
-  const server = createServer(root, { writerExec: okExec, now: () => clock });
+  // minimax 那份显式指向不存在的文件：这条用例只验 mcode 来源，绝不读本机真实 ~/.minimax/config.yaml。
+  const server = createServer(root, { writerExec: okExec, now: () => clock, writerMinimaxPath: join(root, 'no-such-minimax.yaml') });
   const port = await listen(server);
   const get = () => jsonGet(port, '/api/writer/options');
   try {
@@ -1402,7 +1403,10 @@ test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；�
     assert.equal(calls.length, 2, '缓存过期后重新取');
 
     // 失败（缺失 / 超时 / 非零退出）→ 降级空列表，不报错（设置页据此回退文本框）
-    const failing = createServer(root, { writerExec: () => { throw new Error('ENOENT: mcode not found'); } });
+    const failing = createServer(root, {
+      writerExec: () => { throw new Error('ENOENT: mcode not found'); },
+      writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+    });
     const p2 = await listen(failing);
     try {
       const f = await jsonGet(p2, '/api/writer/options');
@@ -1412,6 +1416,89 @@ test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；�
 
     // 非 GET → 405
     assert.equal((await fetch('http://127.0.0.1:' + port + '/api/writer/options', { method: 'POST' })).status, 405);
+  } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+// 计划 §7.35-B（owner 实测）：mcode 的托管 provider 把 models 报成 []，真实模型清单在
+// ~/.minimax/config.yaml 的 provider.<name>.models 键下 → 只有这份文件时也要能选出 minimax 系列。
+test('GET /api/writer/options：只有 ~/.minimax/config.yaml（注入假文件）也返回 minimax 候选；文件缺失不报错', async () => {
+  const root = p4Fixture();
+  const minimaxPath = join(root, 'minimax-config.yaml');
+  writeFileSync(minimaxPath, [
+    'logLevel: info',
+    'provider:',
+    '  minimax:',
+    '    name: MiniMax',
+    '    options:',
+    '      apiKey: sk-should-never-be-read',
+    '      baseURL: https://example.invalid/v1',
+    '    models:',
+    '      MiniMax-M3:',
+    '        name: M3',
+    '        reasoning: true',
+    '        limit:',
+    '          context: 512000',
+    '      MiniMax-M4:',
+    '        name: M4',
+    '        variants:',
+    '          thinking:',
+    '            thinking:',
+    '              type: adaptive',
+    '  otherhost:',
+    '    models:',
+    '      SomeModel-1:',
+    '        name: S1',
+    '',
+  ].join('\n'));
+  // mcode 这条路故意不可用：证明候选完全来自 config.yaml（不是编造、也不是 mcode 回显）。
+  const server = createServer(root, {
+    writerExec: () => { throw new Error('mcode missing'); },
+    writerMinimaxPath: minimaxPath,
+  });
+  const port = await listen(server);
+  const get = () => jsonGet(port, '/api/writer/options');
+  try {
+    const r = await get();
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.json();
+    assert.deepEqual(body.models, [
+      { value: 'minimax/MiniMax-M3', label: 'MiniMax-M3' },
+      { value: 'minimax/MiniMax-M4', label: 'MiniMax-M4' },
+      { value: 'otherhost/SomeModel-1', label: 'SomeModel-1' },
+    ], '按 value 稳定排序、去重；只取 models 的键名');
+    assert.deepEqual(body.efforts, ['off', 'low', 'medium', 'high', 'max']);
+    assert.equal(JSON.stringify(body).includes('sk-should-never-be-read'), false, '受限解析：绝不把 apiKey 读出来');
+    assert.equal(JSON.stringify(body).includes('baseURL'), false);
+
+    // 文件缺失（这条 server 用同一个 exec 桩、另一个路径）→ 空列表，不报错、不编造。
+    const missing = createServer(root, {
+      writerExec: () => { throw new Error('mcode missing'); },
+      writerMinimaxPath: join(root, 'no-such-minimax.yaml'),
+    });
+    const p2 = await listen(missing);
+    try {
+      const r2 = await jsonGet(p2, '/api/writer/options');
+      assert.equal(r2.status, 200);
+      assert.deepEqual((await r2.json()).models, []);
+    } finally { missing.close(); }
+
+    // 两个来源合并去重 + 稳定排序：同一 exec 桩换成能给 models 的 mcode 输出，重复项只留一条。
+    const merged = createServer(root, {
+      writerExec: () => JSON.stringify({
+        providers: [{ providerId: 'minimax', models: [{ modelId: 'MiniMax-M3', displayName: 'M3 (mcode)' }] }],
+      }),
+      writerMinimaxPath: minimaxPath,
+    });
+    const p3 = await listen(merged);
+    try {
+      const body3 = await (await jsonGet(p3, '/api/writer/options')).json();
+      assert.deepEqual(body3.models, [
+        { value: 'minimax/MiniMax-M3', label: 'M3 (mcode)' },     // 先到先得：mcode 的友好名保留
+        { value: 'minimax/MiniMax-M4', label: 'MiniMax-M4' },
+        { value: 'otherhost/SomeModel-1', label: 'SomeModel-1' },
+      ]);
+    } finally { merged.close(); }
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -1447,6 +1534,7 @@ test('POST /api/home/refresh：只跑本地 lore home，串行（第二次 busy�
   const spawned = [];
   const server = createServer(root, {
     spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; },   // 永不 exit → 串行闸保持
+    probeFn: async () => ['mcode'],   // 刷新前会先问写手可用性（计划 §7.35-A）：测试里注入，不 spawn 真 CLI
   });
   const port = await listen(server);
   try {
@@ -1484,6 +1572,7 @@ test('POST /api/home/refresh：子进程退出即释放串行闸（失败也不�
   const server = createServer(root, {
     // 立刻 exit → 闸必须释放，下一次请求还能启动
     spawnFn: () => ({ unref() {}, once(ev, cb) { if (ev === 'exit') cb(0); } }),
+    probeFn: async () => ['mcode'],
   });
   const port = await listen(server);
   try {
@@ -1505,6 +1594,7 @@ test('POST /api/home/refresh：在飞标记带时间戳，超过生成超时（2
     spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; },
     refreshTtlMs: HOME_REFRESH_TTL_MS,
     now: () => clock,
+    probeFn: async () => ['mcode'],
   });
   const port = await listen(server);
   try {
@@ -1523,6 +1613,51 @@ test('POST /api/home/refresh：在飞标记带时间戳，超过生成超时（2
     assert.notEqual(third.jobId, first.jobId);
     assert.equal(spawned.length, 2);
   } finally { server.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+// 计划 §7.35-A：没有可用写手时，刷新端点必须点名「哪个写手、为什么」——
+// 以前只剩一句「写手不可用」，用户无法判断该装 dsh、重新登录 mcode，还是等超时缓解。
+test('POST /api/home/refresh：没有可用写手 → 503 点名写手与原因（dsh CLI 不在 PATH / mcode 超时），且不启动子进程', async () => {
+  const root = p4Fixture();
+  const spawned = [];
+  const server = createServer(root, {
+    spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; },
+    probeFn: async () => ({
+      available: [],
+      reasons: {
+        mcode: { kind: 'timeout', message: 'mcode 命令 20000ms 内没有响应（探测超时）' },
+        dsh: { kind: 'bin-missing', message: '本机 PATH 里找不到 dsh 命令（dsh CLI 不在 PATH；装 dsh CLI 或改选 mcode）' },
+      },
+    }),
+  });
+  const port = await listen(server);
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/api/home/refresh', { method: 'POST' });
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    const body = await r.json();
+    assert.match(body.error, /^写手不可用：/, '开头就说明是写手不可用');
+    assert.match(body.error, /mcode：mcode 命令 20000ms 内没有响应/, '点名 mcode 与超时原因');
+    assert.match(body.error, /dsh：本机 PATH 里找不到 dsh 命令/, '点名 dsh 与「不在 PATH」原因');
+    assert.match(body.error, /PATH/);
+    assert.equal(spawned.length, 0, '写手不可用时绝不启动写页子进程');
+    assert.deepEqual(body.writers, ['mcode', 'dsh']);
+
+    // 不可用不占串行闸：同一份 lore 目录换一个可用探测后，立刻能正常启动。
+    const recovered = createServer(root, {
+      probeFn: async () => ['mcode'],
+      spawnFn: (cmd, args) => { spawned.push([cmd, args]); return { unref() {}, once() {} }; },
+    });
+    const p2 = await listen(recovered);
+    try {
+      const started = await (await fetch('http://127.0.0.1:' + p2 + '/api/home/refresh', { method: 'POST' })).json();
+      assert.equal(started.started, true);
+      assert.equal(spawned.length, 1);
+    } finally { recovered.close(); }
+  } finally {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('GET /api/failures：只读读出 failures.json（含档位/原因/建议）；POST 405；缺失 = 空表', async () => {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
-import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, resolveBackendChain, BackendError, needsShell } from '../lib/backend.js';
+import { claudeBackend, codexBackend, opencodeBackend, dshBackend, backendFor, detectAvailableBackends, probeBackends, resolveBackendChain, BackendError, needsShell } from '../lib/backend.js';
 import { EventEmitter } from 'node:events';
 
 const okExec = (stdout = 'v1.0.0') => (cmd, args, opts, cb) => cb(null, stdout, '');
@@ -444,6 +444,44 @@ test('detectAvailableBackends: mcode 是 .cmd 时探测也过 shell；execFile �
     await detectAvailableBackends({ exec: throwing, order: ['mcode'], mcodeBin: 'C:/tools/mcode.cmd', platform: 'win32' }),
     [],
   );
+});
+
+// 计划 §7.35-C：探测失败要分档（bin-missing / timeout / other），设置页据此在写手选项旁说人话。
+// 本机实测：PATH 里没有 dsh —— 旧实现只会得到「不可用」，用户不知道该装 dsh 还是换 mcode。
+test('probeBackends: dsh 找不到 → bin-missing（文案含 dsh 与 PATH）；超时 → timeout；其它 → 原文', async () => {
+  const miss = await probeBackends({ exec: missingExec(), order: ['dsh'] });
+  assert.deepEqual(miss.available, []);
+  assert.equal(miss.reasons.dsh.kind, 'bin-missing');
+  assert.match(miss.reasons.dsh.message, /dsh/);
+  assert.match(miss.reasons.dsh.message, /PATH/);
+  assert.match(miss.reasons.dsh.message, /装 dsh CLI 或改选/);
+
+  // shell 模式下「命令根本不存在」是 exit 1 + 这行 stderr（不是 ENOENT）→ 同判 bin-missing。
+  const shellMissing = (cmd, args, opts, cb) =>
+    cb(new Error('exit 1'), '', "'dsh' is not recognized as an internal or external command");
+  const sh = await probeBackends({ exec: shellMissing, order: ['dsh'] });
+  assert.equal(sh.reasons.dsh.kind, 'bin-missing');
+
+  // 超时（本端 kill：killed / ETIMEDOUT）→ timeout 档，文案点名写手与探测预算。
+  const timedOut = (cmd, args, opts, cb) => { const e = new Error('killed'); e.killed = true; cb(e, '', ''); };
+  const to = await probeBackends({ exec: timedOut, order: ['dsh'] });
+  assert.equal(to.reasons.dsh.kind, 'timeout');
+  assert.match(to.reasons.dsh.message, /dsh/);
+  assert.match(to.reasons.dsh.message, /20000ms/);
+
+  // 其它失败：保留命令自己的原文（不概括、不编造）。
+  const other = (cmd, args, opts, cb) => cb(new Error('exit 3'), '', 'provider not configured: minimax');
+  const o = await probeBackends({ exec: other, order: ['dsh'] });
+  assert.equal(o.reasons.dsh.kind, 'other');
+  assert.match(o.reasons.dsh.message, /provider not configured: minimax/);
+  assert.match(o.reasons.dsh.message, /lore doctor/);
+
+  // 可用时不产出任何原因（不为了好看编一条）。
+  const ok = await probeBackends({ exec: okExec(), order: ['dsh'] });
+  assert.deepEqual(ok.available, ['dsh']);
+  assert.deepEqual(ok.reasons, {});
+  // 既有契约不变：detectAvailableBackends 仍只返回名单（调用方不必改）。
+  assert.deepEqual(await detectAvailableBackends({ exec: missingExec() }), []);
 });
 
 test('parseMcodeOutput: non-JSON stdout passes through; model fields stay visible', () => {

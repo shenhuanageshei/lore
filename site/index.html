@@ -427,6 +427,7 @@ import {
   buildGlossaryModel, renderGlossaryView, renderConfigView, renderConfigRail,
   buildCrossRepoIndex, searchManifestPages, searchGlossaryTerms, renderSearchResults,
   validateConfigPatch, moduleMatches, escapeHtml, CUSTOM_OPTION_VALUE,
+  probeFailureText, sectionRewriteInstruction,
   syncPillText, syncPillClass,
 } from './shell.mjs';
 
@@ -951,9 +952,19 @@ async function probeBackend() {
     });
     const body = await res.json().catch(function () { return null; });
     if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
-    PROBE_RESULT = { ok: body.ok !== false, available: body.available || [], backends: body.backends || {}, elapsedMs: Date.now() - t0 };
+    // reasons（逐写手的原因分档）随探活结果一起留在这里：设置页据此在写手选项旁写「为什么不可用」
+    // （计划 §7.35-C）。拿不到 reasons 时 probeFailureText 会如实说「没有给出原因」，绝不只说「写手不可用」。
+    PROBE_RESULT = {
+      ok: body.ok !== false,
+      available: body.available || [],
+      backends: body.backends || {},
+      reasons: body.reasons || {},
+      elapsedMs: Date.now() - t0,
+    };
     renderConfig();
-    configMessage(PROBE_RESULT.ok ? '测试通过：' + (PROBE_RESULT.available.join(' / ') || '无可用写手') : '测试失败：写手不可用', !PROBE_RESULT.ok);
+    configMessage(PROBE_RESULT.ok
+      ? '测试通过：' + (PROBE_RESULT.available.join(' / ') || '无可用写手')
+      : '测试失败：' + probeFailureText(PROBE_RESULT), !PROBE_RESULT.ok);
   } catch (e) {
     PROBE_RESULT = { ok: false, available: [], error: e.message || String(e), elapsedMs: Date.now() - t0 };
     if (btn) { btn.disabled = false; btn.textContent = '测试连接'; }
@@ -1065,7 +1076,15 @@ function wirePage() {
   rewrites.forEach(function (rewrite) {
     rewrite.onclick = async function () {
       const input = $('[data-rewrite-input]');
-      const instruction = input ? input.value.trim() : '';
+      const supplement = input ? input.value.trim() : '';
+      const sectionNumber = rewrite.dataset.rewriteSection || '';
+      // 节级入口（计划 §7.35-D）：instruction 预填「只重写第 N 节（标题）：」+ 用户可选补充。
+      // 与整页排队走**同一条** POST /api/sync/rewrite-requests —— 零 AI，只入队，写手绝不自动开跑。
+      const section = sectionNumber ? rewrite.closest('.sec') : null;
+      const heading = section ? section.querySelector('h2') : null;
+      const instruction = sectionNumber
+        ? sectionRewriteInstruction({ number: sectionNumber, title: heading ? heading.textContent : '' }, supplement)
+        : supplement;
       rewrite.disabled = true;
       if (msg) msg.textContent = '排队中…';
       try {
@@ -1075,7 +1094,9 @@ function wirePage() {
         });
         const body = await res.json().catch(function () { return null; });
         if (!res.ok) throw new Error((body && body.error) || ('HTTP ' + res.status));
-        if (msg) msg.textContent = instruction ? '已排队（带你的要求）。' : '已排队（通用重写）。';
+        if (msg) msg.textContent = sectionNumber
+          ? '已排队：只改第 ' + sectionNumber + ' 节（不花钱，写手不会自动开跑）。'
+          : (instruction ? '已排队（带你的要求）。' : '已排队（通用重写）。');
       } catch (e) {
         if (msg) msg.textContent = '排队不可用：' + (e.message || e) + '（静态 serve 没有写 API）';
       } finally {

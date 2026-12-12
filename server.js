@@ -11,7 +11,7 @@ import { budgetStatus, versionStamp } from './lib/cost.js';
 import { readMap } from './lib/write.js';
 import { readGlossary } from './lib/glossary.js';
 import { readGates } from './lib/lint.js';
-import { detectAvailableBackends } from './lib/backend.js';
+import { probeBackends } from './lib/backend.js';
 import { readFailures } from './lib/failures.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
@@ -168,15 +168,77 @@ function writePrefsAtomic(root, prefs) {
   }
 }
 
-// --- GET /api/writer/options（计划 §7.26-4）：设置页「模型 / 思考强度」下拉的数据源 ---
-// 唯一允许执行的命令是写死的白名单 `mcode provider list --json`——**不接任何用户输入**（无 query / body）；
-// 5 秒超时、失败降级空列表（设置页据此回退文本框，不报错）；结果缓存 60 秒
-// （provider 列表很少变，而设置页每次打开都 spawn 一次是浪费）。
+// --- GET /api/writer/options（计划 §7.26-4 / §7.35-B）：设置页「模型 / 思考强度」下拉的数据源 ---
+// 来源①：写死的白名单命令 `mcode provider list --json`——**不接任何用户输入**（无 query / body）；
+// 5 秒超时、失败降级空列表（设置页据此回退文本框，不报错）。
+// 来源②（计划 §7.35-B）：`~/.minimax/config.yaml` 里 `provider.<name>.models` 的**键名**——
+// mcode 的托管 provider 把 models 报成 []，真实模型清单只在这份 YAML 里（实测 MiniMax-M3 / M3.1-Flash / M4）。
+// 受限解析只认「provider → 提供方 → models → 模型名」这四层，**其余字段一律不读**（apiKey / baseURL
+// 等敏感或无关内容连取都不取）；文件缺失 / 读不动 / 结构不符 → 静默跳过（不报错、不编造）。
+// 结果缓存 60 秒（provider 列表很少变，而设置页每次打开都 spawn 一次是浪费）。
 // efforts 是静态五档：mcode 的 --effort 本身是自由值，这里只给常用档位，用户仍可用「自定义…」填别的。
 export const WRITER_EFFORTS = Object.freeze(['off', 'low', 'medium', 'high', 'max']);
 const WRITER_COMMAND = 'mcode provider list --json';
 const WRITER_TIMEOUT_MS = 5000;
 const WRITER_CACHE_TTL_MS = 60_000;
+
+// 默认读数路径 = ~/.minimax/config.yaml（与 mcode 的 ~/.mcode 同级）。
+// 注入点（createServer 的 writerMinimaxPath）让测试用假文件，绝不读本机真实配置。
+export function defaultMinimaxConfigPath(home = homedir()) {
+  return join(home, '.minimax', 'config.yaml');
+}
+
+// 受限 YAML 解析：只按缩进取 provider.<name>.models.<model> 四个键层。
+// 用「缩进栈」而不是 YAML 库（零依赖铁律）：同一层缩进出现就弹栈，严格四层才认——
+// 结构不符（多/少一层、list 项、注释）一律不产出，绝不把别的块猜成模型清单。
+export function parseMinimaxModels(text) {
+  const out = [];
+  const stack = [];
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const line = raw.replace(/\t/g, '  ');
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    const indent = line.length - line.trimStart().length;
+    const keyMatch = /^\s*([^:#][^:]*?)\s*:/.exec(line);
+    if (!keyMatch) continue;
+    const key = keyMatch[1].trim().replace(/^["']|["']$/g, '');
+    if (!key) continue;
+    while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+    stack.push({ indent, key });
+    if (stack.length !== 4) continue;
+    if (stack[0].indent !== 0 || stack[0].key !== 'provider' || stack[2].key !== 'models') continue;
+    const provider = stack[1].key;
+    const model = stack[3].key;
+    if (!provider || !model) continue;
+    if (out.some(entry => entry.provider === provider && entry.model === model)) continue;
+    out.push({ provider, model });
+  }
+  return out;
+}
+
+// 读 ~/.minimax/config.yaml 的模型候选；任何失败（缺失 / 权限 / 坏内容）→ 空数组，不抛、不报错、不编造。
+export function readMinimaxModels({ minimaxPath = defaultMinimaxConfigPath(), read = null } = {}) {
+  try {
+    const text = read ? read(minimaxPath) : readFileSync(minimaxPath, 'utf8');
+    return parseMinimaxModels(text).map(entry => ({ value: entry.provider + '/' + entry.model, label: entry.model }));
+  } catch {
+    return [];
+  }
+}
+
+// 合并两个来源：按 value 去重（先到先得——mcode 的 displayName 更友好就保留它），再按 value 稳定排序。
+// 排序是确定性契约：同一组输入永远给出同一顺序，下拉不随来源遍历顺序抖动。
+export function mergeWriterModels(mcodeModels, minimaxModels) {
+  const byValue = new Map();
+  for (const list of [mcodeModels, minimaxModels]) {
+    for (const model of Array.isArray(list) ? list : []) {
+      if (!model || typeof model.value !== 'string' || !model.value) continue;
+      if (byValue.has(model.value)) continue;
+      const label = typeof model.label === 'string' && model.label ? model.label : model.value;
+      byValue.set(model.value, { value: model.value, label });
+    }
+  }
+  return [...byValue.values()].sort((a, b) => a.value.localeCompare(b.value));
+}
 
 // mcode 的形状：{ providers: [{ providerId, models: [{ modelId, displayName }] }] }。
 // 只取「值 / 标签」两样：value = '<providerId>/<modelId>'（写进 sync.json 的 model 字段就是这一形态），
@@ -205,28 +267,36 @@ export function parseWriterModels(text) {
 // 跑一次白名单命令。execSync（不是 execFileSync）：Windows 上 mcode 是 .cmd 垫片，裸名必须过
 // cmd.exe 才能解析（计划 §7.20 踩过 ENOENT）；命令字符串写死，没有任何用户输入拼进去。
 // 失败（缺失 / 超时 / 非零退出 / 坏输出）一律降级为空列表——设置页据此回退文本框，不挡住保存。
-export function readWriterOptions({ exec = execSync } = {}) {
+// mcode 读不到也不影响 minimax 那份：两个来源各自独立降级，只有都读不到时 models 才是 []。
+export function readWriterOptions({ exec = execSync, minimaxPath = defaultMinimaxConfigPath() } = {}) {
+  let mcodeModels = [];
   try {
     const out = exec(WRITER_COMMAND, { encoding: 'utf8', timeout: WRITER_TIMEOUT_MS, windowsHide: true });
-    return { models: parseWriterModels(out), efforts: [...WRITER_EFFORTS], source: 'mcode' };
+    mcodeModels = parseWriterModels(out);
   } catch {
-    return { models: [], efforts: [...WRITER_EFFORTS], source: 'mcode' };
+    mcodeModels = [];
   }
+  const minimaxModels = readMinimaxModels({ minimaxPath });
+  return { models: mergeWriterModels(mcodeModels, minimaxModels), efforts: [...WRITER_EFFORTS], source: 'mcode' };
 }
 
 // 缓存按 exec 函数对象分桶（与 FUEL_CACHE 同款理由）：生产里恒为 execSync（同一函数对象）→ 60s 命中；
 // 测试注入不同 stub 时互不串味，也不需要在进程里清全局缓存。
-const WRITER_CACHE = new WeakMap();   // exec → { at, value }
+// 桶内再按 minimax 路径分段：同一进程里两个 server（注入了不同的假 config.yaml）不得互相读到对方的候选。
+const WRITER_CACHE = new WeakMap();   // exec → Map(<minimax 路径> → { at, value })
 
-export function writerOptions({ exec = execSync, now = Date.now(), ttlMs = WRITER_CACHE_TTL_MS } = {}) {
+export function writerOptions({ exec = execSync, minimaxPath = defaultMinimaxConfigPath(), now = Date.now(), ttlMs = WRITER_CACHE_TTL_MS } = {}) {
   // now 有两种注入口径：createServer / handleApi 传的是**函数**（() => Date.now()，与 /api/prefs、
   // 首页刷新同一份注入），单测可能直接传数字。这里统一归一成毫秒数——否则「函数 - 数字」得到 NaN，
   // 缓存判定恒为 false，60 秒缓存形同虚设（设置页每次打开都 spawn 一次 mcode），且与设计 §7.26-4 不符。
   const at = typeof now === 'function' ? now() : now;
-  const hit = WRITER_CACHE.get(exec);
+  let byKey = WRITER_CACHE.get(exec);
+  if (!byKey) { byKey = new Map(); WRITER_CACHE.set(exec, byKey); }
+  const key = minimaxPath ?? '';
+  const hit = byKey.get(key);
   if (hit && at - hit.at < ttlMs) return hit.value;
-  const value = readWriterOptions({ exec });
-  WRITER_CACHE.set(exec, { at, value });
+  const value = readWriterOptions({ exec, minimaxPath });
+  byKey.set(key, { at, value });
   return value;
 }
 
@@ -385,6 +455,32 @@ export function homeRefreshKey(root, platform = process.platform) {
   const key = resolve(root);
   return platform === 'win32' ? key.toLowerCase() : key;
 }
+// --- 写手可用性（刷新端点的失败文案必须点名「哪个写手、为什么」，计划 §7.35-A）---
+// 探测器有两种形状：
+//   ① lib/backend.js 的 probeBackends → { available: [...], reasons: { name: { kind, message } } }；
+//   ② 老注入口径 / 既有测试桩 → 直接一个可用名单数组。
+// 两种都认（normalizeProbe），绝不让「注入口径」决定文案精度。
+export function normalizeProbe(result) {
+  if (Array.isArray(result)) return { available: result, reasons: {} };
+  const available = Array.isArray(result?.available) ? result.available : [];
+  const reasons = result && typeof result.reasons === 'object' && result.reasons ? result.reasons : {};
+  return { available, reasons };
+}
+
+// 没有可用写手时的失败文案：逐个点名 enabled 写手与它的原因（bin-missing / timeout / other 原文）。
+// 探测没给原因时也如实说「原因未记录」——绝不退回笼统的「写手不可用」。
+export function writerUnavailableMessage(probeResult, writers = ENABLED_WRITERS) {
+  const { available, reasons } = normalizeProbe(probeResult);
+  if (available.length) return null;
+  const parts = writers.map(name => {
+    const reason = reasons[name];
+    const message = typeof reason?.message === 'string' && reason.message.trim() ? reason.message.trim() : null;
+    const kind = typeof reason?.kind === 'string' && reason.kind.trim() ? reason.kind.trim() : null;
+    return name + '：' + (message ?? ('探测失败（' + (kind ?? '原因未记录') + '）'));
+  });
+  return '写手不可用：' + parts.join('；') + '。跑 lore doctor 看细节，或在设置页改选另一个写手。';
+}
+
 let HOME_JOB_SEQ = 0;
 const slashLower = p => normalize(p ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
@@ -459,7 +555,7 @@ function versionStampCached(repoRoot, exec, ttlMs = VERSION_STAMP_TTL_MS, now = 
   return value;
 }
 
-export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, now = () => Date.now() } = {}) {
+export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now() } = {}) {
   // 写 API 都必须过 localhost Host 检查（防 DNS-rebinding）；PUT 与 POST 同权。
   if ((req.method === 'POST' || req.method === 'PUT') && pathname.startsWith('/api/') && !localHost(req)) {
     sendJson(res, 403, { error: 'forbidden host' });
@@ -673,7 +769,7 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   // --- 写手下拉数据源（计划 §7.26-4）：只跑写死的白名单命令，不接任何用户输入 ---
   if (pathname === '/api/writer/options') {
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
-    return sendJson(res, 200, writerOptions({ exec: writerExec, now, ttlMs: writerTtlMs }));
+    return sendJson(res, 200, writerOptions({ exec: writerExec, minimaxPath: writerMinimaxPath, now, ttlMs: writerTtlMs }));
   }
 
   // --- 首页刷新（规格 §8.5 / 计划 §7.3）：写端点之一（另一个是上面的 /api/prefs） ---
@@ -681,6 +777,13 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   // 忙时返回 { busy:true }，启动成功返回 { started:true, jobId }。非 POST → 405。
   if (pathname === '/api/home/refresh') {
     if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    // 先探活写手再占闸（计划 §7.35-A）：没有可用写手时返回 503 并**点名哪个写手、为什么**
+    // （dsh CLI 不在 PATH / mcode 超时 / 其它原文），绝不退回笼统的「写手不可用」。
+    // 探测自身抛错不挡刷新——健康检查不该成为新的失败点（真正的失败仍进 failures.json，横幅照旧可见）。
+    let unavailable = null;
+    try { unavailable = writerUnavailableMessage(await probeFn({ order: [...ENABLED_WRITERS] })); }
+    catch { unavailable = null; }
+    if (unavailable) return sendJson(res, 503, { error: unavailable, available: [], writers: [...ENABLED_WRITERS] });
     const key = homeRefreshKey(root);
     const requestedAt = now();
     const startedAt = HOME_REFRESH_INFLIGHT.get(key);
@@ -735,16 +838,20 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     const order = requested !== null ? [requested] : [...ENABLED_WRITERS];
     try {
       const started = Date.now();
-      const available = await probeFn({ order });
-      const list = Array.isArray(available) ? available : [];
+      // 探测结果两种形状都认（probeBackends 的 {available, reasons} / 老桩的名单数组）——
+      // reasons 让设置页能在写手选项旁直接说「为什么不可用」（计划 §7.35-C）。
+      const probed = normalizeProbe(await probeFn({ order }));
+      const list = probed.available;
       const backends = {};
       for (const name of ALL_WRITERS) {
         backends[name] = { enabled: ENABLED_WRITERS.includes(name), ok: list.includes(name) };
+        if (probed.reasons[name]) backends[name].reason = probed.reasons[name];
       }
       return sendJson(res, 200, {
         ok: list.length > 0,
         requested,
         available: list,
+        reasons: probed.reasons,
         backends,
         elapsedMs: Date.now() - started,
       });
@@ -772,7 +879,7 @@ function failInternal(res, req, e) {
   if (!res.writableEnded) res.end(isApi ? JSON.stringify({ error: 'internal error' }) + '\n' : 'internal error');
 }
 
-export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = detectAvailableBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, now = () => Date.now() } = {}) {
+export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now() } = {}) {
   const root = normalize(rootDir).replace(/[/\\]+$/, '');
   return http.createServer(async (req, res) => {
     let pathname;
@@ -785,7 +892,7 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
     // fs 之类的意外抛错（readSyncConfig / readFileSync / readAutoRuns）会一路冒到这里。
     // 注意：既有的显式分支本来就是正常返回，走不到 catch——兜底不吞任何正常路径。
     try {
-      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, writerExec, writerTtlMs, now })) return;
+      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, writerExec, writerTtlMs, writerMinimaxPath, now })) return;
       // 跨仓 manifest 同源路由（R4 🟡#1）：只在 per-repo server 上开——portal 自己就是聚合者，
       // 壳在 portal 形态下走 /<repo>/… 本就是同源，无需（也不该）多一条读路径。
       if (serveCrossManifest(req, res, pathname, reposPath)) return;

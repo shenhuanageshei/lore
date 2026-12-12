@@ -147,6 +147,112 @@ test('写手桥：只回 reasoning / 空白正文 / 空流 → 200 {ok:false, re
   assert.deepEqual(emptyBody, { ok: false, reason: 'empty-answer', chunkTypes: {}, chars: 0 });
 });
 
+// ————————— t-87：正文块形状兼容（真机 2026-12-12：宿主发 text-delta，旧收集器只认 text）—————————
+//
+// 真机读数：POST /api/ask/ai → {ok:false, reason:'empty-answer', detail:{chunkTypes:{
+//   'block-start':2,'reasoning-delta':94,'block-end':2,'text-delta':26,usage:1,finish:1}}}
+// 即正文是 26 段 text-delta 增量块。下面五条钉死收集口径：text-delta 与旧 text 都进正文、
+// reasoning(-delta) 只计数、字段名兜底（text → delta → deltaText）、只有 reasoning 仍是空答案。
+test('写手桥：只发 text-delta（多段增量块）→ ok:true 且正文按序拼接', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'block-start' },
+      { type: 'reasoning-delta', text: '（思考过程不进正文）' },
+      { type: 'text-delta', text: '{"summary":' },
+      { type: 'text-delta', text: '"一句话，' },
+      { type: 'text-delta', text: '够短"}' },
+      { type: 'block-end' },
+      { type: 'usage', tokens: 12 },
+      { type: 'finish' },
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, text: '{"summary":"一句话，够短"}' },
+    '真机 26 段 text-delta 必须逐段拼进正文，不能只剩空答案');
+});
+
+test('写手桥：只发旧形状 type:text → 仍 ok:true（向后兼容）', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'text', text: '{"summary":"旧形状' },
+      { type: 'reasoning', text: '不要这段' },
+      { type: 'text', text: '仍然有效"}' },
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, text: '{"summary":"旧形状仍然有效"}' });
+});
+
+test('写手桥：reasoning-delta + text-delta 混合 → 正文只含 text 部分', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'reasoning-delta', text: '先想想（不该进正文）' },
+      { type: 'text-delta', text: '正文一' },
+      { type: 'reasoning-delta', text: '再想想（不该进正文）' },
+      { type: 'text-delta', text: '正文二' },
+      { type: 'finish' },
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, text: '正文一正文二' }, 'reasoning-delta 只计数，绝不拼进页面文本');
+});
+
+test('写手桥：只发 reasoning-delta → 200 empty-answer 且 chunkTypes 正确', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'reasoning-delta', text: '想了一堆' },
+      { type: 'reasoning-delta', text: '还是没写正文' },
+      { type: 'finish' },
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200, '空答案是结构化失败，不是 5xx');
+  assert.deepEqual(res.json(), {
+    ok: false,
+    reason: 'empty-answer',
+    chunkTypes: { 'reasoning-delta': 2, finish: 1 },
+    chars: 0,
+  }, 'chunkTypes 要能区分「只有 reasoning」与「有 text-delta 但字段读错」');
+});
+
+test('写手桥：text-delta 的正文在 delta / deltaText 字段 → 仍能取到（形状兜底，text 优先）', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'text-delta', delta: '兜底' },
+      { type: 'text-delta', deltaText: '字段' },
+      { type: 'text-delta', text: '优先', delta: '忽略' },
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, text: '兜底字段优先' },
+    '字段名按 text → delta → deltaText 取第一个字符串；同一块有 text 时以 text 为准（不重复拼）');
+});
+
+// t-87 取证：text-delta 收到了却拼不出正文 = 字段名猜错。此时只回**键名**（最多 3 块），绝不回内容。
+test('写手桥：text-delta 但字段名全不认识 → empty-answer + sampleChunkKeys（仅键名，最多 3 块）', async () => {
+  const llm = fakeLlm({
+    chunks: [
+      { type: 'text-delta', content: 'SECRET-1' },
+      { type: 'text-delta', value: 'SECRET-2' },
+      { type: 'text-delta', body: 'SECRET-3' },
+      { type: 'text-delta', content: 'SECRET-4' },
+    ],
+  });
+  const res = await callWrite({ llm }, fakeReq({ body: okBody({ prompt: '写一页', model: 'p1/m1' }) }));
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.reason, 'empty-answer');
+  assert.equal(body.chunkTypes['text-delta'], 4);
+  assert.equal(body.sampleChunkKeys.length, 3, '样本块最多 3 个');
+  assert.deepEqual(body.sampleChunkKeys[0], ['type', 'content'], '只回键名，便于定位字段名');
+  assert.equal(JSON.stringify(body).includes('SECRET'), false, 'sampleChunkKeys 绝不带内容');
+});
+
 // t-83 / S2 ②（真机缺陷）：宿主只回**一个 finish 块**（没有任何 text 块）——修复前上游只拿到
 // {ok:false, reason:'empty-answer', detail:{chunkTypes:{finish:1}}}，宿主为什么没给正文被整块丢掉。
 // 现在 finish 块的 reason / error / stopReason 原样带出，诊断可见。

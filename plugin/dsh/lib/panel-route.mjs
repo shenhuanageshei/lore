@@ -31,9 +31,10 @@
 //                                                | 400（mode 非法 / write 无 confirm:true：**零 spawn**）
 //   GET  /dsh-lore/sync/run/status?repo=          → { running, pid, tail, startedAt }
 //   POST /dsh-lore/write  请求体 { prompt, system?, model? }（计划 §7.36 / t-76 写手桥）
-//                        → 200 { ok:true, text }（宿主 llm 服务出的文本）
+//                        → 200 { ok:true, text }（宿主 llm 服务出的文本；text 与 text-delta 块都收，t-87）
 //                        | 200 { ok:false, reason }（no-llm / no-model / llm-error /
-//                          empty-answer + chunkTypes + stopReason；**永不 5xx 裸抛**）
+//                          empty-answer + chunkTypes + stopReason [+ sampleChunkKeys 仅 text-delta 空]；
+//                          **永不 5xx 裸抛**）
 //                          · 没给 model 时先取宿主目录的默认模型（第一个 provider 的第一个 model）；
 //                            取不到 → no-model（**绝不发省略 provider/model 的空请求**，t-83 / S2）
 //                          · finish 块带 reason/error/stopReason 时原样带出（t-83 / S2）
@@ -2346,11 +2347,12 @@ export async function handleStartRoute(req, res, options = {}) {
 //   ⑤ 不写文件、不起子进程、不把 prompt 落盘（纯转发）。
 //
 // 返回面（**永不 5xx 裸抛**——引擎据 ok/reason 决定失败文案，端点崩了只会让失败原因变成一句 HTTP）：
-//   · 200 { ok:true, text }                       成功（所有 type:'text' 块按序拼接）
-//   · 200 { ok:false, reason:'empty-answer', chunkTypes, chars[, stopReason] }
+//   · 200 { ok:true, text }                       成功（`text` 旧块与 `text-delta` 增量块按序拼接；t-87）
+//   · 200 { ok:false, reason:'empty-answer', chunkTypes, chars[, stopReason][, sampleChunkKeys] }
 //                                                  收集结束但正文 trim 后为空（reasoning-only / 空白正文 /
 //                                                  **只回一个 finish 块**）——**空答案不是成功**（计划 §7.40-2）；
-//                                                  块类型计数供诊断；finish 块的 reason/error/stopReason 原样带出（t-83 / S2）
+//                                                  块类型计数供诊断；finish 块的 reason/error/stopReason 原样带出（t-83 / S2）；
+//                                                  收到 text-delta 却仍空时带 sampleChunkKeys（≤3 个样本块的键名，**无内容**）
 //   · 200 { ok:true, probe:true }                 探活（**零 llm 调用**；探测端点据此判「桥可达」）
 //   · 200 { ok:false, reason:'no-llm' }           宿主没有 llm 服务（或没有 stream）
 //   · 200 { ok:false, reason:'no-model' }         没给 model，且向宿主目录要默认模型也取不到（去设置里选模型）
@@ -2442,15 +2444,38 @@ function resolveLlmService(options = {}) {
 
 // 一次 llm.stream 调用：请求形状与同机插件（dsh-pet）逐字一致——
 //   { provider, model, sessionId, purpose, system, messages: [{ role:'user', content:[{type:'text',text}], source:{kind:'user'} }] }
-// 只收 type === 'text' 的块（reasoning / tool 之类的块不拼进页面文本）。
+//
+// 正文块**形状兼容**（t-87，2026-12-12 真机缺陷）：宿主 llm.stream 发的是**增量块**——真机读数为
+// `text-delta` 26 段 + `reasoning-delta` 94 段（还有 block-start / block-end / usage / finish），
+// 而旧宿主/旧用例的正文块是 `type:'text'`。修复前收集器只认 `text`，真机正文被整段丢掉 → 空答案。
+// 收集口径（写死）：
+//   · `type:'text'`       → 取 chunk.text（旧形状，向后兼容）
+//   · `type:'text-delta'` → 按序取第一个字符串字段：text → delta → deltaText（不同宿主写法不同）
+//   · `reasoning` / `reasoning-delta`（以及 tool 等其它块）→ **不拼正文**，只计数
 //
 // 计划 §7.40-2（真机缺陷②：「空答案被当成功」）：光拼文本不够——**只回 reasoning** 的流在宿主侧是
-// 成功结束，对写页却等于空答案。所以这里顺带统计**收到了哪些类型的块**（{text:n, reasoning:m}）
+// 成功结束，对写页却等于空答案。所以这里顺带统计**收到了哪些类型的块**（{text:n, 'text-delta':m}）
 // 与正文总字符数，交给 handleWriteRoute 判「空答案」并把诊断带回去（只在失败路径出现）。
+// 若 `text-delta` 收到了却仍拼不出正文，说明字段名猜错：额外留下最多 3 个样本块的 `Object.keys`
+// （**只有键名，不含任何内容**），随失败路径带出（t-87）。
 // stopReason 的来源（t-83 / S2）：宿主「只回一个 finish 块」时，真因通常写在 finish 块的
 // reason / error / stopReason 上，而它此前被整块丢掉，用户只看到「空答案」。这里按这三个键
 // 依次取第一个非空字符串，**原样**带给失败路径（不概括、不改写）。
 const FINISH_REASON_KEYS = ['stopReason', 'reason', 'error'];
+// text-delta 的正文取值优先级（首个是宿主真机形状；后两个是其它版本的等价写法）。
+const TEXT_DELTA_TEXT_KEYS = ['text', 'delta', 'deltaText'];
+// 样本块上限（取证用；只回键名，绝不回值）。
+const SAMPLE_CHUNK_KEYS_LIMIT = 3;
+
+// 单个块的正文片段：只认旧 `text` 与新增量 `text-delta`；取不到字符串就返回 null（只计数）。
+function bodyTextOf(chunk) {
+  if (chunk.type === 'text') return typeof chunk.text === 'string' ? chunk.text : null;
+  if (chunk.type !== 'text-delta') return null;
+  for (const key of TEXT_DELTA_TEXT_KEYS) {
+    if (typeof chunk[key] === 'string') return chunk[key];
+  }
+  return null;
+}
 
 export async function collectLlmChunks(llm, { provider, model, system, prompt } = {}) {
   // 请求形状与宿主 llm.stream 契约逐字一致：**即使没有 provider/model**，purpose / sessionId /
@@ -2465,12 +2490,19 @@ export async function collectLlmChunks(llm, { provider, model, system, prompt } 
   if (typeof model === 'string' && model !== '') request.model = model;
   const parts = [];
   const chunkTypes = {};
+  const sampleChunkKeys = [];
   let stopReason = null;
   for await (const chunk of llm.stream(request)) {
     if (!chunk || typeof chunk !== 'object') continue;
     const type = typeof chunk.type === 'string' && chunk.type !== '' ? chunk.type : 'unknown';
     chunkTypes[type] = (chunkTypes[type] || 0) + 1;
-    if (chunk.type === 'text' && typeof chunk.text === 'string') parts.push(chunk.text);
+    // 正文只拼 text / text-delta；reasoning(-delta) 与其它块不进来（只计数）。
+    const piece = bodyTextOf(chunk);
+    if (piece !== null) parts.push(piece);
+    // 字段名猜错时的取证：只留样本块的**键名**（前 N 个 text-delta 块），值一律不落到返回面。
+    if (type === 'text-delta' && sampleChunkKeys.length < SAMPLE_CHUNK_KEYS_LIMIT) {
+      sampleChunkKeys.push(Object.keys(chunk));
+    }
     if (chunk.type === 'finish' && stopReason === null) {
       for (const key of FINISH_REASON_KEYS) {
         const value = chunk[key];
@@ -2479,7 +2511,7 @@ export async function collectLlmChunks(llm, { provider, model, system, prompt } 
     }
   }
   const text = parts.join('');
-  return { text, chunkTypes, chars: text.length, stopReason };
+  return { text, chunkTypes, chars: text.length, sampleChunkKeys, stopReason };
 }
 
 // 老签名（只取文本）：给「不关心诊断」的调用方用，含真机已确认的 reasoning-only 空文本场景。
@@ -2646,6 +2678,11 @@ export async function handleWriteRoute(req, res, options = {}) {
       // finish 块带 reason / error / stopReason 时**原样带出**（t-83 / S2 ①）：
       // 真机只有 { chunkTypes: { finish: 1 } }，用户看不到宿主为什么没给正文。
       if (collected.stopReason !== null) payload.stopReason = collected.stopReason;
+      // t-87：收到了 text-delta 却仍拼不出正文 = **字段名猜错**（旧收集器只认 text 时真机就是这样丢掉正文的）。
+      // 带出最多 3 个样本块的**键名**（无内容），让「text-delta > 0 却空」能一眼定位到字段名。
+      if ((collected.chunkTypes['text-delta'] || 0) > 0 && collected.sampleChunkKeys.length > 0) {
+        payload.sampleChunkKeys = collected.sampleChunkKeys;
+      }
       sendJson(res, 200, payload);
       return;
     }

@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-12T13:34:19.929Z",
-  "current_code_sha": "e4f32cc",
+  "generated": "2026-12-12T15:00:41.092Z",
+  "current_code_sha": "3591ad7",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-12",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "e4f32cc",
+          "code_sha": "3591ad7",
           "synthesized_from": {
-            "atoms": 599,
-            "commits": 578
+            "atoms": 600,
+            "commits": 579
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-12",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "e4f32cc",
+          "code_sha": "3591ad7",
           "synthesized_from": {
-            "atoms": 599,
-            "commits": 578
+            "atoms": 600,
+            "commits": 579
           },
           "group": "",
           "paired_plan": "",
@@ -447,11 +447,11 @@
           "summary": "把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。",
           "last_updated": "2026-12-12",
           "path": "component/lib__backend.js.md",
-          "stale": 10,
+          "stale": 11,
           "code_sha": "85d0c7e",
           "synthesized_from": {
-            "atoms": 15,
-            "commits": 15
+            "atoms": 16,
+            "commits": 16
           },
           "group": "",
           "paired_plan": "",
@@ -509,7 +509,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 76,
+              "line": 77,
               "kind": "md"
             }
           ],
@@ -3936,11 +3936,11 @@
           "summary": "本机 lore 静态服务与 API 的总闸门",
           "last_updated": "2026-12-12",
           "path": "component/server.js.md",
-          "stale": 13,
+          "stale": 14,
           "code_sha": "b52fbe1",
           "synthesized_from": {
-            "atoms": 41,
-            "commits": 40
+            "atoms": 42,
+            "commits": 41
           },
           "group": "",
           "paired_plan": "",
@@ -3998,7 +3998,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 95,
+              "line": 96,
               "kind": "md"
             }
           ],

@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-12T13:34:19.886Z",
-    "sha": "e4f32cc",
+    "at": "2026-12-12T15:00:41.053Z",
+    "sha": "3591ad7",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -580,7 +580,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 979,
+      "loc": 991,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -14708,7 +14708,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1392,
+      "loc": 1401,
       "extracted": true,
       "language": "js",
       "symbols": [

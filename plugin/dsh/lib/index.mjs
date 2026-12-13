@@ -86,6 +86,13 @@ import { WRITER_BRIDGE_ENV, WRITER_TOKEN_ENV } from '../../../lib/backend.js';
 export const name = 'lore';
 export const inject = ['tools', 'webServer'];
 
+// 路由 auth 口径（DSH 0.3.0-rc.1 起，host-webserver 的 authPolicy 默认 'required'，
+// 未声明的路由一律 401 'unauthorized'——升级后写手桥与面板整体失效的真因）。
+// 为什么可以 anonymous：宿主 connection 的 `webserver/authorize` 瀑布对 anonymous **仍做**
+// Host/Origin 可信栅栏（DNS rebinding / 跨站请求照旧被拒）；且 /dsh-lore/write 与
+// /dsh-lore/llm/models 另有自己的 `x-lore-writer-token` 闸。不是裸奔。
+export const PANEL_ROUTE_AUTH = 'anonymous';
+
 // ——————————— 写手桥（计划 §7.36 / t-76）：共享令牌 + 宿主 llm 可用性 ———————————
 //
 // 为什么需要令牌：POST /dsh-lore/write 会用**宿主的模型服务**花钱出文本。它只该被插件自己启动的
@@ -314,16 +321,30 @@ function registerPanelRoutes(ctx) {
   }
   const disposers = [];
   const register = (options, label) => {
+    // auth 由本插件统一补（见 PANEL_ROUTE_AUTH 注释）。旧宿主可能不认这个选项：
+    // 第一次抛错就**去掉 auth 重试一次**，保证老版本 DSH 也能装起来（升级前行为）。
+    let dispose = null;
+    let usedAuth = true;
     try {
-      const dispose = webServer.register(options);
-      if (typeof dispose === 'function') disposers.push(dispose);
-      // 自检口径（计划 §7.27）：只记**注册成功**的路径；抛错的那条不算已注册。
-      SELFCHECK.routes.push(options.path);
+      dispose = webServer.register({ ...options, auth: PANEL_ROUTE_AUTH });
     } catch (e) {
-      warn(
-        '[dsh-lore] 看板端点 ' + label + ' 注册失败（工具照常）：' + String(e?.message ?? e),
-      );
+      // 带 auth 被拒可能是「老宿主不认这个选项」，也可能是真错：静默重试一次，只有**两次都失败**
+      // 才算注册失败并 warn 一行（旧口径不变：每条路由恰一行 warn，不因兼容期重试变吵）。
+      usedAuth = false;
+      try {
+        dispose = webServer.register(options);
+      } catch (e2) {
+        warn(
+          '[dsh-lore] 看板端点 ' + label + ' 注册失败（工具照常）：'
+          + String(e2?.message ?? e2) + '｜带 auth 那次：' + String(e?.message ?? e),
+        );
+        return;
+      }
     }
+    if (typeof dispose === 'function') disposers.push(dispose);
+    // 自检口径（计划 §7.27）：只记**注册成功**的路径；抛错的那条不算已注册。
+    SELFCHECK.routes.push(options.path);
+    if (!usedAuth) SELFCHECK.authFallback = (SELFCHECK.authFallback ?? 0) + 1;
   };
   // 写手桥环境（计划 §7.36 / t-76）：只在这个请求里算（端口来自请求的 host 头，llm 来自宿主服务）。
   const writerEnv = (request) => writerBridgeEnvFor(ctx, request);

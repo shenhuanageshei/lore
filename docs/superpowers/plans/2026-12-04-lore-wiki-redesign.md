@@ -2227,6 +2227,24 @@ for await (const chunk of llm.stream({
 1. 单测（假 isAlive/kill/spawn/readFile）：① `bridgePort` 不匹配 → kill 恰好一次 + 重启一次 + 条目更新；② 匹配 → 零动作零写入；③ 无 llm（桥不可用）→ 零动作；④ `entry.port` 上不是该 pid 的服务 → **不 kill**（只重启/或跳过并如实报）；⑤ kill 抛错 → 不崩、如实报。
 2. 真机：重启 DSH 后 `GET /dsh-lore/repos` 的 `bridge.stale` 全为 false（插件已自动重启并注入新端口），`/api/ask/ai` 不再 `unreachable`。
 3. 窄测试全绿；报告写明「没有跑全量」。
+### 7.44 t-90 大仓「写页」报错：sync plan 输出超过 256 KiB 被截尾 → JSON 不是 JSON（真机实锤）
+
+**真机证据（2026-12-15，mal-analyze-cli，763 个模块）**：插件点「写页」→ 报错「sync plan 的输出不是 JSON …（stdout 输出超过上限被截断：只保留了末尾 256 KiB）」。实测 `node lib/sync.js plan .lore` 输出 **265,833 字节**；保留末尾 262,144 字节后再 `JSON.parse` → **失败**；完整输出 → 合法（`worklist=763，ai=763`）。即：只差 3,689 字节就越过了 `MAX_CHILD_OUTPUT_BYTES = 256 KiB`（`plugin/dsh/lib/panel-route.mjs:300`）的截尾上限。
+
+**病根**：`runProcess`+`makeOutputSink` 设计成「只留尾部 N 字节」（为诊断 stderr/stdout 用的通用上限），但 `sync plan` 的 stdout 是**必须完整才能解析**的 JSON 载荷——大仓一超限就必然解析失败。调大上限只是把悬崖挪远（模块再多还会踩）。
+
+**修法（不给 stdout 限长，而不是把上限调大）**
+1. 引擎 `lib/sync.js`：`plan` 子命令支持 `--out <file>`——把**完整** plan JSON 原子写入该文件（同目录 tmp + rename），stdout 只打一行**回执 JSON** `{ out, worklist, ai }`（小到永远不触发上限）；**不带 `--out` 时行为逐字不变**（仍向 stdout 打完整 plan JSON，CLI 旧用法不变）。
+2. 插件 `plugin/dsh/lib/panel-route.mjs`：`syncRun('plan')` 改为带 `--out <临时文件>`（系统临时目录，唯一文件名）→ 子进程退出后读该文件并解析 → **finally 删临时文件**；引擎没写文件时（老引擎 / 异常）回落「解析 stdout」，两者都失败才报错，错误文案保留截断提示（`truncationNote`）。返回给上层/面板的形状不变。
+3. `write` / `finalize` 的输出都是小摘要，**不改**；`MAX_CHILD_OUTPUT_BYTES` 保持 256 KiB（不再承担 JSON 载荷）。
+
+**影响文件**：`lib/sync.js`、`plugin/dsh/lib/panel-route.mjs`、`test/sync.test.js`（或相邻 sync 测试）、`plugin/dsh/test/panel-route.test.mjs`。
+
+**验收**
+1. 引擎：`node lib/sync.js plan <loreDir> --out <file>` → 退出 0、文件是**完整合法 JSON**（含 worklist）、stdout 只有回执一行；不带 `--out` 时 stdout 仍是完整 plan JSON（旧行为逐字不变）；`--all` 等既有 flag 与 `--out` 可共存。
+2. 插件：假 `sync.js` 产出 > 256 KiB 的 plan JSON（例：763 项）→ 走 `--out` 能成功解析并得到 worklist 长度 763（**不经 stdout 截断**）；临时文件用后不存在；老行为回落（子进程不写文件）+ stdout 可用 → 仍成功；两者都不可用 → 报错含截断/原因，不崩。
+3. 窄测试：`node --test test/sync.test.js "plugin/dsh/test/*.test.mjs"` 全绿（贴计数，没有跑全量）。
+4. 真机：mal 仓面板点「写页」→ 不再报「不是 JSON」；计划条目数显示真实值（763 个待写，其中 ai 763）。
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

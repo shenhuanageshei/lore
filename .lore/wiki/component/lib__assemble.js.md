@@ -5,7 +5,7 @@ last_updated: 2026-12-15
 code_sha: 05ea1c2
 atoms: 3
 commits: 3
-map_fp: 602f3cf6e5615d4b48d3be8a5704f960458c43f97c0325079eceba3439c97b89
+map_fp: 7d73b9e8393ac5499928c59da411a6b615435ebde76ff128b2d301e105046e7b
 glossary_fp: e8e237c92fa195b915b0f3efcd73f1883bb79b88d399f435e8e1113d87425924
 module: lib/assemble.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/assemble.js
 
-> 编排层 · 不在路线里 · 扇入 6 / 扇出 3
+> 编排层 · 不在路线里 · 扇入 7 / 扇出 3
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ assemblePage 是纯函数：拿页面身份、地图、写稿四段、术语表�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：2 · 扇入 / 扇出：6 / 3
+- 深度：2 · 扇入 / 扇出：7 / 3
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/mapload.js` · `lib/section.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/coldreader.js` · `lib/impact.js` · `lib/lint.js` · `lib/manifest.js` · `lib/runner.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/coldreader.js` · `lib/impact.js` · `lib/lint.js` · `lib/manifest.js` · `lib/pipeline.js` · `lib/runner.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 

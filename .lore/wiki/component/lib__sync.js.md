@@ -3,9 +3,9 @@ title: lib/sync.js
 summary: 同步三步：算工单、AI写页、盖章组装
 last_updated: 2026-12-15
 code_sha: 8afcd10
-atoms: 55
-commits: 55
-map_fp: 030e8d469f01fcf1b5690a1dd5c48d5b21451c4da641ff8090a12dcbc2ea9b4f
+atoms: 56
+commits: 56
+map_fp: 770be4b904811f4337c79b07acd0151c1abf16ba2f6fe55cd0248ec646b72fa4
 glossary_fp: ae13f4b0996ffa645d2ae2144fdd80d6eada2b5df05da57bc91e6688dc45823e
 module: lib/sync.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 13
 
 # lib/sync.js
 
-> 编排层 · 路线第 13 步 · 扇入 3 / 扇出 17
+> 编排层 · 路线第 13 步 · 扇入 4 / 扇出 17
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ tour_step: 13
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：3 / 17
-- 路线：第 13 步（编排层 · 扇入 3 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：4 / 17
+- 路线：第 13 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/assemble.js` · `lib/backend.js` · `lib/coldreader.js` · `lib/config.js` · `lib/confirm.js` · `lib/cost.js` · `lib/failures.js` · `lib/fold.js` · `lib/home.js` · `lib/homeseg.js` · `lib/journal.js` · `lib/manifest.js` · `lib/map.js` · `lib/migrate.js` · `lib/source.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/runner.js` · `server.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/pipeline.js` · `lib/runner.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定
@@ -48,7 +48,7 @@ tour_step: 13
 - 源文件：`lib/sync.js`
 - 解析：已抽取（js）
 - 对外出口：`HOME_ACCEPTS_FILE` · `acceptHomeReject` · `buildIndex` · `finalizeSync` · `foldJournal` · `homeFailureSnapshot` · `homeFreshness` · `planSync` · `refreshHome` · `renderDecisionHistory` · `resolveConfiguredDeep` · `stampFrontmatter` …共 15 个（已列前 12 个）
-- 符号规模：函数 38 · 常量 14 · 共 52 个符号
+- 符号规模：函数 39 · 常量 15 · 共 54 个符号
 - 入口分：2（一层深；扇出前 10%）
 - 外部依赖：`child_process` · `fs` · `path` · `url`（共 4 个）
 - 未解析的引用：无
@@ -70,6 +70,7 @@ tour_step: 13
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-91): t-90 评审意见 5 条 —— plan --out 缺值用法错；write 数值旗标校验；runProcess 改 close 采样；plan 校验拒绝非对象(要求 worklist 数组)；usage 补参数** — sync + 插件 260/260。真机：plan --out 缺值 exit 1 + stderr 人话；write --timeout 缺值 exit 1。 (9564671, 2026-12-15)
 - **fix(t-90): 大仓写页不再被 stdout 截断 —— sync.js plan 支持 --out <file>（完整 JSON 原子写 + stdout 小回执），插件 syncRun(plan) 走 --out 临时文件解析并在 finally 删除，失败回落 stdout** — sync 49/49、插件 206/206。真机：mal plan --out → 文件 265,833 字节合法 JSON（worklist=763 ai=763），stdout 回执 {worklist:763,ai:763}。 (5f1246c, 2026-12-15)
 - **feat(t-82): 首页防编造 owner 裁决 A+B+C —— 两段式（仅中文覆盖超阈值才自动回退复用原句，latin 不重试）、中文闸放宽（整体 20%、prose 40%、通用词表）、人工放行（home-reject + /api/home/accept + 审计行 + 页面按钮）** — homeseg 33/33、server+shell+failures 180/180；真实 fixture a1/a2 issues=0、latin-fabricated 仍被拒；真机两段式：第1次 47s ok:false、第2次 15s ok:true → .home.json fallback=false。 (c8a7b36, 2026-12-12)
 - **feat(t-81): 首页刷新失败可见化 —— failures 存 lastMessage、新增 GET /api/home/failure、refresh 支持 ?backend= 透传；页面失败横幅（人话原因+无法溯源片段+换写手重试/确定性版本/去设置+下次自动重试时间）** — failures+server+shell 175/175；真机：/api/home/failure 返回 anti-fabrication+lastMessage；ego 实测 mal 首页横幅渲染完整。 (b4ec266, 2026-12-12)

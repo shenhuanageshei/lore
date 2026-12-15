@@ -401,7 +401,7 @@ test('tickAuto: auto+pending 过期 → spawn runner + 清 pending；notify → 
     wf(join(state, 'sync.json'), JSON.stringify({ mode: 'auto', debounce_minutes: 0 }));
     writeAutoPending(state, '2026-06-10T00:00:00Z');           // 早已过静默期
     const calls = [];
-    const r = tickAuto(lore, { spawnFn: (cmd, args) => { calls.push(args); return { unref() {}, once() {} }; } });
+    const r = tickAuto(lore, { now: new Date('2026-12-14T20:00:00+08:00'), spawnFn: (cmd, args) => { calls.push(args); return { unref() {}, once() {} }; } });
     assert.equal(r.run, true);
     assert.equal(calls.length, 1);
     assert.match(calls[0][0], /runner\.js$/);
@@ -424,7 +424,7 @@ test('tickAuto: 重写队列非空（无 commit pending）也触发——排队�
     wf(join(state, 'sync.json'), JSON.stringify({ mode: 'auto', debounce_minutes: 0 }));
     q(state, { page: 'component/lib.md', now: '2026-06-10T00:00:00Z' });   // 只排队，不 commit
     const calls = [];
-    const r = tickAuto(lore, { spawnFn: (cmd, args) => { calls.push(args); return { unref() {}, once() {} }; } });
+    const r = tickAuto(lore, { now: new Date('2026-12-14T20:00:00+08:00'), spawnFn: (cmd, args) => { calls.push(args); return { unref() {}, once() {} }; } });
     assert.equal(r.run, true);
     assert.equal(calls.length, 1);
   } finally { rmSync(root, { recursive: true, force: true }); }

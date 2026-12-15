@@ -5,17 +5,17 @@ last_updated: 2026-12-15
 code_sha: cea08fe
 atoms: 3
 commits: 3
-map_fp: b565ec49bb687a7acd467ec740d71c081bbfa07dfcfc95ae9b702ca3d2191f7d
+map_fp: 5c94777c07b22af696482dd4a8798b1eb2ed80ee58478979d4ac5a5d7c124fcd
 glossary_fp: b725e2e9950cf106e07e8e31166b5034baafca3a643ce6f5442f25668a27aa51
 module: lib/cost.js
 layer: 1
 layer_name: 编排层
-tour_step: 4
+tour_step: 6
 ---
 
 # lib/cost.js
 
-> 编排层 · 路线第 4 步 · 扇入 6 / 扇出 0
+> 编排层 · 路线第 6 步 · 扇入 6 / 扇出 0
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ tour_step: 4
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：6 / 0
-- 路线：第 4 步（编排层 · 扇入 6 · 依赖深度第 2 层）
+- 路线：第 6 步（编排层 · 扇入 6 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

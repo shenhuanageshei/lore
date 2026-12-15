@@ -5,17 +5,17 @@ last_updated: 2026-12-15
 code_sha: 5641521
 atoms: 3
 commits: 3
-map_fp: fbb7df464367732cf5909f941757edb099330c6724ff1fb9f092da64d20135a2
+map_fp: f0ed47e3ab951e609b415f1994d32e6cd86877e87be3bb424513aa1fcbe14a51
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/confirm.js
 layer: 1
 layer_name: 编排层
-tour_step: 6
+tour_step: 5
 ---
 
 # lib/confirm.js
 
-> 编排层 · 路线第 6 步 · 扇入 5 / 扇出 2
+> 编排层 · 路线第 5 步 · 扇入 6 / 扇出 2
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ lib/confirm.js 只管确认的形状与算法，不管命令分发与落盘。�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：5 / 2
-- 路线：第 6 步（编排层 · 扇入 5 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：6 / 2
+- 路线：第 5 步（编排层 · 扇入 6 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/fold.js` · `lib/journal.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/homeseg.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/homeseg.js` · `lib/pipeline.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 

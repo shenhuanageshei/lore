@@ -5,7 +5,7 @@ last_updated: 2026-12-15
 code_sha: b52fbe1
 atoms: 42
 commits: 41
-map_fp: 637c8811a97d35f08fae0c04bd4e0ba9c1269336b4df93b9aeea00d00fe6a68e
+map_fp: d6275631bbac58c90718370f0488739310102e5c364d600d0ee660d20bd89387
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # server.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 13
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 15
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 13
+- 深度：1 · 扇入 / 扇出：1 / 15
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/ask.js` · `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/failures.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/runner.js` · `lib/serve.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/ask.js` · `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/failures.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/pipeline.js` · `lib/runner.js` · `lib/schedule.js` · `lib/serve.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/portal.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `crypto` · `fs` · `http` · `os` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -48,7 +48,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 - 源文件：`server.js`
 - 解析：已抽取（js）
 - 对外出口：`ASK_BRIDGE_TIMEOUT_MS` · `ASK_DEFAULT_LIMIT` · `ASK_EMPTY_ANSWER_MESSAGE` · `ASK_HIT_LIMIT_MAX` · `ASK_NEEDS_WRITER_MESSAGE` · `ASK_PROMPT_SLICE_BUDGET` · `ASK_PROMPT_SLICE_CAP` · `ASK_SNIPPET_CAP` · `ASK_TRUNCATION_NOTE` · `HOME_REFRESH_TTL_MS` · `HOST_MODELS_LIMIT` · `HOST_MODELS_TIMEOUT_MS` …共 38 个（已列前 12 个）
-- 符号规模：函数 43 · 常量 36 · 变量 1 · 共 80 个符号
+- 符号规模：函数 44 · 常量 37 · 变量 1 · 共 82 个符号
 - 入口分：5（文件名命中入口词；根级；扇出前 10%）
 - 外部依赖：`child_process` · `crypto` · `fs` · `http` · `os` · `path` · `url`（共 7 个）
 - 未解析的引用：无

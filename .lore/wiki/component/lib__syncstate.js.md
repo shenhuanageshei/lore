@@ -5,17 +5,17 @@ last_updated: 2026-12-15
 code_sha: b52fbe1
 atoms: 13
 commits: 13
-map_fp: fe61287c0f28882b0d41d80f32951f8883dba6be4f26263f707672e2ebc7ada3
+map_fp: 1acf6bfd337b73be6071d9a6a7f44fefacda14bee588929ef09b3347ea26f66c
 glossary_fp: 9e628779de294c99a3397ae93c4d1d60d62afd50301a3a0888a840f7ab1df064
 module: lib/syncstate.js
 layer: 1
 layer_name: 编排层
-tour_step: 8
+tour_step: 7
 ---
 
 # lib/syncstate.js
 
-> 编排层 · 路线第 8 步 · 扇入 5 / 扇出 1
+> 编排层 · 路线第 7 步 · 扇入 6 / 扇出 1
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：5 / 1
-- 路线：第 8 步（编排层 · 扇入 5 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：6 / 1
+- 路线：第 7 步（编排层 · 扇入 6 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/cost.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/hook.js` · `lib/runner.js` · `lib/sync.js` · `server.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/hook.js` · `lib/pipeline.js` · `lib/runner.js` · `lib/sync.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定

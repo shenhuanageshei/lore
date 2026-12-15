@@ -5,7 +5,7 @@ last_updated: 2026-12-15
 code_sha: b52fbe1
 atoms: 27
 commits: 27
-map_fp: d7c988e24249704d31abcfa9806160d38ace5e04babfefea0915d2f46cb9c4f1
+map_fp: c6af1064fa1c499857866eeb02aeb713542373a49d0aaf2da5d9155021edb4e3
 glossary_fp: 15e090d95b3d18e3ac55c95a7ea24f6fd571c24bcdc18b18216adde3202ab932
 module: lib/manifest.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/manifest.js
 
-> 编排层 · 不在路线里 · 扇入 7 / 扇出 1
+> 编排层 · 不在路线里 · 扇入 8 / 扇出 1
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ manifest.js 把 wiki 目录扫一遍，逐页读 .md 的 frontmatter，拼成一
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：7 / 1
+- 深度：1 · 扇入 / 扇出：8 / 1
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/assemble.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/coldreader.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/glossary.js` · `lib/lint.js` · `lib/runner.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/coldreader.js` · `lib/docs.js` · `lib/fingerprint.js` · `lib/glossary.js` · `lib/lint.js` · `lib/pipeline.js` · `lib/runner.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定

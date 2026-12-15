@@ -5,7 +5,7 @@ last_updated: 2026-12-15
 code_sha: 05ea1c2
 atoms: 6
 commits: 6
-map_fp: c2a77e695c7151c31c2ce5f7f1097b75872b576aa842ee75391cc17e85479c2b
+map_fp: 5e4417990d7c142995b3cb3de5cd39b2cf842c1e8b3c1a27f7a6a3c71d00237e
 glossary_fp: ba54959ba516b034a7370ddba27f8b8d7cd28bc8cbbbe38c30234be243136fdb
 module: lib/journal.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 3
 
 # lib/journal.js
 
-> 编排层 · 路线第 3 步 · 扇入 8 / 扇出 1
+> 编排层 · 路线第 3 步 · 扇入 9 / 扇出 1
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ journal.js 是唯一落盘口。写侧两条通道：appendAtom 经闸门，不�
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：8 / 1
-- 路线：第 3 步（编排层 · 扇入 8 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：9 / 1
+- 路线：第 3 步（编排层 · 扇入 9 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/atom.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/confirm.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/hook.js` · `lib/mine.js` · `lib/note.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/confirm.js` · `lib/doctor.js` · `lib/evidence.js` · `lib/hook.js` · `lib/mine.js` · `lib/note.js` · `lib/pipeline.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `fs` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定

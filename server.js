@@ -19,6 +19,11 @@ import { acceptHomeReject, homeFailureSnapshot } from './lib/sync.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
+import { loadSchedule, validateSchedule, saveSchedule, resolveSchedule, isOffPeak, nextOffPeakAt, shanghaiDateString } from './lib/schedule.js';
+import {
+  runStep, nextStepOf, skipStep, requestStop, recoverOnce, pipelineStatus,
+  loadPipelineState, currentWriterName, STEPS, AI_STEPS,
+} from './lib/pipeline.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -584,6 +589,11 @@ const PORTAL_PORT = 7842;   // 与 lib/portal.js 固定端口一致
 export const HOME_REFRESH_TTL_MS = 25 * 60 * 1000;
 const HOME_REFRESH_INFLIGHT = new Map();
 
+// 流水线后台任务表（进程内）：Map(归一化 loreDir → { kind, promise })。
+// 同一仓同一时间只允许一个活动任务；磁盘残留 running 由启动时 recoverOnce 处理。
+const PIPELINE_TASKS = new Map();
+function pipelineTaskKey(root) { return homeRefreshKey(root); }
+
 // 串行闸的 key：同一份 lore 目录只能有一个刷新在飞。
 // Windows 路径大小写不敏感（同一目录可能以不同大小写出现）→ 归一；POSIX 大小写敏感
 // （/repo 与 /Repo 是两个目录）→ 绝不 toLowerCase，否则两个不同仓库会误共享一把闸。
@@ -796,7 +806,13 @@ export function buildAskPrompt({ question, hits = [], root = null, readPage = nu
   return { prompt, usedHits, truncated, sliceChars: used };
 }
 
-export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now(), bridgeEnv = process.env, hostFetch = fetch } = {}) {
+export async function handleApi(root, req, res, pathname, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now(), bridgeEnv = process.env, hostFetch = fetch, writer = null, pipelineWriter = null, resolveWriter = null, pipeline = null } = {}) {
+  const pipelineClock = () => {
+    const v = typeof now === 'function' ? now() : now;
+    if (v instanceof Date) return new Date(v.getTime());
+    const d = new Date(Number(v));
+    return Number.isNaN(d.getTime()) ? new Date() : d;
+  };
   // 写 API 都必须过 localhost Host 检查（防 DNS-rebinding）；PUT 与 POST 同权。
   if ((req.method === 'POST' || req.method === 'PUT') && pathname.startsWith('/api/') && !localHost(req)) {
     sendJson(res, 403, { error: 'forbidden host' });
@@ -1100,6 +1116,122 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     });
   }
 
+  // --- 生成流水线（设计 2026-12-15 §2.4）---
+  // GET /api/pipeline：纯只读视图（不写盘、不调 recoverOnce）。
+  if (pathname === '/api/pipeline') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    const t = pipelineClock();
+    return sendJson(res, 200, pipelineStatus(root, { now: t }));
+  }
+
+  if (pathname === '/api/pipeline/step') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let body;
+    try { body = await readJson(req); } catch { return sendJson(res, 400, { error: 'bad json' }); }
+    const rawStep = body && body.step != null ? String(body.step) : '';
+    if (rawStep && !STEPS.includes(rawStep)) {
+      return sendJson(res, 400, { error: '未知步骤 "' + rawStep + '"（可选：' + STEPS.join('|') + '）' });
+    }
+    const force = body && body.force === true;
+    const rerun = body && body.rerun === true;
+    const clock = pipelineClock;
+    const t = clock();
+    const target = rawStep || nextStepOf(root, { now: t, persist: false });
+    if (target === 'done') return sendJson(res, 200, { ok: true, done: true, step: 'done', message: '流水线已是最新，没有待执行步骤' });
+    const key = pipelineTaskKey(root);
+    const active = PIPELINE_TASKS.get(key);
+    if (active) return sendJson(res, 200, { ok: false, reason: 'busy', message: '该仓库已有流水线任务在运行（' + (active.kind || 'task') + '）' });
+    const isAi = AI_STEPS.includes(target);
+    const writerName = currentWriterName(root);
+    const scheduleCfg = loadSchedule(root);
+    if (isAi) {
+      const eff = resolveSchedule(scheduleCfg, writerName);
+      if (!isOffPeak(t, eff) && !force) {
+        const nextAt = nextOffPeakAt(t, eff);
+        const shifted = new Date(nextAt.getTime() + 8 * 3600 * 1000);
+        const hhmm = String(shifted.getUTCHours()).padStart(2, '0') + ':' + String(shifted.getUTCMinutes()).padStart(2, '0');
+        return sendJson(res, 200, {
+          ok: false, reason: 'peak', nextOffPeakAt: nextAt.toISOString(), writer: writerName,
+          message: '现在是高峰时段（写手 ' + writerName + '，价格约为闲时的 2 倍），未调用写手；下一个闲时 ' + hhmm + '（' + nextAt.toISOString() + '）。确认后可带 force:true 强制本次。',
+        });
+      }
+      const dailyCap = scheduleCfg.batch.dailyCap;
+      const st = loadPipelineState(root);
+      const used = st.counters && st.counters.day === shanghaiDateString(t) ? Number(st.counters.calls) || 0 : 0;
+      if (!force && dailyCap > 0 && used >= dailyCap) {
+        return sendJson(res, 200, {
+          ok: false, reason: 'daily-cap', used, dailyCap,
+          message: '今天已达调用上限（' + used + ' / ' + dailyCap + ' 次）；明天自动重置，或确认后带 force:true 强制本次。',
+        });
+      }
+    }
+    const taskWriter = pipelineWriter ?? writer ?? (pipeline && pipeline.writer) ?? null;
+    const taskResolveWriter = resolveWriter ?? (pipeline && pipeline.resolveWriter) ?? null;
+    const entry = { kind: target, startedAt: Date.now() };
+    const p = (async () => {
+      try {
+        return await runStep(root, {
+          step: target, force, rerun, writer: taskWriter, resolveWriter: taskResolveWriter, scheduleWriter: writerName,
+          now: clock,
+        });
+      } catch (e) {
+        return { ok: false, step: target, reason: 'error', message: String(e?.message ?? e) };
+      }
+    })();
+    entry.promise = p;
+    PIPELINE_TASKS.set(key, entry);
+    const release = () => { if (PIPELINE_TASKS.get(key) === entry) PIPELINE_TASKS.delete(key); };
+    p.then(release, release);
+    if (isAi) return sendJson(res, 200, { ok: true, started: true, step: target });
+    try {
+      const result = await p;
+      return sendJson(res, 200, {
+        ok: !(result && result.ok === false), started: false, step: target, result,
+        ...(result && result.summary ? { summary: result.summary } : {}),
+      });
+    } finally {
+      release();
+    }
+  }
+
+  if (pathname === '/api/pipeline/skip') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let body;
+    try { body = await readJson(req); } catch { return sendJson(res, 400, { error: 'bad json' }); }
+    const step = body && body.step != null ? String(body.step) : '';
+    if (!STEPS.includes(step)) return sendJson(res, 400, { error: '未知步骤 "' + step + '"（可选：' + STEPS.join('|') + '）' });
+    const key = pipelineTaskKey(root);
+    if (PIPELINE_TASKS.has(key)) return sendJson(res, 200, { ok: false, reason: 'busy', message: '该仓库已有流水线任务在运行，不能跳过正在执行的步骤' });
+    const r = skipStep(root, { step, now: pipelineClock() });
+    return sendJson(res, 200, { ...r, skipped: true });
+  }
+
+  if (pathname === '/api/pipeline/stop') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let body = null;
+    try { body = await readJson(req); } catch { /* body 可选：stop 不需要参数 */ }
+    const r = requestStop(root, { now: pipelineClock() });
+    return sendJson(res, 200, { ...r, ok: true, stopRequested: r.stopRequested === true });
+  }
+
+  if (pathname === '/api/pipeline/schedule') {
+    if (req.method === 'GET') return sendJson(res, 200, loadSchedule(root));
+    if (req.method === 'PUT') {
+      let body;
+      try { body = await readJson(req); } catch { return sendJson(res, 400, { error: 'bad json' }); }
+      const current = loadSchedule(root);
+      const checked = validateSchedule(body, { base: current });
+      if (!checked.ok) return sendJson(res, 400, { error: checked.errors.join('；'), errors: checked.errors });
+      try {
+        const saved = saveSchedule(root, checked.value);
+        return sendJson(res, 200, { ok: true, schedule: saved });
+      } catch (e) {
+        return sendJson(res, 500, { error: publicMessage(root, e) });
+      }
+    }
+    return sendJson(res, 405, { error: 'method not allowed' });
+  }
+
   // --- 首页刷新（规格 §8.5 / 计划 §7.3）：写端点之一（另一个是上面的 /api/prefs） ---
   // 只跑本地 `lore home`（不接受任意命令）；串行——同一时间只允许一个，
   // 忙时返回 { busy:true }，启动成功返回 { started:true, jobId }。非 POST → 405。
@@ -1271,8 +1403,12 @@ function failInternal(res, req, e) {
   if (!res.writableEnded) res.end(isApi ? JSON.stringify({ error: 'internal error' }) + '\n' : 'internal error');
 }
 
-export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now(), bridgeEnv = process.env, hostFetch = fetch } = {}) {
+export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedir(), '.lore', 'repos.json'), exec = execFileSync, fuelTtlMs = FUEL_CACHE_TTL_MS, versionTtlMs = VERSION_STAMP_TTL_MS, probeFn = probeBackends, refreshTtlMs = HOME_REFRESH_TTL_MS, writerExec = execSync, writerTtlMs = WRITER_CACHE_TTL_MS, writerMinimaxPath = defaultMinimaxConfigPath(), now = () => Date.now(), bridgeEnv = process.env, hostFetch = fetch, writer = null, pipelineWriter = null, resolveWriter = null, pipeline = null } = {}) {
   const root = normalize(rootDir).replace(/[/\\]+$/, '');
+  // 崩溃恢复只在服务启动初始化时做一次（幂等；GET /api/pipeline 永远纯只读）。
+  try { recoverOnce(root); } catch { /* 启动恢复失败不阻断服务创建 */ }
+  const taskWriter = writer ?? pipelineWriter ?? (pipeline && pipeline.writer) ?? null;
+  const taskResolveWriter = resolveWriter ?? (pipeline && pipeline.resolveWriter) ?? null;
   return http.createServer(async (req, res) => {
     let pathname;
     try { pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
@@ -1284,7 +1420,7 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
     // fs 之类的意外抛错（readSyncConfig / readFileSync / readAutoRuns）会一路冒到这里。
     // 注意：既有的显式分支本来就是正常返回，走不到 catch——兜底不吞任何正常路径。
     try {
-      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, writerExec, writerTtlMs, writerMinimaxPath, now, bridgeEnv, hostFetch })) return;
+      if (await handleApi(root, req, res, pathname, { spawnFn, reposPath, exec, fuelTtlMs, versionTtlMs, probeFn, refreshTtlMs, writerExec, writerTtlMs, writerMinimaxPath, now, bridgeEnv, hostFetch, writer: taskWriter, resolveWriter: taskResolveWriter })) return;
       // 跨仓 manifest 同源路由（R4 🟡#1）：只在 per-repo server 上开——portal 自己就是聚合者，
       // 壳在 portal 形态下走 /<repo>/… 本就是同源，无需（也不该）多一条读路径。
       if (serveCrossManifest(req, res, pathname, reposPath)) return;

@@ -5,7 +5,7 @@ last_updated: 2026-12-15
 code_sha: b52fbe1
 atoms: 4
 commits: 4
-map_fp: 170182cf58bf03d6c8a3a400b02b17410b492229680ecec554ff4c9a99b3b606
+map_fp: eb446e489d80ad96701deb8e48e82868b29b1fededd2ce188436c8480e6208bb
 glossary_fp: e2bb2ecbf414056f7201cfe1b41566f945aa3e259bd7919a009e3dddb03fc5d3
 module: lib/fold.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # lib/fold.js
 
-> 编排层 · 不在路线里 · 扇入 7 / 扇出 0
+> 编排层 · 不在路线里 · 扇入 8 / 扇出 0
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ foldAtoms 拿到一批决策史原子：传了 reachableShas，就用 git 可达
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：2 · 扇入 / 扇出：7 / 0
+- 深度：2 · 扇入 / 扇出：8 / 0
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/confirm.js` · `lib/doctor.js` · `lib/lint.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/confirm.js` · `lib/doctor.js` · `lib/lint.js` · `lib/mine.js` · `lib/noise.js` · `lib/note.js` · `lib/pipeline.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 
 ## 05 入口与约定
 

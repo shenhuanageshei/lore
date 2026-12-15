@@ -2,9 +2,9 @@
 title: Home
 summary: 五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成
 last_updated: 2026-12-15
-code_sha: 2bad153
-atoms: 604
-commits: 583
+code_sha: a7c015d
+atoms: 608
+commits: 587
 ---
 
 # lore
@@ -47,11 +47,11 @@ commits: 583
 - [[lib/fingerprint.js]] · 扇入 `0`
 - [[lib/hook.js]] · 扇入 `0`
 
-### 编排层（共 47 个模块 · 通常是承载业务流程）
+### 编排层（共 49 个模块 · 通常是承载业务流程）
 
+- [[lib/write.js]] · 扇入 `10`
 - [[lib/config.js]] · 扇入 `9`
-- [[lib/write.js]] · 扇入 `9`
-- [[lib/journal.js]] · 扇入 `8`
+- [[lib/journal.js]] · 扇入 `9`
 
 ### 基础层（共 2 个模块 · 通常是可复用的底座）
 
@@ -63,18 +63,18 @@ commits: 583
 ### 路线（从哪读起：前 3 步足够建立全局印象）
 
 1. [[lib/cli.js]] — 入口层 · 扇入 0 · 从这里顺着依赖读
-2. [[lib/write.js]] — 编排层 · 扇入 9 · 依赖深度第 2 层
-3. [[lib/journal.js]] — 编排层 · 扇入 8 · 依赖深度第 2 层
-4. [[lib/cost.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
-5. [[lib/backend.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
-6. [[lib/confirm.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
-7. [[lib/mapload.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
-8. [[lib/syncstate.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
-9. [[lib/glossary.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
+2. [[lib/write.js]] — 编排层 · 扇入 10 · 依赖深度第 2 层
+3. [[lib/journal.js]] — 编排层 · 扇入 9 · 依赖深度第 2 层
+4. [[lib/backend.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
+5. [[lib/confirm.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
+6. [[lib/cost.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
+7. [[lib/syncstate.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
+8. [[lib/glossary.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
+9. [[lib/mapload.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
 10. [[lib/impact.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
 11. [[lib/lint.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
-12. [[lib/map.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
-13. [[lib/sync.js]] — 编排层 · 扇入 3 · 依赖深度第 2 层
+12. [[lib/map.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
+13. [[lib/sync.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
 14. [[lib/coldreader.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
 15. [[lib/docmap.js]] — 编排层 · 扇入 2 · 依赖深度第 2 层
 
@@ -93,13 +93,13 @@ commits: 583
 
 ### 统计数字
 
-- 页面 `56`
-- 模块 `56`
+- 页面 `58`
+- 模块 `58`
 - 路线步数 `15`
 - 术语 `35`
 
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `2bad153` · 最后更新 `2026-12-15` · 模块 `56` · 依赖边 `152`
+- 代码版本 `a7c015d` · 最后更新 `2026-12-15` · 模块 `58` · 依赖边 `168`
 <!-- LORE_HOME_STATUS:END -->

@@ -5,7 +5,7 @@ last_updated: 2026-12-15
 code_sha: 22c60c9
 atoms: 1
 commits: 1
-map_fp: 340c8648998b69f343eff85bd58f204c3495fa54fadf269a0d58a30f23764bf1
+map_fp: 9e51bc04836536d5c7f3b542f356f91486be81b7df2940ad284a2fafd2ca225c
 glossary_fp: fded3c44c9134f49eb62e156a44edebbe308afa72e079090708629b18cb8aa65
 module: lib/map.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 12
 
 # lib/map.js
 
-> 编排层 · 路线第 12 步 · 扇入 3 / 扇出 4
+> 编排层 · 路线第 12 步 · 扇入 4 / 扇出 4
 
 ## 01 一句话
 
@@ -34,13 +34,13 @@ lib/map.js 是不调大模型、不引第三方包的 Node 编排层：把源码
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：3 / 4
-- 路线：第 12 步（编排层 · 扇入 3 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：4 / 4
+- 路线：第 12 步（编排层 · 扇入 4 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | `lib/config.js` · `lib/docmap.js` · `lib/docs.js` · `lib/source.js` | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/hook.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/hook.js` · `lib/pipeline.js` · `lib/sync.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定

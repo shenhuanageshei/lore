@@ -2,9 +2,9 @@
 title: Index
 summary: table of contents
 last_updated: 2026-12-15
-code_sha: 2bad153
-atoms: 604
-commits: 583
+code_sha: a7c015d
+atoms: 608
+commits: 587
 ---
 # lore wiki — index
 
@@ -48,6 +48,7 @@ commits: 583
 - [[lib/note.js]]
 - [[lib/outcap.js]]
 - [[lib/payloads.js]]
+- [[lib/pipeline.js]]
 - [[lib/portal.js]]
 - [[lib/readstate.js]]
 - [[lib/registry.js]]
@@ -55,6 +56,7 @@ commits: 583
 - [[lib/repos.js]]
 - [[lib/resident.js]]
 - [[lib/runner.js]]
+- [[lib/schedule.js]]
 - [[lib/section.js]]
 - [[lib/serve.js]]
 - [[lib/source.js]]

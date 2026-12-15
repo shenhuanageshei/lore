@@ -1,11 +1,11 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-15T14:02:39.513Z",
-    "sha": "2bad153",
+    "at": "2026-12-15T15:59:12.889Z",
+    "sha": "a7c015d",
     "extractor": "builtin-5",
     "cache": {
-      "hit": 116,
+      "hit": 121,
       "miss": 0,
       "corrupt": false
     }
@@ -363,13 +363,14 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 6,
+      "fanIn": 7,
       "fanOut": 3,
       "upstream": [
         "lib/coldreader.js",
         "lib/impact.js",
         "lib/lint.js",
         "lib/manifest.js",
+        "lib/pipeline.js",
         "lib/runner.js",
         "lib/sync.js"
       ],
@@ -985,11 +986,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 5,
+      "fanIn": 6,
       "fanOut": 0,
       "upstream": [
         "lib/cli.js",
         "lib/doctor.js",
+        "lib/pipeline.js",
         "lib/runner.js",
         "lib/sync.js",
         "server.js"
@@ -2759,13 +2761,14 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 5,
+      "fanIn": 6,
       "fanOut": 2,
       "upstream": [
         "lib/cli.js",
         "lib/doctor.js",
         "lib/evidence.js",
         "lib/homeseg.js",
+        "lib/pipeline.js",
         "lib/sync.js"
       ],
       "downstream": [
@@ -4277,7 +4280,7 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 7,
+      "fanIn": 8,
       "fanOut": 0,
       "upstream": [
         "lib/confirm.js",
@@ -4286,6 +4289,7 @@
         "lib/mine.js",
         "lib/noise.js",
         "lib/note.js",
+        "lib/pipeline.js",
         "lib/sync.js"
       ],
       "downstream": [],
@@ -4631,11 +4635,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 4,
+      "fanIn": 5,
       "fanOut": 3,
       "upstream": [
         "lib/cli.js",
         "lib/lint.js",
+        "lib/pipeline.js",
         "lib/runner.js",
         "server.js"
       ],
@@ -5755,10 +5760,11 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 2,
+      "fanIn": 3,
       "fanOut": 4,
       "upstream": [
         "lib/home.js",
+        "lib/pipeline.js",
         "lib/sync.js"
       ],
       "downstream": [
@@ -7001,7 +7007,7 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 8,
+      "fanIn": 9,
       "fanOut": 1,
       "upstream": [
         "lib/cli.js",
@@ -7011,6 +7017,7 @@
         "lib/hook.js",
         "lib/mine.js",
         "lib/note.js",
+        "lib/pipeline.js",
         "lib/sync.js"
       ],
       "downstream": [
@@ -8227,7 +8234,7 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 7,
+      "fanIn": 8,
       "fanOut": 1,
       "upstream": [
         "lib/coldreader.js",
@@ -8235,6 +8242,7 @@
         "lib/fingerprint.js",
         "lib/glossary.js",
         "lib/lint.js",
+        "lib/pipeline.js",
         "lib/runner.js",
         "lib/sync.js"
       ],
@@ -8894,11 +8902,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 3,
+      "fanIn": 4,
       "fanOut": 4,
       "upstream": [
         "lib/cli.js",
         "lib/hook.js",
+        "lib/pipeline.js",
         "lib/sync.js"
       ],
       "downstream": [
@@ -10736,6 +10745,955 @@
         "fs",
         "path"
       ],
+      "entryScore": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
+      "id": "lib/pipeline.js",
+      "sources": [
+        "lib/pipeline.js"
+      ],
+      "loc": 983,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "ACTIVE_RUNS",
+          "kind": "const"
+        },
+        {
+          "name": "AI_SET",
+          "kind": "const"
+        },
+        {
+          "name": "AI_STEPS",
+          "kind": "const"
+        },
+        {
+          "name": "BATCH_STATUSES",
+          "kind": "const"
+        },
+        {
+          "name": "PIPELINE_FILE",
+          "kind": "const"
+        },
+        {
+          "name": "PIPELINE_VERSION",
+          "kind": "const"
+        },
+        {
+          "name": "PipelineCallCapError",
+          "kind": "class"
+        },
+        {
+          "name": "PipelineDailyCapError",
+          "kind": "class"
+        },
+        {
+          "name": "PipelinePeakError",
+          "kind": "class"
+        },
+        {
+          "name": "RESTART_ERROR",
+          "kind": "const"
+        },
+        {
+          "name": "STEPS",
+          "kind": "const"
+        },
+        {
+          "name": "STEP_STATUSES",
+          "kind": "const"
+        },
+        {
+          "name": "STOP_FLAGS",
+          "kind": "const"
+        },
+        {
+          "name": "applyInputResets",
+          "kind": "function"
+        },
+        {
+          "name": "atomicWriteJson",
+          "kind": "function"
+        },
+        {
+          "name": "computeNextStep",
+          "kind": "function"
+        },
+        {
+          "name": "currentInputs",
+          "kind": "function"
+        },
+        {
+          "name": "currentWriterName",
+          "kind": "function"
+        },
+        {
+          "name": "ensureCounterDay",
+          "kind": "function"
+        },
+        {
+          "name": "fileFp",
+          "kind": "function"
+        },
+        {
+          "name": "freshArtifact",
+          "kind": "function"
+        },
+        {
+          "name": "gitHeadOf",
+          "kind": "function"
+        },
+        {
+          "name": "gitShortOf",
+          "kind": "function"
+        },
+        {
+          "name": "glossaryFp",
+          "kind": "function"
+        },
+        {
+          "name": "hasUnfinalized",
+          "kind": "function"
+        },
+        {
+          "name": "homeStateReadOnly",
+          "kind": "function"
+        },
+        {
+          "name": "inputsEqual",
+          "kind": "function"
+        },
+        {
+          "name": "isControlError",
+          "kind": "function"
+        },
+        {
+          "name": "isPipelineActive",
+          "kind": "function"
+        },
+        {
+          "name": "isPlainObject",
+          "kind": "const"
+        },
+        {
+          "name": "keyOf",
+          "kind": "function"
+        },
+        {
+          "name": "listWikiMd",
+          "kind": "function"
+        },
+        {
+          "name": "loadPipelineState",
+          "kind": "function"
+        },
+        {
+          "name": "makeOnBeforeCall",
+          "kind": "function"
+        },
+        {
+          "name": "mapFp",
+          "kind": "function"
+        },
+        {
+          "name": "newPipelineState",
+          "kind": "function"
+        },
+        {
+          "name": "nextStepOf",
+          "kind": "function"
+        },
+        {
+          "name": "normalizeBatch",
+          "kind": "function"
+        },
+        {
+          "name": "normalizeStep",
+          "kind": "function"
+        },
+        {
+          "name": "pipelineStatePath",
+          "kind": "function"
+        },
+        {
+          "name": "pipelineStatus",
+          "kind": "function"
+        },
+        {
+          "name": "precheck",
+          "kind": "function"
+        },
+        {
+          "name": "reachableShaSet",
+          "kind": "function"
+        },
+        {
+          "name": "readGlossarySafe",
+          "kind": "function"
+        },
+        {
+          "name": "readMapInfo",
+          "kind": "function"
+        },
+        {
+          "name": "readPlanSafe",
+          "kind": "function"
+        },
+        {
+          "name": "recoverOnce",
+          "kind": "function"
+        },
+        {
+          "name": "remainingAiCount",
+          "kind": "function"
+        },
+        {
+          "name": "requestStop",
+          "kind": "function"
+        },
+        {
+          "name": "resolveWriterChain",
+          "kind": "function"
+        },
+        {
+          "name": "runFinalizeStep",
+          "kind": "function"
+        },
+        {
+          "name": "runGlossaryStep",
+          "kind": "function"
+        },
+        {
+          "name": "runHomeStep",
+          "kind": "function"
+        },
+        {
+          "name": "runMapStep",
+          "kind": "function"
+        },
+        {
+          "name": "runPlanStep",
+          "kind": "function"
+        },
+        {
+          "name": "runStep",
+          "kind": "function"
+        },
+        {
+          "name": "runWriteStep",
+          "kind": "function"
+        },
+        {
+          "name": "saveLive",
+          "kind": "function"
+        },
+        {
+          "name": "savePipelineState",
+          "kind": "function"
+        },
+        {
+          "name": "sha",
+          "kind": "const"
+        },
+        {
+          "name": "skipStep",
+          "kind": "function"
+        },
+        {
+          "name": "startBatch",
+          "kind": "function"
+        },
+        {
+          "name": "stopPipeline",
+          "kind": "const"
+        },
+        {
+          "name": "stopRequested",
+          "kind": "function"
+        },
+        {
+          "name": "stopStep",
+          "kind": "const"
+        },
+        {
+          "name": "toChain",
+          "kind": "function"
+        },
+        {
+          "name": "toDate",
+          "kind": "function"
+        },
+        {
+          "name": "todayCallsOf",
+          "kind": "function"
+        },
+        {
+          "name": "worklistFp",
+          "kind": "function"
+        },
+        {
+          "name": "wrapBackend",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "AI_STEPS",
+        "BATCH_STATUSES",
+        "PIPELINE_FILE",
+        "PIPELINE_VERSION",
+        "RESTART_ERROR",
+        "STEPS",
+        "STEP_STATUSES",
+        "currentWriterName",
+        "isPipelineActive",
+        "loadPipelineState",
+        "newPipelineState",
+        "nextStepOf",
+        "pipelineStatePath",
+        "pipelineStatus",
+        "recoverOnce",
+        "requestStop",
+        "runStep",
+        "savePipelineState",
+        "skipStep",
+        "stopPipeline",
+        "stopStep"
+      ],
+      "defaultExport": null,
+      "imports": [
+        {
+          "from": "lib/assemble.js",
+          "specifier": "pageRelFor",
+          "localName": "pageRelFor",
+          "kind": "named"
+        },
+        {
+          "from": "lib/backend.js",
+          "specifier": "resolveBackendChain",
+          "localName": "resolveBackendChain",
+          "kind": "named"
+        },
+        {
+          "from": "lib/confirm.js",
+          "specifier": "readConfirmations",
+          "localName": "readConfirmations",
+          "kind": "named"
+        },
+        {
+          "from": "lib/fold.js",
+          "specifier": "foldAtoms",
+          "localName": "foldAtoms",
+          "kind": "named"
+        },
+        {
+          "from": "lib/glossary.js",
+          "specifier": "DEFAULT_FILL_BATCH_SIZE",
+          "localName": "DEFAULT_FILL_BATCH_SIZE",
+          "kind": "named"
+        },
+        {
+          "from": "lib/glossary.js",
+          "specifier": "collectCandidates",
+          "localName": "collectCandidates",
+          "kind": "named"
+        },
+        {
+          "from": "lib/glossary.js",
+          "specifier": "fillPlain",
+          "localName": "fillPlain",
+          "kind": "named"
+        },
+        {
+          "from": "lib/glossary.js",
+          "specifier": "writeGlossary",
+          "localName": "writeGlossary",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "buildHomeMaterial",
+          "localName": "buildHomeMaterial",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "materialHash",
+          "localName": "materialHash",
+          "kind": "named"
+        },
+        {
+          "from": "lib/homeseg.js",
+          "specifier": "readHomeCache",
+          "localName": "readHomeCache",
+          "kind": "named"
+        },
+        {
+          "from": "lib/journal.js",
+          "specifier": "readAllAtoms",
+          "localName": "readAllAtoms",
+          "kind": "named"
+        },
+        {
+          "from": "lib/manifest.js",
+          "specifier": "parseFrontmatter",
+          "localName": "parseFrontmatter",
+          "kind": "named"
+        },
+        {
+          "from": "lib/map.js",
+          "specifier": "runMap",
+          "localName": "runMap",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "isOffPeak",
+          "localName": "isOffPeak",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "nextOffPeakAt",
+          "localName": "nextOffPeakAt",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "resolveSchedule",
+          "localName": "resolveSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "shanghaiDateString",
+          "localName": "shanghaiDateString",
+          "kind": "named"
+        },
+        {
+          "from": "lib/sync.js",
+          "specifier": "finalizeSync",
+          "localName": "finalizeSync",
+          "kind": "named"
+        },
+        {
+          "from": "lib/sync.js",
+          "specifier": "planSync",
+          "localName": "planSync",
+          "kind": "named"
+        },
+        {
+          "from": "lib/sync.js",
+          "specifier": "refreshHome",
+          "localName": "refreshHome",
+          "kind": "named"
+        },
+        {
+          "from": "lib/sync.js",
+          "specifier": "writeSync",
+          "localName": "writeSync",
+          "kind": "named"
+        },
+        {
+          "from": "lib/syncstate.js",
+          "specifier": "readSyncConfig",
+          "localName": "readSyncConfig",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "glossaryChanged",
+          "localName": "glossaryChanged",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "listWriteArtifacts",
+          "localName": "listWriteArtifacts",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "mapChanged",
+          "localName": "mapChanged",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "readGlossary",
+          "localName": "readGlossary",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "readMap",
+          "localName": "readMap",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "readWriteArtifact",
+          "localName": "readWriteArtifact",
+          "kind": "named"
+        },
+        {
+          "from": "lib/write.js",
+          "specifier": "writeArtifactPath",
+          "localName": "writeArtifactPath",
+          "kind": "named"
+        }
+      ],
+      "calls": [
+        {
+          "name": "PipelineCallCapError",
+          "localName": "PipelineCallCapError",
+          "kind": "construct"
+        },
+        {
+          "name": "PipelineDailyCapError",
+          "localName": "PipelineDailyCapError",
+          "kind": "construct"
+        },
+        {
+          "name": "PipelinePeakError",
+          "localName": "PipelinePeakError",
+          "kind": "construct"
+        },
+        {
+          "name": "applyInputResets",
+          "localName": "applyInputResets",
+          "kind": "call"
+        },
+        {
+          "name": "atomicWriteJson",
+          "localName": "atomicWriteJson",
+          "kind": "call"
+        },
+        {
+          "name": "buildHomeMaterial",
+          "localName": "buildHomeMaterial",
+          "kind": "call"
+        },
+        {
+          "name": "collectCandidates",
+          "localName": "collectCandidates",
+          "kind": "call"
+        },
+        {
+          "name": "computeNextStep",
+          "localName": "computeNextStep",
+          "kind": "call"
+        },
+        {
+          "name": "currentInputs",
+          "localName": "currentInputs",
+          "kind": "call"
+        },
+        {
+          "name": "currentWriterName",
+          "localName": "currentWriterName",
+          "kind": "call"
+        },
+        {
+          "name": "ensureCounterDay",
+          "localName": "ensureCounterDay",
+          "kind": "call"
+        },
+        {
+          "name": "fileFp",
+          "localName": "fileFp",
+          "kind": "call"
+        },
+        {
+          "name": "fillPlain",
+          "localName": "fillPlain",
+          "kind": "call"
+        },
+        {
+          "name": "finalizeSync",
+          "localName": "finalizeSync",
+          "kind": "call"
+        },
+        {
+          "name": "foldAtoms",
+          "localName": "foldAtoms",
+          "kind": "call"
+        },
+        {
+          "name": "freshArtifact",
+          "localName": "freshArtifact",
+          "kind": "call"
+        },
+        {
+          "name": "gitHeadOf",
+          "localName": "gitHeadOf",
+          "kind": "call"
+        },
+        {
+          "name": "gitShortOf",
+          "localName": "gitShortOf",
+          "kind": "call"
+        },
+        {
+          "name": "glossaryChanged",
+          "localName": "glossaryChanged",
+          "kind": "call"
+        },
+        {
+          "name": "glossaryFp",
+          "localName": "glossaryFp",
+          "kind": "call"
+        },
+        {
+          "name": "hasUnfinalized",
+          "localName": "hasUnfinalized",
+          "kind": "call"
+        },
+        {
+          "name": "homeStateReadOnly",
+          "localName": "homeStateReadOnly",
+          "kind": "call"
+        },
+        {
+          "name": "inputsEqual",
+          "localName": "inputsEqual",
+          "kind": "call"
+        },
+        {
+          "name": "isControlError",
+          "localName": "isControlError",
+          "kind": "call"
+        },
+        {
+          "name": "isOffPeak",
+          "localName": "isOffPeak",
+          "kind": "call"
+        },
+        {
+          "name": "isPipelineActive",
+          "localName": "isPipelineActive",
+          "kind": "call"
+        },
+        {
+          "name": "isPlainObject",
+          "localName": "isPlainObject",
+          "kind": "call"
+        },
+        {
+          "name": "keyOf",
+          "localName": "keyOf",
+          "kind": "call"
+        },
+        {
+          "name": "listWikiMd",
+          "localName": "listWikiMd",
+          "kind": "call"
+        },
+        {
+          "name": "listWriteArtifacts",
+          "localName": "listWriteArtifacts",
+          "kind": "call"
+        },
+        {
+          "name": "loadPipelineState",
+          "localName": "loadPipelineState",
+          "kind": "call"
+        },
+        {
+          "name": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "makeOnBeforeCall",
+          "localName": "makeOnBeforeCall",
+          "kind": "call"
+        },
+        {
+          "name": "mapChanged",
+          "localName": "mapChanged",
+          "kind": "call"
+        },
+        {
+          "name": "mapFp",
+          "localName": "mapFp",
+          "kind": "call"
+        },
+        {
+          "name": "materialHash",
+          "localName": "materialHash",
+          "kind": "call"
+        },
+        {
+          "name": "newPipelineState",
+          "localName": "newPipelineState",
+          "kind": "call"
+        },
+        {
+          "name": "nextOffPeakAt",
+          "localName": "nextOffPeakAt",
+          "kind": "call"
+        },
+        {
+          "name": "normalizeBatch",
+          "localName": "normalizeBatch",
+          "kind": "call"
+        },
+        {
+          "name": "normalizeStep",
+          "localName": "normalizeStep",
+          "kind": "call"
+        },
+        {
+          "name": "pageRelFor",
+          "localName": "pageRelFor",
+          "kind": "call"
+        },
+        {
+          "name": "parseFrontmatter",
+          "localName": "parseFrontmatter",
+          "kind": "call"
+        },
+        {
+          "name": "pipelineStatePath",
+          "localName": "pipelineStatePath",
+          "kind": "call"
+        },
+        {
+          "name": "planSync",
+          "localName": "planSync",
+          "kind": "call"
+        },
+        {
+          "name": "precheck",
+          "localName": "precheck",
+          "kind": "call"
+        },
+        {
+          "name": "reachableShaSet",
+          "localName": "reachableShaSet",
+          "kind": "call"
+        },
+        {
+          "name": "readAllAtoms",
+          "localName": "readAllAtoms",
+          "kind": "call"
+        },
+        {
+          "name": "readConfirmations",
+          "localName": "readConfirmations",
+          "kind": "call"
+        },
+        {
+          "name": "readGlossary",
+          "localName": "readGlossary",
+          "kind": "call"
+        },
+        {
+          "name": "readGlossarySafe",
+          "localName": "readGlossarySafe",
+          "kind": "call"
+        },
+        {
+          "name": "readHomeCache",
+          "localName": "readHomeCache",
+          "kind": "call"
+        },
+        {
+          "name": "readMap",
+          "localName": "readMap",
+          "kind": "call"
+        },
+        {
+          "name": "readMapInfo",
+          "localName": "readMapInfo",
+          "kind": "call"
+        },
+        {
+          "name": "readPlanSafe",
+          "localName": "readPlanSafe",
+          "kind": "call"
+        },
+        {
+          "name": "readSyncConfig",
+          "localName": "readSyncConfig",
+          "kind": "call"
+        },
+        {
+          "name": "readWriteArtifact",
+          "localName": "readWriteArtifact",
+          "kind": "call"
+        },
+        {
+          "name": "refreshHome",
+          "localName": "refreshHome",
+          "kind": "call"
+        },
+        {
+          "name": "remainingAiCount",
+          "localName": "remainingAiCount",
+          "kind": "call"
+        },
+        {
+          "name": "resolveBackendChain",
+          "localName": "resolveBackendChain",
+          "kind": "call"
+        },
+        {
+          "name": "resolveSchedule",
+          "localName": "resolveSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "resolveWriterChain",
+          "localName": "resolveWriterChain",
+          "kind": "call"
+        },
+        {
+          "name": "runFinalizeStep",
+          "localName": "runFinalizeStep",
+          "kind": "call"
+        },
+        {
+          "name": "runGlossaryStep",
+          "localName": "runGlossaryStep",
+          "kind": "call"
+        },
+        {
+          "name": "runHomeStep",
+          "localName": "runHomeStep",
+          "kind": "call"
+        },
+        {
+          "name": "runMap",
+          "localName": "runMap",
+          "kind": "call"
+        },
+        {
+          "name": "runMapStep",
+          "localName": "runMapStep",
+          "kind": "call"
+        },
+        {
+          "name": "runPlanStep",
+          "localName": "runPlanStep",
+          "kind": "call"
+        },
+        {
+          "name": "runWriteStep",
+          "localName": "runWriteStep",
+          "kind": "call"
+        },
+        {
+          "name": "saveLive",
+          "localName": "saveLive",
+          "kind": "call"
+        },
+        {
+          "name": "savePipelineState",
+          "localName": "savePipelineState",
+          "kind": "call"
+        },
+        {
+          "name": "sha",
+          "localName": "sha",
+          "kind": "call"
+        },
+        {
+          "name": "shanghaiDateString",
+          "localName": "shanghaiDateString",
+          "kind": "call"
+        },
+        {
+          "name": "startBatch",
+          "localName": "startBatch",
+          "kind": "call"
+        },
+        {
+          "name": "stopRequested",
+          "localName": "stopRequested",
+          "kind": "call"
+        },
+        {
+          "name": "toChain",
+          "localName": "toChain",
+          "kind": "call"
+        },
+        {
+          "name": "toDate",
+          "localName": "toDate",
+          "kind": "call"
+        },
+        {
+          "name": "todayCallsOf",
+          "localName": "todayCallsOf",
+          "kind": "call"
+        },
+        {
+          "name": "worklistFp",
+          "localName": "worklistFp",
+          "kind": "call"
+        },
+        {
+          "name": "wrapBackend",
+          "localName": "wrapBackend",
+          "kind": "call"
+        },
+        {
+          "name": "writeArtifactPath",
+          "localName": "writeArtifactPath",
+          "kind": "call"
+        },
+        {
+          "name": "writeGlossary",
+          "localName": "writeGlossary",
+          "kind": "call"
+        },
+        {
+          "name": "writeSync",
+          "localName": "writeSync",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 1,
+      "fanOut": 13,
+      "upstream": [
+        "server.js"
+      ],
+      "downstream": [
+        "lib/assemble.js",
+        "lib/backend.js",
+        "lib/confirm.js",
+        "lib/fold.js",
+        "lib/glossary.js",
+        "lib/homeseg.js",
+        "lib/journal.js",
+        "lib/manifest.js",
+        "lib/map.js",
+        "lib/schedule.js",
+        "lib/sync.js",
+        "lib/syncstate.js",
+        "lib/write.js"
+      ],
+      "external": [
+        "child_process",
+        "crypto",
+        "fs",
+        "path"
+      ],
       "entryScore": 3,
       "reasons": [
         "一层深",
@@ -11540,7 +12498,7 @@
       "sources": [
         "lib/runner.js"
       ],
-      "loc": 406,
+      "loc": 456,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -11550,6 +12508,10 @@
         },
         {
           "name": "attemptPageWithHealing",
+          "kind": "function"
+        },
+        {
+          "name": "autoWriterName",
           "kind": "function"
         },
         {
@@ -11689,6 +12651,30 @@
           "kind": "named"
         },
         {
+          "from": "lib/schedule.js",
+          "specifier": "isOffPeak",
+          "localName": "isOffPeak",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "nextOffPeakAt",
+          "localName": "nextOffPeakAt",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "resolveSchedule",
+          "localName": "resolveSchedule",
+          "kind": "named"
+        },
+        {
           "from": "lib/serve.js",
           "specifier": "isAlive",
           "localName": "isAlive",
@@ -11767,6 +12753,11 @@
           "kind": "call"
         },
         {
+          "name": "autoWriterName",
+          "localName": "autoWriterName",
+          "kind": "call"
+        },
+        {
           "name": "budgetStatus",
           "localName": "budgetStatus",
           "kind": "call"
@@ -11804,6 +12795,21 @@
         {
           "name": "filterAttemptable",
           "localName": "filterAttemptable",
+          "kind": "call"
+        },
+        {
+          "name": "isOffPeak",
+          "localName": "isOffPeak",
+          "kind": "call"
+        },
+        {
+          "name": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "nextOffPeakAt",
+          "localName": "nextOffPeakAt",
           "kind": "call"
         },
         {
@@ -11867,6 +12873,11 @@
           "kind": "call"
         },
         {
+          "name": "resolveSchedule",
+          "localName": "resolveSchedule",
+          "kind": "call"
+        },
+        {
           "name": "runAuto",
           "localName": "runAuto",
           "kind": "call"
@@ -11911,7 +12922,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 2,
-      "fanOut": 11,
+      "fanOut": 12,
       "upstream": [
         "lib/portal.js",
         "server.js"
@@ -11924,6 +12935,7 @@
         "lib/glossary.js",
         "lib/lint.js",
         "lib/manifest.js",
+        "lib/schedule.js",
         "lib/serve.js",
         "lib/sync.js",
         "lib/syncstate.js",
@@ -11931,6 +12943,7 @@
       ],
       "external": [
         "child_process",
+        "fs",
         "path",
         "url"
       ],
@@ -11938,6 +12951,235 @@
       "reasons": [
         "一层深",
         "扇出前 10%"
+      ]
+    },
+    {
+      "id": "lib/schedule.js",
+      "sources": [
+        "lib/schedule.js"
+      ],
+      "loc": 330,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "DEFAULT_BATCH",
+          "kind": "const"
+        },
+        {
+          "name": "DEFAULT_CN_HOLIDAYS",
+          "kind": "const"
+        },
+        {
+          "name": "DEFAULT_PEAK_DSH",
+          "kind": "const"
+        },
+        {
+          "name": "SCHEDULE_FILE",
+          "kind": "const"
+        },
+        {
+          "name": "SCHEDULE_TIMEZONE",
+          "kind": "const"
+        },
+        {
+          "name": "SCHEDULE_VERSION",
+          "kind": "const"
+        },
+        {
+          "name": "SHANGHAI_OFFSET_MS",
+          "kind": "const"
+        },
+        {
+          "name": "clonePeak",
+          "kind": "const"
+        },
+        {
+          "name": "defaultPeakFor",
+          "kind": "function"
+        },
+        {
+          "name": "defaultSchedule",
+          "kind": "function"
+        },
+        {
+          "name": "expandMonthRanges",
+          "kind": "function"
+        },
+        {
+          "name": "isOffPeak",
+          "kind": "function"
+        },
+        {
+          "name": "isPlainObject",
+          "kind": "const"
+        },
+        {
+          "name": "isValidDateString",
+          "kind": "function"
+        },
+        {
+          "name": "loadSchedule",
+          "kind": "function"
+        },
+        {
+          "name": "mergeLoaded",
+          "kind": "function"
+        },
+        {
+          "name": "nextOffPeakAt",
+          "kind": "function"
+        },
+        {
+          "name": "pad2",
+          "kind": "const"
+        },
+        {
+          "name": "parseHHMM",
+          "kind": "function"
+        },
+        {
+          "name": "resolveSchedule",
+          "kind": "function"
+        },
+        {
+          "name": "saveSchedule",
+          "kind": "function"
+        },
+        {
+          "name": "schedulePath",
+          "kind": "function"
+        },
+        {
+          "name": "shanghaiDateString",
+          "kind": "function"
+        },
+        {
+          "name": "shanghaiParts",
+          "kind": "function"
+        },
+        {
+          "name": "toDate",
+          "kind": "function"
+        },
+        {
+          "name": "validateSchedule",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "DEFAULT_BATCH",
+        "DEFAULT_CN_HOLIDAYS",
+        "DEFAULT_PEAK_DSH",
+        "SCHEDULE_FILE",
+        "SCHEDULE_TIMEZONE",
+        "SCHEDULE_VERSION",
+        "SHANGHAI_OFFSET_MS",
+        "defaultPeakFor",
+        "defaultSchedule",
+        "isOffPeak",
+        "isValidDateString",
+        "loadSchedule",
+        "nextOffPeakAt",
+        "parseHHMM",
+        "resolveSchedule",
+        "saveSchedule",
+        "schedulePath",
+        "shanghaiDateString",
+        "validateSchedule"
+      ],
+      "defaultExport": null,
+      "imports": [],
+      "calls": [
+        {
+          "name": "defaultPeakFor",
+          "localName": "defaultPeakFor",
+          "kind": "call"
+        },
+        {
+          "name": "defaultSchedule",
+          "localName": "defaultSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "expandMonthRanges",
+          "localName": "expandMonthRanges",
+          "kind": "call"
+        },
+        {
+          "name": "isOffPeak",
+          "localName": "isOffPeak",
+          "kind": "call"
+        },
+        {
+          "name": "isPlainObject",
+          "localName": "isPlainObject",
+          "kind": "call"
+        },
+        {
+          "name": "isValidDateString",
+          "localName": "isValidDateString",
+          "kind": "call"
+        },
+        {
+          "name": "mergeLoaded",
+          "localName": "mergeLoaded",
+          "kind": "call"
+        },
+        {
+          "name": "pad2",
+          "localName": "pad2",
+          "kind": "call"
+        },
+        {
+          "name": "parseHHMM",
+          "localName": "parseHHMM",
+          "kind": "call"
+        },
+        {
+          "name": "resolveSchedule",
+          "localName": "resolveSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "schedulePath",
+          "localName": "schedulePath",
+          "kind": "call"
+        },
+        {
+          "name": "shanghaiParts",
+          "localName": "shanghaiParts",
+          "kind": "call"
+        },
+        {
+          "name": "toDate",
+          "localName": "toDate",
+          "kind": "call"
+        },
+        {
+          "name": "validateSchedule",
+          "localName": "validateSchedule",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 3,
+      "fanOut": 0,
+      "upstream": [
+        "lib/pipeline.js",
+        "lib/runner.js",
+        "server.js"
+      ],
+      "downstream": [],
+      "external": [
+        "fs",
+        "path"
+      ],
+      "entryScore": 1,
+      "reasons": [
+        "一层深"
       ]
     },
     {
@@ -12660,7 +13902,7 @@
       "sources": [
         "lib/sync.js"
       ],
-      "loc": 1290,
+      "loc": 1332,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -12694,6 +13936,10 @@
         },
         {
           "name": "JOURNAL_TOKEN",
+          "kind": "const"
+        },
+        {
+          "name": "SYNC_USAGE",
           "kind": "const"
         },
         {
@@ -12798,6 +14044,10 @@
         },
         {
           "name": "planSync",
+          "kind": "function"
+        },
+        {
+          "name": "positiveIntFlag",
           "kind": "function"
         },
         {
@@ -13446,6 +14696,11 @@
           "kind": "call"
         },
         {
+          "name": "positiveIntFlag",
+          "localName": "positiveIntFlag",
+          "kind": "call"
+        },
+        {
           "name": "queueForPage",
           "localName": "queueForPage",
           "kind": "call"
@@ -13649,10 +14904,11 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 3,
+      "fanIn": 4,
       "fanOut": 17,
       "upstream": [
         "lib/cli.js",
+        "lib/pipeline.js",
         "lib/runner.js",
         "server.js"
       ],
@@ -13855,11 +15111,12 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 5,
+      "fanIn": 6,
       "fanOut": 1,
       "upstream": [
         "lib/cli.js",
         "lib/hook.js",
+        "lib/pipeline.js",
         "lib/runner.js",
         "lib/sync.js",
         "server.js"
@@ -14683,7 +15940,7 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 9,
+      "fanIn": 10,
       "fanOut": 3,
       "upstream": [
         "lib/assemble.js",
@@ -14692,6 +15949,7 @@
         "lib/glossary.js",
         "lib/homeseg.js",
         "lib/lint.js",
+        "lib/pipeline.js",
         "lib/runner.js",
         "lib/sync.js",
         "server.js"
@@ -14717,7 +15975,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1401,
+      "loc": 1537,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -14815,6 +16073,10 @@
         },
         {
           "name": "MIME",
+          "kind": "const"
+        },
+        {
+          "name": "PIPELINE_TASKS",
           "kind": "const"
         },
         {
@@ -14943,6 +16205,10 @@
         },
         {
           "name": "parseWriterModels",
+          "kind": "function"
+        },
+        {
+          "name": "pipelineTaskKey",
           "kind": "function"
         },
         {
@@ -15175,10 +16441,112 @@
           "kind": "named"
         },
         {
+          "from": "lib/pipeline.js",
+          "specifier": "AI_STEPS",
+          "localName": "AI_STEPS",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "STEPS",
+          "localName": "STEPS",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "currentWriterName",
+          "localName": "currentWriterName",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "loadPipelineState",
+          "localName": "loadPipelineState",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "nextStepOf",
+          "localName": "nextStepOf",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "pipelineStatus",
+          "localName": "pipelineStatus",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "recoverOnce",
+          "localName": "recoverOnce",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "requestStop",
+          "localName": "requestStop",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "runStep",
+          "localName": "runStep",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "skipStep",
+          "localName": "skipStep",
+          "kind": "named"
+        },
+        {
           "from": "lib/runner.js",
           "specifier": "*",
           "localName": null,
           "kind": "dynamic"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "isOffPeak",
+          "localName": "isOffPeak",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "nextOffPeakAt",
+          "localName": "nextOffPeakAt",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "resolveSchedule",
+          "localName": "resolveSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "saveSchedule",
+          "localName": "saveSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "shanghaiDateString",
+          "localName": "shanghaiDateString",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "validateSchedule",
+          "localName": "validateSchedule",
+          "kind": "named"
         },
         {
           "from": "lib/serve.js",
@@ -15305,6 +16673,11 @@
           "kind": "call"
         },
         {
+          "name": "currentWriterName",
+          "localName": "currentWriterName",
+          "kind": "call"
+        },
+        {
           "name": "defaultMinimaxConfigPath",
           "localName": "defaultMinimaxConfigPath",
           "kind": "call"
@@ -15355,6 +16728,21 @@
           "kind": "call"
         },
         {
+          "name": "isOffPeak",
+          "localName": "isOffPeak",
+          "kind": "call"
+        },
+        {
+          "name": "loadPipelineState",
+          "localName": "loadPipelineState",
+          "kind": "call"
+        },
+        {
+          "name": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "call"
+        },
+        {
           "name": "localHost",
           "localName": "localHost",
           "kind": "call"
@@ -15362,6 +16750,16 @@
         {
           "name": "mergeWriterModels",
           "localName": "mergeWriterModels",
+          "kind": "call"
+        },
+        {
+          "name": "nextOffPeakAt",
+          "localName": "nextOffPeakAt",
+          "kind": "call"
+        },
+        {
+          "name": "nextStepOf",
+          "localName": "nextStepOf",
           "kind": "call"
         },
         {
@@ -15377,6 +16775,16 @@
         {
           "name": "parseWriterModels",
           "localName": "parseWriterModels",
+          "kind": "call"
+        },
+        {
+          "name": "pipelineStatus",
+          "localName": "pipelineStatus",
+          "kind": "call"
+        },
+        {
+          "name": "pipelineTaskKey",
+          "localName": "pipelineTaskKey",
           "kind": "call"
         },
         {
@@ -15465,8 +16873,28 @@
           "kind": "call"
         },
         {
+          "name": "recoverOnce",
+          "localName": "recoverOnce",
+          "kind": "call"
+        },
+        {
           "name": "renderRepoList",
           "localName": "renderRepoList",
+          "kind": "call"
+        },
+        {
+          "name": "requestStop",
+          "localName": "requestStop",
+          "kind": "call"
+        },
+        {
+          "name": "resolveSchedule",
+          "localName": "resolveSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "runStep",
+          "localName": "runStep",
           "kind": "call"
         },
         {
@@ -15477,6 +16905,11 @@
         {
           "name": "safeWikiPage",
           "localName": "safeWikiPage",
+          "kind": "call"
+        },
+        {
+          "name": "saveSchedule",
+          "localName": "saveSchedule",
           "kind": "call"
         },
         {
@@ -15500,6 +16933,11 @@
           "kind": "call"
         },
         {
+          "name": "shanghaiDateString",
+          "localName": "shanghaiDateString",
+          "kind": "call"
+        },
+        {
           "name": "shellAssetVersion",
           "localName": "shellAssetVersion",
           "kind": "call"
@@ -15507,6 +16945,11 @@
         {
           "name": "siteFallbackFor",
           "localName": "siteFallbackFor",
+          "kind": "call"
+        },
+        {
+          "name": "skipStep",
+          "localName": "skipStep",
           "kind": "call"
         },
         {
@@ -15532,6 +16975,11 @@
         {
           "name": "validatePrefsPatch",
           "localName": "validatePrefsPatch",
+          "kind": "call"
+        },
+        {
+          "name": "validateSchedule",
+          "localName": "validateSchedule",
           "kind": "call"
         },
         {
@@ -15584,7 +17032,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 1,
-      "fanOut": 13,
+      "fanOut": 15,
       "upstream": [
         "lib/portal.js"
       ],
@@ -15597,7 +17045,9 @@
         "lib/glossary.js",
         "lib/human.js",
         "lib/lint.js",
+        "lib/pipeline.js",
         "lib/runner.js",
+        "lib/schedule.js",
         "lib/serve.js",
         "lib/sync.js",
         "lib/syncstate.js",
@@ -16414,6 +17864,110 @@
       ]
     },
     {
+      "from": "lib/pipeline.js",
+      "to": "lib/assemble.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/backend.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/confirm.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/fold.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/glossary.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/homeseg.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/journal.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/manifest.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/map.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/schedule.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/sync.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/syncstate.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
+      "from": "lib/pipeline.js",
+      "to": "lib/write.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/pipeline.js"
+      ]
+    },
+    {
       "from": "lib/portal.js",
       "to": "lib/repos.js",
       "kind": "import",
@@ -16504,6 +18058,14 @@
     {
       "from": "lib/runner.js",
       "to": "lib/manifest.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/runner.js",
+      "to": "lib/schedule.js",
       "kind": "import",
       "evidence": [
         "import @ lib/runner.js"
@@ -16799,7 +18361,23 @@
     },
     {
       "from": "server.js",
+      "to": "lib/pipeline.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
+      ]
+    },
+    {
+      "from": "server.js",
       "to": "lib/runner.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
+      ]
+    },
+    {
+      "from": "server.js",
+      "to": "lib/schedule.js",
       "kind": "import",
       "evidence": [
         "import @ server.js"
@@ -16859,7 +18437,7 @@
       ]
     },
     {
-      "module": "lib/payloads.js",
+      "module": "lib/pipeline.js",
       "score": 3,
       "reasons": [
         "一层深",
@@ -16957,6 +18535,14 @@
     },
     {
       "module": "lib/note.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
+      "module": "lib/payloads.js",
       "score": 2,
       "reasons": [
         "一层深",
@@ -17198,6 +18784,13 @@
       ]
     },
     {
+      "module": "lib/schedule.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
       "module": "lib/section.js",
       "score": 1,
       "reasons": [
@@ -17263,42 +18856,42 @@
     {
       "step": 2,
       "module": "lib/write.js",
-      "why": "编排层 · 扇入 9 · 依赖深度第 2 层"
+      "why": "编排层 · 扇入 10 · 依赖深度第 2 层"
     },
     {
       "step": 3,
       "module": "lib/journal.js",
-      "why": "编排层 · 扇入 8 · 依赖深度第 2 层"
+      "why": "编排层 · 扇入 9 · 依赖深度第 2 层"
     },
     {
       "step": 4,
-      "module": "lib/cost.js",
+      "module": "lib/backend.js",
       "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
     },
     {
       "step": 5,
-      "module": "lib/backend.js",
-      "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
+      "module": "lib/confirm.js",
+      "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
     },
     {
       "step": 6,
-      "module": "lib/confirm.js",
-      "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
+      "module": "lib/cost.js",
+      "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
     },
     {
       "step": 7,
-      "module": "lib/mapload.js",
-      "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
+      "module": "lib/syncstate.js",
+      "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
     },
     {
       "step": 8,
-      "module": "lib/syncstate.js",
+      "module": "lib/glossary.js",
       "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
     },
     {
       "step": 9,
-      "module": "lib/glossary.js",
-      "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
+      "module": "lib/mapload.js",
+      "why": "编排层 · 扇入 5 · 依赖深度第 2 层"
     },
     {
       "step": 10,
@@ -17313,12 +18906,12 @@
     {
       "step": 12,
       "module": "lib/map.js",
-      "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
+      "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
     },
     {
       "step": 13,
       "module": "lib/sync.js",
-      "why": "编排层 · 扇入 3 · 依赖深度第 2 层"
+      "why": "编排层 · 扇入 4 · 依赖深度第 2 层"
     },
     {
       "step": 14,
@@ -17680,6 +19273,25 @@
       "spawns": []
     },
     {
+      "id": "test/pipeline-server.test.js",
+      "imports": [
+        "lib/pipeline.js",
+        "lib/runner.js",
+        "lib/schedule.js",
+        "lib/syncstate.js",
+        "server.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/pipeline.test.js",
+      "imports": [
+        "lib/pipeline.js",
+        "lib/schedule.js"
+      ],
+      "spawns": []
+    },
+    {
       "id": "test/portal.test.js",
       "imports": [
         "lib/portal.js",
@@ -17735,6 +19347,13 @@
         "lib/runner.js",
         "lib/sync.js",
         "lib/syncstate.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/schedule.test.js",
+      "imports": [
+        "lib/schedule.js"
       ],
       "spawns": []
     },
@@ -19808,12 +21427,30 @@
       "id": "docs/superpowers/specs/2026-12-15-lore-generation-pipeline-design.md",
       "title": "lore 生成流水线 / 分批写页 / 峰谷时段 / 面板重设计（设计）",
       "modules": [
-        "lib/runner.js"
+        "lib/pipeline.js",
+        "lib/schedule.js",
+        "lib/sync.js"
       ],
       "symbols": [
         {
-          "module": "lib/runner.js",
-          "symbol": "shouldRunAuto"
+          "module": "lib/pipeline.js",
+          "symbol": "pipelineStatus"
+        },
+        {
+          "module": "lib/pipeline.js",
+          "symbol": "recoverOnce"
+        },
+        {
+          "module": "lib/schedule.js",
+          "symbol": "DEFAULT_CN_HOLIDAYS"
+        },
+        {
+          "module": "lib/schedule.js",
+          "symbol": "nextOffPeakAt"
+        },
+        {
+          "module": "lib/sync.js",
+          "symbol": "planSync"
         }
       ],
       "truncated": 0

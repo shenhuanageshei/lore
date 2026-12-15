@@ -5,17 +5,17 @@ last_updated: 2026-12-15
 code_sha: 85d0c7e
 atoms: 16
 commits: 16
-map_fp: 02de7f57187287704d984f88bf2c9c3c5ef3a31f8a2f268eeef1bc11d53214f3
+map_fp: 47aa824e3a6d716fa6d8db851f7192669b150af5756d15e9ed470513f11fc816
 glossary_fp: 29559c8e487028624f280ebb53ba0a70852f48d7d7f184e1219d81a43ecc5622
 module: lib/backend.js
 layer: 1
 layer_name: 编排层
-tour_step: 5
+tour_step: 4
 ---
 
 # lib/backend.js
 
-> 编排层 · 路线第 5 步 · 扇入 5 / 扇出 0
+> 编排层 · 路线第 4 步 · 扇入 6 / 扇出 0
 
 ## 01 一句话
 
@@ -36,13 +36,13 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：5 / 0
-- 路线：第 5 步（编排层 · 扇入 5 · 依赖深度第 2 层）
+- 深度：1 · 扇入 / 扇出：6 / 0
+- 路线：第 4 步（编排层 · 扇入 6 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
 | 它用谁 | 无 | 本模块 import 的模块（顺着依赖读的下一步） |
-| 谁用它 | `lib/cli.js` · `lib/doctor.js` · `lib/runner.js` · `lib/sync.js` · `server.js` | 依赖本模块的模块（入边） |
+| 谁用它 | `lib/cli.js` · `lib/doctor.js` · `lib/pipeline.js` · `lib/runner.js` · `lib/sync.js` · `server.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `fs` · `os` · `path` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
 ## 05 入口与约定

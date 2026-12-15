@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-15T14:02:39.551Z",
-  "current_code_sha": "2bad153",
+  "generated": "2026-12-15T15:59:12.930Z",
+  "current_code_sha": "a7c015d",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-15",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "2bad153",
+          "code_sha": "a7c015d",
           "synthesized_from": {
-            "atoms": 604,
-            "commits": 583
+            "atoms": 608,
+            "commits": 587
           },
           "group": "",
           "paired_plan": "",
@@ -65,9 +65,9 @@
               "kind": "md"
             },
             {
-              "heading": "编排层（共 47 个模块 · 通常是承载业务流程）",
+              "heading": "编排层（共 49 个模块 · 通常是承载业务流程）",
               "number": null,
-              "title": "编排层（共 47 个模块 · 通常是承载业务流程）",
+              "title": "编排层（共 49 个模块 · 通常是承载业务流程）",
               "line": 41,
               "kind": "md"
             },
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-15",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "2bad153",
+          "code_sha": "a7c015d",
           "synthesized_from": {
-            "atoms": 604,
-            "commits": 583
+            "atoms": 608,
+            "commits": 587
           },
           "group": "",
           "paired_plan": "",
@@ -515,7 +515,7 @@
           ],
           "module": "lib/backend.js",
           "layer": 1,
-          "tour_step": 5,
+          "tour_step": 4,
           "gates": {},
           "writer": {
             "backend": "mcode",
@@ -3580,11 +3580,11 @@
           "summary": "同步三步：算工单、AI写页、盖章组装",
           "last_updated": "2026-12-15",
           "path": "component/lib__sync.js.md",
-          "stale": 6,
+          "stale": 7,
           "code_sha": "8afcd10",
           "synthesized_from": {
-            "atoms": 55,
-            "commits": 55
+            "atoms": 56,
+            "commits": 56
           },
           "group": "",
           "paired_plan": "",
@@ -3642,7 +3642,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 115,
+              "line": 116,
               "kind": "md"
             }
           ],

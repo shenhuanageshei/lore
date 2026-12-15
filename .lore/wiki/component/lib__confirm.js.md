@@ -5,17 +5,17 @@ last_updated: 2026-12-15
 code_sha: 5641521
 atoms: 3
 commits: 3
-map_fp: f0ed47e3ab951e609b415f1994d32e6cd86877e87be3bb424513aa1fcbe14a51
+map_fp: 367a92690df64ddd14c1cbd1d4f8e5fcbb760dd90e5c5128d612984dc9db02cb
 glossary_fp: abfa660e0f3110d1e221844226a70289c8d731ccb1be8c3eb6a13edfc86da424
 module: lib/confirm.js
 layer: 1
 layer_name: 编排层
-tour_step: 5
+tour_step: 6
 ---
 
 # lib/confirm.js
 
-> 编排层 · 路线第 5 步 · 扇入 6 / 扇出 2
+> 编排层 · 路线第 6 步 · 扇入 6 / 扇出 2
 
 ## 01 一句话
 
@@ -35,7 +35,7 @@ lib/confirm.js 只管确认的形状与算法，不管命令分发与落盘。�
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：6 / 2
-- 路线：第 5 步（编排层 · 扇入 6 · 依赖深度第 2 层）
+- 路线：第 6 步（编排层 · 扇入 6 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

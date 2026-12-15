@@ -73,9 +73,11 @@ import { fileURLToPath } from 'node:url';
 import { makeLoreTools } from './tools.mjs';
 import {
   handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute, handleWriteRoute,
-  handleLlmModelsRoute, bridgeTokenHashOf, hostPortOf, reconcileBridgePorts,
+  handleLlmModelsRoute, handlePipelineRoute, bridgeTokenHashOf, hostPortOf, reconcileBridgePorts,
   headerValue, REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH,
   WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
+  PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH,
+  PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH,
 } from './panel-route.mjs';
 // 写手桥的环境变量名与引擎（lib/backend.js）**同一份常量**：插件写、引擎读，字面量绝不各写一份。
 import { WRITER_BRIDGE_ENV, WRITER_TOKEN_ENV } from '../../../lib/backend.js';
@@ -422,6 +424,22 @@ function registerPanelRoutes(ctx) {
       });
     },
   }, LLM_MODELS_ROUTE_PATH);
+  // 生成流水线代理（设计 §2.5）：五个 /dsh-lore/pipeline* 端点，全部转发到该仓 wiki server 的
+  // /api/pipeline*。handler 内部已兜底（永不 reject），这里再吞一层防未处理 rejection。
+  for (const pipelinePath of [
+    PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH,
+    PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH,
+  ]) {
+    register({
+      kind: 'exact',
+      path: pipelinePath,
+      handler: (req, res) => {
+        handlePipelineRoute(req, res).catch((e) => {
+          warn('[dsh-lore] 流水线端点异常（已忽略）：' + String(e?.message ?? e));
+        });
+      },
+    }, pipelinePath);
+  }
   return disposers;
 }
 

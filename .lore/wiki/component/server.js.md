@@ -3,8 +3,8 @@ title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
 last_updated: 2026-12-15
 code_sha: b52fbe1
-atoms: 43
-commits: 42
+atoms: 44
+commits: 43
 map_fp: d6275631bbac58c90718370f0488739310102e5c364d600d0ee660d20bd89387
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
@@ -64,6 +64,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix(t-95/t-89/t-61/t-64): 引擎评审 12 条修订（轮询缓存/批满不误判/aborted/portal 恢复/自动档计入日上限/schedule-invalid fail-closed/时区归一/单飞/nextOffPeakAt null/glossary 派生/派生视图/started 预检）+ 桥对账死进程直接重启与超时 30s + requireModuleArg trim + serve.js 预检/字面量锁/loadRepos 清理** — 窄测试：schedule 14/14、pipeline 22/22、pipeline-server+server+runner 138/138、插件 215/215、payloads 16/16。 (a40548d, 2026-12-16)
 - **feat(t-92/t-93 引擎侧): 生成流水线 + 分批写页 + 峰谷时段 —— lib/schedule.js（dsh DeepSeek 官方模板/mcode 无峰/内置 2026-2027 节假日/nextOffPeakAt/配置校验）；lib/pipeline.js（六步状态机/skip-reset/recoverOnce/批次预算/术语表批次/首页计数）；server.js 五个 /api/pipeline* 端点 + 后台任务表 + 启动 recoverOnce；runner 峰谷闸与自动档每批 pages** — 窄测试：schedule 11/11、pipeline 16/16、pipeline-server+server+runner 134/134。 (eee5b7f, 2026-12-16)
 - **fix(t-88): 空答案自证字段名 —— engine /api/ask/ai 原样透传 detail（stopReason/sampleChunkKeys/textDeltaKeys/chars）；插件对 text-delta 恒带 textDeltaKeys（前3块键名并集，绝不含值）** — 插件 202/202、server 80/80；真机待重启后读取真实键名。 (3591ad7, 2026-12-12)
 - **feat(t-82): 首页防编造 owner 裁决 A+B+C —— 两段式（仅中文覆盖超阈值才自动回退复用原句，latin 不重试）、中文闸放宽（整体 20%、prose 40%、通用词表）、人工放行（home-reject + /api/home/accept + 审计行 + 页面按钮）** — homeseg 33/33、server+shell+failures 180/180；真实 fixture a1/a2 issues=0、latin-fabricated 仍被拒；真机两段式：第1次 47s ok:false、第2次 15s ok:true → .home.json fallback=false。 (c8a7b36, 2026-12-12)

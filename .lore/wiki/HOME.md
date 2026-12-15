@@ -2,9 +2,9 @@
 title: Home
 summary: 五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成
 last_updated: 2026-12-15
-code_sha: eee5b7f
-atoms: 609
-commits: 588
+code_sha: a40548d
+atoms: 610
+commits: 589
 ---
 
 # lore
@@ -65,10 +65,10 @@ commits: 588
 1. [[lib/cli.js]] — 入口层 · 扇入 0 · 从这里顺着依赖读
 2. [[lib/write.js]] — 编排层 · 扇入 10 · 依赖深度第 2 层
 3. [[lib/journal.js]] — 编排层 · 扇入 9 · 依赖深度第 2 层
-4. [[lib/backend.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
-5. [[lib/confirm.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
-6. [[lib/cost.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
-7. [[lib/syncstate.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
+4. [[lib/syncstate.js]] — 编排层 · 扇入 7 · 依赖深度第 2 层
+5. [[lib/backend.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
+6. [[lib/confirm.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
+7. [[lib/cost.js]] — 编排层 · 扇入 6 · 依赖深度第 2 层
 8. [[lib/glossary.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
 9. [[lib/mapload.js]] — 编排层 · 扇入 5 · 依赖深度第 2 层
 10. [[lib/impact.js]] — 编排层 · 扇入 4 · 依赖深度第 2 层
@@ -101,5 +101,5 @@ commits: 588
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `eee5b7f` · 最后更新 `2026-12-15` · 模块 `58` · 依赖边 `168`
+- 代码版本 `a40548d` · 最后更新 `2026-12-15` · 模块 `58` · 依赖边 `170`
 <!-- LORE_HOME_STATUS:END -->

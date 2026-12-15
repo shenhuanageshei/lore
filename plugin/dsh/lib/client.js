@@ -57,12 +57,20 @@ window.__ModuleLoader__.load({
     var SYNC_REWRITE_ENDPOINT = '/dsh-lore/sync/rewrite'
     var SYNC_RUN_ENDPOINT = '/dsh-lore/sync/run'
     var SYNC_RUN_STATUS_ENDPOINT = '/dsh-lore/sync/run/status'
+    // 生成流水线代理端点（设计 §2.5；与 lib/panel-route.mjs 的 PIPELINE_*_ROUTE_PATH 同值）。
+    var PIPELINE_ENDPOINT = '/dsh-lore/pipeline'
+    var PIPELINE_STEP_ENDPOINT = '/dsh-lore/pipeline/step'
+    var PIPELINE_SKIP_ENDPOINT = '/dsh-lore/pipeline/skip'
+    var PIPELINE_STOP_ENDPOINT = '/dsh-lore/pipeline/stop'
+    var PIPELINE_SCHEDULE_ENDPOINT = '/dsh-lore/pipeline/schedule'
     var PANEL_ID = 'lore'
     // 计划 §7.21 评审 #5：iframe 8 秒没 load 就覆盖提示 + 重试；判定只在客户端（服务端不参与，避免假阳性）。
     var LOAD_TIMEOUT_MS = 8000
     // 默认进主页：壳的 hash 路由（site/index.html 的 currentHash 默认 home，但 iframe 不带 hash 时
     // 落到哪由壳内部状态决定）。
     var HOME_HASH = '#home'
+    // 问一句（让写手回答）：在 wiki iframe 里用 #ask 打开壳的问答面板（下一批壳实现）。
+    var ASK_HASH = '#ask'
     // 「上次选的仓」的存储键。存 DSH 侧（顶层同源）而不是 iframe 里：iframe 的 localStorage 是
     // 第三方分区（键含宿主端口），宿主一重启就读不到，等于没记。
     var STORAGE_KEY = 'dsh-lore-panel-repo'
@@ -82,6 +90,10 @@ window.__ModuleLoader__.load({
     // 客户端给同样的余量；写手轮询默认 2s（本地回环，够快也不打满宿主）。
     var SYNC_REQUEST_TIMEOUT_MS = 15000
     var SYNC_POLL_MS = 2000
+    // 流水线状态轮询（设计 §2.7-5）：面板打开期间每 1.5s 刷新一次；不在跑时也轮询以更新时段/状态。
+    var PIPELINE_POLL_MS = 1500
+    // 同步步骤（地图 / 计划 / 终装）由服务端等待完成后一次性回包：给足大仓余量。
+    var PIPELINE_REQUEST_TIMEOUT_MS = 120000
     // **加仓**单独一档超时（计划 §7.33 #2）：服务端 add 会跑 node lib/init.js，它自己的上限是 60 秒，
     // 而面板原来复用 sync 的 15 秒 → 面板先报「超时」，init 其实还在后台跑（用户以为失败、再点一次）。
     // 这里给 60 秒服务端上限 + 15 秒余量（余量盖住「init 跑完 → 重读注册表 → 回包」这一段）。
@@ -101,6 +113,8 @@ window.__ModuleLoader__.load({
       syncRequestTimeoutMs: SYNC_REQUEST_TIMEOUT_MS,
       syncPollMs: SYNC_POLL_MS,
       addRequestTimeoutMs: ADD_REQUEST_TIMEOUT_MS,
+      pipelinePollMs: PIPELINE_POLL_MS,
+      pipelineRequestTimeoutMs: PIPELINE_REQUEST_TIMEOUT_MS,
     }
 
     var BLOCK = { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, color: 'inherit', fontFamily: 'inherit' }
@@ -122,7 +136,6 @@ window.__ModuleLoader__.load({
     // t-72 面板控件（仓库管理 + 写页控制）——全部内联样式，深色/浅色都靠 currentColor 与半透明灰。
     var CONTROLS = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '6px 12px', borderBottom: '1px solid rgba(127,127,127,.18)', fontSize: '13px' }
     var INPUT = { flex: '1 1 260px', minWidth: '200px', padding: '4px 8px', fontSize: '13px', color: 'inherit', background: 'transparent', border: '1px solid rgba(127,127,127,.45)', borderRadius: '4px' }
-    var ERROR_LINE = { padding: '4px 12px', fontSize: '12px', color: '#c0392b', wordBreak: 'break-word' }
     // t-74 降级说明：flexBasis 100% 让它在加仓那一行里**独占一行**（不被挤在按钮中间）。
     var PICKER_HINT = { flexBasis: '100%', fontSize: '12px', opacity: 0.72 }
     var WRITE_PANEL = { flex: '0 0 auto', maxHeight: '46%', overflow: 'auto', padding: '6px 12px', borderBottom: '1px solid rgba(127,127,127,.28)', fontSize: '12px' }
@@ -131,6 +144,49 @@ window.__ModuleLoader__.load({
     var PLAN_PAGE = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', minWidth: '150px' }
     var PLAN_REASON = { opacity: 0.72, minWidth: '120px' }
     var PLAN_NOTE = { opacity: 0.8 }
+
+    // 流水线六步（设计 §2.3 固定顺序；中文名用于主按钮「继续：<下一步名>」与步骤条）。
+    var STEP_DEFS = [
+      { key: 'map', name: '地图', detail: '扫描源码，生成模块地图、依赖边与入口', cost: '零 AI · 不花钱' },
+      { key: 'glossary', name: '术语表', detail: '为候选术语各写一句人话解释', cost: 'AI · 每批最多 3 词 1 次调用' },
+      { key: 'plan', name: '计划', detail: '对比地图与页面指纹，算出待写与待重写页面', cost: '零 AI · 不花钱' },
+      { key: 'write', name: '写页', detail: '按计划逐页写 wiki 页面', cost: 'AI · 每页调用，重试也计数' },
+      { key: 'finalize', name: '终装', detail: '把已写内容组装成页面、盖代码指纹并重建索引', cost: '零 AI · 不花钱' },
+      { key: 'home', name: '首页', detail: '生成或刷新首页的 AI 摘要段落', cost: 'AI · 通常 1 次调用，两段式改写 2 次' },
+    ]
+
+    // —— 设计 §2.7 面板顶部重设计：内联样式（沿用中性半透明灰 + currentColor，深浅主题都可读）——
+    var TOPBAR = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', padding: '8px 12px', borderBottom: '1px solid rgba(127,127,127,.28)', fontSize: '13px' }
+    var STATUS_DOT = { display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', flex: '0 0 auto' }
+    var PRIMARY = { padding: '6px 14px', fontSize: '13px', fontWeight: 600, color: 'inherit', background: 'rgba(37,99,235,.14)', border: '1px solid rgba(37,99,235,.55)', borderRadius: '8px', cursor: 'pointer' }
+    var PRIMARY_DISABLED = { padding: '6px 14px', fontSize: '13px', fontWeight: 600, color: 'inherit', background: 'rgba(127,127,127,.10)', border: '1px solid rgba(127,127,127,.28)', borderRadius: '8px', cursor: 'default', opacity: 0.55 }
+    var TOPBAR_RIGHT = { marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '6px' }
+    var STATUS_TEXT = { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', whiteSpace: 'nowrap' }
+    var MENU_WRAP = { position: 'relative', display: 'inline-flex' }
+    var MENU = { position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 30, minWidth: '196px', display: 'flex', flexDirection: 'column', gap: '2px', padding: '4px', background: 'Canvas', color: 'CanvasText', border: '1px solid rgba(127,127,127,.35)', borderRadius: '10px', boxShadow: '0 8px 24px rgba(0,0,0,.18)' }
+    var MENU_ITEM = { display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', padding: '6px 10px', fontSize: '13px', color: 'inherit', background: 'transparent', border: 'none', borderRadius: '6px', cursor: 'pointer', whiteSpace: 'normal' }
+    var MENU_ITEM_DISABLED = { opacity: 0.45, cursor: 'default' }
+    var PIPELINE_CARD = { margin: '8px 12px 0', padding: '10px 12px', border: '1px solid rgba(127,127,127,.28)', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px', background: 'rgba(127,127,127,.04)' }
+    var PIPELINE_HEAD = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }
+    var PIPELINE_TITLE = { fontWeight: 600, fontSize: '13px' }
+    var STEPS_ROW = { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'stretch' }
+    var STEP_CARD = { flex: '1 1 120px', minWidth: '104px', boxSizing: 'border-box', padding: '6px 8px', borderRadius: '10px', border: '1px solid rgba(127,127,127,.22)', display: 'flex', flexDirection: 'column', gap: '4px' }
+    var STEP_HEAD = { display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }
+    var STEP_NAME = { fontWeight: 600, fontSize: '12px', whiteSpace: 'nowrap' }
+    var STEP_SUMMARY = { fontSize: '11px', opacity: 0.78, wordBreak: 'break-word', whiteSpace: 'normal' }
+    var STEP_DETAIL = { marginTop: '4px', paddingTop: '6px', borderTop: '1px solid rgba(127,127,127,.18)', display: 'flex', flexDirection: 'column', gap: '6px', whiteSpace: 'normal', wordBreak: 'break-word' }
+    var STEP_META = { opacity: 0.78, fontSize: '11px', lineHeight: 1.45 }
+    var STEP_ERROR = { color: '#b42318', fontSize: '12px', wordBreak: 'break-word', whiteSpace: 'normal', lineHeight: 1.45 }
+    var RUNNING_LINE = { fontSize: '12px', fontWeight: 600, wordBreak: 'break-word', whiteSpace: 'normal' }
+    var PROGRESS_WRAP = { display: 'flex', flexDirection: 'column', gap: '4px' }
+    var PROGRESS_TRACK = { width: '100%', height: '6px', borderRadius: '999px', background: 'rgba(127,127,127,.22)', overflow: 'hidden' }
+    var PROGRESS_FILL = { height: '100%', borderRadius: '999px', background: 'rgba(37,99,235,.75)' }
+    var BUDGET_ROW = { display: 'flex', flexWrap: 'wrap', gap: '12px', opacity: 0.86, fontSize: '12px' }
+    var ACTION_ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }
+    var CHIP_BASE = { display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '2px 8px', borderRadius: '999px', fontSize: '11px', border: '1px solid rgba(127,127,127,.28)', whiteSpace: 'normal', wordBreak: 'break-word' }
+    var CHIP_IDLE = { display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '2px 8px', borderRadius: '999px', fontSize: '11px', color: '#1a7f37', background: 'rgba(26,127,55,.10)', border: '1px solid rgba(26,127,55,.35)', whiteSpace: 'normal', wordBreak: 'break-word' }
+    var CHIP_PEAK = { display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '2px 8px', borderRadius: '999px', fontSize: '11px', color: '#b45309', background: 'rgba(180,83,9,.10)', border: '1px solid rgba(180,83,9,.38)', whiteSpace: 'normal', wordBreak: 'break-word' }
+    var RESULT_SHEET = { padding: '8px 10px', borderRadius: '10px', border: '1px solid rgba(127,127,127,.28)', background: 'rgba(127,127,127,.05)', display: 'flex', flexDirection: 'column', gap: '6px', whiteSpace: 'normal', wordBreak: 'break-word' }
 
     // 侧栏图标：一本翻开的图册（内联 SVG，不用 emoji）。
     function LoreIcon(props) {
@@ -353,6 +409,238 @@ window.__ModuleLoader__.load({
       })
     }
 
+    // —— 流水线状态读取的纯函数（设计 §2.7；字段形状见 lib/pipeline.js 的 pipelineStatus）——
+    function mergeStyle(base, extra) {
+      var next = {}
+      var key = null
+      for (key in base) {
+        if (Object.prototype.hasOwnProperty.call(base, key)) next[key] = base[key]
+      }
+      if (extra) {
+        for (key in extra) {
+          if (Object.prototype.hasOwnProperty.call(extra, key)) next[key] = extra[key]
+        }
+      }
+      return next
+    }
+
+    function stepNameOf(key) {
+      for (var i = 0; i < STEP_DEFS.length; i++) {
+        if (STEP_DEFS[i].key === key) return STEP_DEFS[i].name
+      }
+      return key || ''
+    }
+
+    function stepDefOf(key) {
+      for (var i = 0; i < STEP_DEFS.length; i++) {
+        if (STEP_DEFS[i].key === key) return STEP_DEFS[i]
+      }
+      return null
+    }
+
+    function numOr(value, fallback) {
+      return typeof value === 'number' && isFinite(value) ? value : fallback
+    }
+
+    function effectiveStepsOf(status) {
+      if (!status || typeof status !== 'object') return {}
+      if (status.stepsEffective && typeof status.stepsEffective === 'object') return status.stepsEffective
+      if (status.steps && typeof status.steps === 'object') return status.steps
+      return {}
+    }
+
+    function stepStatusOf(status, key) {
+      if (!status || typeof status !== 'object') return 'todo'
+      var statuses = status.effectiveStatuses
+      if (statuses && typeof statuses[key] === 'string' && statuses[key]) return statuses[key]
+      var effective = effectiveStepsOf(status)
+      if (effective[key] && typeof effective[key].status === 'string' && effective[key].status) return effective[key].status
+      var disk = status.steps
+      if (disk && disk[key] && typeof disk[key].status === 'string' && disk[key].status) return disk[key].status
+      return 'todo'
+    }
+
+    function remainingPagesOf(status) {
+      if (!status || typeof status !== 'object') return 0
+      if (typeof status.remainingAi === 'number' && isFinite(status.remainingAi)) return status.remainingAi
+      if (status.worklist && typeof status.worklist.ai === 'number' && isFinite(status.worklist.ai)) return status.worklist.ai
+      if (typeof status.worklistAi === 'number' && isFinite(status.worklistAi)) return status.worklistAi
+      return 0
+    }
+
+    function batchPagesOf(status) {
+      if (!status || typeof status !== 'object') return null
+      if (status.batchConfig && typeof status.batchConfig.pages === 'number' && isFinite(status.batchConfig.pages)) return status.batchConfig.pages
+      if (status.schedule && status.schedule.batch && typeof status.schedule.batch.pages === 'number' && isFinite(status.schedule.batch.pages)) return status.schedule.batch.pages
+      if (status.scheduleConfig && status.scheduleConfig.batch && typeof status.scheduleConfig.batch.pages === 'number' && isFinite(status.scheduleConfig.batch.pages)) return status.scheduleConfig.batch.pages
+      if (status.config && status.config.batch && typeof status.config.batch.pages === 'number' && isFinite(status.config.batch.pages)) return status.config.batch.pages
+      return null
+    }
+
+    function maxCallsOf(status) {
+      if (!status || typeof status !== 'object') return null
+      if (status.batchConfig && typeof status.batchConfig.maxCalls === 'number' && isFinite(status.batchConfig.maxCalls)) return status.batchConfig.maxCalls
+      if (status.schedule && status.schedule.batch && typeof status.schedule.batch.maxCalls === 'number' && isFinite(status.schedule.batch.maxCalls)) return status.schedule.batch.maxCalls
+      if (status.scheduleConfig && status.scheduleConfig.batch && typeof status.scheduleConfig.batch.maxCalls === 'number' && isFinite(status.scheduleConfig.batch.maxCalls)) return status.scheduleConfig.batch.maxCalls
+      return null
+    }
+
+    function dailyCapOf(status) {
+      if (!status || typeof status !== 'object') return null
+      if (typeof status.dailyCap === 'number' && isFinite(status.dailyCap)) return status.dailyCap
+      if (status.batchConfig && typeof status.batchConfig.dailyCap === 'number' && isFinite(status.batchConfig.dailyCap)) return status.batchConfig.dailyCap
+      if (status.schedule && status.schedule.batch && typeof status.schedule.batch.dailyCap === 'number' && isFinite(status.schedule.batch.dailyCap)) return status.schedule.batch.dailyCap
+      if (status.scheduleConfig && status.scheduleConfig.batch && typeof status.scheduleConfig.batch.dailyCap === 'number' && isFinite(status.scheduleConfig.batch.dailyCap)) return status.scheduleConfig.batch.dailyCap
+      return null
+    }
+
+    function todayCallsOf(status) {
+      if (!status || typeof status !== 'object') return 0
+      if (typeof status.todayCalls === 'number' && isFinite(status.todayCalls)) return status.todayCalls
+      if (status.counters && typeof status.counters.calls === 'number' && isFinite(status.counters.calls)) return status.counters.calls
+      if (typeof status.callsToday === 'number' && isFinite(status.callsToday)) return status.callsToday
+      return 0
+    }
+
+    // null = 状态里没给（不擅自当作峰/闲）；true = 闲时；false = 峰时。
+    function offPeakOf(status) {
+      if (!status || typeof status !== 'object') return null
+      if (typeof status.offPeak === 'boolean') return status.offPeak
+      if (typeof status.isOffPeak === 'boolean') return status.isOffPeak
+      if (typeof status.peak === 'boolean') return !status.peak
+      return null
+    }
+
+    // nextOffPeakAt 是 UTC ISO 串；本版引擎只支持 Asia/Shanghai（UTC+8 无夏令时），直接换算成 HH:MM。
+    function formatClock(iso) {
+      var t = Date.parse(String(iso || ''))
+      if (!isFinite(t)) return ''
+      var d = new Date(t + 8 * 60 * 60 * 1000)
+      var hh = d.getUTCHours()
+      var mm = d.getUTCMinutes()
+      return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm
+    }
+
+    function stopReasonText(reason) {
+      if (!reason) return ''
+      var map = {
+        stopped: '已手动停止',
+        'batch-calls': '本批用尽调用上限',
+        'consecutive-failures': '连续失败达到上限',
+        'daily-cap': '今天已达调用上限',
+        peak: '高峰时段自动暂停',
+        aborted: '越界写入已中止',
+        'glossary-failed': '术语表生成失败',
+        'server-restarted': '服务重启，批次中断',
+      }
+      return Object.prototype.hasOwnProperty.call(map, reason) ? map[reason] : String(reason)
+    }
+
+    function pipelineRunning(status) {
+      if (!status || typeof status !== 'object') return false
+      if (status.active === true) return true
+      if (status.batch && status.batch.status === 'running') return true
+      var effective = effectiveStepsOf(status)
+      for (var i = 0; i < STEP_DEFS.length; i++) {
+        var key = STEP_DEFS[i].key
+        if (effective[key] && effective[key].status === 'running') return true
+      }
+      var disk = status.steps
+      if (disk && typeof disk === 'object') {
+        for (var j = 0; j < STEP_DEFS.length; j++) {
+          var dkey = STEP_DEFS[j].key
+          if (disk[dkey] && disk[dkey].status === 'running') return true
+        }
+      }
+      return false
+    }
+
+    function pipelineStarted(status) {
+      if (!status || typeof status !== 'object') return false
+      if (status.batch) return true
+      if (todayCallsOf(status) > 0) return true
+      var steps = effectiveStepsOf(status)
+      for (var i = 0; i < STEP_DEFS.length; i++) {
+        var info = steps[STEP_DEFS[i].key]
+        if (info && typeof info.status === 'string' && info.status !== 'todo') return true
+      }
+      return false
+    }
+
+    function runningTextOf(status, key) {
+      var batch = status && status.batch && typeof status.batch === 'object' ? status.batch : null
+      var pages = batch && Array.isArray(batch.pages) ? batch.pages : []
+      var done = batch ? numOr(batch.done, 0) : 0
+      var failed = batch ? numOr(batch.failed, 0) : 0
+      if (key === 'write') {
+        if (batch && batch.kind === 'write' && pages.length > 0) {
+          var total = pages.length
+          var idx = Math.min(total, done + failed + 1)
+          var page = pages[done + failed] || pages[total - 1] || ''
+          return '正在写第 ' + idx + '/' + total + ' 页' + (page ? '：' + page : '')
+        }
+        return '正在写页…'
+      }
+      if (key === 'glossary') {
+        var k = Math.floor(done / 3) + 1
+        var terms = pages.slice((k - 1) * 3, k * 3)
+        return '正在写术语表 第 ' + k + ' 批' + (terms.length ? '：' + terms.join('、') : '')
+      }
+      if (key === 'home') return '正在写首页…'
+      var info = effectiveStepsOf(status)[key]
+      return (info && info.summary) || '进行中…'
+    }
+
+    function timeChipOf(status) {
+      var offPeak = offPeakOf(status)
+      if (offPeak === null) return null
+      if (offPeak === true) {
+        return h('span', { style: CHIP_IDLE, 'data-lore-time-chip': 'off-peak' },
+          h('span', { style: { display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: '#1a7f37' } }),
+          '闲时（DeepSeek 约半价）')
+      }
+      var clock = status && status.nextOffPeakAt ? formatClock(status.nextOffPeakAt) : ''
+      var text = clock
+        ? ('高峰：自动写页暂停，' + clock + ' 恢复；手动需确认')
+        : '高峰：自动写页暂停，无闲时；手动需确认'
+      return h('span', { style: CHIP_PEAK, 'data-lore-time-chip': 'peak' },
+        h('span', { style: { display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: '#b45309' } }),
+        text)
+    }
+
+    // 步骤状态图标（设计 §2.7：不用 emoji；纯 CSS 圆点 / 对勾 / 叉 / 短横）。
+    function StepIcon(status) {
+      var box = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '14px', height: '14px', flex: '0 0 auto', boxSizing: 'border-box' }
+      if (status === 'done') {
+        return h('span', { style: mergeStyle(box, { borderRadius: '50%', background: '#1a7f37' }), 'aria-hidden': 'true' },
+          h('span', { style: { display: 'block', width: '4px', height: '7px', borderRight: '2px solid #fff', borderBottom: '2px solid #fff', transform: 'rotate(45deg)', marginTop: '-2px' } }))
+      }
+      if (status === 'running') {
+        return h('span', { style: mergeStyle(box, { borderRadius: '50%', border: '2px solid #2563eb' }), 'aria-hidden': 'true' },
+          h('span', { style: { display: 'block', width: '4px', height: '4px', borderRadius: '50%', background: '#2563eb' } }))
+      }
+      if (status === 'failed' || status === 'interrupted') {
+        return h('span', { style: mergeStyle(box, { borderRadius: '50%', background: '#b42318', color: '#fff', fontSize: '10px', lineHeight: '14px', fontWeight: 700 }), 'aria-hidden': 'true' }, '×')
+      }
+      if (status === 'skipped') {
+        return h('span', { style: mergeStyle(box, { borderRadius: '50%', border: '1px solid rgba(127,127,127,.55)' }), 'aria-hidden': 'true' },
+          h('span', { style: { display: 'block', width: '6px', height: '1px', background: 'rgba(127,127,127,.75)' } }))
+      }
+      return h('span', { style: mergeStyle(box, { borderRadius: '50%', border: '1px solid rgba(127,127,127,.5)' }), 'aria-hidden': 'true' })
+    }
+
+    function errorTextOf(data) {
+      if (!data || typeof data !== 'object') return ''
+      if (typeof data.message === 'string' && data.message) return data.message
+      if (typeof data.error === 'string' && data.error) return data.error
+      if (data.result && typeof data.result === 'object') {
+        if (typeof data.result.error === 'string' && data.result.error) return data.result.error
+        if (typeof data.result.message === 'string' && data.result.message) return data.result.message
+      }
+      if (typeof data.reason === 'string' && data.reason) return data.reason
+      return ''
+    }
+
     function LorePanel() {
       var reposState = React.useState([])
       var repos = reposState[0]
@@ -426,8 +714,7 @@ window.__ModuleLoader__.load({
       var removeError = removeErrorState[0]
       var setRemoveError = removeErrorState[1]
 
-      // —— t-72 / S3：写页控制（stale 清单 / 排队改写 / 跑写手）——
-      // 写手会花钱：runPhase 的 'confirm' 是**第二次**确认，只有它之后的按钮才发 confirm:true。
+      // —— t-72 / S3：待写清单（stale 清单 / 排队改写）；写页主入口已改为流水线主按钮 ——
       var writeOpenState = React.useState(false)
       var writeOpen = writeOpenState[0]
       var setWriteOpen = writeOpenState[1]
@@ -446,18 +733,28 @@ window.__ModuleLoader__.load({
       var queueNotesState = React.useState({})
       var queueNotes = queueNotesState[0]
       var setQueueNotes = queueNotesState[1]
-      var runPhaseState = React.useState('idle')
-      var runPhase = runPhaseState[0]
-      var setRunPhase = runPhaseState[1]
-      var runInfoState = React.useState(null)
-      var runInfo = runInfoState[0]
-      var setRunInfo = runInfoState[1]
-      var runErrorState = React.useState('')
-      var runError = runErrorState[0]
-      var setRunError = runErrorState[1]
-      var runStatusState = React.useState(null)
-      var runStatus = runStatusState[0]
-      var setRunStatus = runStatusState[1]
+      // —— 设计 §2.7：流水线状态（GET /dsh-lore/pipeline 轮询）、顶栏「⋯」菜单、问一句 hash ——
+      var pipelineState = React.useState(null)
+      var pipeline = pipelineState[0]
+      var setPipeline = pipelineState[1]
+      var pipelineErrorState = React.useState('')
+      var pipelineError = pipelineErrorState[0]
+      var setPipelineError = pipelineErrorState[1]
+      var pipelineSeqState = React.useState(0)
+      var pipelineSeq = pipelineSeqState[0]
+      var setPipelineSeq = pipelineSeqState[1]
+      var actionPendingState = React.useState(null)
+      var actionPending = actionPendingState[0]
+      var setActionPending = actionPendingState[1]
+      var actionErrorState = React.useState(null)
+      var actionError = actionErrorState[0]
+      var setActionError = actionErrorState[1]
+      var menuOpenState = React.useState(false)
+      var menuOpen = menuOpenState[0]
+      var setMenuOpen = menuOpenState[1]
+      var frameHashState = React.useState(HOME_HASH)
+      var frameHash = frameHashState[0]
+      var setFrameHash = frameHashState[1]
 
       var addBusy = addPhase === 'busy'
       var removeBusy = removePhase === 'busy'
@@ -552,10 +849,13 @@ window.__ModuleLoader__.load({
         setPlanError('')
         setInstructions({})
         setQueueNotes({})
-        setRunPhase('idle')
-        setRunInfo(null)
-        setRunError('')
-        setRunStatus(null)
+        setWriteOpen(false)
+        setPipeline(null)
+        setPipelineError('')
+        setActionPending(null)
+        setActionError(null)
+        setMenuOpen(false)
+        setFrameHash(HOME_HASH)
       }, [selected])
 
       var activeUrl = active && active.running && active.url ? active.url : ''
@@ -614,39 +914,53 @@ window.__ModuleLoader__.load({
         return function cleanup() { cancelled = true }
       }, [selected, listPhase, startSeq])
 
-      // t-72 / S3：写手运行中 → 轮询 GET /dsh-lore/sync/run/status（running:false 即收场）。
-      // 依赖只有 [runPhase, selected]：轮询只在「用户确认开跑后」启动，不会自己变成后台定时任务。
-      React.useEffect(function pollSyncRun() {
-        if (runPhase !== 'running') return undefined
-        if (!active) return undefined
+      // 设计 §2.7-5：面板打开期间每 1.5s GET /dsh-lore/pipeline?repo=… 刷新状态；不在跑时也轮询
+      // （时段 chip / 步骤状态照常更新）。组件卸载或切仓时 cleanup 清掉定时器并 abort 在飞请求。
+      React.useEffect(function pollPipeline() {
+        if (listPhase !== 'ready' || !active) return undefined
         var cancelled = false
         var timer = null
+        var controller = null
+        var repoDir = active.loreDir
+        function scheduleNext() {
+          if (cancelled) return
+          timer = setTimeout(tick, panelConfig.pipelinePollMs)
+        }
         function tick() {
-          getJson(SYNC_RUN_STATUS_ENDPOINT + '?repo=' + encodeURIComponent(active.loreDir), '读取写手状态')
-            .then(function onStatus(status) {
+          if (cancelled) return
+          timer = null
+          controller = typeof AbortController === 'function' ? new AbortController() : null
+          var init = { headers: { accept: 'application/json' } }
+          if (controller) init.signal = controller.signal
+          fetch(PIPELINE_ENDPOINT + '?repo=' + encodeURIComponent(repoDir), init)
+            .then(readJsonResponse)
+            .then(function onPipelineStatus(data) {
               if (cancelled) return
-              setRunStatus(status)
-              if (status && status.running === false) {
-                setRunPhase('done')
-                // 写手跑完 stale 清单已经变了（重写过的页不再 stale）：自动重拉一次，
-                // 否则面板还显示着跑之前的清单，用户必须手动点「刷新 stale」才能看到真实状态（§7.33 #9）。
-                loadPlan()
-                return
+              controller = null
+              if (data && data.ok === false && data.reason === 'not-running') {
+                setPipeline(null)
+                setPipelineError('')
+              } else if (data && typeof data === 'object') {
+                setPipeline(data)
+                setPipelineError('')
+              } else {
+                setPipelineError('流水线状态返回为空')
               }
-              timer = setTimeout(tick, panelConfig.syncPollMs)
-            })
-            .catch(function onStatusFailed(error) {
+              scheduleNext()
+            }, function onPipelineStatusFailed(error) {
               if (cancelled) return
-              setRunPhase('error')
-              setRunError('读取写手状态失败：' + String((error && error.message) || error))
+              controller = null
+              setPipelineError(String((error && error.message) || error))
+              scheduleNext()
             })
         }
         tick()
         return function cleanup() {
           cancelled = true
-          if (timer) clearTimeout(timer)
+          if (timer) { clearTimeout(timer); timer = null }
+          try { if (controller) controller.abort() } catch (e) { /* 已结束 */ }
         }
-      }, [runPhase, selected])
+      }, [selected, listPhase, pipelineSeq])
 
       function retryFrame() {
         setFramePhase('loading')
@@ -752,7 +1066,7 @@ window.__ModuleLoader__.load({
           })
       }
 
-      // —— t-72 / S3：stale 清单 / 排队改写 / 跑写手（写手必须二次确认）——
+      // —— t-72 / S3：待写清单（stale 清单 / 排队改写）——
       function loadPlan() {
         if (!active) return
         var target = active
@@ -769,13 +1083,15 @@ window.__ModuleLoader__.load({
           })
       }
 
-      function toggleWritePanel() {
-        if (writeOpen) {
-          setWriteOpen(false)
-          return
-        }
+      // 顶栏「⋯」菜单的「刷新 stale」：展开写页面板并重新拉取 stale 清单。
+      function refreshStaleList() {
+        if (!active) return
         setWriteOpen(true)
         loadPlan()
+      }
+
+      function collapseWritePanel() {
+        setWriteOpen(false)
       }
 
       function queueRewrite(page) {
@@ -804,55 +1120,152 @@ window.__ModuleLoader__.load({
           })
       }
 
-      // 第一次点「跑写手」：先读 plan 并**展示**页数（不 spawn 写手）；第二次点「确认开跑」才发 confirm:true。
-      function beginRunConfirm() {
-        if (!active) return
-        var target = active
-        setRunPhase('planning')
-        setRunError('')
-        setRunInfo(null)
-        getJson(SYNC_PLAN_ENDPOINT + '?repo=' + encodeURIComponent(target.loreDir), '读取 stale 清单')
-          .then(function onPlanForRun(plan) {
-            var list = plan && Array.isArray(plan.worklist)
-              ? plan.worklist.filter(function (item) { return item && item.ai === true })
-              : []
-            setPlanData(plan || null)
-            setPlanPhase('ready')
-            setRunInfo({
-              pages: list.length,
-              ai: list.length,
-              pagesList: list.map(function (item) { return item.page }),
-            })
-            setRunPhase('confirm')
-          })
-          .catch(function onPlanForRunFailed(error) {
-            setRunPhase('error')
-            setRunError(String((error && error.message) || error))
+      // —— 设计 §2.7：流水线动作（主按钮 / 停止 / 跳过 / 重试 / 重跑 / 再写一批）——
+      function refreshPipeline() {
+        setPipelineSeq(function next(n) { return n + 1 })
+      }
+
+      function actionStepKey() {
+        var current = pipeline && (pipeline.nextStep || pipeline.currentStep || pipeline.stage)
+        return current && current !== 'done' ? current : 'write'
+      }
+
+      function sendStep(stepKey, options) {
+        if (!active || actionPending) return
+        var opts = options || {}
+        var payload = { repo: active.loreDir, step: stepKey }
+        if (opts.rerun === true) payload.rerun = true
+        if (opts.force === true) payload.force = true
+        setActionPending({ kind: 'step', step: stepKey })
+        setActionError(null)
+        postJsonWithTimeout(PIPELINE_STEP_ENDPOINT, payload, '流水线步骤', panelConfig.pipelineRequestTimeoutMs)
+          .then(function onStepDone(data) {
+            setActionPending(null)
+            refreshPipeline()
+            if (data && data.ok === false) {
+              setActionError({
+                step: stepKey,
+                message: errorTextOf(data) || ('步骤未执行（' + (data.reason || '未知原因') + '）'),
+              })
+            }
+          }, function onStepFailed(error) {
+            setActionPending(null)
+            setActionError({ step: stepKey, message: String((error && error.message) || error) })
           })
       }
 
-      function confirmRun() {
-        if (!active || !runInfo) return
-        var target = active
-        setRunPhase('starting')
-        setRunError('')
-        postJson(SYNC_RUN_ENDPOINT, { repo: target.loreDir, mode: 'write', confirm: true }, '启动写手')
-          .then(function onStarted(data) {
-            if (data && data.ok === true) {
-              setRunInfo({ pages: data.pages, ai: data.ai, pagesList: (runInfo && runInfo.pagesList) || [] })
-              setRunStatus({ running: true, pid: data.pid, startedAt: data.startedAt, tail: '' })
-              setRunPhase('running')
-              return
+      // 峰时 / 今天到日上限时先弹 confirm；确认后才带 force:true 重发，取消则零动作。
+      function runStepWithConfirm(stepKey, options) {
+        if (!active || actionPending) return
+        var opts = options || {}
+        var force = opts.force === true
+        var status = pipeline
+        var isAi = stepKey === 'glossary' || stepKey === 'write' || stepKey === 'home'
+        if (!force && isAi && status) {
+          var peak = offPeakOf(status) === false
+          var cap = dailyCapOf(status)
+          var used = todayCallsOf(status)
+          var capHit = typeof cap === 'number' && cap > 0 && used >= cap
+          if (peak || capHit) {
+            var n = batchPagesOf(status)
+            var pagesPart = n !== null ? '（' + n + ' 页）' : ''
+            var message = peak
+              ? ('现在是高峰时段（DeepSeek 价格约为闲时的 2 倍），仍要现在写这一批' + pagesPart + '吗？')
+              : ('今天已达调用上限（' + used + ' / ' + cap + ' 次），仍要现在写这一批' + pagesPart + '吗？')
+            var confirmed = false
+            try {
+              confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function'
+                ? Boolean(window.confirm(message))
+                : false
+            } catch (e) { confirmed = false }
+            if (!confirmed) return
+            force = true
+          }
+        }
+        sendStep(stepKey, { rerun: opts.rerun === true, force: force })
+      }
+
+      function stopPipeline() {
+        if (!active || actionPending) return
+        setActionPending({ kind: 'stop' })
+        setActionError(null)
+        postJsonWithTimeout(PIPELINE_STOP_ENDPOINT, { repo: active.loreDir }, '停止流水线', panelConfig.syncRequestTimeoutMs)
+          .then(function onStopDone(data) {
+            setActionPending(null)
+            refreshPipeline()
+            if (data && data.ok === false) {
+              setActionError({ step: actionStepKey(), message: errorTextOf(data) || '停止请求未被接受' })
             }
-            setRunPhase('error')
-            setRunError(data && typeof data.error === 'string' && data.error
-              ? data.error
-              : '启动写手失败：服务端没有返回原因')
+          }, function onStopFailed(error) {
+            setActionPending(null)
+            setActionError({ step: actionStepKey(), message: String((error && error.message) || error) })
           })
-          .catch(function onRunFailed(error) {
-            setRunPhase('error')
-            setRunError(String((error && error.message) || error))
+      }
+
+      function skipStep(stepKey) {
+        if (!active || actionPending) return
+        setActionPending({ kind: 'skip', step: stepKey })
+        setActionError(null)
+        postJsonWithTimeout(PIPELINE_SKIP_ENDPOINT, { repo: active.loreDir, step: stepKey }, '跳过步骤', panelConfig.syncRequestTimeoutMs)
+          .then(function onSkipDone(data) {
+            setActionPending(null)
+            refreshPipeline()
+            if (data && data.ok === false) {
+              setActionError({ step: stepKey, message: errorTextOf(data) || '跳过未被接受' })
+            }
+          }, function onSkipFailed(error) {
+            setActionPending(null)
+            setActionError({ step: stepKey, message: String((error && error.message) || error) })
           })
+      }
+
+      function rerunStep(stepKey) {
+        runStepWithConfirm(stepKey, { rerun: true })
+      }
+
+      function retryStep(stepKey) {
+        runStepWithConfirm(stepKey, { rerun: true })
+      }
+
+      function onPrimaryClick() {
+        if (!active || actionPending) return
+        if (!active.running) return
+        var status = pipeline
+        if (!status) return
+        if (pipelineRunning(status)) {
+          if (status.batch && status.batch.stopRequested === true) return
+          stopPipeline()
+          return
+        }
+        var next = status.nextStep || status.currentStep || status.stage || ''
+        if (!next || next === 'done') return
+        runStepWithConfirm(next, {})
+      }
+
+      function onWriteBatchAgain() {
+        if (!active || actionPending) return
+        runStepWithConfirm('write', {})
+      }
+
+      // 「问一句（让写手回答）」：切到该仓 wiki 的 #ask（壳的问答面板）。
+      function askWriter() {
+        if (!active || !active.url) return
+        if (selected !== active.loreDir) {
+          setSelected(active.loreDir)
+          rememberRepo(active.loreDir)
+        }
+        setMenuOpen(false)
+        setFrameHash(ASK_HASH)
+        setFrameSeq(function next(n) { return n + 1 })
+      }
+
+      function openInBrowser() {
+        if (!active || !active.url) return
+        try {
+          if (typeof window !== 'undefined' && typeof window.open === 'function') {
+            window.open(active.url, '_blank', 'noopener,noreferrer')
+          }
+        } catch (e) { /* 弹窗被拦截：不崩面板 */ }
       }
 
       var options = repos.map(function toOption(repo) {
@@ -872,8 +1285,78 @@ window.__ModuleLoader__.load({
       var aiWorklist = worklist.filter(function onlyAi(item) { return item && item.ai === true })
       var aiCount = aiWorklist.length
 
-      var toolbar = h('div', { style: TOOLBAR },
-        h('span', { style: { fontWeight: 600 } }, '仓库：'),
+      // —— 设计 §2.7：流水线派生状态 ——
+      var pipelineBatch = pipeline && pipeline.batch && typeof pipeline.batch === 'object' ? pipeline.batch : null
+      var nextStep = pipeline ? (pipeline.nextStep || pipeline.currentStep || pipeline.stage || '') : ''
+      var pipelineIsRunning = pipelineRunning(pipeline)
+      var batchStopRequested = Boolean(pipelineBatch && pipelineBatch.stopRequested === true)
+        || Boolean(pipeline && pipeline.stopRequested === true)
+      var stopPending = Boolean(actionPending && actionPending.kind === 'stop')
+      var batchPages = batchPagesOf(pipeline)
+      var remainingPages = remainingPagesOf(pipeline)
+      var maxCalls = maxCallsOf(pipeline)
+      var dailyCap = dailyCapOf(pipeline)
+      var todayCalls = todayCallsOf(pipeline)
+      var writeBatch = pipelineBatch && pipelineBatch.kind === 'write' ? pipelineBatch : null
+      var writeBatchDone = writeBatch ? numOr(writeBatch.done, 0) : 0
+      var writeBatchCalls = writeBatch ? numOr(writeBatch.calls, 0) : 0
+
+      // 主按钮文案由状态决定（设计 §2.7-1）：运行中→停止；全部完成→已是最新；
+      // 未起步→开始生成；写页待做→写下一批（N 页，N 取配置）；其它未完成步骤→继续：<下一步名>。
+      var primaryLabel = '开始生成'
+      if (startBusy) {
+        primaryLabel = '开始生成'
+      } else if (pipelineIsRunning) {
+        primaryLabel = (batchStopRequested || stopPending) ? '正在停止…' : '停止'
+      } else if (pipeline && nextStep === 'done') {
+        primaryLabel = '已是最新'
+      } else if (pipeline) {
+        if (nextStep === 'write') primaryLabel = batchPages !== null ? ('写下一批（' + batchPages + ' 页）') : '写下一批'
+        else if (!pipelineStarted(pipeline)) primaryLabel = '开始生成'
+        else if (nextStep) primaryLabel = '继续：' + stepNameOf(nextStep)
+      }
+      var primaryDisabled = Boolean(startBusy || !active || !active.running || !pipeline || actionPending
+        || (pipelineIsRunning && (batchStopRequested || stopPending))
+        || (pipeline && nextStep === 'done'))
+      var menuDisabled = Boolean(startBusy) || listPhase !== 'ready'
+
+      function menuItem(label, onClick, disabled, key) {
+        var itemStyle = disabled ? mergeStyle(MENU_ITEM, MENU_ITEM_DISABLED) : MENU_ITEM
+        return h('button', {
+          key: key || label,
+          type: 'button',
+          role: 'menuitem',
+          'data-lore-menu-item': label,
+          disabled: Boolean(disabled),
+          onClick: function onMenuItemClick() {
+            setMenuOpen(false)
+            if (!disabled && typeof onClick === 'function') onClick()
+          },
+          style: itemStyle,
+        }, label)
+      }
+
+      // ⋯ 菜单项固定顺序（设计 §2.7-1）：问一句（让写手回答）、加仓、移除登记、在浏览器打开、
+      // 刷新状态、刷新 stale、收起写页。
+      var menuItems = [
+        menuItem('问一句（让写手回答）', askWriter, !active || !active.url, 'ask'),
+        menuItem('加仓', function onMenuAdd() {
+          setAddOpen(true)
+          setAddError('')
+        }, busy || listPhase !== 'ready', 'add'),
+        menuItem('移除登记', function onMenuRemove() {
+          setRemovePhase('confirm')
+          setRemoveError('')
+        }, busy || !active, 'remove'),
+        menuItem('在浏览器打开', openInBrowser, !active || !active.url, 'open'),
+        menuItem('刷新状态', reloadList, listPhase === 'loading' || startBusy, 'refresh'),
+        menuItem('刷新 stale', refreshStaleList, !active || !active.running || !active.url || planPhase === 'loading' || Boolean(actionPending), 'stale'),
+        menuItem('收起写页', collapseWritePanel, false, 'collapse'),
+      ]
+
+      var statusRunning = Boolean(active && active.running)
+      var toolbar = h('div', { style: TOPBAR, 'data-lore-topbar': '1' },
+        h('span', { style: { fontWeight: 600 } }, '仓库'),
         h('select', {
           value: selected == null ? '' : selected,
           onChange: function onSelect(event) {
@@ -884,35 +1367,235 @@ window.__ModuleLoader__.load({
           disabled: repos.length === 0,
           style: SELECT,
         }, options),
-        h('button', {
-          type: 'button',
-          onClick: function toggleAdd() {
-            setAddOpen(function flip(open) { return !open })
-            setAddError('')
-          },
-          disabled: busy || listPhase !== 'ready',
-          style: (busy || listPhase !== 'ready') ? BUTTON_DISABLED : BUTTON,
-        }, '＋ 加仓'),
-        active
-          ? h('button', {
+        h('span', { style: STATUS_TEXT },
+          h('span', {
+            style: mergeStyle(STATUS_DOT, { background: statusRunning ? '#1a7f37' : 'rgba(127,127,127,.55)' }),
+            'aria-hidden': 'true',
+          }),
+          statusRunning ? '已运行' : '未启动'),
+        h('span', { style: TOPBAR_RIGHT },
+          h('button', {
             type: 'button',
-            onClick: function openRemoveConfirm() {
-              setRemovePhase('confirm')
-              setRemoveError('')
+            'data-lore-primary': '1',
+            onClick: onPrimaryClick,
+            disabled: primaryDisabled,
+            style: primaryDisabled ? PRIMARY_DISABLED : PRIMARY,
+          }, primaryLabel),
+          h('span', { style: MENU_WRAP },
+            h('button', {
+              type: 'button',
+              'data-lore-menu-button': '1',
+              'aria-haspopup': 'menu',
+              'aria-expanded': menuOpen ? 'true' : 'false',
+              onClick: function toggleMenu() { setMenuOpen(function flip(open) { return !open }) },
+              disabled: menuDisabled,
+              style: menuDisabled ? BUTTON_DISABLED : BUTTON,
+            }, '⋯'),
+            menuOpen ? h('div', { style: MENU, role: 'menu', 'data-lore-menu': '1' }, menuItems) : null)))
+
+      // —— 设计 §2.7-2：流水线卡片（六步步骤条 + 当前步骤展开 + 时段 chip + 批次结果单）——
+      var pipelineCard = null
+      if (active && active.running && active.url && listPhase === 'ready') {
+        var cardChildren = []
+        cardChildren.push(h('div', { key: 'head', style: PIPELINE_HEAD },
+          h('span', { style: PIPELINE_TITLE }, '生成流水线'),
+          pipeline ? timeChipOf(pipeline) : null))
+        if (pipeline) {
+          if (pipelineError) {
+            cardChildren.push(h('div', { key: 'poll-error', style: PLAN_NOTE, 'data-lore-pipeline-error': '1' }, '读取流水线状态失败：' + pipelineError))
+          }
+          var stepsInfo = effectiveStepsOf(pipeline)
+          function makeStepCard(def) {
+            var key = def.key
+            var info = stepsInfo[key] && typeof stepsInfo[key] === 'object' ? stepsInfo[key] : {}
+            var diskInfo = pipeline.steps && pipeline.steps[key] && typeof pipeline.steps[key] === 'object' ? pipeline.steps[key] : {}
+            var st = stepStatusOf(pipeline, key)
+            var isCurrent = nextStep === key
+            var stRunning = st === 'running' || Boolean(pipelineIsRunning && pipelineBatch && pipelineBatch.kind === key)
+            var displayStatus = stRunning ? 'running' : st
+            var expanded = Boolean(isCurrent || stRunning || st === 'failed' || st === 'interrupted' || st === 'skipped')
+            var runLineText = stRunning ? runningTextOf(pipeline, key) : ''
+            var summaryText = ''
+            if (stRunning) summaryText = runLineText
+            else if (st === 'failed') summaryText = '失败'
+            else if (st === 'interrupted') summaryText = '已中断'
+            else if (st === 'skipped') summaryText = '已跳过'
+            else if (st === 'done') {
+              var doneSummary = info.summary || diskInfo.summary || ''
+              var doneAt = info.at || diskInfo.at || ''
+              summaryText = '完成' + (doneSummary ? ' · ' + doneSummary : (doneAt ? ' · ' + formatClock(doneAt) : ''))
+            } else if (key === 'write' && remainingPages > 0) summaryText = remainingPages + ' 项待写'
+            else summaryText = '未开始'
+
+            var cardStyle = STEP_CARD
+            if (expanded) {
+              cardStyle = mergeStyle(cardStyle, {
+                flex: '1 1 100%',
+                borderColor: isCurrent ? 'rgba(37,99,235,.6)' : 'rgba(127,127,127,.35)',
+                background: isCurrent ? 'rgba(37,99,235,.05)' : 'rgba(127,127,127,.03)',
+              })
+            }
+            if (st === 'failed' || st === 'interrupted') {
+              cardStyle = mergeStyle(cardStyle, { borderColor: 'rgba(180,35,24,.5)' })
+            }
+
+            var stepError = ''
+            if (st === 'failed' || st === 'interrupted') {
+              stepError = (typeof info.error === 'string' && info.error) || (typeof diskInfo.error === 'string' && diskInfo.error)
+                || '这一步失败了（服务端没有给出原因）'
+            }
+            var actionMessage = actionError && actionError.step === key && typeof actionError.message === 'string'
+              ? actionError.message : ''
+            var hasError = (st === 'failed' || st === 'interrupted') || Boolean(actionMessage)
+            var detailChildren = []
+            if (expanded) {
+              detailChildren.push(h('div', { key: 'meta', style: STEP_META }, def.detail + ' · ' + def.cost))
+              if (!stRunning && (typeof info.summary === 'string' || typeof info.at === 'string')) {
+                var lastResult = (typeof info.summary === 'string' && info.summary) || ''
+                if (info.at) lastResult = (lastResult ? lastResult + ' · ' : '') + formatClock(info.at)
+                if (lastResult) detailChildren.push(h('div', { key: 'last', style: PLAN_NOTE }, '上次结果：' + lastResult))
+              }
+              if (stRunning) {
+                detailChildren.push(h('div', { key: 'running', style: RUNNING_LINE, 'data-lore-running-line': key }, runLineText))
+              }
+              if (key === 'write' && st !== 'skipped') {
+                var barTotal = writeBatchDone + remainingPages
+                var pct = barTotal > 0 ? Math.max(0, Math.min(100, Math.round(writeBatchDone * 100 / barTotal))) : 0
+                detailChildren.push(h('div', { key: 'progress', style: PROGRESS_WRAP, 'data-lore-write-progress': '1' },
+                  h('div', null, '已写 ' + writeBatchDone + ' / 待写 ' + remainingPages),
+                  h('div', { style: PROGRESS_TRACK, role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct },
+                    h('div', { style: mergeStyle(PROGRESS_FILL, { width: pct + '%' }) })),
+                  h('div', { style: BUDGET_ROW },
+                    h('span', null, '本批调用 ' + writeBatchCalls + ' / ' + (maxCalls !== null ? maxCalls : '—')),
+                    h('span', null, '今天 ' + todayCalls + ' / ' + (dailyCap !== null && dailyCap > 0 ? dailyCap : '不限')))))
+              }
+              if (hasError) {
+                var shownError = stepError || actionMessage
+                if (stepError && actionMessage && actionMessage !== stepError) shownError = stepError + '；' + actionMessage
+                detailChildren.push(h('div', { key: 'error', style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+                  h('div', { style: STEP_ERROR, 'data-step-error': key, role: 'alert' }, shownError),
+                  h('div', { style: ACTION_ROW },
+                    h('button', {
+                      type: 'button',
+                      onClick: function onRetryClick() { retryStep(key) },
+                      disabled: Boolean(actionPending) || stRunning,
+                      style: (actionPending || stRunning) ? BUTTON_DISABLED : BUTTON,
+                    }, '重试'),
+                    h('button', {
+                      type: 'button',
+                      onClick: function onSkipClick() { skipStep(key) },
+                      disabled: Boolean(actionPending) || stRunning,
+                      style: (actionPending || stRunning) ? BUTTON_DISABLED : BUTTON,
+                    }, '跳过这步'))))
+              }
+              if (st === 'skipped') {
+                detailChildren.push(h('div', { key: 'skipped', style: { display: 'flex', flexDirection: 'column', gap: '4px' }, 'data-step-skipped': key },
+                  h('div', null, '已跳过'),
+                  h('div', { style: ACTION_ROW },
+                    h('button', {
+                      type: 'button',
+                      onClick: function onRerunClick() { rerunStep(key) },
+                      disabled: Boolean(actionPending),
+                      style: actionPending ? BUTTON_DISABLED : BUTTON,
+                    }, '重跑这步'))))
+                if (actionMessage) detailChildren.push(h('div', { key: 'action-error', style: STEP_ERROR }, actionMessage))
+              }
+              if (key === 'write' && !hasError && st !== 'skipped') {
+                detailChildren.push(h('div', { key: 'actions', style: ACTION_ROW },
+                  h('button', {
+                    type: 'button',
+                    onClick: onPrimaryClick,
+                    disabled: primaryDisabled,
+                    style: primaryDisabled ? PRIMARY_DISABLED : PRIMARY,
+                  }, primaryLabel),
+                  h('button', {
+                    type: 'button',
+                    onClick: stopPipeline,
+                    disabled: Boolean(actionPending) || !pipelineIsRunning,
+                    style: (actionPending || !pipelineIsRunning) ? BUTTON_DISABLED : BUTTON,
+                  }, '停止'),
+                  h('button', {
+                    type: 'button',
+                    onClick: function onWriteSkipClick() { skipStep('write') },
+                    disabled: Boolean(actionPending) || pipelineIsRunning,
+                    style: (actionPending || pipelineIsRunning) ? BUTTON_DISABLED : BUTTON,
+                  }, '跳过这步')))
+              }
+              if (key !== 'write' && !hasError && st !== 'skipped') {
+                detailChildren.push(h('div', { key: 'actions', style: ACTION_ROW },
+                  pipelineIsRunning ? h('button', {
+                    type: 'button',
+                    onClick: stopPipeline,
+                    disabled: Boolean(actionPending),
+                    style: actionPending ? BUTTON_DISABLED : BUTTON,
+                  }, '停止') : null,
+                  h('button', {
+                    type: 'button',
+                    onClick: function onOtherSkipClick() { skipStep(key) },
+                    disabled: Boolean(actionPending) || stRunning,
+                    style: (actionPending || stRunning) ? BUTTON_DISABLED : BUTTON,
+                  }, '跳过这步')))
+              }
+            }
+            return h('div', {
+              key: 'step-' + key,
+              style: cardStyle,
+              'data-step': key,
+              'data-step-status': displayStatus,
+              'aria-current': isCurrent ? 'step' : undefined,
             },
-            disabled: busy,
-            style: busy ? BUTTON_DISABLED : BUTTON,
-          }, '移除登记')
-          : null,
-        h('button', {
-          type: 'button',
-          onClick: reloadList,
-          disabled: listPhase === 'loading' || startBusy,
-          style: (listPhase === 'loading' || startBusy) ? BUTTON_DISABLED : BUTTON_RIGHT,
-        }, '刷新状态'),
-        active && active.url
-          ? h('a', { href: active.url, target: '_blank', rel: 'noopener noreferrer', style: LINK }, '在浏览器打开')
-          : null)
+              h('div', { style: STEP_HEAD }, StepIcon(displayStatus), h('span', { style: STEP_NAME }, def.name)),
+              h('div', { style: STEP_SUMMARY, 'data-step-summary': key }, summaryText),
+              expanded ? h('div', { style: STEP_DETAIL, 'data-step-detail': key }, detailChildren) : null)
+          }
+          var stepCards = STEP_DEFS.map(makeStepCard)
+          cardChildren.push(h('div', { key: 'steps', style: STEPS_ROW }, stepCards))
+
+          // 设计 §2.7-3：批次结束结果单（写页批；批次结束后给出成功/失败/原因/调用数/剩余页数）。
+          if (pipelineBatch && (pipelineBatch.kind === 'write' || !pipelineBatch.kind)
+            && pipelineBatch.status && pipelineBatch.status !== 'running') {
+            var bDone = numOr(pipelineBatch.done, 0)
+            var bFailed = numOr(pipelineBatch.failed, 0)
+            var bCalls = numOr(pipelineBatch.calls, 0)
+            var writeInfo = stepsInfo.write && typeof stepsInfo.write === 'object' ? stepsInfo.write : {}
+            var resultReason = ''
+            if (bFailed > 0) {
+              resultReason = (typeof writeInfo.error === 'string' && writeInfo.error)
+                || (typeof pipelineBatch.error === 'string' && pipelineBatch.error)
+                || stopReasonText(pipelineBatch.stopReason) || '写手调用失败'
+            } else if (pipelineBatch.stopReason) {
+              resultReason = stopReasonText(pipelineBatch.stopReason)
+            }
+            var resultText = '本批成功 ' + bDone + '、失败 ' + bFailed
+              + (resultReason ? '（原因：' + resultReason + '）' : '')
+              + '、用 ' + bCalls + ' 次调用，剩余 ' + remainingPages + ' 页'
+            var batchAgainDisabled = Boolean(actionPending) || pipelineIsRunning || remainingPages <= 0
+            cardChildren.push(h('div', { key: 'result', style: RESULT_SHEET, 'data-lore-batch-result': '1' },
+              h('div', { style: { fontWeight: 600 } }, '本批结果'),
+              h('div', null, resultText),
+              h('div', { style: ACTION_ROW },
+                h('button', {
+                  type: 'button',
+                  onClick: onWriteBatchAgain,
+                  disabled: batchAgainDisabled,
+                  style: batchAgainDisabled ? BUTTON_DISABLED : BUTTON,
+                }, '再写一批'),
+                h('button', {
+                  type: 'button',
+                  onClick: stopPipeline,
+                  disabled: Boolean(actionPending),
+                  style: actionPending ? BUTTON_DISABLED : BUTTON,
+                }, '停止'))))
+          }
+        } else {
+          cardChildren.push(h('div', {
+            key: 'loading',
+            style: PLAN_NOTE,
+            'data-lore-pipeline-loading': '1',
+          }, pipelineError ? ('读取流水线状态失败：' + pipelineError) : '正在读取流水线状态…'))
+        }
+        pipelineCard = h('div', { style: PIPELINE_CARD, 'data-lore-pipeline': '1' }, cardChildren)
+      }
 
       var body = null
       if (listPhase === 'loading') {
@@ -954,8 +1637,8 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', disabled: true, style: BUTTON_DISABLED }, '重试')))
         }
       } else {
-        // 默认进主页（计划 §7.26-3）：url 是服务端给的裸 origin 路径，统一补 #home。
-        var frameSrc = active.url + HOME_HASH
+        // 默认进主页（计划 §7.26-3）；「问一句（让写手回答）」把 hash 切到 #ask（设计 §2.7-1）。
+        var frameSrc = active.url + (frameHash || HOME_HASH)
         body = h('div', { style: BODY },
           h('iframe', {
             key: frameSrc + '#' + frameSeq,
@@ -1010,7 +1693,8 @@ window.__ModuleLoader__.load({
             disabled: addBusy,
             style: addBusy ? BUTTON_DISABLED : BUTTON,
           }, '取消'),
-          pickerAvailable ? null : h('span', { style: PICKER_HINT }, PICKER_UNSUPPORTED_HINT))
+          pickerAvailable ? null : h('span', { style: PICKER_HINT }, PICKER_UNSUPPORTED_HINT),
+          addError ? h('span', { style: { fontSize: '12px', color: '#b45309', wordBreak: 'break-word' }, 'data-lore-add-error': '1' }, addError) : null)
         : null
       var removeRow = removePhase === 'confirm' && active
         ? h('div', { style: CONTROLS },
@@ -1030,14 +1714,13 @@ window.__ModuleLoader__.load({
             },
             disabled: removeBusy,
             style: removeBusy ? BUTTON_DISABLED : BUTTON,
-          }, '取消'))
+          }, '取消'),
+          removeError ? h('span', { style: { fontSize: '12px', color: '#b45309', wordBreak: 'break-word' }, 'data-lore-remove-error': '1' }, removeError) : null)
         : null
-      var addErrorLine = addError ? h('div', { style: ERROR_LINE }, addError) : null
-      var removeErrorLine = removeError ? h('div', { style: ERROR_LINE }, removeError) : null
 
-      // —— t-72 / S3：写页控制（只在仓的 wiki 正在运行时出现；写手必须二次确认）——
+      // —— t-72 / S3：待写清单（由「⋯」菜单的「刷新 stale」展开、「收起写页」收起）——
       var writePanel = null
-      if (active && active.running && active.url) {
+      if (active && active.running && active.url && writeOpen) {
         var planRows = worklist.map(function toPlanRow(item) {
           var page = item.page
           var noteText = queueNotes[page]
@@ -1061,98 +1744,41 @@ window.__ModuleLoader__.load({
             }, '排队改写'),
             noteText ? h('span', { style: PLAN_NOTE }, noteText) : null)
         })
-        var runConfirm = runPhase === 'confirm' && runInfo
-          ? h('div', { style: { paddingTop: '4px' } },
-            h('div', null, '将重写 ' + runInfo.pages + ' 页（AI 工单）：'
-              + (runInfo.pagesList || []).slice(0, 8).join('、')
-              + ((runInfo.pagesList || []).length > 8 ? ' 等' : '')),
-            h('div', { style: ROW },
-              h('button', {
-                type: 'button',
-                onClick: confirmRun,
-                style: BUTTON,
-              }, '确认开跑（' + runInfo.pages + ' 页）'),
-              h('button', {
-                type: 'button',
-                onClick: function cancelRun() {
-                  setRunPhase('idle')
-                  setRunInfo(null)
-                },
-                style: BUTTON,
-              }, '取消')))
-          : null
-        var runLine = null
-        if (runPhase === 'planning') {
-          runLine = h('div', null, '正在读取 stale 清单并计算页数…')
-        } else if (runPhase === 'running') {
-          runLine = h('div', null, '写手运行中…' + (runStatus && runStatus.pid ? '（pid ' + runStatus.pid + '）' : ''))
-        } else if (runPhase === 'done') {
-          var tailText = runStatus && typeof runStatus.tail === 'string' && runStatus.tail
-            ? '：' + runStatus.tail.split('\n').slice(-3).join(' / ')
-            : ''
-          runLine = h('div', null, '写手已结束' + tailText)
-        } else if (runPhase === 'error') {
-          runLine = h('div', { style: { color: '#c0392b' } }, runError)
-        }
-
-        writePanel = h('div', { style: WRITE_PANEL },
-          h('div', { style: ROW },
-            h('button', {
-              type: 'button',
-              onClick: toggleWritePanel,
-              style: BUTTON,
-            }, writeOpen ? '收起写页' : '写页…'),
-            writeOpen && planPhase === 'ready'
+        writePanel = h('div', { style: WRITE_PANEL, 'data-lore-write-panel': '1' },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' } },
+            h('span', { style: { fontWeight: 600 } }, '待写清单'),
+            planPhase === 'ready'
               ? h('span', { style: PLAN_NOTE }, 'stale：' + worklist.length + ' 页（AI ' + aiCount + ' 页）')
               : null),
-          writeOpen
-            ? h('div', { style: WRITE_BODY },
-              planPhase === 'loading' ? h('div', null, '正在读取 stale 清单…') : null,
-              planPhase === 'error' ? h('div', { style: { color: '#c0392b' } }, planError) : null,
-              planPhase === 'error'
-                ? h('button', { type: 'button', onClick: loadPlan, style: BUTTON }, '重试')
-                : null,
-              planPhase === 'ready' && worklist.length === 0
-                ? h('div', { style: PLAN_NOTE }, '没有 stale 页')
-                : null,
-              planRows,
-              h('div', { style: ROW },
-                h('button', {
-                  type: 'button',
-                  onClick: beginRunConfirm,
-                  disabled: runPhase === 'planning' || runPhase === 'starting' || runPhase === 'running',
-                  style: (runPhase === 'planning' || runPhase === 'starting' || runPhase === 'running')
-                    ? BUTTON_DISABLED
-                    : BUTTON,
-                }, runPhase === 'planning' ? '正在算页数…' : ('跑写手（' + aiCount + ' 页）')),
-                h('button', {
-                  type: 'button',
-                  onClick: loadPlan,
-                  disabled: planPhase === 'loading',
-                  style: planPhase === 'loading' ? BUTTON_DISABLED : BUTTON,
-                }, '刷新 stale')),
-              runConfirm,
-              runLine)
-            : null)
+          h('div', { style: WRITE_BODY },
+            planPhase === 'loading' ? h('div', null, '正在读取 stale 清单…') : null,
+            planPhase === 'error'
+              ? h('div', { style: { fontSize: '12px', opacity: 0.9, wordBreak: 'break-word' }, 'data-lore-stale-error': '1' }, '读取 stale 清单失败：' + planError)
+              : null,
+            planPhase === 'ready' && worklist.length === 0
+              ? h('div', { style: PLAN_NOTE }, '没有 stale 页')
+              : null,
+            planRows))
       }
 
       return h('div', { style: BLOCK },
         toolbar,
         addRow,
-        addErrorLine,
         removeRow,
-        removeErrorLine,
         note ? h('div', { style: NOTE }, note) : null,
+        pipelineCard,
         writePanel,
         body)
     }
 
-    // apply(ctx, config)：config 只有五个可注入值（全为**可测性**存在，生产宿主不传、走缺省）：
+    // apply(ctx, config)：可注入值全为**可测性**存在，生产宿主不传、走缺省：
     //   startRequestTimeoutMs（启动请求自身，默认 45000ms = SERVER_START_TIMEOUT_MS 30000 + 余量 15000）
     //   listRequestTimeoutMs（仓库列表请求，默认 10000ms）
-    //   syncRequestTimeoutMs（t-72：sync plan/rewrite/run 请求，默认 15000ms）
-    //   syncPollMs（t-72：写手状态轮询间隔，默认 2000ms）
+    //   syncRequestTimeoutMs（t-72：sync plan/rewrite/run/stop 请求，默认 15000ms）
+    //   syncPollMs（t-72：保留；写手状态轮询已由流水线轮询取代）
     //   addRequestTimeoutMs（t-73：加仓请求，默认 75000ms——服务端 init 上限 60 秒 + 余量）
+    //   pipelinePollMs（设计 §2.7-5：流水线状态轮询间隔，默认 1500ms）
+    //   pipelineRequestTimeoutMs（流水线 step 请求，默认 120000ms——同步步骤大仓余量）
     function apply(ctx, config) {
       var injected = config && typeof config === 'object' ? config : {}
       // t-74：把客户端上下文留给组件（factory 层拿不到 apply 的 ctx）。只读引用，不缓存服务实例。
@@ -1172,6 +1798,12 @@ window.__ModuleLoader__.load({
       panelConfig.addRequestTimeoutMs = validTimeoutMs(injected.addRequestTimeoutMs)
         ? injected.addRequestTimeoutMs
         : ADD_REQUEST_TIMEOUT_MS
+      panelConfig.pipelinePollMs = validTimeoutMs(injected.pipelinePollMs)
+        ? injected.pipelinePollMs
+        : PIPELINE_POLL_MS
+      panelConfig.pipelineRequestTimeoutMs = validTimeoutMs(injected.pipelineRequestTimeoutMs)
+        ? injected.pipelineRequestTimeoutMs
+        : PIPELINE_REQUEST_TIMEOUT_MS
       ctx.slots.inject('sidebar.panellist', function registerSidebar() {
         return ctx.slots.register({
           name: 'sidebar.panellist',

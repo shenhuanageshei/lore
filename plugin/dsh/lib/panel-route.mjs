@@ -1470,6 +1470,187 @@ export async function handleSyncRoute(req, res, options = {}) {
   }
 }
 
+// ————————————————— 生成流水线代理：/dsh-lore/pipeline*（设计 §2.5）—————————————————
+//
+// 五个代理端点（字面量集中在这里导出，client.js 里有同值常量，测试锁一致）：
+//   GET      /dsh-lore/pipeline?repo=            → 该仓 wiki server GET  /api/pipeline
+//   POST     /dsh-lore/pipeline/step             → POST /api/pipeline/step
+//   POST     /dsh-lore/pipeline/skip             → POST /api/pipeline/skip
+//   POST     /dsh-lore/pipeline/stop             → POST /api/pipeline/stop
+//   GET/PUT  /dsh-lore/pipeline/schedule         → GET/PUT /api/pipeline/schedule
+//
+// 规则：
+//   · 仓解析与运行判定复用既有 sync 代理那一套（resolveSyncTarget / runningStateOf：只认注册表
+//     里登记过的仓；pid 存活 + 端口可连才算运行）；
+//   · 未运行 → 200 + { ok:false, reason:'not-running', error:人话 }（不 5xx、不崩、零 fetch）；
+//   · 转发方法 / 上游路径 / 原始查询串 / JSON 体与上游状态码；上游回非 JSON → 502 结构化 error；
+//   · 上游超时 / 连接失败 → 502 + { ok:false, reason:'upstream-timeout'|'upstream-error', error }；
+//   · 请求闸沿用既有口径：GET 只判 Origin（同源）；POST/PUT 判 Origin + content-type=application/json；
+//     闸门在读请求体 / 读注册表 / fetch 之前（400 = 零副作用）；
+//   · 未知路径 → 404；方法不对 → 405（带 allow）；任何异常都收敛成结构化 JSON，绝不裸抛。
+export const PIPELINE_ROUTE_PATH = '/dsh-lore/pipeline';
+export const PIPELINE_STEP_ROUTE_PATH = '/dsh-lore/pipeline/step';
+export const PIPELINE_SKIP_ROUTE_PATH = '/dsh-lore/pipeline/skip';
+export const PIPELINE_STOP_ROUTE_PATH = '/dsh-lore/pipeline/stop';
+export const PIPELINE_SCHEDULE_ROUTE_PATH = '/dsh-lore/pipeline/schedule';
+export const PIPELINE_PROXY_TIMEOUT_MS = 10000;
+
+const PIPELINE_PROXY_ROUTES = [
+  { path: PIPELINE_ROUTE_PATH, upstream: '/api/pipeline', methods: ['GET'] },
+  { path: PIPELINE_STEP_ROUTE_PATH, upstream: '/api/pipeline/step', methods: ['POST'] },
+  { path: PIPELINE_SKIP_ROUTE_PATH, upstream: '/api/pipeline/skip', methods: ['POST'] },
+  { path: PIPELINE_STOP_ROUTE_PATH, upstream: '/api/pipeline/stop', methods: ['POST'] },
+  { path: PIPELINE_SCHEDULE_ROUTE_PATH, upstream: '/api/pipeline/schedule', methods: ['GET', 'PUT'] },
+];
+
+// 原始查询串（含前导 '?'；没有 query 返回 ''）。不重排参数，原样转给上游。
+function rawSearchOf(rawUrl) {
+  const raw = typeof rawUrl === 'string' ? rawUrl : '';
+  const at = raw.indexOf('?');
+  return at >= 0 ? raw.slice(at) : '';
+}
+
+export async function handlePipelineRoute(req, res, options = {}) {
+  try {
+    const pathname = pathnameOf(req?.url);
+    const route = PIPELINE_PROXY_ROUTES.find((candidate) => candidate.path === pathname) || null;
+    if (!route) {
+      sendJson(res, 404, { error: 'not found' });
+      return;
+    }
+    const method = String(req?.method ?? 'GET').toUpperCase();
+    if (!route.methods.includes(method)) {
+      const allow = route.methods.join(', ');
+      if (typeof res?.setHeader === 'function') res.setHeader('allow', allow);
+      sendJson(res, 405, { error: 'method not allowed', allow });
+      return;
+    }
+
+    // 请求闸：写操作（POST/PUT）要求同源 Origin + content-type=application/json；
+    // GET 没有 body，只判 Origin（与 /dsh-lore/sync/plan 同口径）。
+    const hasBody = method === 'POST' || method === 'PUT';
+    const guardError = hasBody ? startRequestGuardError(req) : originGuardError(req);
+    if (guardError !== null) {
+      sendJson(res, 400, { error: guardError });
+      return;
+    }
+
+    let body = null;
+    let forwardedBody = null;
+    if (hasBody) {
+      const readBody = typeof options.readBody === 'function' ? options.readBody : readStartBody;
+      let text = '';
+      try {
+        text = await readBody(req);
+      } catch (e) {
+        sendJson(res, 400, { error: '请求体读取失败：' + String(e?.message ?? e) });
+        return;
+      }
+      let parsed = null;
+      try {
+        parsed = JSON.parse(typeof text === 'string' && text.trim() !== '' ? text : '{}');
+      } catch {
+        sendJson(res, 400, { error: '请求体不是合法 JSON' });
+        return;
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        sendJson(res, 400, { error: '请求体必须是一个 JSON 对象' });
+        return;
+      }
+      body = parsed;
+      forwardedBody = typeof text === 'string' && text.trim() !== '' ? text : '{}';
+    }
+
+    // 仓参数：GET/PUT 通常走查询串；POST 走 JSON 体里的 repo（或 loreDir），查询串作后备。
+    const queryRepo = queryParam(req?.url, 'repo');
+    const queryLoreDir = queryParam(req?.url, 'loreDir');
+    const bodyRepo = body && typeof body.repo === 'string' ? body.repo : '';
+    const bodyLoreDir = body && typeof body.loreDir === 'string' ? body.loreDir : '';
+    const target = resolveSyncTarget(
+      options,
+      queryRepo || bodyRepo || queryLoreDir || '',
+      queryLoreDir || bodyLoreDir || '',
+    );
+    if (target.error) {
+      sendJson(res, 400, { error: target.error });
+      return;
+    }
+
+    const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
+    const servers = readRegistry(options.serversPath ?? defaultServersPath(), readFile);
+    const reposForServers = readReposRegistry(options.reposPath ?? defaultReposPath(), readFile);
+    const state = await runningStateOf({
+      loreDir: target.loreDir,
+      servers: normalizeServerEntries(servers.data, reposForServers),
+      isAlive: typeof options.isAlive === 'function' ? options.isAlive : isPidAlive,
+      probe: typeof options.probe === 'function' ? options.probe : probePort,
+    });
+    if (!state) {
+      sendJson(res, 200, {
+        ok: false,
+        reason: 'not-running',
+        error: '「' + target.name + '」的 wiki 服务没有在运行：请先启动它，再查看或操作生成流水线',
+      });
+      return;
+    }
+
+    const url = 'http://127.0.0.1:' + state.port + route.upstream + rawSearchOf(req?.url);
+    const timeoutMs = Number.isSafeInteger(options.pipelineProxyTimeoutMs) && options.pipelineProxyTimeoutMs > 0
+      ? options.pipelineProxyTimeoutMs
+      : PIPELINE_PROXY_TIMEOUT_MS;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const fetchFn = typeof options.fetchFn === 'function' ? options.fetchFn : fetch;
+    const headers = { accept: 'application/json' };
+    if (hasBody) headers['content-type'] = 'application/json';
+    const init = { method, headers };
+    if (hasBody) init.body = forwardedBody;
+    if (controller) init.signal = controller.signal;
+    let response = null;
+    let text = '';
+    let upstreamTimer = null;
+    let timedOut = false;
+    try {
+      response = await Promise.race([
+        fetchFn(url, init),
+        new Promise((_, reject) => {
+          upstreamTimer = setTimeout(() => {
+            timedOut = true;
+            try { controller?.abort?.(); } catch { /* 已结束 */ }
+            reject(new Error('上游超时'));
+          }, timeoutMs);
+        }),
+      ]);
+      text = await response.text();
+    } catch (e) {
+      sendJson(res, 502, {
+        ok: false,
+        reason: timedOut ? 'upstream-timeout' : 'upstream-error',
+        error: timedOut
+          ? '代理到该仓 server 超时：' + waitHuman(timeoutMs) + '内没有等到回应（仓：' + target.name + '）'
+          : '代理到该仓 server 失败（' + target.name + '）：' + shortText(e?.message ?? e),
+      });
+      return;
+    } finally {
+      if (upstreamTimer) clearTimeout(upstreamTimer);
+    }
+    const upstream = parseJsonText(text);
+    if (upstream === null || typeof upstream !== 'object') {
+      sendJson(res, 502, {
+        ok: false,
+        reason: 'upstream-invalid',
+        error: '该仓 server 返回了非 JSON（HTTP ' + response.status + '）：' + shortText(text || '没有输出'),
+      });
+      return;
+    }
+    const status = Number.isSafeInteger(response.status) && response.status >= 100 && response.status <= 599
+      ? response.status
+      : 200;
+    sendJson(res, status, upstream);
+  } catch (e) {
+    sendJson(res, 200, { ok: false, reason: 'proxy-error', error: '流水线代理异常：' + String(e?.message ?? e) });
+  }
+}
+
 // ————————————————— GET /dsh-lore/selfcheck（计划 §7.27 / t-66）—————————————————
 //
 // 真机取证口：新会话里**没有** lore_* 工具，但侧栏「Lore」面板与 /dsh-lore/repos 都在工作 ——

@@ -19,6 +19,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import {
   buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
   START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH,
+  PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH,
+  PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH,
   // t-90（计划 §7.44）：sync plan 的 --out 临时文件解析
   handleSyncRoute, MAX_CHILD_OUTPUT_BYTES, SYNC_PLAN_ROUTE_PATH,
   // t-73 / §7.33 #10：路径单一真源（与引擎既有导出逐字相同）
@@ -393,12 +395,12 @@ function captureWarn(fn) {
   return lines;
 }
 
-test('apply：注册八个工具 + 六条看板路由（repos / start / selfcheck / sync / write / llm/models）', () => {
+test('apply：注册八个工具 + 十一条看板路由（repos / start / selfcheck / sync / write / llm/models + 流水线五端点）', () => {
   const { ctx, tools, routes } = fakeApplyCtx();
   const warns = captureWarn(() => apply(ctx));
   assert.deepEqual(warns, []);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 6, '计划 §7.25 + §7.27 + §7.32 + §7.36 + §7.37：start / selfcheck / sync / write / llm\/models 都要注册');
+  assert.equal(routes.length, 11, '既有六端点 + 流水线五端点都要注册');
   assert.equal(routes[0].kind, 'prefix');
   assert.equal(routes[0].path, REPOS_ROUTE_PATH);
   assert.equal(typeof routes[0].handler, 'function');
@@ -419,6 +421,15 @@ test('apply：注册八个工具 + 六条看板路由（repos / start / selfchec
   assert.equal(routes[5].kind, 'exact');
   assert.equal(routes[5].path, LLM_MODELS_ROUTE_PATH);
   assert.equal(typeof routes[5].handler, 'function');
+  const pipelinePaths = [
+    PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH,
+    PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH,
+  ];
+  for (let i = 0; i < pipelinePaths.length; i++) {
+    assert.equal(routes[6 + i].kind, 'exact');
+    assert.equal(routes[6 + i].path, pipelinePaths[i]);
+    assert.equal(typeof routes[6 + i].handler, 'function');
+  }
 });
 
 test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', () => {
@@ -433,7 +444,7 @@ test('apply：webServer 缺失 → 恰一行 warn，八个工具照常注册', (
 test('apply：webServer.register 抛错 → 每条路由一行 warn，工具照常', () => {
   const { ctx, tools } = fakeApplyCtx({ routeThrows: true });
   const warns = captureWarn(() => apply(ctx));
-  assert.equal(warns.length, 6, '六条路由各一条 warn（任一条注册失败不许吞掉）');
+  assert.equal(warns.length, 11, '十一条路由各一条 warn（任一条注册失败不许吞掉）');
   for (const line of warns) assert.match(line, /注册失败/);
   assert.equal(tools.length, 8);
 });
@@ -445,11 +456,11 @@ test('apply：重复 apply 同一个 ctx → 不重复注册（工具 8 / 路由
   const dispose = apply(ctx);
   assert.equal(typeof dispose, 'function');
   assert.equal(tools.length, 8, '重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 6, '重复 apply 不得出现十二条路由');
+  assert.equal(routes.length, 11, '重复 apply 不得出现二十二条路由');
   assert.equal(state.effects, 1);
 });
 
-test('apply：返回的 disposer 释放六条路由各一次（幂等）', () => {
+test('apply：返回的 disposer 释放全部路由各一次（幂等）', () => {
   const { ctx, state } = fakeApplyCtx();
   let dispose = null;
   const warns = captureWarn(() => { dispose = apply(ctx); });
@@ -457,7 +468,7 @@ test('apply：返回的 disposer 释放六条路由各一次（幂等）', () =>
   assert.equal(typeof dispose, 'function');
   dispose();
   dispose();
-  assert.equal(state.disposed, 6, '六条路由各释放一次；重复调用不再重复释放');
+  assert.equal(state.disposed, 11, '十一条路由各释放一次；重复调用不再重复释放');
 });
 
 // 热重载（t-58 收口）：dispose 必须摘掉 WeakMap 条目，否则同一 ctx 上「释放后重新 apply」会拿到
@@ -466,19 +477,19 @@ test('apply：释放后同一 ctx 重新 apply → 工具与路由重新注册�
   const { ctx, tools, routes, state } = fakeApplyCtx();
   const first = apply(ctx);
   assert.equal(tools.length, 8);
-  assert.equal(routes.length, 6);
+  assert.equal(routes.length, 11);
   // 未释放：重复 apply 仍幂等（既有断言语义不变）
   assert.equal(apply(ctx), first);
   assert.equal(tools.length, 8, '未释放时重复 apply 不得出现十六个工具');
-  assert.equal(routes.length, 6, '未释放时重复 apply 不得出现十二条路由');
+  assert.equal(routes.length, 11, '未释放时重复 apply 不得出现二十二条路由');
 
   first();
-  assert.equal(state.disposed, 6, '释放时六条路由的 disposer 都被调用');
+  assert.equal(state.disposed, 11, '释放时十一条路由的 disposer 都被调用');
 
   const second = apply(ctx);
   assert.notEqual(second, first, '释放后必须产生新的 disposer');
   assert.equal(tools.length, 16, '释放后重新 apply 必须重新注册八个工具');
-  assert.equal(routes.length, 12, '释放后重新 apply 必须重新挂载六条路由');
+  assert.equal(routes.length, 22, '释放后重新 apply 必须重新挂载十一条路由');
   assert.equal(state.effects, 2, '两次装配各注册一次清理器');
 });
 
@@ -665,11 +676,31 @@ function nodesOf(node, type, out = []) {
   return out;
 }
 
+function allNodesOf(node, out = []) {
+  if (node == null || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { for (const child of node) allNodesOf(child, out); return out; }
+  out.push(node);
+  if (node.props && Array.isArray(node.props.children)) allNodesOf(node.props.children, out);
+  return out;
+}
+
+function nodeWithProp(tree, prop, value) {
+  return allNodesOf(tree).find((node) => node.props && node.props[prop] !== undefined
+    && (value === undefined || node.props[prop] === value));
+}
+
+function primaryButton(tree) {
+  return nodesOf(tree, 'button').find((button) => button.props['data-lore-primary'] === '1');
+}
+
 // 假端点：GET /dsh-lore/repos 读 repos.list；POST /dsh-lore/start 交给 onStart 模拟「服务起来了」。
 function fakeEndpoints({ list, startPayload, onStart }) {
   const calls = [];
   const fetchFn = async (url, init = {}) => {
     calls.push({ url, init });
+    if (url.indexOf('/dsh-lore/pipeline?') === 0) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(defaultPipelineStatus()) };
+    }
     if (url === '/dsh-lore/repos') {
       return { ok: true, status: 200, json: async () => ({ repos: list }) };
     }
@@ -685,6 +716,28 @@ function fakeEndpoints({ list, startPayload, onStart }) {
     throw new Error('unexpected url: ' + url);
   };
   return { fetchFn, calls };
+}
+
+// 设计 §2.7：默认流水线状态（未起步；测试按需覆盖字段）。
+function defaultPipelineStatus(overrides = {}) {
+  return Object.assign({
+    version: 1,
+    stage: 'map',
+    nextStep: 'map',
+    steps: {},
+    stepsEffective: {},
+    batch: null,
+    worklist: { total: 0, ai: 0, mechanical: 0 },
+    remainingAi: 0,
+    counters: { day: '2026-12-16', calls: 0 },
+    todayCalls: 0,
+    offPeak: true,
+    nextOffPeakAt: null,
+    batchConfig: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 },
+    schedule: { batch: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 } },
+    dailyCap: 60,
+    active: false,
+  }, overrides);
 }
 
 // 取出 LorePanel：走 bundle 真实的 apply(ctx, config)（槽位注册），不 import 组件内部。
@@ -1056,6 +1109,9 @@ test('面板：＋ 加仓 → 输入路径 → POST /dsh-lore/repos/add {path}�
   const calls = [];
   const fetchFn = async (url, init = {}) => {
     calls.push({ url, init });
+    if (url.indexOf('/dsh-lore/pipeline?') === 0) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(defaultPipelineStatus()) };
+    }
     if (url === '/dsh-lore/repos') {
       return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
     }
@@ -1069,8 +1125,12 @@ test('面板：＋ 加仓 → 输入路径 → POST /dsh-lore/repos/add {path}�
   try {
     await withFetch(fetchFn, async () => {
       tree = await runtime.settle();
-      const addButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '＋ 加仓')[0];
-      assert.ok(addButton, '工具栏必须有「＋ 加仓」');
+      const menuButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '⋯')[0];
+      assert.ok(menuButton, '顶栏必须有「⋯」菜单');
+      menuButton.props.onClick();
+      tree = await runtime.settle();
+      const addButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '加仓')[0];
+      assert.ok(addButton, '「⋯」菜单必须有「加仓」');
       addButton.props.onClick();
       tree = await runtime.settle();
       const input = nodesOf(tree, 'input')[0];
@@ -1105,6 +1165,9 @@ test('面板：移除登记二次确认写明「不会删文件」，确认后�
   const calls = [];
   const fetchFn = async (url, init = {}) => {
     calls.push({ url, init });
+    if (url.indexOf('/dsh-lore/pipeline?') === 0) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(defaultPipelineStatus()) };
+    }
     if (url === '/dsh-lore/repos') {
       return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
     }
@@ -1118,8 +1181,11 @@ test('面板：移除登记二次确认写明「不会删文件」，确认后�
   try {
     await withFetch(fetchFn, async () => {
       tree = await runtime.settle();
+      const menuButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '⋯')[0];
+      menuButton.props.onClick();
+      tree = await runtime.settle();
       const remove = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '移除登记')[0];
-      assert.ok(remove, '每条仓旁必须有「移除登记」');
+      assert.ok(remove, '「⋯」菜单必须有「移除登记」');
       remove.props.onClick();
       tree = await runtime.settle();
       const texts = nodeTexts(tree).join('\n');
@@ -1149,6 +1215,9 @@ test('面板：加仓请求悬挂 → 加仓单独超时（不是 sync 那 15 �
   const adds = [];
   const hung = new Promise(() => {});          // 宿主那边还在跑 init：请求永远不 settle
   const fetchFn = async (url, init = {}) => {
+    if (url.indexOf('/dsh-lore/pipeline?') === 0) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(defaultPipelineStatus()) };
+    }
     if (url === '/dsh-lore/repos') {
       return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
     }
@@ -1163,7 +1232,9 @@ test('面板：加仓请求悬挂 → 加仓单独超时（不是 sync 那 15 �
   try {
     await withFetch(fetchFn, async () => {
       tree = await runtime.settle();
-      const addButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '＋ 加仓')[0];
+      nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '⋯')[0].props.onClick();
+      tree = await runtime.settle();
+      const addButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '加仓')[0];
       addButton.props.onClick();
       tree = await runtime.settle();
       const input = nodesOf(tree, 'input')[0];
@@ -1207,6 +1278,9 @@ function repoFixture() {
 function repoListFetch(repo, calls) {
   return async (url, init = {}) => {
     calls.push({ url, init });
+    if (url.indexOf('/dsh-lore/pipeline?') === 0) {
+      return { ok: true, status: 200, text: async () => JSON.stringify(defaultPipelineStatus()) };
+    }
     if (url === '/dsh-lore/repos') {
       return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
     }
@@ -1223,8 +1297,12 @@ function buttonByText(tree, text) {
 
 async function openAddRow(runtime) {
   const tree = await runtime.settle();
-  const addButton = buttonByText(tree, '＋ 加仓');
-  assert.ok(addButton, '工具栏必须有「＋ 加仓」');
+  const menuButton = buttonByText(tree, '⋯');
+  assert.ok(menuButton, '顶栏必须有「⋯」菜单');
+  menuButton.props.onClick();
+  const menuTree = await runtime.settle();
+  const addButton = buttonByText(menuTree, '加仓');
+  assert.ok(addButton, '「⋯」菜单必须有「加仓」');
   addButton.props.onClick();
   return runtime.settle();
 }
@@ -1347,172 +1425,527 @@ test('面板 t-74：服务缺失 / pickDirectory 不是函数 / 调用抛错 →
   }
 });
 
-// 计划 §7.33 #9：写手跑完 stale 清单已经变了：面板要自动重拉一次 plan，
-// 否则还显示跑之前的清单（用户得手动点「刷新 stale」才看到真实状态）。
-test('面板：写手结束（done）→ 自动重拉 stale 清单，界面从「lib/a.js」变成「没有 stale 页」', async () => {
-  const runtime = mountPanelConfig();
-  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
-  let planCalls = 0;
-  const fetchFn = async (url) => {
-    if (url === '/dsh-lore/repos') {
-      return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
-    }
-    if (url.indexOf('/dsh-lore/sync/plan') === 0) {
-      planCalls += 1;
-      // 前两次（展开写页面板 / 点「跑写手」前再读一次）都是 1 条 stale；**写手跑完之后**那次已经清空。
-      const payload = planCalls <= 2
-        ? { worklist: [{ page: 'lib/a.js', reason: 'source-changed', ai: true }], ai: 1, mechanical: 0, blocked: [], issues: [] }
-        : { worklist: [], ai: 0, mechanical: 0, blocked: [], issues: [] };
-      return { ok: true, status: 200, text: async () => JSON.stringify(payload) };
-    }
-    if (url === '/dsh-lore/sync/run') {
-      return {
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({
-          ok: true, started: true, running: true, pages: 1, ai: 1, pid: 4242, startedAt: '2026-12-12T00:00:00.000Z',
-        }),
-      };
-    }
-    if (url.indexOf('/dsh-lore/sync/run/status') === 0) {
-      return {
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({ running: false, pid: 4242, tail: 'done', startedAt: '2026-12-12T00:00:00.000Z' }),
-      };
-    }
-    throw new Error('unexpected url: ' + url);
-  };
+// —— 设计 §2.7：面板顶部重设计（主按钮 + ⋯ 菜单 + 流水线卡片 + 结果单 + 确认 + 轮询）——
 
-  let tree = null;
-  try {
-    await withFetch(fetchFn, async () => {
-      tree = await runtime.settle();
-      const open = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '写页…')[0];
-      open.props.onClick();
-      tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('lib/a.js') >= 0);
-      const before = planCalls;
-      const runButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '跑写手（1 页）')[0];
-      runButton.props.onClick();
-      tree = await settleUntil(runtime, (frame) => /确认开跑/.test(nodeTexts(frame).join('\n')));
-      const confirm = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '确认开跑（1 页）')[0];
-      confirm.props.onClick();
-      tree = await settleUntil(runtime, (frame) => /写手已结束/.test(nodeTexts(frame).join('\n')));
-      // done 之后必须再读一次 plan，并且界面换成「没有 stale 页」。
-      tree = await settleUntil(runtime, (frame) => /没有 stale 页/.test(nodeTexts(frame).join('\n')));
-      assert.ok(planCalls > before, '写手结束后必须重新拉取 stale 清单');
-    });
-  } finally {
-    runtime.unmount();
-  }
-  const texts = nodeTexts(tree).join('\n');
-  assert.match(texts, /没有 stale 页/, '跑完后界面显示真实状态（而不是跑之前的清单）');
-  assert.doesNotMatch(texts, /lib\/a\.js/, '已重写过的页不该还挂在 stale 清单里');
-});
-
-// 写页用例需要短轮询 / 短请求超时（不真等 2s / 15s）。
-function mountPanelConfig() {
-  const runtime = hookRuntime();
-  mountPanel(runtime, { syncPollMs: 10, syncRequestTimeoutMs: 1000 });
-  return runtime;
-}
-
-test('面板：写页控制展示 stale 清单、排队改写；跑写手需二次确认才 POST confirm:true，status 可读', async () => {
-  const runtime = mountPanelConfig();
-  const repo = { name: 'demo', loreDir: join(process.cwd(), 'demo', '.lore'), running: true, url: 'http://127.0.0.1:7122/site/' };
-  const plan = {
-    worklist: [{ page: 'lib/a.js', reason: 'source-changed', ai: true }],
-    ai: 1,
-    mechanical: 0,
-    blocked: [],
-    issues: [],
-  };
+// 流水线面板测试用假端点（repos / pipeline / step / skip / stop / stale plan / rewrite）。
+function pipelineHarness({
+  repo = repoFixture(),
+  status = defaultPipelineStatus(),
+  pollStatus = null,
+  plan = null,
+  stepResponse = null,
+  skipResponse = null,
+  stopResponse = null,
+} = {}) {
   const calls = [];
+  let pipelineCalls = 0;
   const fetchFn = async (url, init = {}) => {
     calls.push({ url, init });
     if (url === '/dsh-lore/repos') {
       return { ok: true, status: 200, json: async () => ({ repos: [repo] }) };
     }
+    if (url.indexOf('/dsh-lore/pipeline?') === 0) {
+      pipelineCalls += 1;
+      const current = typeof pollStatus === 'function' ? pollStatus(pipelineCalls) : status;
+      return { ok: true, status: 200, text: async () => JSON.stringify(current) };
+    }
+    if (url === '/dsh-lore/pipeline/step') {
+      return { ok: true, status: 200, text: async () => JSON.stringify(stepResponse || { ok: true, started: true, step: 'write' }) };
+    }
+    if (url === '/dsh-lore/pipeline/skip') {
+      return { ok: true, status: 200, text: async () => JSON.stringify(skipResponse || { ok: true, skipped: true }) };
+    }
+    if (url === '/dsh-lore/pipeline/stop') {
+      return { ok: true, status: 200, text: async () => JSON.stringify(stopResponse || { ok: true, stopRequested: true }) };
+    }
     if (url.indexOf('/dsh-lore/sync/plan') === 0) {
-      return { ok: true, status: 200, text: async () => JSON.stringify(plan) };
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(plan || { worklist: [], ai: 0, mechanical: 0, blocked: [], issues: [] }),
+      };
     }
     if (url === '/dsh-lore/sync/rewrite') {
       return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, queued: true }) };
     }
-    if (url === '/dsh-lore/sync/run') {
-      return {
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({
-          ok: true, started: true, running: true, pages: 1, ai: 1, pid: 4242, startedAt: '2026-12-12T00:00:00.000Z',
-        }),
-      };
-    }
-    if (url.indexOf('/dsh-lore/sync/run/status') === 0) {
-      return {
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({
-          running: false, pid: 4242, tail: 'done', startedAt: '2026-12-12T00:00:00.000Z',
-        }),
-      };
-    }
     throw new Error('unexpected url: ' + url);
   };
+  return { fetchFn, calls, repo, pipelineCalls: () => pipelineCalls };
+}
 
+// 「待写」态夹具：前三步完成、下一步写页、待写页数由 remainingAi/worklist.ai 给出。
+function writeReadyStatus(overrides = {}) {
+  const doneSteps = {
+    map: { status: 'done', at: '2026-12-16T01:00:00.000Z', summary: '模块 12 · 边 30' },
+    glossary: { status: 'done', at: '2026-12-16T01:05:00.000Z', summary: '已写 8 个词' },
+    plan: { status: 'done', at: '2026-12-16T01:06:00.000Z', summary: 'worklist 763 项（AI 763）' },
+    write: { status: 'todo', at: null, summary: null, error: null },
+    finalize: { status: 'todo', at: null, summary: null, error: null },
+    home: { status: 'todo', at: null, summary: null, error: null },
+  };
+  const steps = overrides.stepsEffective || overrides.steps || doneSteps;
+  return defaultPipelineStatus(Object.assign({
+    stage: 'write',
+    nextStep: 'write',
+    steps,
+    stepsEffective: steps,
+    worklist: { total: 763, ai: 763, mechanical: 0 },
+    remainingAi: 763,
+    offPeak: true,
+    active: false,
+    batch: null,
+    todayCalls: 0,
+    dailyCap: 60,
+    batchConfig: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 },
+  }, overrides));
+}
+
+function mountPipelinePanel(runtime, windowExtras, config) {
+  mountPanel(runtime, Object.assign({ pipelinePollMs: 5000, syncRequestTimeoutMs: 2000 }, config || {}), windowExtras);
+}
+
+test('面板 §2.7：主按钮文案随状态变化（未起步→开始生成 / 待写→写下一批（N 页，取配置）/ 全部完成→已是最新）', async () => {
+  const allDone = {};
+  for (const key of ['map', 'glossary', 'plan', 'write', 'finalize', 'home']) {
+    allDone[key] = { status: 'done', at: '2026-12-16T02:00:00.000Z', summary: '完成' };
+  }
+  const cases = [
+    { name: '未起步', status: defaultPipelineStatus({ stage: 'map', nextStep: 'map' }), expected: '开始生成' },
+    {
+      name: '待写',
+      status: writeReadyStatus({ batchConfig: { pages: 7, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 } }),
+      expected: '写下一批（7 页）',
+    },
+    {
+      name: '全部完成',
+      status: defaultPipelineStatus({
+        stage: 'done', nextStep: 'done', steps: allDone, stepsEffective: allDone,
+        worklist: { total: 0, ai: 0, mechanical: 0 }, remainingAi: 0,
+      }),
+      expected: '已是最新',
+    },
+  ];
+  for (const item of cases) {
+    const runtime = hookRuntime();
+    mountPipelinePanel(runtime);
+    const harness = pipelineHarness({ status: item.status });
+    let tree = null;
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        tree = await settleUntil(runtime, (frame) => {
+          const button = primaryButton(frame);
+          return Boolean(button) && nodeTexts(button).join('') === item.expected;
+        });
+      });
+    } finally {
+      runtime.unmount();
+    }
+    const button = primaryButton(tree);
+    assert.ok(button, item.name + '：必须渲染主按钮');
+    assert.equal(nodeTexts(button).join(''), item.expected, item.name + '：主按钮文案');
+    if (item.name === '待写') {
+      assert.match(nodeTexts(tree).join('\n'), /763 项待写/, '写页步骤摘要显示待写页数');
+      assert.equal(button.props.disabled, false, '待写态主按钮可点');
+    }
+    if (item.name === '全部完成') {
+      assert.equal(button.props.disabled, true, '已是最新时主按钮禁用');
+    }
+  }
+});
+
+test('面板 §2.7：⋯ 菜单固定 7 项（含「问一句（让写手回答）」）；点它把 iframe 切到 <wiki url>#ask', async () => {
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime);
+  const harness = pipelineHarness({ status: defaultPipelineStatus() });
   let tree = null;
   try {
-    await withFetch(fetchFn, async () => {
+    await withFetch(harness.fetchFn, async () => {
+      tree = await settleUntil(runtime, (frame) => {
+        const button = primaryButton(frame);
+        return Boolean(button) && nodeTexts(button).join('') === '开始生成';
+      });
+      const menuButton = buttonByText(tree, '⋯');
+      assert.ok(menuButton, '顶栏必须有「⋯」按钮');
+      menuButton.props.onClick();
       tree = await runtime.settle();
-      const open = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '写页…')[0];
-      assert.ok(open, 'running 的仓必须有「写页…」');
-      open.props.onClick();
-      tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('lib/a.js') >= 0);
-      const texts = nodeTexts(tree).join('\n');
-      assert.match(texts, /source-changed/, 'stale 清单必须显示原因');
-
-      const input = nodesOf(tree, 'input')[0];
-      assert.ok(input, '每页必须有改写要求输入框');
-      input.props.onChange({ target: { value: '讲清调度' } });
+      const items = allNodesOf(tree).filter((node) => node.props && node.props['data-lore-menu-item'] !== undefined);
+      assert.deepEqual(
+        items.map((node) => node.props['data-lore-menu-item']),
+        ['问一句（让写手回答）', '加仓', '移除登记', '在浏览器打开', '刷新状态', '刷新 stale', '收起写页'],
+        '⋯ 菜单项固定 7 项与顺序（设计 §2.7-1）',
+      );
+      assert.equal(items.length, 7);
+      items[0].props.onClick();
       tree = await runtime.settle();
-      const queue = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '排队改写')[0];
-      assert.ok(queue, '每页必须有「排队改写」');
-      queue.props.onClick();
-      tree = await settleUntil(runtime, () => calls.some((call) => call.url === '/dsh-lore/sync/rewrite'));
-    });
-
-    const rewriteCall = calls.find((call) => call.url === '/dsh-lore/sync/rewrite');
-    assert.ok(rewriteCall, '排队改写必须打代理端点');
-    assert.deepEqual(JSON.parse(rewriteCall.init.body), {
-      repo: repo.loreDir, page: 'lib/a.js', instruction: '讲清调度',
-    });
-
-    await withFetch(fetchFn, async () => {
-      tree = await runtime.settle();
-      const runButton = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '跑写手（1 页）')[0];
-      assert.ok(runButton, '底部必须有「跑写手（N 页）」');
-      runButton.props.onClick();
-      // 第一次点击只展示 plan 结果 + 页数，**不得**已发 confirm:true。
-      tree = await settleUntil(runtime, (frame) => /确认开跑/.test(nodeTexts(frame).join('\n')));
-      assert.equal(calls.some((call) => call.url === '/dsh-lore/sync/run'), false, '二次确认前不得启动写手');
-
-      const confirm = nodesOf(tree, 'button').filter((button) => nodeTexts(button).join('') === '确认开跑（1 页）')[0];
-      assert.ok(confirm, '必须有「确认开跑（N 页）」');
-      confirm.props.onClick();
-      tree = await settleUntil(runtime, (frame) => /写手已结束/.test(nodeTexts(frame).join('\n')));
+      const frames = nodesOf(tree, 'iframe');
+      assert.equal(frames.length, 1);
+      assert.equal(frames[0].props.src, harness.repo.url + '#ask', '问一句入口把 iframe 切到 wiki url#ask');
     });
   } finally {
     runtime.unmount();
   }
+});
 
-  const runCall = calls.find((call) => call.url === '/dsh-lore/sync/run');
-  assert.ok(runCall, '确认后必须 POST /dsh-lore/sync/run');
-  assert.deepEqual(JSON.parse(runCall.init.body), { repo: repo.loreDir, mode: 'write', confirm: true });
-  assert.equal(
-    calls.some((call) => call.url.indexOf('/dsh-lore/sync/run/status') === 0),
-    true,
-    '开跑后必须轮询 status',
-  );
+test('面板 §2.7：运行中显示写页进度/预算/进行中文案与闲时 chip，主按钮为「停止」并 POST /pipeline/stop', async () => {
+  const runningSteps = {
+    map: { status: 'done', summary: '完成' },
+    glossary: { status: 'done', summary: '完成' },
+    plan: { status: 'done', summary: '完成' },
+    write: { status: 'running', summary: '本批 3 页' },
+    finalize: { status: 'todo' },
+    home: { status: 'todo' },
+  };
+  const status = writeReadyStatus({
+    active: true,
+    steps: runningSteps,
+    stepsEffective: runningSteps,
+    batch: {
+      kind: 'write', status: 'running', pages: ['lib/a.js', 'lib/b.js', 'lib/c.js'],
+      done: 2, failed: 0, calls: 2, consecutiveFailed: 0, stopRequested: false, stopReason: null,
+    },
+    worklist: { total: 100, ai: 100, mechanical: 0 },
+    remainingAi: 100,
+    todayCalls: 2,
+    offPeak: true,
+  });
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime);
+  const harness = pipelineHarness({ status });
+  let tree = null;
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      tree = await settleUntil(runtime, (frame) => {
+        const button = primaryButton(frame);
+        return Boolean(button) && nodeTexts(button).join('') === '停止';
+      });
+      const texts = nodeTexts(tree).join('\n');
+      assert.match(texts, /正在写第 3\/3 页：lib\/c\.js/, '写页进行中文案与当前页');
+      assert.match(texts, /已写 2 \/ 待写 100/, '写页进度');
+      assert.match(texts, /本批调用 2 \/ 12/, '本批调用计数取配置');
+      assert.match(texts, /今天 2 \/ 60/, '今日调用计数');
+      assert.match(texts, /闲时（DeepSeek 约半价）/, '闲时 chip');
+      primaryButton(tree).props.onClick();
+      await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/pipeline/stop'));
+    });
+  } finally {
+    runtime.unmount();
+  }
+  const stopCall = harness.calls.find((call) => call.url === '/dsh-lore/pipeline/stop');
+  assert.ok(stopCall, '运行中点主按钮必须 POST stop');
+  assert.equal(stopCall.init.method, 'POST');
+  assert.deepEqual(JSON.parse(stopCall.init.body), { repo: harness.repo.loreDir });
+});
+
+test('面板 §2.7：时段 chip 在峰时显示恢复时刻，nextOffPeakAt 为 null 时显示「无闲时」', async () => {
+  for (const item of [
+    { nextOffPeakAt: '2026-12-16T10:00:00.000Z', expected: '高峰：自动写页暂停，18:00 恢复；手动需确认' },
+    { nextOffPeakAt: null, expected: '无闲时' },
+  ]) {
+    const runtime = hookRuntime();
+    mountPipelinePanel(runtime);
+    const harness = pipelineHarness({ status: defaultPipelineStatus({ offPeak: false, nextOffPeakAt: item.nextOffPeakAt }) });
+    let tree = null;
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('高峰：自动写页暂停') >= 0);
+      });
+    } finally {
+      runtime.unmount();
+    }
+    const chip = nodeWithProp(tree, 'data-lore-time-chip', 'peak');
+    assert.ok(chip, '峰时必须渲染时段 chip');
+    const chipText = nodeTexts(chip).join('');
+    if (item.nextOffPeakAt === null) {
+      assert.match(chipText, /无闲时/, 'nextOffPeakAt=null 时 chip 显示无闲时');
+    } else {
+      assert.equal(chipText, item.expected, '峰时 chip 文案（上海时区 HH:MM）');
+    }
+  }
+});
+
+test('面板 §2.7：失败错误显示在对应步骤卡片内并可重试/跳过（无整宽红色横幅）', async () => {
+  const errorText = '写手返回 256 KiB 截断错误：内容过长';
+  const failedSteps = {
+    map: { status: 'done' }, glossary: { status: 'done' }, plan: { status: 'done' },
+    write: { status: 'failed', at: '2026-12-16T03:00:00.000Z', summary: '成功 0 页', error: errorText },
+    finalize: { status: 'todo' }, home: { status: 'todo' },
+  };
+  const status = writeReadyStatus({ steps: failedSteps, stepsEffective: failedSteps, batch: null });
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime);
+  const harness = pipelineHarness({ status });
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      const tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-error', 'write')));
+      const errorNode = nodeWithProp(tree, 'data-step-error', 'write');
+      const card = allNodesOf(tree).find((node) => node.props && node.props['data-step'] === 'write');
+      assert.ok(card, '必须渲染写页步骤卡片');
+      assert.equal(nodeTexts(errorNode).join(''), errorText, '错误原文显示在步骤错误节点');
+      assert.equal(allNodesOf(card).includes(errorNode), true, '错误节点必须在对应步骤卡片内部');
+      assert.match(nodeTexts(card).join('\n'), /重试/, '失败步骤卡片内有「重试」');
+      assert.match(nodeTexts(card).join('\n'), /跳过这步/, '失败步骤卡片内有「跳过这步」');
+      for (const node of allNodesOf(tree)) {
+        const style = node.props && node.props.style;
+        if (!style) continue;
+        const bg = String(style.background || style.backgroundColor || '');
+        if (/#c0392b|#b42318|\bred\b/i.test(bg)) {
+          assert.notEqual(style.width, '100%', '不得出现整宽红色横幅节点');
+          assert.notEqual(style.flexBasis, '100%', '不得出现整宽红色横幅节点');
+        }
+      }
+      const skip = nodesOf(card, 'button').find((button) => nodeTexts(button).join('') === '跳过这步');
+      assert.ok(skip, '失败卡片内「跳过这步」按钮');
+      skip.props.onClick();
+      await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/pipeline/skip'));
+    });
+  } finally {
+    runtime.unmount();
+  }
+  const skipCall = harness.calls.find((call) => call.url === '/dsh-lore/pipeline/skip');
+  assert.ok(skipCall, '点「跳过这步」必须 POST skip');
+  assert.deepEqual(JSON.parse(skipCall.init.body), { repo: harness.repo.loreDir, step: 'write' });
+});
+
+test('面板 §2.7：失败重试带 rerun:true；已跳过步骤显示「重跑这步」并 POST step {step, rerun:true}', async () => {
+  const failedSteps = {
+    map: { status: 'done' }, glossary: { status: 'done' }, plan: { status: 'done' },
+    write: { status: 'failed', error: '写页失败原因' }, finalize: { status: 'todo' }, home: { status: 'todo' },
+  };
+  {
+    const runtime = hookRuntime();
+    mountPipelinePanel(runtime);
+    const harness = pipelineHarness({ status: writeReadyStatus({ steps: failedSteps, stepsEffective: failedSteps, batch: null }) });
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        const tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-error', 'write')));
+        const card = allNodesOf(tree).find((node) => node.props && node.props['data-step'] === 'write');
+        const retry = nodesOf(card, 'button').find((button) => nodeTexts(button).join('') === '重试');
+        assert.ok(retry, '失败卡片内必须有「重试」');
+        retry.props.onClick();
+        await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/pipeline/step'));
+      });
+    } finally {
+      runtime.unmount();
+    }
+    const stepCall = harness.calls.find((call) => call.url === '/dsh-lore/pipeline/step');
+    assert.ok(stepCall);
+    assert.deepEqual(JSON.parse(stepCall.init.body), { repo: harness.repo.loreDir, step: 'write', rerun: true });
+  }
+
+  const skippedSteps = {
+    map: { status: 'done' }, glossary: { status: 'skipped', summary: '已跳过' }, plan: { status: 'todo' },
+    write: { status: 'todo' }, finalize: { status: 'todo' }, home: { status: 'todo' },
+  };
+  {
+    const runtime = hookRuntime();
+    mountPipelinePanel(runtime);
+    const harness = pipelineHarness({ status: defaultPipelineStatus({ nextStep: 'plan', stage: 'plan', steps: skippedSteps, stepsEffective: skippedSteps }) });
+    let tree = null;
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-skipped', 'glossary')));
+        const card = allNodesOf(tree).find((node) => node.props && node.props['data-step'] === 'glossary');
+        assert.ok(card, '已跳过步骤必须有卡片');
+        assert.match(nodeTexts(card).join('\n'), /已跳过/);
+        const rerun = nodesOf(card, 'button').find((button) => nodeTexts(button).join('') === '重跑这步');
+        assert.ok(rerun, '已跳过步骤卡片内必须有「重跑这步」');
+        rerun.props.onClick();
+        await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/pipeline/step'));
+      });
+    } finally {
+      runtime.unmount();
+    }
+    const stepCall = harness.calls.find((call) => call.url === '/dsh-lore/pipeline/step');
+    assert.ok(stepCall, '点「重跑这步」必须 POST step');
+    assert.deepEqual(JSON.parse(stepCall.init.body), { repo: harness.repo.loreDir, step: 'glossary', rerun: true });
+  }
+});
+
+test('面板 §2.7：批次结束结果单显示成功/失败（原因）/调用/剩余 + 「再写一批」带 step=write', async () => {
+  const failedSteps = {
+    map: { status: 'done' }, glossary: { status: 'done' }, plan: { status: 'done' },
+    write: { status: 'failed', summary: '成功 4 页、失败 1 页、用 9 次调用', error: '写手输出被截断：超过上限' },
+    finalize: { status: 'todo' }, home: { status: 'todo' },
+  };
+  const status = writeReadyStatus({
+    steps: failedSteps,
+    stepsEffective: failedSteps,
+    batch: {
+      kind: 'write', status: 'done', pages: ['a', 'b', 'c', 'd', 'e'],
+      done: 4, failed: 1, calls: 9, consecutiveFailed: 0, stopRequested: false, stopReason: null,
+    },
+    worklist: { total: 758, ai: 758, mechanical: 0 },
+    remainingAi: 758,
+    todayCalls: 9,
+  });
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime);
+  const harness = pipelineHarness({ status });
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      const tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-lore-batch-result', '1')));
+      const result = nodeWithProp(tree, 'data-lore-batch-result', '1');
+      const resultText = nodeTexts(result).join('\n');
+      assert.match(resultText, /本批成功 4、失败 1（原因：写手输出被截断：超过上限）、用 9 次调用，剩余 758 页/);
+      const again = nodesOf(result, 'button').find((button) => nodeTexts(button).join('') === '再写一批');
+      assert.ok(again, '结果单必须有「再写一批」');
+      assert.ok(nodesOf(result, 'button').some((button) => nodeTexts(button).join('') === '停止'), '结果单必须有「停止」');
+      assert.equal(again.props.disabled, false);
+      again.props.onClick();
+      await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/pipeline/step'));
+    });
+  } finally {
+    runtime.unmount();
+  }
+  const stepCall = harness.calls.find((call) => call.url === '/dsh-lore/pipeline/step');
+  assert.ok(stepCall, '「再写一批」必须 POST step');
+  assert.deepEqual(JSON.parse(stepCall.init.body), { repo: harness.repo.loreDir, step: 'write' });
+});
+
+test('面板 §2.7：峰时点主按钮先 window.confirm（固定文案含配置页数），确认后带 force:true 重发；取消则零请求', async () => {
+  const peakStatus = writeReadyStatus({
+    offPeak: false,
+    nextOffPeakAt: '2026-12-16T10:00:00.000Z',
+    batchConfig: { pages: 4, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 },
+    dailyCap: 60,
+    todayCalls: 3,
+  });
+  {
+    const runtime = hookRuntime();
+    const messages = [];
+    mountPipelinePanel(runtime, { confirm(message) { messages.push(message); return true; } });
+    const harness = pipelineHarness({ status: peakStatus });
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        const tree = await settleUntil(runtime, (frame) => {
+          const button = primaryButton(frame);
+          return Boolean(button) && nodeTexts(button).join('') === '写下一批（4 页）';
+        });
+        primaryButton(tree).props.onClick();
+        await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/pipeline/step'));
+      });
+    } finally {
+      runtime.unmount();
+    }
+    assert.equal(messages.length, 1, '峰时必须恰好弹出一次确认');
+    assert.match(messages[0], /现在是高峰时段（DeepSeek 价格约为闲时的 2 倍）/, '峰时确认文案固定');
+    assert.match(messages[0], /仍要现在写这一批（4 页）吗？/, '确认文案中的页数来自 batchConfig.pages');
+    const stepCall = harness.calls.find((call) => call.url === '/dsh-lore/pipeline/step');
+    assert.ok(stepCall, '确认后必须 POST step');
+    assert.equal(stepCall.init.method, 'POST');
+    assert.deepEqual(JSON.parse(stepCall.init.body), { repo: harness.repo.loreDir, step: 'write', force: true });
+  }
+  {
+    const runtime = hookRuntime();
+    const messages = [];
+    mountPipelinePanel(runtime, { confirm(message) { messages.push(message); return false; } });
+    const harness = pipelineHarness({ status: peakStatus });
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        const tree = await settleUntil(runtime, (frame) => {
+          const button = primaryButton(frame);
+          return Boolean(button) && nodeTexts(button).join('') === '写下一批（4 页）';
+        });
+        primaryButton(tree).props.onClick();
+        await runtime.settle();
+        await new Promise((done) => setTimeout(done, 10));
+        await runtime.settle();
+      });
+    } finally {
+      runtime.unmount();
+    }
+    assert.equal(messages.length, 1);
+    assert.equal(harness.calls.some((call) => call.url === '/dsh-lore/pipeline/step'), false, '取消确认后不得发 step 请求');
+  }
+  {
+    const capStatus = writeReadyStatus({ todayCalls: 60, dailyCap: 60 });
+    const runtime = hookRuntime();
+    const messages = [];
+    mountPipelinePanel(runtime, { confirm(message) { messages.push(message); return true; } });
+    const harness = pipelineHarness({ status: capStatus });
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        const tree = await settleUntil(runtime, (frame) => {
+          const button = primaryButton(frame);
+          return Boolean(button) && nodeTexts(button).join('') === '写下一批（5 页）';
+        });
+        primaryButton(tree).props.onClick();
+        await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/pipeline/step'));
+      });
+    } finally {
+      runtime.unmount();
+    }
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /今天已达调用上限/, '日上限确认文案');
+    const stepCall = harness.calls.find((call) => call.url === '/dsh-lore/pipeline/step');
+    assert.ok(stepCall);
+    assert.equal(JSON.parse(stepCall.init.body).force, true);
+  }
+});
+
+test('面板 §2.7：面板打开期间按 pipelinePollMs 轮询 GET /dsh-lore/pipeline?repo=…，卸载后停止（清理定时器）', async () => {
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime, undefined, { pipelinePollMs: 15 });
+  const harness = pipelineHarness({ status: defaultPipelineStatus() });
+  let unmounted = false;
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('生成流水线') >= 0);
+      await new Promise((done) => setTimeout(done, 80));
+      const before = harness.pipelineCalls();
+      assert.ok(before >= 2, '面板打开期间必须反复轮询（实际 ' + before + ' 次）');
+      const pipelineCall = harness.calls.find((call) => call.url.indexOf('/dsh-lore/pipeline?') === 0);
+      assert.ok(pipelineCall.url.includes('repo=' + encodeURIComponent(harness.repo.loreDir)), '轮询带 repo 查询参数');
+      runtime.unmount();
+      unmounted = true;
+      await new Promise((done) => setTimeout(done, 90));
+      assert.equal(harness.pipelineCalls(), before, '卸载后必须清掉轮询定时器，不再发请求');
+    });
+  } finally {
+    if (!unmounted) runtime.unmount();
+  }
+});
+
+test('面板 §2.7：⋯「刷新 stale」展开待写清单并保留排队改写，「收起写页」收起（不再调旧 sync/run）', async () => {
+  const plan = {
+    worklist: [{ page: 'lib/a.js', reason: 'source-changed', ai: true }],
+    ai: 1, mechanical: 0, blocked: [], issues: [],
+  };
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime);
+  const harness = pipelineHarness({ status: defaultPipelineStatus(), plan });
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      let tree = await settleUntil(runtime, (frame) => Boolean(primaryButton(frame)));
+      buttonByText(tree, '⋯').props.onClick();
+      tree = await runtime.settle();
+      buttonByText(tree, '刷新 stale').props.onClick();
+      tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('lib/a.js') >= 0);
+      assert.ok(nodeWithProp(tree, 'data-lore-write-panel', '1'), '「刷新 stale」应展开待写清单面板');
+      assert.match(nodeTexts(tree).join('\n'), /source-changed/, 'stale 清单必须显示原因');
+      const input = nodesOf(tree, 'input')[0];
+      assert.ok(input, '每页必须有改写要求输入框');
+      input.props.onChange({ target: { value: '讲清调度' } });
+      tree = await runtime.settle();
+      const queue = nodesOf(tree, 'button').find((button) => nodeTexts(button).join('') === '排队改写');
+      assert.ok(queue, '每页必须有「排队改写」');
+      queue.props.onClick();
+      await settleUntil(runtime, () => harness.calls.some((call) => call.url === '/dsh-lore/sync/rewrite'));
+      const rewriteCall = harness.calls.find((call) => call.url === '/dsh-lore/sync/rewrite');
+      assert.deepEqual(JSON.parse(rewriteCall.init.body), {
+        repo: harness.repo.loreDir, page: 'lib/a.js', instruction: '讲清调度',
+      });
+      tree = await runtime.settle();
+      buttonByText(tree, '⋯').props.onClick();
+      tree = await runtime.settle();
+      buttonByText(tree, '收起写页').props.onClick();
+      tree = await runtime.settle();
+      assert.equal(nodeWithProp(tree, 'data-lore-write-panel', '1'), undefined, '「收起写页」应隐藏待写清单');
+      assert.equal(harness.calls.some((call) => call.url === '/dsh-lore/sync/run'), false, '旧跑写手入口不再被调用');
+    });
+  } finally {
+    runtime.unmount();
+  }
 });
 
 // ---------------------------------------------------------------------------

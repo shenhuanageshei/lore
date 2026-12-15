@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-15T16:08:15.290Z",
-    "sha": "eee5b7f",
+    "at": "2026-12-15T16:23:30.028Z",
+    "sha": "a40548d",
     "extractor": "builtin-5",
     "cache": {
       "hit": 121,
@@ -10203,7 +10203,7 @@
       "sources": [
         "lib/payloads.js"
       ],
-      "loc": 841,
+      "loc": 847,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -10756,7 +10756,7 @@
       "sources": [
         "lib/pipeline.js"
       ],
-      "loc": 983,
+      "loc": 1163,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -10801,6 +10801,14 @@
           "kind": "const"
         },
         {
+          "name": "STATUS_CACHE",
+          "kind": "const"
+        },
+        {
+          "name": "STATUS_CACHE_TTL_MS",
+          "kind": "const"
+        },
+        {
           "name": "STEPS",
           "kind": "const"
         },
@@ -10821,6 +10829,14 @@
           "kind": "function"
         },
         {
+          "name": "bumpDailyCounter",
+          "kind": "function"
+        },
+        {
+          "name": "clearPipelineStatusCache",
+          "kind": "function"
+        },
+        {
           "name": "computeNextStep",
           "kind": "function"
         },
@@ -10830,6 +10846,14 @@
         },
         {
           "name": "currentWriterName",
+          "kind": "function"
+        },
+        {
+          "name": "dailyCallsOf",
+          "kind": "function"
+        },
+        {
+          "name": "dailyCapReached",
           "kind": "function"
         },
         {
@@ -10846,6 +10870,10 @@
         },
         {
           "name": "gitHeadOf",
+          "kind": "function"
+        },
+        {
+          "name": "gitRefsFp",
           "kind": "function"
         },
         {
@@ -10929,6 +10957,10 @@
           "kind": "function"
         },
         {
+          "name": "precheckRunStep",
+          "kind": "function"
+        },
+        {
           "name": "reachableShaSet",
           "kind": "function"
         },
@@ -10942,6 +10974,10 @@
         },
         {
           "name": "readPlanSafe",
+          "kind": "function"
+        },
+        {
+          "name": "recordDailyCall",
           "kind": "function"
         },
         {
@@ -11009,6 +11045,10 @@
           "kind": "function"
         },
         {
+          "name": "statusSignature",
+          "kind": "function"
+        },
+        {
           "name": "stopPipeline",
           "kind": "const"
         },
@@ -11033,6 +11073,14 @@
           "kind": "function"
         },
         {
+          "name": "treeDirMtimeFp",
+          "kind": "function"
+        },
+        {
+          "name": "treeFileFp",
+          "kind": "function"
+        },
+        {
           "name": "worklistFp",
           "kind": "function"
         },
@@ -11047,22 +11095,30 @@
         "PIPELINE_FILE",
         "PIPELINE_VERSION",
         "RESTART_ERROR",
+        "STATUS_CACHE_TTL_MS",
         "STEPS",
         "STEP_STATUSES",
+        "bumpDailyCounter",
+        "clearPipelineStatusCache",
         "currentWriterName",
+        "dailyCallsOf",
+        "dailyCapReached",
         "isPipelineActive",
         "loadPipelineState",
         "newPipelineState",
         "nextStepOf",
         "pipelineStatePath",
         "pipelineStatus",
+        "precheckRunStep",
+        "recordDailyCall",
         "recoverOnce",
         "requestStop",
         "runStep",
         "savePipelineState",
         "skipStep",
         "stopPipeline",
-        "stopStep"
+        "stopStep",
+        "wrapBackend"
       ],
       "defaultExport": null,
       "imports": [
@@ -11176,6 +11232,12 @@
         },
         {
           "from": "lib/schedule.js",
+          "specifier": "resolveWriterName",
+          "localName": "resolveWriterName",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
           "specifier": "shanghaiDateString",
           "localName": "shanghaiDateString",
           "kind": "named"
@@ -11285,6 +11347,11 @@
           "kind": "call"
         },
         {
+          "name": "bumpDailyCounter",
+          "localName": "bumpDailyCounter",
+          "kind": "call"
+        },
+        {
           "name": "collectCandidates",
           "localName": "collectCandidates",
           "kind": "call"
@@ -11302,6 +11369,11 @@
         {
           "name": "currentWriterName",
           "localName": "currentWriterName",
+          "kind": "call"
+        },
+        {
+          "name": "dailyCapReached",
+          "localName": "dailyCapReached",
           "kind": "call"
         },
         {
@@ -11337,6 +11409,11 @@
         {
           "name": "gitHeadOf",
           "localName": "gitHeadOf",
+          "kind": "call"
+        },
+        {
+          "name": "gitRefsFp",
+          "localName": "gitRefsFp",
           "kind": "call"
         },
         {
@@ -11480,6 +11557,11 @@
           "kind": "call"
         },
         {
+          "name": "precheckRunStep",
+          "localName": "precheckRunStep",
+          "kind": "call"
+        },
+        {
           "name": "reachableShaSet",
           "localName": "reachableShaSet",
           "kind": "call"
@@ -11560,6 +11642,11 @@
           "kind": "call"
         },
         {
+          "name": "resolveWriterName",
+          "localName": "resolveWriterName",
+          "kind": "call"
+        },
+        {
           "name": "runFinalizeStep",
           "localName": "runFinalizeStep",
           "kind": "call"
@@ -11620,6 +11707,11 @@
           "kind": "call"
         },
         {
+          "name": "statusSignature",
+          "localName": "statusSignature",
+          "kind": "call"
+        },
+        {
           "name": "stopRequested",
           "localName": "stopRequested",
           "kind": "call"
@@ -11637,6 +11729,16 @@
         {
           "name": "todayCallsOf",
           "localName": "todayCallsOf",
+          "kind": "call"
+        },
+        {
+          "name": "treeDirMtimeFp",
+          "localName": "treeDirMtimeFp",
+          "kind": "call"
+        },
+        {
+          "name": "treeFileFp",
+          "localName": "treeFileFp",
           "kind": "call"
         },
         {
@@ -11668,9 +11770,10 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 1,
+      "fanIn": 2,
       "fanOut": 13,
       "upstream": [
+        "lib/runner.js",
         "server.js"
       ],
       "downstream": [
@@ -11694,11 +11797,10 @@
         "fs",
         "path"
       ],
-      "entryScore": 3,
+      "entryScore": 2,
       "reasons": [
         "一层深",
-        "扇出前 10%",
-        "扇入后 25%"
+        "扇出前 10%"
       ]
     },
     {
@@ -12117,9 +12219,10 @@
         "fs",
         "path"
       ],
-      "entryScore": 1,
+      "entryScore": 2,
       "reasons": [
-        "一层深"
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -12498,7 +12601,7 @@
       "sources": [
         "lib/runner.js"
       ],
-      "loc": 458,
+      "loc": 481,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -12508,10 +12611,6 @@
         },
         {
           "name": "attemptPageWithHealing",
-          "kind": "function"
-        },
-        {
-          "name": "autoWriterName",
           "kind": "function"
         },
         {
@@ -12681,6 +12780,12 @@
           "kind": "named"
         },
         {
+          "from": "lib/schedule.js",
+          "specifier": "resolveWriterName",
+          "localName": "resolveWriterName",
+          "kind": "named"
+        },
+        {
           "from": "lib/serve.js",
           "specifier": "isAlive",
           "localName": "isAlive",
@@ -12756,11 +12861,6 @@
         {
           "name": "attemptPageWithHealing",
           "localName": "attemptPageWithHealing",
-          "kind": "call"
-        },
-        {
-          "name": "autoWriterName",
-          "localName": "autoWriterName",
           "kind": "call"
         },
         {
@@ -12889,6 +12989,11 @@
           "kind": "call"
         },
         {
+          "name": "resolveWriterName",
+          "localName": "resolveWriterName",
+          "kind": "call"
+        },
+        {
           "name": "runAuto",
           "localName": "runAuto",
           "kind": "call"
@@ -12933,7 +13038,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 2,
-      "fanOut": 12,
+      "fanOut": 13,
       "upstream": [
         "lib/portal.js",
         "server.js"
@@ -12946,6 +13051,7 @@
         "lib/glossary.js",
         "lib/lint.js",
         "lib/manifest.js",
+        "lib/pipeline.js",
         "lib/schedule.js",
         "lib/serve.js",
         "lib/sync.js",
@@ -12954,7 +13060,6 @@
       ],
       "external": [
         "child_process",
-        "fs",
         "path",
         "url"
       ],
@@ -12969,7 +13074,7 @@
       "sources": [
         "lib/schedule.js"
       ],
-      "loc": 330,
+      "loc": 348,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -13054,6 +13159,10 @@
           "kind": "function"
         },
         {
+          "name": "resolveWriterName",
+          "kind": "function"
+        },
+        {
           "name": "saveSchedule",
           "kind": "function"
         },
@@ -13094,13 +13203,21 @@
         "nextOffPeakAt",
         "parseHHMM",
         "resolveSchedule",
+        "resolveWriterName",
         "saveSchedule",
         "schedulePath",
         "shanghaiDateString",
         "validateSchedule"
       ],
       "defaultExport": null,
-      "imports": [],
+      "imports": [
+        {
+          "from": "lib/syncstate.js",
+          "specifier": "readSyncConfig",
+          "localName": "readSyncConfig",
+          "kind": "named"
+        }
+      ],
       "calls": [
         {
           "name": "defaultPeakFor",
@@ -13148,6 +13265,11 @@
           "kind": "call"
         },
         {
+          "name": "readSyncConfig",
+          "localName": "readSyncConfig",
+          "kind": "call"
+        },
+        {
           "name": "resolveSchedule",
           "localName": "resolveSchedule",
           "kind": "call"
@@ -13177,13 +13299,15 @@
       "layerName": "编排层",
       "depth": 2,
       "fanIn": 3,
-      "fanOut": 0,
+      "fanOut": 1,
       "upstream": [
         "lib/pipeline.js",
         "lib/runner.js",
         "server.js"
       ],
-      "downstream": [],
+      "downstream": [
+        "lib/syncstate.js"
+      ],
       "external": [
         "fs",
         "path"
@@ -15122,13 +15246,14 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 1,
-      "fanIn": 6,
+      "fanIn": 7,
       "fanOut": 1,
       "upstream": [
         "lib/cli.js",
         "lib/hook.js",
         "lib/pipeline.js",
         "lib/runner.js",
+        "lib/schedule.js",
         "lib/sync.js",
         "server.js"
       ],
@@ -15986,7 +16111,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1537,
+      "loc": 1552,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -16465,26 +16590,14 @@
         },
         {
           "from": "lib/pipeline.js",
-          "specifier": "currentWriterName",
-          "localName": "currentWriterName",
-          "kind": "named"
-        },
-        {
-          "from": "lib/pipeline.js",
-          "specifier": "loadPipelineState",
-          "localName": "loadPipelineState",
-          "kind": "named"
-        },
-        {
-          "from": "lib/pipeline.js",
-          "specifier": "nextStepOf",
-          "localName": "nextStepOf",
-          "kind": "named"
-        },
-        {
-          "from": "lib/pipeline.js",
           "specifier": "pipelineStatus",
           "localName": "pipelineStatus",
+          "kind": "named"
+        },
+        {
+          "from": "lib/pipeline.js",
+          "specifier": "precheckRunStep",
+          "localName": "precheckRunStep",
           "kind": "named"
         },
         {
@@ -16519,38 +16632,14 @@
         },
         {
           "from": "lib/schedule.js",
-          "specifier": "isOffPeak",
-          "localName": "isOffPeak",
-          "kind": "named"
-        },
-        {
-          "from": "lib/schedule.js",
           "specifier": "loadSchedule",
           "localName": "loadSchedule",
           "kind": "named"
         },
         {
           "from": "lib/schedule.js",
-          "specifier": "nextOffPeakAt",
-          "localName": "nextOffPeakAt",
-          "kind": "named"
-        },
-        {
-          "from": "lib/schedule.js",
-          "specifier": "resolveSchedule",
-          "localName": "resolveSchedule",
-          "kind": "named"
-        },
-        {
-          "from": "lib/schedule.js",
           "specifier": "saveSchedule",
           "localName": "saveSchedule",
-          "kind": "named"
-        },
-        {
-          "from": "lib/schedule.js",
-          "specifier": "shanghaiDateString",
-          "localName": "shanghaiDateString",
           "kind": "named"
         },
         {
@@ -16684,11 +16773,6 @@
           "kind": "call"
         },
         {
-          "name": "currentWriterName",
-          "localName": "currentWriterName",
-          "kind": "call"
-        },
-        {
           "name": "defaultMinimaxConfigPath",
           "localName": "defaultMinimaxConfigPath",
           "kind": "call"
@@ -16739,16 +16823,6 @@
           "kind": "call"
         },
         {
-          "name": "isOffPeak",
-          "localName": "isOffPeak",
-          "kind": "call"
-        },
-        {
-          "name": "loadPipelineState",
-          "localName": "loadPipelineState",
-          "kind": "call"
-        },
-        {
           "name": "loadSchedule",
           "localName": "loadSchedule",
           "kind": "call"
@@ -16761,16 +16835,6 @@
         {
           "name": "mergeWriterModels",
           "localName": "mergeWriterModels",
-          "kind": "call"
-        },
-        {
-          "name": "nextOffPeakAt",
-          "localName": "nextOffPeakAt",
-          "kind": "call"
-        },
-        {
-          "name": "nextStepOf",
-          "localName": "nextStepOf",
           "kind": "call"
         },
         {
@@ -16801,6 +16865,11 @@
         {
           "name": "postWriterBridge",
           "localName": "postWriterBridge",
+          "kind": "call"
+        },
+        {
+          "name": "precheckRunStep",
+          "localName": "precheckRunStep",
           "kind": "call"
         },
         {
@@ -16899,11 +16968,6 @@
           "kind": "call"
         },
         {
-          "name": "resolveSchedule",
-          "localName": "resolveSchedule",
-          "kind": "call"
-        },
-        {
           "name": "runStep",
           "localName": "runStep",
           "kind": "call"
@@ -16941,11 +17005,6 @@
         {
           "name": "serveStatic",
           "localName": "serveStatic",
-          "kind": "call"
-        },
-        {
-          "name": "shanghaiDateString",
-          "localName": "shanghaiDateString",
           "kind": "call"
         },
         {
@@ -18076,6 +18135,14 @@
     },
     {
       "from": "lib/runner.js",
+      "to": "lib/pipeline.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/runner.js",
       "to": "lib/schedule.js",
       "kind": "import",
       "evidence": [
@@ -18112,6 +18179,14 @@
       "kind": "import",
       "evidence": [
         "import @ lib/runner.js"
+      ]
+    },
+    {
+      "from": "lib/schedule.js",
+      "to": "lib/syncstate.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/schedule.js"
       ]
     },
     {
@@ -18448,15 +18523,6 @@
       ]
     },
     {
-      "module": "lib/pipeline.js",
-      "score": 3,
-      "reasons": [
-        "一层深",
-        "扇出前 10%",
-        "扇入后 25%"
-      ]
-    },
-    {
       "module": "lib/atom.js",
       "score": 2,
       "reasons": [
@@ -18561,7 +18627,23 @@
       ]
     },
     {
+      "module": "lib/pipeline.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇出前 10%"
+      ]
+    },
+    {
       "module": "lib/portal.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
+      "module": "lib/readstate.js",
       "score": 2,
       "reasons": [
         "一层深",
@@ -18760,13 +18842,6 @@
       ]
     },
     {
-      "module": "lib/readstate.js",
-      "score": 1,
-      "reasons": [
-        "一层深"
-      ]
-    },
-    {
       "module": "lib/registry.js",
       "score": 1,
       "reasons": [
@@ -18876,22 +18951,22 @@
     },
     {
       "step": 4,
+      "module": "lib/syncstate.js",
+      "why": "编排层 · 扇入 7 · 依赖深度第 2 层"
+    },
+    {
+      "step": 5,
       "module": "lib/backend.js",
       "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
     },
     {
-      "step": 5,
+      "step": 6,
       "module": "lib/confirm.js",
       "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
     },
     {
-      "step": 6,
-      "module": "lib/cost.js",
-      "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
-    },
-    {
       "step": 7,
-      "module": "lib/syncstate.js",
+      "module": "lib/cost.js",
       "why": "编排层 · 扇入 6 · 依赖深度第 2 层"
     },
     {
@@ -19355,7 +19430,9 @@
       "imports": [
         "lib/backend.js",
         "lib/failures.js",
+        "lib/pipeline.js",
         "lib/runner.js",
+        "lib/schedule.js",
         "lib/sync.js",
         "lib/syncstate.js"
       ],

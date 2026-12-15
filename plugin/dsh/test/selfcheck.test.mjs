@@ -18,6 +18,8 @@ import {
   buildSelfcheckPayload, handleSelfcheckRoute,
   REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH,
   LLM_MODELS_ROUTE_PATH, SELFCHECK_WARN_LIMIT,
+  PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH,
+  PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH,
 } from '../lib/panel-route.mjs';
 
 const EIGHT = ['lore_ask', 'lore_context', 'lore_glossary', 'lore_graph', 'lore_impact', 'lore_map', 'lore_page', 'lore_tour'];
@@ -82,7 +84,10 @@ test('全成功：八个工具全 ok；toolsService.present=true / registerType=
   }
 
   assert.deepEqual(payload.toolsService, { present: true, registerType: 'function' });
-  assert.deepEqual(payload.routes, [REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH]);
+  assert.deepEqual(payload.routes, [
+    REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH,
+    PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH, PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH,
+  ]);
 
   assert.equal(payload.plugin.name, '@dsh-external/dsh-lore');
   assert.equal(typeof payload.plugin.version, 'string');
@@ -123,8 +128,10 @@ test('ctx.tools 缺失：toolsService.present:false / registerType="undefined"�
 
   assert.deepEqual(payload.toolsService, { present: false, registerType: 'undefined' });
   assert.deepEqual(payload.tools, [], '没有工具面就没有可报告的注册结果（不编造失败条目）');
-  assert.deepEqual(payload.routes, [REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH],
-    '工具面缺失不影响看板六条路由');
+  assert.deepEqual(payload.routes, [
+    REPOS_ROUTE_PATH, START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH,
+    PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH, PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH,
+  ], '工具面缺失不影响看板路由（含流水线五端点）');
 });
 
 test('applyCount：每次 apply 调用都记账（含幂等命中）；appliedAt 同步刷新', () => {

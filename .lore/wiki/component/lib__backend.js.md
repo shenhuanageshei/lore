@@ -5,17 +5,17 @@ last_updated: 2026-12-15
 code_sha: 85d0c7e
 atoms: 16
 commits: 16
-map_fp: 47aa824e3a6d716fa6d8db851f7192669b150af5756d15e9ed470513f11fc816
+map_fp: 7fb9890699ea1b33c4a334ec25e09360d5ea6687083974a0af7f9d97b403e7e0
 glossary_fp: 29559c8e487028624f280ebb53ba0a70852f48d7d7f184e1219d81a43ecc5622
 module: lib/backend.js
 layer: 1
 layer_name: 编排层
-tour_step: 4
+tour_step: 5
 ---
 
 # lib/backend.js
 
-> 编排层 · 路线第 4 步 · 扇入 6 / 扇出 0
+> 编排层 · 路线第 5 步 · 扇入 6 / 扇出 0
 
 ## 01 一句话
 
@@ -37,7 +37,7 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 
 - 层：编排层（依赖深度第 2 层）
 - 深度：1 · 扇入 / 扇出：6 / 0
-- 路线：第 4 步（编排层 · 扇入 6 · 依赖深度第 2 层）
+- 路线：第 5 步（编排层 · 扇入 6 · 依赖深度第 2 层）
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |

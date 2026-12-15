@@ -147,7 +147,7 @@ test('宿主工具面缺失：一行 tools warn，看板端点**照常注册**�
     assert.equal(warns.length, 1, '这里只该有「工具面缺失」那一行（webServer 在，不该多一行）');
     assert.match(warns[0], /dsh-lore/);
     assert.match(warns[0], /工具面缺失/);
-    assert.equal(routes.length, 6, 't-63 / t-66 / t-72 / t-76 / t-77：tools 缺失时看板六个端点仍必须注册');
+    assert.equal(routes.length, 11, 't-63 / t-66 / t-72 / t-76 / t-77 + 流水线五端点：tools 缺失时看板端点仍必须注册');
   }
 });
 
@@ -167,7 +167,7 @@ test('幂等：tools 缺失时同一 ctx 重复 apply 只告警一次（早退�
   assert.equal(first.length, 1, '第一次 apply：一行 tools warn');
   const second = captureWarn(() => apply(ctx));
   assert.deepEqual(second, [], '第二次 apply 必须幂等命中，不得再 warn（旧 bug：重复 warn）');
-  assert.equal(routes.length, 6, '幂等命中不得再次注册端点');
+  assert.equal(routes.length, 11, '幂等命中不得再次注册端点');
 });
 
 // 计划 §7.37-4 / t-77：模型清单端点必须**无条件**挂载——宿主没有 ctx.get（或 llm 服务不可用）时也照挂，

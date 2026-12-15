@@ -2250,7 +2250,10 @@ for await (const chunk of llm.stream({
 - 需求：`docs/superpowers/specs/2026-12-15-lore-generation-pipeline-requirements.md`
 - 设计：`docs/superpowers/specs/2026-12-15-lore-generation-pipeline-design.md`
 - owner 裁决（2026-12-15）：分批 A（一批 5 页、可暂停/继续、每批最多 12 次调用、连续 2 页失败提前停、可选日上限 60）；双入口（DSH 插件侧栏面板 + wiki 仓库主页，照「现在刷新」的位置）；峰谷时段：dsh 默认 DeepSeek 官方模板（北京时间周一至周五非节假日 9:00-12:00、14:00-18:00 为峰，其余闲时），mcode 默认不限制，法定节假日内置可编辑；峰时手动点写页弹确认后可强行。
-- 设计评审：待 owner 发起。
+- 设计评审（2026-12-15）：第一轮 FAIL 13 条（4 🔴 + 6 🟡 + 3 🔵）→ 按 owner 四条裁决修订 v2 → 第二轮 PASS（原 4 🔴 全清；新增 N1–N3 🔵 已在 v3 修正：恢复仅启动做一次 `recoverOnce`、`batch.kind`、glossary 单批重试也计数）。
+- owner 批准实施（2026-12-15 23:48）：先派第一批引擎侧（t-93 峰谷 + t-92 流水线/分批 + server 端点 + runner 闸），第二批界面（t-94）等第一批交付后派。
+- owner 裁决（2026-12-15 晚）：t-89（DSH 0.3 桥端口对账三处跳过）要修；t-61、t-64 要做；排在第一批之后派工（平台一次只允许一个实现任务在飞）。
+- 2026-12-15 owner 授权：目标由我自主推进（含立项、评审放行、派工），重要设计决策走会诊；禁止全量测试与可能 OOM 的测试。
 
 ## 8. 风险与回滚
 

@@ -1,7 +1,7 @@
 ---
 title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
-last_updated: 2026-12-12
+last_updated: 2026-12-15
 code_sha: b52fbe1
 atoms: 42
 commits: 41

@@ -1,7 +1,7 @@
 ---
 title: lib/home.js
 summary: 首页由仓库地图零AI渲染：分层、路线、统计、未解析引用
-last_updated: 2026-12-12
+last_updated: 2026-12-15
 code_sha: b52fbe1
 atoms: 4
 commits: 3

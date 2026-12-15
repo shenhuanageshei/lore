@@ -61,11 +61,12 @@
 // 纯函数边界：buildReposView 不碰文件系统、不读进程状态（isAlive 由调用方注入），便于单测；
 //   I/O 只发生在 handleReposRoute 的边界上。
 import { spawn } from 'node:child_process';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // 写手令牌头名与环境变量名与引擎（lib/backend.js）**同一份常量**——插件校验/写入、引擎发送/读取，
@@ -760,7 +761,7 @@ function syncScriptPath(engineRoot = ENGINE_ROOT) {
   return join(engineRoot, 'lib', 'sync.js');
 }
 
-// 同步跑一次 sync.js 子命令（plan / finalize / write 的前置 plan）。永不 reject。
+// 同步跑一次 sync.js 子命令（finalize；plan 已改走 runSyncPlan 的 --out 临时文件）。永不 reject。
 async function runSyncCli({ mode, loreDir, repoRoot, options = {}, timeoutMs }) {
   const engineRoot = typeof options.engineRoot === 'string' && options.engineRoot !== ''
     ? options.engineRoot
@@ -776,6 +777,38 @@ async function runSyncCli({ mode, loreDir, repoRoot, options = {}, timeoutMs }) 
 
 function parseJsonText(text) {
   try { return JSON.parse(String(text)); } catch { return null; }
+}
+
+// sync plan 的完整 JSON 走临时文件（计划 §7.44）：大仓 plan 可超过 MAX_CHILD_OUTPUT_BYTES，
+// 若靠 stdout 收集会被截尾 → JSON.parse 失败。改为让引擎用 --out <临时文件> 原子写完整 JSON，
+// stdout 只回一行小回执；子进程退出后读文件解析，文件没生成 / 不是合法 JSON（老引擎 / 异常）
+// 再回落解析 stdout（旧行为）。临时文件放 os.tmpdir()，名字含 pid + 随机段，finally 里**必删**
+// （删不掉不抛，绝不因清理失败把一次成功的 plan 变成报错）。
+// 永不 reject：runProcess 的结构化结果 + 解析出的 plan（失败为 null）一起返回。
+async function runSyncPlan({ loreDir, repoRoot, options = {}, timeoutMs }) {
+  const engineRoot = typeof options.engineRoot === 'string' && options.engineRoot !== ''
+    ? options.engineRoot
+    : ENGINE_ROOT;
+  const outFile = join(tmpdir(), 'dsh-lore-sync-plan-' + process.pid + '-' + Date.now().toString(36)
+    + '-' + randomBytes(6).toString('hex') + '.json');
+  let result = null;
+  let plan = null;
+  try {
+    result = await runProcess({
+      command: process.execPath,
+      args: [syncScriptPath(engineRoot), 'plan', loreDir, '--out', outFile],
+      cwd: repoRoot,
+      timeoutMs,
+      spawnFn: typeof options.spawnFn === 'function' ? options.spawnFn : spawn,
+    });
+    if (result.ok) {
+      try { plan = parseJsonText(readFileSync(outFile, 'utf8')); } catch { plan = null; }
+      if (!plan || typeof plan !== 'object') plan = parseJsonText(result.stdout);
+    }
+    return { result, plan };
+  } finally {
+    try { rmSync(outFile, { force: true }); } catch { /* 临时文件删不掉不抛 */ }
+  }
 }
 
 // 截断**必须可见**（计划 §7.33 #7）：命中 MAX_CHILD_OUTPUT_BYTES 时补一句，绝不把「我们砍了输出」
@@ -892,13 +925,12 @@ function readRunTail(logPath, lineCount, options = {}) {
 
 // plan 的单飞结果 → { status, body }（端点只负责 sendJson，判定留在这里可被缓存复用）。
 async function planResponseOf({ target, options, timeoutMs }) {
-  const result = await runSyncCli({
-    mode: 'plan', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs,
+  const { result, plan } = await runSyncPlan({
+    loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs,
   });
   if (!result.ok) {
     return { status: 502, body: { error: syncFailureText({ mode: 'plan', timeoutMs, target, result }) } };
   }
-  const plan = parseJsonText(result.stdout);
   if (!plan || typeof plan !== 'object') {
     return {
       status: 502,
@@ -1164,8 +1196,8 @@ async function handleSyncRunRoute(req, res, options = {}) {
     const planTimeoutMs = Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
       ? options.planTimeoutMs
       : SYNC_PLAN_TIMEOUT_MS;
-    const planResult = await runSyncCli({
-      mode: 'plan', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs: planTimeoutMs,
+    const { result: planResult, plan } = await runSyncPlan({
+      loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs: planTimeoutMs,
     });
     if (!planResult.ok) {
       dropPlaceholder();
@@ -1175,7 +1207,6 @@ async function handleSyncRunRoute(req, res, options = {}) {
       });
       return;
     }
-    const plan = parseJsonText(planResult.stdout);
     if (!plan || !Array.isArray(plan.worklist)) {
       dropPlaceholder();
       sendJson(res, 502, {
@@ -1230,14 +1261,28 @@ async function handleSyncRunRoute(req, res, options = {}) {
   }
 
   // —— plan / finalize：确定性、同步跑（零 AI）。——
-  const timeoutMs = mode === 'plan'
-    ? (Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
+  if (mode === 'plan') {
+    const planTimeoutMs = Number.isSafeInteger(options.planTimeoutMs) && options.planTimeoutMs > 0
       ? options.planTimeoutMs
-      : SYNC_PLAN_TIMEOUT_MS)
-    : (Number.isSafeInteger(options.finalizeTimeoutMs) && options.finalizeTimeoutMs > 0
-      ? options.finalizeTimeoutMs
-      : SYNC_FINALIZE_TIMEOUT_MS);
-  const result = await runSyncCli({ mode, loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs });
+      : SYNC_PLAN_TIMEOUT_MS;
+    const { result: planResult, plan } = await runSyncPlan({
+      loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs: planTimeoutMs,
+    });
+    if (!planResult.ok) {
+      sendJson(res, 502, { error: syncFailureText({ mode: 'plan', timeoutMs: planTimeoutMs, target, result: planResult }) });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      mode: 'plan',
+      result: plan ?? shortText(planResult.stdout || planResult.stderr || '没有输出', 4000),
+    });
+    return;
+  }
+  const timeoutMs = Number.isSafeInteger(options.finalizeTimeoutMs) && options.finalizeTimeoutMs > 0
+    ? options.finalizeTimeoutMs
+    : SYNC_FINALIZE_TIMEOUT_MS;
+  const result = await runSyncCli({ mode: 'finalize', loreDir: target.loreDir, repoRoot: target.repoRoot, options, timeoutMs });
   if (!result.ok) {
     sendJson(res, 502, { error: syncFailureText({ mode, timeoutMs, target, result }) });
     return;
@@ -1245,7 +1290,7 @@ async function handleSyncRunRoute(req, res, options = {}) {
   const output = parseJsonText(result.stdout);
   sendJson(res, 200, {
     ok: true,
-    mode,
+    mode: 'finalize',
     result: output ?? shortText(result.stdout || result.stderr || '没有输出', 4000),
   });
 }

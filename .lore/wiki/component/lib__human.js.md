@@ -1,7 +1,7 @@
 ---
 title: lib/human.js
 summary: 把「谁读了、懂没懂、查了什么」记成四份追加式档案
-last_updated: 2026-12-12
+last_updated: 2026-12-15
 code_sha: b52fbe1
 atoms: 2
 commits: 2

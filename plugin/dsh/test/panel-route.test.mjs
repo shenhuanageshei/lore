@@ -12,12 +12,15 @@
 //     **仓库列表请求自身超时**（同类缺陷：否则 loading 态永久无逃生口）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   buildReposView, handleReposRoute, normalizePort, REGISTRY_UNREADABLE_NOTES, REPOS_ROUTE_PATH,
   START_ROUTE_PATH, SELFCHECK_ROUTE_PATH, SYNC_ROUTE_PATH, WRITE_ROUTE_PATH, LLM_MODELS_ROUTE_PATH,
+  // t-90（计划 §7.44）：sync plan 的 --out 临时文件解析
+  handleSyncRoute, MAX_CHILD_OUTPUT_BYTES, SYNC_PLAN_ROUTE_PATH,
   // t-73 / §7.33 #10：路径单一真源（与引擎既有导出逐字相同）
   defaultReposPath as panelReposPath, defaultServersPath as panelServersPath,
 } from '../lib/panel-route.mjs';
@@ -1468,3 +1471,163 @@ test('面板：写页控制展示 stale 清单、排队改写；跑写手需二�
   );
 });
 
+// ---------------------------------------------------------------------------
+// t-90（计划 §7.44）：sync plan 的完整 JSON 走 --out 临时文件，stdout 只收小回执
+// ---------------------------------------------------------------------------
+const T90_LORE = join(process.cwd(), 't90-fake-repo', '.lore');
+const T90_REPO = { name: 'demo', loreDir: T90_LORE };
+
+function syncFakeChild({ stdout = '', stderr = '', code = 0, pid = 9100 } = {}) {
+  const child = new EventEmitter();
+  child.pid = pid;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.killed = false;
+  child.kill = () => { child.killed = true; };
+  child.unref = () => {};
+  setImmediate(() => {
+    if (stdout) child.stdout.emit('data', stdout);
+    if (stderr) child.stderr.emit('data', stderr);
+    child.emit('exit', code, null);
+  });
+  return child;
+}
+
+function t90Options(extra = {}) {
+  const files = { 'repos.json': JSON.stringify([T90_REPO]), 'servers.json': '[]' };
+  return {
+    reposPath: 'repos.json',
+    serversPath: 'servers.json',
+    readFile: (path) => {
+      if (Object.prototype.hasOwnProperty.call(files, path)) return files[path];
+      throw Object.assign(new Error('ENOENT: ' + path), { code: 'ENOENT' });
+    },
+    planCache: new Map(),
+    ...extra,
+  };
+}
+
+async function callT90Plan(options) {
+  const res = fakeRes();
+  await handleSyncRoute({ method: 'GET', url: SYNC_PLAN_ROUTE_PATH + '?repo=demo', headers: {} }, res, options);
+  return res;
+}
+
+function outPathOf(args) {
+  const i = args.indexOf('--out');
+  assert.ok(i >= 0, '子进程 args 必须含 --out');
+  const outPath = args[i + 1];
+  assert.equal(typeof outPath, 'string');
+  assert.ok(outPath.length > 0);
+  return outPath;
+}
+
+test('t-90 sync/plan：>300 KiB 完整 plan 经 --out 文件解析成功（763 项，不经 stdout 截断）', async () => {
+  const worklist = Array.from({ length: 763 }, (_, i) => {
+    const id = 'lib/module-' + String(i).padStart(3, '0') + '.js';
+    return {
+      page: id, module: id, path: 'component/lib__module-' + String(i).padStart(3, '0') + '.js.md',
+      sources: [id], reason: 'new', ai: true, prior_exists: false, stale: null,
+      detail: 'x'.repeat(400),
+    };
+  });
+  const bigPlan = { map: { modules: 763 }, worklist, fresh: 0, ai: 763, mechanical: 0, blocked: [], issues: [] };
+  const bigText = JSON.stringify(bigPlan);
+  assert.ok(Buffer.byteLength(bigText) > 300 * 1024, '夹具必须 >300 KiB（超过 256 KiB 子进程输出上限）');
+  assert.ok(Buffer.byteLength(bigText) > MAX_CHILD_OUTPUT_BYTES);
+  let seenArgs = null;
+  let outPath = null;
+  const spawnFn = (cmd, args) => {
+    seenArgs = args;
+    outPath = outPathOf(args);
+    writeFileSync(outPath, bigText + '\n');
+    // stdout 只有一行小回执（远小于上限）。
+    return syncFakeChild({ stdout: JSON.stringify({ out: outPath, worklist: 763, ai: 763 }) });
+  };
+  const res = await callT90Plan(t90Options({ spawnFn }));
+  assert.equal(res.statusCode, 200, JSON.stringify(res.json()).slice(0, 300));
+  const payload = res.json();
+  assert.equal(payload.worklist.length, 763);
+  assert.equal(payload.ai, 763);
+  assert.equal(payload.worklist[0].page, 'lib/module-000.js');
+  assert.equal(payload.worklist[762].detail.length, 400);
+  assert.equal(seenArgs[1], 'plan');
+  assert.equal(existsSync(outPath), false, '调用结束后临时文件必须已删除');
+});
+
+test('t-90 sync/plan：args 含 --out 与 os.tmpdir() 下唯一临时路径；调用后临时文件不存在', async () => {
+  const seen = [];
+  const spawnFn = (cmd, args) => {
+    const outPath = outPathOf(args);
+    seen.push({ args: [...args], outPath });
+    // 旧引擎行为：不写文件，stdout 小 plan JSON → 走回落也能成功。
+    return syncFakeChild({ stdout: JSON.stringify({ worklist: [], ai: 0 }) });
+  };
+  const first = await callT90Plan(t90Options({ spawnFn }));
+  assert.equal(first.statusCode, 200);
+  assert.deepEqual(first.json(), { worklist: [], ai: 0 });
+  const second = await callT90Plan(t90Options({ spawnFn }));
+  assert.equal(second.statusCode, 200);
+  assert.equal(seen.length, 2, '每次 plan 各 spawn 一次');
+  for (const call of seen) {
+    assert.deepEqual(call.args.slice(1, 3), ['plan', T90_LORE]);
+    assert.equal(call.args[3], '--out');
+    assert.equal(dirname(resolve(call.outPath)), resolve(tmpdir()), '临时文件必须在 os.tmpdir() 下');
+    assert.equal(existsSync(call.outPath), false, '调用结束后临时文件不存在');
+  }
+  assert.notEqual(seen[0].outPath, seen[1].outPath, '临时文件名必须唯一（含随机段）');
+  assert.match(basename(seen[0].outPath), new RegExp('^dsh-lore-sync-plan-' + process.pid + '-'));
+});
+
+test('t-90 sync/plan：--out 文件没生成或不是合法 JSON → 回落解析 stdout（老引擎兼容）', async () => {
+  const noFile = t90Options({
+    spawnFn: () => syncFakeChild({ stdout: JSON.stringify({ worklist: [{ page: 'lib/a.js', ai: true }], ai: 1 }) }),
+  });
+  const a = await callT90Plan(noFile);
+  assert.equal(a.statusCode, 200);
+  assert.equal(a.json().worklist.length, 1);
+
+  let badOut = null;
+  const badFile = t90Options({
+    spawnFn: (cmd, args) => {
+      badOut = outPathOf(args);
+      writeFileSync(badOut, '{not json');
+      return syncFakeChild({ stdout: JSON.stringify({ worklist: [], ai: 0, source: 'stdout-fallback' }) });
+    },
+  });
+  const b = await callT90Plan(badFile);
+  assert.equal(b.statusCode, 200);
+  assert.equal(b.json().source, 'stdout-fallback');
+  assert.equal(existsSync(badOut), false, '坏文件也必须在 finally 里删掉');
+});
+
+test('t-90 sync/plan：--out 文件与 stdout 都不可用 → 502 人话报错（保留「不是 JSON」与截断提示）', async () => {
+  let out1 = null;
+  const smallBad = t90Options({
+    spawnFn: (cmd, args) => {
+      out1 = outPathOf(args);
+      writeFileSync(out1, '{broken');
+      return syncFakeChild({ stdout: 'not json at all' });
+    },
+  });
+  const a = await callT90Plan(smallBad);
+  assert.equal(a.statusCode, 502);
+  assert.match(a.json().error, /sync plan 的输出不是 JSON/);
+  assert.match(a.json().error, /not json at all/);
+  assert.equal(existsSync(out1), false, '失败路径也必须清理临时文件');
+
+  let out2 = null;
+  const bloated = 'x'.repeat(MAX_CHILD_OUTPUT_BYTES + 4096);
+  const bigBad = t90Options({
+    spawnFn: (cmd, args) => {
+      out2 = outPathOf(args);
+      return syncFakeChild({ stdout: bloated });
+    },
+  });
+  const b = await callT90Plan(bigBad);
+  assert.equal(b.statusCode, 502);
+  assert.match(b.json().error, /sync plan 的输出不是 JSON/);
+  assert.match(b.json().error, /超过上限被截断/);
+  assert.match(b.json().error, /256 KiB/);
+  assert.equal(existsSync(out2), false, '失败路径也必须清理临时文件');
+});

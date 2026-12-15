@@ -123,7 +123,10 @@ test('sync/plan：spawn sync.js plan <loreDir>，原样返回 stale 清单 JSON�
   assert.equal(calls.length, 1);
   assert.equal(calls[0].cmd, process.execPath);
   assert.match(calls[0].args[0].replace(/\\/g, '/'), /lib\/sync\.js$/);
-  assert.deepEqual(calls[0].args.slice(1), ['plan', LORE_DIR], 'sync.js plan <loreDir>');
+  // t-90：plan 改走 --out <临时文件>（完整 JSON 不再经 stdout）；最终路径断言在 panel-route.test.mjs。
+  assert.deepEqual(calls[0].args.slice(1, 3), ['plan', LORE_DIR], 'sync.js plan <loreDir>');
+  assert.equal(calls[0].args[3], '--out', 'sync.js plan 增带 --out');
+  assert.equal(typeof calls[0].args[4], 'string');
 
   const unknown = await callPlan(options, 'not-registered');
   assert.equal(unknown.statusCode, 400);
@@ -262,7 +265,9 @@ test('sync/run plan|finalize：同步跑（零 AI），返回 { ok, mode, result
   const plan = await callPost(SYNC_RUN_ROUTE_PATH, { repo: 'demo', mode: 'plan' }, options);
   assert.equal(plan.statusCode, 200);
   assert.deepEqual(plan.json(), { ok: true, mode: 'plan', result: PLAN });
-  assert.deepEqual(calls[0].slice(1), ['plan', LORE_DIR]);
+  assert.deepEqual(calls[0].slice(1, 3), ['plan', LORE_DIR]);
+  assert.equal(calls[0][3], '--out', 'plan 通过 --out 临时文件取完整 JSON');
+  assert.equal(typeof calls[0][4], 'string');
 
   const finalize = await callPost(SYNC_RUN_ROUTE_PATH, { repo: 'demo', mode: 'finalize' }, options);
   assert.equal(finalize.statusCode, 200);

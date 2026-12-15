@@ -1,7 +1,7 @@
 ---
 title: lib/sync.js
 summary: 同步三步：算工单、AI写页、盖章组装
-last_updated: 2026-12-12
+last_updated: 2026-12-15
 code_sha: 8afcd10
 atoms: 54
 commits: 54

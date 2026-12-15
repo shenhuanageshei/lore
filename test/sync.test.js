@@ -1,10 +1,10 @@
 // test/sync.test.js —— P2 阶段 4：六类 stale / writeSync 零 AI 边界 / finalize（组装 + 盖戳 + HOME/manifest/graph + gates）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { join, dirname, resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   planSync, writeSync, finalizeSync, renderDecisionHistory, foldJournal, stampFrontmatter, buildIndex,
 } from '../lib/sync.js';
@@ -816,6 +816,89 @@ test('CLI: 非法 resident.refresh → finalize 退出码 1 且 issues 可见', 
 
 test('CLI: no args exits non-zero', () => {
   assert.throws(() => execFileSync(process.execPath, ['lib/sync.js'], { cwd: process.cwd(), stdio: 'pipe' }));
+});
+
+// ---------------------------------------------------------------------------
+// t-90（计划 §7.44）：sync plan --out <file> —— 完整 JSON 原子写文件，stdout 只回一行小回执
+// ---------------------------------------------------------------------------
+function runSyncCli(args) {
+  return spawnSync(process.execPath, ['lib/sync.js', ...args], { cwd: process.cwd(), encoding: 'utf8' });
+}
+
+test('CLI: sync plan --out writes full plan JSON to file; stdout is exactly one small receipt line', () => {
+  const { lore } = setup();
+  const dir = mkdtempSync(join(tmpdir(), 'lore-sync-out-'));
+  try {
+    // 父目录不存在也要自动建（--out 指向嵌套路径）。
+    const outFile = join(dir, 'nested', 'plan.json');
+    const res = runSyncCli(['plan', lore, '--out', outFile]);
+    assert.equal(res.status, 0, res.stderr);
+    const lines = res.stdout.trim().split(/\r?\n/);
+    assert.equal(lines.length, 1, 'stdout 应恰为一行回执');
+    const receipt = JSON.parse(lines[0]);
+    assert.deepEqual(Object.keys(receipt).sort(), ['ai', 'out', 'worklist']);
+    assert.equal(receipt.out, resolve(outFile));
+    const plan = JSON.parse(readFileSync(outFile, 'utf8'));
+    assert.ok(Array.isArray(plan.worklist));
+    assert.equal(plan.worklist.length, 2);
+    assert.deepEqual(plan.worklist.map(w => w.page).sort(), ['lib/a.js', 'lib/b.js']);
+    // 回执数字来自 plan 文件本身：worklist 长度 / 其中 ai:true 的条数。
+    assert.equal(receipt.worklist, plan.worklist.length);
+    assert.equal(receipt.ai, plan.worklist.filter(w => w.ai === true).length);
+    assert.equal(receipt.ai, plan.ai);
+    // 同目录原子写：不残留 tmp 文件。
+    assert.deepEqual(readdirSync(dirname(resolve(outFile))), ['plan.json']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('CLI: sync plan without --out keeps printing the full plan JSON (old behavior unchanged)', () => {
+  const { lore } = setup();
+  const res = runSyncCli(['plan', lore]);
+  assert.equal(res.status, 0, res.stderr);
+  const plan = JSON.parse(res.stdout);
+  assert.ok(Array.isArray(plan.worklist));
+  assert.equal(plan.worklist.length, 2);
+  assert.equal(plan.worklist.every(w => w.ai === true), true);
+  // --out 后缺值（parseFlags 给 true）当作没给：仍打完整 JSON。
+  const res2 = runSyncCli(['plan', lore, '--out']);
+  assert.equal(res2.status, 0, res2.stderr);
+  const plan2 = JSON.parse(res2.stdout);
+  assert.equal(plan2.worklist.length, 2);
+});
+
+test('CLI: sync plan --all --out coexist (all reasons carried into the --out file and receipt)', () => {
+  const { lore } = setup();
+  const dir = mkdtempSync(join(tmpdir(), 'lore-sync-out-all-'));
+  try {
+    const outFile = join(dir, 'plan-all.json');
+    const res = runSyncCli(['plan', lore, '--all', '--out', outFile]);
+    assert.equal(res.status, 0, res.stderr);
+    const lines = res.stdout.trim().split(/\r?\n/);
+    assert.equal(lines.length, 1);
+    const receipt = JSON.parse(lines[0]);
+    const plan = JSON.parse(readFileSync(outFile, 'utf8'));
+    assert.equal(plan.worklist.length, 2);
+    assert.equal(plan.worklist.every(w => w.reason === 'all' && w.ai === true), true);
+    assert.equal(receipt.out, resolve(outFile));
+    assert.equal(receipt.worklist, 2);
+    assert.equal(receipt.ai, 2);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('CLI: sync plan --out write failure → non-zero exit + human-readable stderr, no receipt', () => {
+  const { lore } = setup();
+  const dir = mkdtempSync(join(tmpdir(), 'lore-sync-out-fail-'));
+  try {
+    // 用一个普通文件占住父路径：mkdir/写入会失败（跨平台确定，不依赖权限位）。
+    const blocker = join(dir, 'blocker');
+    writeFileSync(blocker, 'not a directory');
+    const outFile = join(blocker, 'plan.json');
+    const res = runSyncCli(['plan', lore, '--out', outFile]);
+    assert.notEqual(res.status, 0, '写文件失败必须非零退出');
+    assert.match(res.stderr, /sync plan/i);
+    assert.match(res.stderr, /--out/);
+    assert.equal(res.stdout.trim(), '', '失败时不应打印成功回执');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ---------------------------------------------------------------------------

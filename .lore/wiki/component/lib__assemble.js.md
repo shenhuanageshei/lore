@@ -1,7 +1,7 @@
 ---
 title: lib/assemble.js
 summary: 把四段写稿、地图切片和术语表拼成一页 wiki
-last_updated: 2026-12-12
+last_updated: 2026-12-15
 code_sha: 05ea1c2
 atoms: 3
 commits: 3

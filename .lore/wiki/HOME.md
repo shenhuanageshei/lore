@@ -1,10 +1,10 @@
 ---
 title: Home
 summary: 五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成
-last_updated: 2026-12-12
-code_sha: 3591ad7
-atoms: 600
-commits: 579
+last_updated: 2026-12-15
+code_sha: cd85114
+atoms: 602
+commits: 581
 ---
 
 # lore
@@ -101,5 +101,5 @@ commits: 579
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `3591ad7` · 最后更新 `2026-12-12` · 模块 `56` · 依赖边 `152`
+- 代码版本 `cd85114` · 最后更新 `2026-12-15` · 模块 `56` · 依赖边 `152`
 <!-- LORE_HOME_STATUS:END -->

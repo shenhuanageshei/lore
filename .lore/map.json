@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-15T13:55:47.684Z",
-    "sha": "cd85114",
+    "at": "2026-12-15T14:02:39.513Z",
+    "sha": "2bad153",
     "extractor": "builtin-5",
     "cache": {
       "hit": 116,
@@ -12660,7 +12660,7 @@
       "sources": [
         "lib/sync.js"
       ],
-      "loc": 1258,
+      "loc": 1290,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -12862,6 +12862,10 @@
         },
         {
           "name": "writeHomeMarkdown",
+          "kind": "function"
+        },
+        {
+          "name": "writePlanOut",
           "kind": "function"
         },
         {
@@ -13629,6 +13633,11 @@
         {
           "name": "writePage",
           "localName": "writePage",
+          "kind": "call"
+        },
+        {
+          "name": "writePlanOut",
+          "localName": "writePlanOut",
           "kind": "call"
         },
         {
@@ -19791,6 +19800,20 @@
         {
           "module": "lib/home.js",
           "symbol": "defaultHomePage"
+        }
+      ],
+      "truncated": 0
+    },
+    {
+      "id": "docs/superpowers/specs/2026-12-15-lore-generation-pipeline-design.md",
+      "title": "lore 生成流水线 / 分批写页 / 峰谷时段 / 面板重设计（设计）",
+      "modules": [
+        "lib/runner.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/runner.js",
+          "symbol": "shouldRunAuto"
         }
       ],
       "truncated": 0

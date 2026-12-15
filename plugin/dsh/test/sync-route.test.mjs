@@ -47,6 +47,7 @@ function fakeChild({ stdout = '', stderr = '', code = 0, pid = 9001, hang = fals
       if (stdout) child.stdout.emit('data', stdout);
       if (stderr) child.stderr.emit('data', stderr);
       child.emit('exit', code, null);
+      child.emit('close', code, null);
     });
   }
   return child;
@@ -279,6 +280,21 @@ test('sync/run plan|finalize：同步跑（零 AI），返回 { ok, mode, result
   assert.equal(calls.length, 2, '非法 mode 零 spawn');
 });
 
+test('plan 校验：JSON 数组不是 plan（sync/plan 502；sync/run plan 的 result 不当数组）', async () => {
+  const arrayPlan = JSON.stringify([{ worklist: [{ page: 'lib/a.js', ai: true }] }]);
+  const options = baseOptions(memoryRegistry(), {
+    spawnFn: () => fakeChild({ stdout: arrayPlan }),
+    planCache: new Map(),
+  });
+  const plan = await callPlan(options);
+  assert.equal(plan.statusCode, 502);
+  assert.match(plan.json().error, /sync plan 的输出不是 JSON/);
+  const run = await callPost(SYNC_RUN_ROUTE_PATH, { repo: 'demo', mode: 'plan' }, options);
+  assert.equal(run.statusCode, 200);
+  assert.equal(Array.isArray(run.json().result), false, 'result 不得是数组');
+  assert.equal(typeof run.json().result, 'string', '不可用 plan 回落为文本，不把数组当结果');
+});
+
 // —— 计划 §7.33 整改（t-73）新增用例 ——
 
 // #3 同源闸 + 同仓 15 秒单飞缓存：本端点会 spawn 子进程，挡的是「本机任意网页的简单 GET」。
@@ -403,12 +419,35 @@ test('runProcess：多字节字符被 chunk 边界劈开 → 仍按 UTF-8 正确
     child.stdout.emit('data', bytes.subarray(0, cut));
     child.stdout.emit('data', bytes.subarray(cut));
     child.emit('exit', 0, null);
+    child.emit('close', 0, null);
   });
 
   const result = await runProcess({ command: process.execPath, args: [], spawnFn: () => child });
   assert.equal(result.ok, true);
   assert.doesNotMatch(result.stdout, /\uFFFD/, '不得出现替换字符（跨 chunk 乱码）');
   assert.deepEqual(JSON.parse(result.stdout), JSON.parse(text), '分块后仍可 JSON 解析');
+});
+
+test('runProcess：exit 之后才到达的数据仍会被采样（等到 close 才收口）', async () => {
+  const child = new EventEmitter();
+  child.pid = 5556;
+  child.killed = false;
+  child.kill = () => { child.killed = true; };
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  setImmediate(() => {
+    child.emit('exit', 0, null);
+    // 模拟 Node：'exit' 先到，管道里的尾段输出与 'close' 后到。
+    setImmediate(() => {
+      child.stdout.emit('data', 'late-stdout');
+      child.stderr.emit('data', 'late-stderr');
+      child.emit('close', 0, null);
+    });
+  });
+  const result = await runProcess({ command: process.execPath, args: [], spawnFn: () => child, timeoutMs: 1000 });
+  assert.equal(result.ok, true);
+  assert.equal(result.stdout, 'late-stdout', 'exit 后到达的 stdout 必须进入采样');
+  assert.equal(result.stderr, 'late-stderr', 'exit 后到达的 stderr 必须进入采样');
 });
 
 // #7 截断必须可见：输出被我们砍掉时，错误文案要明说是「超过上限被截断」，不是「引擎输出不是 JSON」。

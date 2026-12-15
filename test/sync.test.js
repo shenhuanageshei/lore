@@ -859,11 +859,16 @@ test('CLI: sync plan without --out keeps printing the full plan JSON (old behavi
   assert.ok(Array.isArray(plan.worklist));
   assert.equal(plan.worklist.length, 2);
   assert.equal(plan.worklist.every(w => w.ai === true), true);
-  // --out 后缺值（parseFlags 给 true）当作没给：仍打完整 JSON。
-  const res2 = runSyncCli(['plan', lore, '--out']);
-  assert.equal(res2.status, 0, res2.stderr);
-  const plan2 = JSON.parse(res2.stdout);
-  assert.equal(plan2.worklist.length, 2);
+});
+
+test('CLI: sync plan --out 缺值或 trim 后空串 → 用法错误（非零退出 + stderr，stdout 不打印 plan）', () => {
+  const { lore } = setup();
+  for (const tail of [['--out'], ['--out', ''], ['--out', '   '], ['--out', '--all']]) {
+    const res = runSyncCli(['plan', lore, ...tail]);
+    assert.notEqual(res.status, 0, '缺值/空串的 --out 必须非零退出');
+    assert.match(res.stderr, /lore: sync plan --out requires <file>/);
+    assert.equal(res.stdout.trim(), '', '用法错误不得改道 stdout');
+  }
 });
 
 test('CLI: sync plan --all --out coexist (all reasons carried into the --out file and receipt)', () => {
@@ -899,6 +904,33 @@ test('CLI: sync plan --out write failure → non-zero exit + human-readable stde
     assert.match(res.stderr, /--out/);
     assert.equal(res.stdout.trim(), '', '失败时不应打印成功回执');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('CLI: sync write --max-pages / --timeout 缺值与非法值 → 用法错误非零退出', () => {
+  const { lore } = setup();
+  const cases = [
+    ['--max-pages'], ['--max-pages', ''], ['--max-pages', '   '], ['--max-pages', 'abc'], ['--max-pages', '0'], ['--max-pages', '-3'], ['--max-pages', 'Infinity'],
+    ['--timeout'], ['--timeout', ''], ['--timeout', '   '], ['--timeout', 'abc'], ['--timeout', '0'], ['--timeout', '-1'], ['--timeout', 'Infinity'],
+  ];
+  for (const args of cases) {
+    const res = runSyncCli(['write', lore, ...args]);
+    assert.notEqual(res.status, 0, '非法参数必须非零退出：' + args.join(' '));
+    assert.ok(res.stderr.includes(args[0]), 'stderr 要点名出错的旗标：' + args[0]);
+    assert.match(res.stderr, /requires a finite positive number/);
+    assert.match(res.stderr, /usage: node lib\/sync\.js/);
+    assert.equal(res.stdout.trim(), '', '用法错误不应写任何结果 JSON');
+  }
+});
+
+test('CLI: usage 列出 plan --all --out 与 write 的 --max-pages/--timeout 等入口', () => {
+  const noArgs = runSyncCli([]);
+  assert.notEqual(noArgs.status, 0);
+  assert.match(noArgs.stderr, /plan \[--all\] \[--out <file>\]/);
+  assert.match(noArgs.stderr, /write .*--max-pages <n>.*--timeout <ms>/);
+  assert.match(noArgs.stderr, /finalize \[--with-ai\|--no-ai\]/);
+  const unknown = runSyncCli(['bogus', 'x']);
+  assert.notEqual(unknown.status, 0);
+  assert.match(unknown.stderr, /write .*--max-pages <n>.*--timeout <ms>/);
 });
 
 // ---------------------------------------------------------------------------

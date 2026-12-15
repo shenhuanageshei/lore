@@ -397,6 +397,7 @@ export function runProcess({
       stdoutTruncated: out.truncated,
       stderrTruncated: err.truncated,
     });
+    let exitCode = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
@@ -436,9 +437,15 @@ export function runProcess({
     child.once('error', (e) => finish({
       ok: false, code: null, timedOut: false, error: String(e?.message ?? e),
     }));
-    child.once('exit', (code) => finish({
-      ok: code === 0, code: typeof code === 'number' ? code : null, timedOut: false, error: null,
-    }));
+    // 'exit' 可能先于 stdout/stderr 管道读完触发（Node 在 'close' 才保证 stdio 已关闭）：
+    // 这里只记录退出码，真正的收口放到 'close'，否则尾段输出会被漏采样。
+    child.once('exit', (code) => {
+      exitCode = typeof code === 'number' ? code : null;
+    });
+    child.once('close', (code) => {
+      const finalCode = typeof exitCode === 'number' ? exitCode : (typeof code === 'number' ? code : null);
+      finish({ ok: finalCode === 0, code: finalCode, timedOut: false, error: null });
+    });
   });
 }
 
@@ -779,6 +786,13 @@ function parseJsonText(text) {
   try { return JSON.parse(String(text)); } catch { return null; }
 }
 
+// plan 必须是带 worklist 数组的普通对象：JSON 数组也满足 typeof === 'object'，
+// 不显式拒绝就会被当成合法 plan 透传（甚至把数组塞进 sync/run 的 result）。
+function isPlanObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Array.isArray(value.worklist);
+}
+
 // sync plan 的完整 JSON 走临时文件（计划 §7.44）：大仓 plan 可超过 MAX_CHILD_OUTPUT_BYTES，
 // 若靠 stdout 收集会被截尾 → JSON.parse 失败。改为让引擎用 --out <临时文件> 原子写完整 JSON，
 // stdout 只回一行小回执；子进程退出后读文件解析，文件没生成 / 不是合法 JSON（老引擎 / 异常）
@@ -802,8 +816,14 @@ async function runSyncPlan({ loreDir, repoRoot, options = {}, timeoutMs }) {
       spawnFn: typeof options.spawnFn === 'function' ? options.spawnFn : spawn,
     });
     if (result.ok) {
-      try { plan = parseJsonText(readFileSync(outFile, 'utf8')); } catch { plan = null; }
-      if (!plan || typeof plan !== 'object') plan = parseJsonText(result.stdout);
+      try {
+        const fromFile = parseJsonText(readFileSync(outFile, 'utf8'));
+        plan = isPlanObject(fromFile) ? fromFile : null;
+      } catch { plan = null; }
+      if (!plan) {
+        const fromStdout = parseJsonText(result.stdout);
+        plan = isPlanObject(fromStdout) ? fromStdout : null;
+      }
     }
     return { result, plan };
   } finally {
@@ -931,7 +951,7 @@ async function planResponseOf({ target, options, timeoutMs }) {
   if (!result.ok) {
     return { status: 502, body: { error: syncFailureText({ mode: 'plan', timeoutMs, target, result }) } };
   }
-  if (!plan || typeof plan !== 'object') {
+  if (!isPlanObject(plan)) {
     return {
       status: 502,
       body: {
@@ -1207,7 +1227,7 @@ async function handleSyncRunRoute(req, res, options = {}) {
       });
       return;
     }
-    if (!plan || !Array.isArray(plan.worklist)) {
+    if (!isPlanObject(plan)) {
       dropPlaceholder();
       sendJson(res, 502, {
         error: '启动写手前先跑 plan 失败，未启动写手：sync plan 的输出不是可用的 JSON（仓：' + target.name + '）'

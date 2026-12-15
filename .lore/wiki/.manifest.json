@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-15T13:55:47.723Z",
-  "current_code_sha": "cd85114",
+  "generated": "2026-12-15T14:02:39.551Z",
+  "current_code_sha": "2bad153",
   "axes": [
     {
       "id": "HOME",
@@ -14,10 +14,10 @@
           "last_updated": "2026-12-15",
           "path": "HOME.md",
           "stale": 0,
-          "code_sha": "cd85114",
+          "code_sha": "2bad153",
           "synthesized_from": {
-            "atoms": 602,
-            "commits": 581
+            "atoms": 604,
+            "commits": 583
           },
           "group": "",
           "paired_plan": "",
@@ -161,10 +161,10 @@
           "last_updated": "2026-12-15",
           "path": "INDEX.md",
           "stale": 0,
-          "code_sha": "cd85114",
+          "code_sha": "2bad153",
           "synthesized_from": {
-            "atoms": 602,
-            "commits": 581
+            "atoms": 604,
+            "commits": 583
           },
           "group": "",
           "paired_plan": "",
@@ -3580,11 +3580,11 @@
           "summary": "同步三步：算工单、AI写页、盖章组装",
           "last_updated": "2026-12-15",
           "path": "component/lib__sync.js.md",
-          "stale": 5,
+          "stale": 6,
           "code_sha": "8afcd10",
           "synthesized_from": {
-            "atoms": 54,
-            "commits": 54
+            "atoms": 55,
+            "commits": 55
           },
           "group": "",
           "paired_plan": "",
@@ -3642,7 +3642,7 @@
               "heading": "08 本页用到的词",
               "number": "08",
               "title": "本页用到的词",
-              "line": 114,
+              "line": 115,
               "kind": "md"
             }
           ],

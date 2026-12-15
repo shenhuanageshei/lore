@@ -1489,6 +1489,7 @@ function syncFakeChild({ stdout = '', stderr = '', code = 0, pid = 9100 } = {}) 
     if (stdout) child.stdout.emit('data', stdout);
     if (stderr) child.stderr.emit('data', stderr);
     child.emit('exit', code, null);
+    child.emit('close', code, null);
   });
   return child;
 }

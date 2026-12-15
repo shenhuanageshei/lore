@@ -29,6 +29,11 @@ import {
   ASK_EMPTY_HINT, ASK_AI_BUTTON_LABEL, ASK_AI_DISCLAIMER, ASK_ENDPOINT, ASK_AI_ENDPOINT,
   moduleMatches, baseFromPathname,
   syncPillText, syncPillClass,
+  PIPELINE_ENDPOINT, PIPELINE_STEP_ENDPOINT, PIPELINE_SKIP_ENDPOINT, PIPELINE_STOP_ENDPOINT, PIPELINE_SCHEDULE_ENDPOINT, PIPELINE_POLL_MS,
+  PIPELINE_STEPS, PIPELINE_TIMEZONE_LABEL, PIPELINE_DEFAULT_HOLIDAYS, PIPELINE_DEFAULT_BATCH, PIPELINE_DEFAULT_PEAK_DSH,
+  renderPipelineCard, pipelineMainAction, pipelineRunning, pipelineOffPeak, pipelineDailyCap, pipelineTodayCalls, pipelineBatchPages,
+  pipelineTimeChip, pipelineRemainingAi, pipelineFormatClock, pipelineStopReasonText,
+  pipelineDefaultSchedule, normalizeScheduleConfig, cloneScheduleConfig, scheduleDshTemplate, renderScheduleBody, renderScheduleSection,
 } from '../site/shell.mjs';
 import { sliceShellFn } from './helpers/shell-slice.js';
 // t-48：跨侧一致性用例要同时喂两个解析器——另一侧就是 lib/manifest.js 的 parseFrontmatter。
@@ -1897,3 +1902,634 @@ test('首页人工放行接线：端点与确认文案都来自 shell.mjs；inde
   assert.equal(SHELL_HTML.includes("'api/home/accept'"), false, '端点路径只许在 shell.mjs 里写一份');
 });
 
+// ---------------------------------------------------------------------------
+// 生成流水线 / 生成时段 / #ask（设计 2026-12-15 §2.6 / §2.7）
+// ---------------------------------------------------------------------------
+function pipelineStatusFixture(over = {}) {
+  const steps = {};
+  const effectiveStatuses = {};
+  for (const def of PIPELINE_STEPS) {
+    steps[def.id] = { status: 'todo', at: null, summary: null, error: null };
+    effectiveStatuses[def.id] = 'todo';
+  }
+  const base = {
+    version: 1, stage: 'map', nextStep: 'map', currentStep: 'map',
+    steps: JSON.parse(JSON.stringify(steps)), stepsEffective: JSON.parse(JSON.stringify(steps)), effectiveStatuses: effectiveStatuses,
+    batch: null, counters: { day: '2026-12-15', calls: 0 }, todayCalls: 0,
+    worklist: { total: 0, ai: 0, mechanical: 0 }, remainingAi: 0,
+    schedule: { writer: 'dsh', peak: [], timezone: 'Asia/Shanghai', holidays: [], batch: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 } },
+    batchConfig: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 },
+    dailyCap: 60, offPeak: true, nextOffPeakAt: null, active: false,
+  };
+  return Object.assign(base, over);
+}
+
+function pipelineWithSteps(statusMap, over = {}) {
+  const base = pipelineStatusFixture(over);
+  for (const def of PIPELINE_STEPS) {
+    const st = statusMap[def.id] || 'todo';
+    base.steps[def.id].status = st;
+    base.stepsEffective[def.id].status = st;
+    base.effectiveStatuses[def.id] = st;
+  }
+  if (over.effectiveStatuses) base.effectiveStatuses = over.effectiveStatuses;
+  return base;
+}
+
+test('pipeline 卡片: 六步步骤条（地图→术语表→计划→写页→终装→首页）+ 主按钮 + 主页接线 + 1.5s 轮询', () => {
+  const status = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done' }, {
+    nextStep: 'write', stage: 'write', remainingAi: 763, worklist: { total: 763, ai: 763, mechanical: 0 },
+  });
+  status.stepsEffective.map.summary = '地图已生成';
+  status.stepsEffective.glossary.summary = '已写 20 个词';
+  status.stepsEffective.plan.summary = 'worklist 763 项';
+  const html = renderPipelineCard(status);
+  assert.match(html, /data-pipeline-card/);
+  const ids = [...html.matchAll(/data-step="([a-z]+)"/g)].map(m => m[1]);
+  assert.deepEqual(ids, ['map', 'glossary', 'plan', 'write', 'finalize', 'home']);
+  for (const name of ['地图', '术语表', '计划', '写页', '终装', '首页']) assert.ok(html.includes('>' + name + '<'), '缺步骤名 ' + name);
+  assert.match(html, /data-pipeline-primary/);
+  assert.equal((html.match(/<button[^>]*data-pipeline-primary/g) || []).length, 1, '主按钮只有一个');
+  assert.match(html, /763 项待写/);
+  assert.match(html, /完成 · 地图已生成/);
+  // 步骤状态用 CSS 图形/文字，不用 emoji
+  assert.equal(/[🟢🟠🟡🔴✅❌⏳]/.test(html), false);
+  // index.html 接线：模块常量 + 渲染 + 1.5s 轮询 + 切走/卸载清理
+  assert.match(SHELL_HTML, /renderPipelineCard\(PIPELINE_STATUS/);
+  assert.match(SHELL_HTML, /PIPELINE_POLL_MS/);
+  assert.match(SHELL_HTML, /clearInterval\(/);
+  assert.match(SHELL_HTML, /pagehide/);
+  assert.match(SHELL_HTML, /beforeunload/);
+  assert.equal(PIPELINE_POLL_MS, 1500);
+  assert.equal(PIPELINE_ENDPOINT, 'api/pipeline');
+  assert.equal(PIPELINE_STEP_ENDPOINT, 'api/pipeline/step');
+  assert.equal(PIPELINE_SKIP_ENDPOINT, 'api/pipeline/skip');
+  assert.equal(PIPELINE_STOP_ENDPOINT, 'api/pipeline/stop');
+  assert.equal(PIPELINE_SCHEDULE_ENDPOINT, 'api/pipeline/schedule');
+  assert.equal(SHELL_HTML.includes("'api/pipeline"), false, '端点路径只许在 shell.mjs 里写一份');
+});
+
+test('pipeline 主按钮文案随状态: 开始生成 / 继续：<下一步> / 写下一批（N 页，N 取配置）/ 停止 / 已是最新', () => {
+  const fresh = pipelineStatusFixture();
+  assert.equal(pipelineMainAction(fresh).label, '开始生成');
+  assert.match(renderPipelineCard(fresh), /data-pipeline-primary[^>]*>开始生成</);
+
+  const continuing = pipelineWithSteps({ map: 'done' }, { nextStep: 'glossary', stage: 'glossary' });
+  assert.equal(pipelineMainAction(continuing).label, '继续：术语表');
+
+  const writing = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done' }, {
+    nextStep: 'write', stage: 'write', remainingAi: 763, worklist: { total: 763, ai: 763, mechanical: 0 },
+  });
+  writing.batchConfig = { pages: 7, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 };
+  writing.schedule.batch = { pages: 7, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 };
+  assert.equal(pipelineBatchPages(writing), 7);
+  assert.equal(pipelineMainAction(writing).label, '写下一批（7 页）');
+  assert.match(renderPipelineCard(writing), /写下一批（7 页）/);
+  // 只有 schedule.batch.pages 时也从状态取（不写死 5）
+  const viaSchedule = JSON.parse(JSON.stringify(writing));
+  viaSchedule.batchConfig = {};
+  viaSchedule.schedule.batch.pages = 3;
+  assert.equal(pipelineBatchPages(viaSchedule), 3);
+  assert.equal(pipelineMainAction(viaSchedule).label, '写下一批（3 页）');
+
+  const done = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'done', finalize: 'done', home: 'done' }, { nextStep: 'done', stage: 'done' });
+  assert.equal(pipelineMainAction(done).label, '已是最新');
+  assert.match(renderPipelineCard(done), /data-pipeline-primary[^>]*disabled[^>]*>已是最新</);
+
+  const running = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'running' }, {
+    nextStep: 'write', stage: 'write', active: true,
+    batch: { id: 'w1', kind: 'write', status: 'running', pages: ['a.md', 'b.md', 'c.md'], done: 2, failed: 0, calls: 2, consecutiveFailed: 0, stopRequested: false, stopReason: null },
+  });
+  assert.equal(pipelineRunning(running), true);
+  assert.equal(pipelineMainAction(running).label, '停止');
+  assert.match(renderPipelineCard(running), /data-pipeline-primary[^>]*>停止</);
+});
+
+test('pipeline 主按钮: 每个有效状态都恰好一个 data-pipeline-primary；文案与 pipelineMainAction 一致；写页当前步在详情内，其余在卡片底部操作行', () => {
+  const primaryButtons = html => html.match(/<button[^>]*data-pipeline-primary[^>]*>[^<]*<\/button>/g) || [];
+  const checkOne = (label, status) => {
+    const html = renderPipelineCard(status);
+    const main = pipelineMainAction(status);
+    const btns = primaryButtons(html);
+    assert.equal(btns.length, 1, label + '：主按钮必须恰好一个');
+    assert.ok(btns[0].includes('>' + main.label + '<'), label + '：文案与 pipelineMainAction 一致');
+    if (main.disabled) assert.match(btns[0], /\bdisabled\b/, label + '：禁用态应带 disabled');
+    return html;
+  };
+  const expectCardActions = (label, status) => {
+    const html = checkOne(label, status);
+    assert.match(html, /<div class="row pl-actions pl-card-actions"><button[^>]*data-pipeline-primary/, label + '：主按钮应在卡片底部操作行');
+    return html;
+  };
+  const expectWriteDetail = (label, status) => {
+    const html = checkOne(label, status);
+    assert.doesNotMatch(html, /pl-card-actions/, label + '：写页为当前步时底部不再重复渲染主按钮');
+    const detail = html.slice(html.indexOf('data-step-detail="write"'), html.indexOf('data-step="finalize"'));
+    assert.match(detail, /data-pipeline-primary/, label + '：主按钮应在写页步骤详情内');
+    return { html, detail };
+  };
+
+  // 新仓第一屏：地图是当前步，主按钮「开始生成」在卡片底部
+  const fresh = expectCardActions('新仓第一屏', pipelineStatusFixture());
+  assert.match(fresh, /data-pipeline-primary[^>]*>开始生成</);
+
+  // 其余非写页步骤为当前步 → 继续：<步骤名>，均在卡片底部
+  const continuingCases = [
+    ['继续：术语表', pipelineWithSteps({ map: 'done' }, { nextStep: 'glossary', stage: 'glossary' })],
+    ['继续：计划', pipelineWithSteps({ map: 'done', glossary: 'done' }, { nextStep: 'plan', stage: 'plan' })],
+    ['继续：终装', pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'done' }, { nextStep: 'finalize', stage: 'finalize' })],
+    ['继续：首页', pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'done', finalize: 'done' }, { nextStep: 'home', stage: 'home' })],
+  ];
+  for (const [label, status] of continuingCases) {
+    assert.equal(pipelineMainAction(status).label, label);
+    expectCardActions(label, status);
+  }
+
+  // 写页为当前步：主按钮在写页步详情内，文案取配置页数
+  const writing = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done' }, {
+    nextStep: 'write', stage: 'write', remainingAi: 763, worklist: { total: 763, ai: 763, mechanical: 0 },
+  });
+  writing.batchConfig = { pages: 7, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 };
+  writing.schedule.batch = { pages: 7, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 };
+  const w = expectWriteDetail('写页当前步', writing);
+  assert.match(w.detail, /data-pipeline-primary[^>]*>写下一批（7 页）</);
+
+  // 写页运行中：主按钮在写页步详情内，文案「停止」
+  const runningWrite = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'running' }, {
+    nextStep: 'write', stage: 'write', active: true,
+    batch: { id: 'w1', kind: 'write', status: 'running', pages: ['a.md', 'b.md'], done: 1, failed: 0, calls: 1, stopRequested: false },
+  });
+  const rw = expectWriteDetail('写页运行中', runningWrite);
+  assert.match(rw.detail, /data-pipeline-primary[^>]*>停止</);
+
+  // 停止请求中：文案「正在停止…」且禁用
+  const stopping = JSON.parse(JSON.stringify(runningWrite));
+  stopping.batch.stopRequested = true;
+  const sw = expectWriteDetail('写页停止中', stopping);
+  assert.match(sw.detail, /data-pipeline-primary[^>]*disabled[^>]*>正在停止…</);
+
+  // 全完成：主按钮「已是最新」禁用，在卡片底部
+  const doneHtml = expectCardActions('已是最新', pipelineWithSteps(
+    { map: 'done', glossary: 'done', plan: 'done', write: 'done', finalize: 'done', home: 'done' },
+    { nextStep: 'done', stage: 'done' }));
+  assert.match(doneHtml, /data-pipeline-primary[^>]*disabled[^>]*>已是最新</);
+
+  // 写页失败 / 跳过：写页详情里是重试/重跑，主按钮仍恰好一个并在卡片底部
+  const failed = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'failed' }, { nextStep: 'write', stage: 'write', remainingAi: 40 });
+  const failedHtml = expectCardActions('写页失败', failed);
+  const failedDetail = failedHtml.slice(failedHtml.indexOf('data-step-detail="write"'), failedHtml.indexOf('data-step="finalize"'));
+  assert.doesNotMatch(failedDetail, /data-pipeline-primary/, '失败详情的操作行不应放主按钮');
+
+  const skippedWrite = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'skipped' }, { nextStep: 'finalize', stage: 'finalize' });
+  expectCardActions('写页已跳过', skippedWrite);
+
+  const skippedOnly = pipelineWithSteps({ write: 'skipped' }, { nextStep: 'write', stage: 'write', remainingAi: 5 });
+  expectCardActions('写页跳过但仍是下一步', skippedOnly);
+
+  // 其它 AI 步运行中：写页未展开，主按钮「停止」必须在卡片底部出现
+  const runningGloss = pipelineWithSteps({ map: 'done', glossary: 'running' }, {
+    nextStep: 'glossary', stage: 'glossary', active: true,
+    batch: { id: 'g1', kind: 'glossary', status: 'running', pages: ['alpha', 'beta', 'gamma'], done: 0, failed: 0, calls: 0 },
+  });
+  const gHtml = expectCardActions('术语表运行中', runningGloss);
+  assert.match(gHtml, /data-pipeline-primary[^>]*>停止</);
+  const runningHome = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'done', finalize: 'done', home: 'running' }, {
+    nextStep: 'home', stage: 'home', active: true,
+    batch: { id: 'h1', kind: 'home', status: 'running', pages: ['home'], done: 0, failed: 0, calls: 0 },
+  });
+  const hHtml = expectCardActions('首页运行中', runningHome);
+  assert.match(hHtml, /data-pipeline-primary[^>]*>停止</);
+
+  // 待处理(pending)时唯一主按钮禁用
+  const pendingHtml = renderPipelineCard(pipelineStatusFixture(), { pending: true });
+  const pendingBtns = primaryButtons(pendingHtml);
+  assert.equal(pendingBtns.length, 1);
+  assert.match(pendingBtns[0], /\bdisabled\b/);
+});
+
+test('pipeline 运行中: 写页进度/本批调用/今天 + 术语表与首页进行中文案 + 时段 chip', () => {
+  const writing = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'running' }, {
+    nextStep: 'write', stage: 'write', active: true, remainingAi: 10, todayCalls: 3,
+    batch: { id: 'w1', kind: 'write', status: 'running', pages: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'], done: 2, failed: 0, calls: 2 },
+  });
+  const html = renderPipelineCard(writing);
+  assert.match(html, /data-step="write" data-step-status="running"/);
+  assert.match(html, /正在写第 3\/5 页：c\.md/);
+  assert.match(html, /已写 2 \/ 待写 10/);
+  assert.match(html, /role="progressbar"[^>]*aria-valuenow="17"/);
+  assert.match(html, /本批调用 2 \/ 12/);
+  assert.match(html, /今天 3 \/ 60/);
+  assert.match(html, /data-pipeline-action="stop"/);
+  assert.match(html, /data-pipeline-action="skip" data-pipeline-step="write"/);
+
+  const gloss = pipelineWithSteps({ map: 'done', glossary: 'running' }, {
+    nextStep: 'glossary', stage: 'glossary', active: true,
+    batch: { id: 'g1', kind: 'glossary', status: 'running', pages: ['alpha', 'beta', 'gamma', 'delta'], done: 3, failed: 0, calls: 1 },
+  });
+  const ghtml = renderPipelineCard(gloss);
+  assert.match(ghtml, /data-step="glossary" data-step-status="running"/);
+  assert.match(ghtml, /正在写术语表 第 2 批：delta/);
+
+  const homeRun = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'done', finalize: 'done', home: 'running' }, {
+    nextStep: 'home', stage: 'home', active: true,
+    batch: { id: 'h1', kind: 'home', status: 'running', pages: ['home'], done: 0, failed: 0, calls: 0 },
+  });
+  assert.match(renderPipelineCard(homeRun), /正在写首页…/);
+
+  // 时段 chip
+  assert.deepEqual(pipelineTimeChip(pipelineStatusFixture({ offPeak: true })), { kind: 'off-peak', text: '闲时（DeepSeek 约半价）' });
+  assert.match(renderPipelineCard(pipelineStatusFixture({ offPeak: true })), /闲时（DeepSeek 约半价）/);
+  assert.equal(pipelineFormatClock('2026-12-15T10:00:00.000Z'), '18:00');
+  const peak = pipelineStatusFixture({ offPeak: false, nextOffPeakAt: '2026-12-15T10:00:00.000Z' });
+  assert.equal(pipelineOffPeak(peak), false);
+  assert.equal(pipelineTimeChip(peak).kind, 'peak');
+  assert.equal(pipelineTimeChip(peak).text, '高峰：自动写页暂停，18:00 恢复；手动需确认');
+  assert.match(renderPipelineCard(peak), /高峰：自动写页暂停，18:00 恢复；手动需确认/);
+  const noOff = pipelineTimeChip(pipelineStatusFixture({ offPeak: false, nextOffPeakAt: null }));
+  assert.match(noOff.text, /无闲时/);
+});
+
+test('pipeline 失败: 错误文本在对应步骤卡片内（可重试/跳过），跳过步骤显示重跑这步，不画顶部错误横幅', () => {
+  const failed = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'failed' }, { nextStep: 'write', stage: 'write', remainingAi: 40 });
+  failed.stepsEffective.write = { status: 'failed', at: '2026-12-15T01:00:00.000Z', summary: null, error: '写手拒绝了这次调用：上下文太长' };
+  const html = renderPipelineCard(failed);
+  const stepHtml = html.slice(html.indexOf('data-step="write"'), html.indexOf('data-step="finalize"'));
+  assert.match(stepHtml, /data-step-error="write"/);
+  assert.ok(stepHtml.includes('写手拒绝了这次调用：上下文太长'));
+  assert.match(stepHtml, /data-pipeline-action="retry" data-pipeline-step="write"/);
+  assert.match(stepHtml, /data-pipeline-action="skip" data-pipeline-step="write"/);
+  assert.match(stepHtml, />重试</);
+  assert.match(stepHtml, />跳过这步</);
+  assert.doesNotMatch(html, /class="error-state"/);
+  assert.doesNotMatch(html, /class="stale-banner/);
+  assert.equal(html.indexOf('写手拒绝了这次调用：上下文太长') > html.indexOf('data-step="write"'), true, '错误节点在写页步骤卡片内');
+  // 动作失败（POST 返回 ok:false 或网络错）也只落在对应步骤卡片内
+  const actionErr = renderPipelineCard(failed, { actionError: { step: 'write', message: '写手额度用完了' } });
+  assert.ok(actionErr.includes('写手额度用完了'));
+  assert.equal(actionErr.indexOf('写手额度用完了') > actionErr.indexOf('data-step="write"'), true);
+
+  const skipped = pipelineWithSteps({ map: 'done', glossary: 'skipped' }, { nextStep: 'plan', stage: 'plan' });
+  const shtml = renderPipelineCard(skipped);
+  const sstep = shtml.slice(shtml.indexOf('data-step="glossary"'), shtml.indexOf('data-step="plan"'));
+  assert.match(sstep, /已跳过/);
+  assert.match(sstep, /data-step-status="skipped"/);
+  assert.match(sstep, /data-pipeline-action="rerun" data-pipeline-step="glossary"/);
+  assert.match(sstep, />重跑这步</);
+  // index.html 把流水线错误交给卡片里的错误节点，不调用顶部 errorHtml 横幅
+  assert.match(SHELL_HTML, /actionError: PIPELINE_ACTION_ERROR/);
+  assert.doesNotMatch(sliceShellFn('function renderPipelineCardNow'), /errorHtml/);
+});
+
+test('pipeline 批次结果单: 本批成功/失败（原因）/调用/剩余 + 再写一批/停止；一个结束批次只展示一次', () => {
+  const status = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'failed' }, {
+    nextStep: 'write', stage: 'write', remainingAi: 758, active: false,
+    batch: { id: 'w1', kind: 'write', status: 'stopped', pages: ['a', 'b'], done: 4, failed: 1, calls: 9, stopReason: 'consecutive-failures' },
+  });
+  status.stepsEffective.write.error = '写手拒绝了这次调用';
+  const slip = { id: 'w1', kind: 'write', status: 'stopped', done: 4, failed: 1, calls: 9, stopReason: 'consecutive-failures' };
+  const html = renderPipelineCard(status, { resultBatch: slip });
+  assert.match(html, /data-pipeline-batch-result/);
+  assert.ok(html.includes('本批成功 4、失败 1（原因：写手拒绝了这次调用）、用 9 次调用，剩余 758 页'));
+  assert.match(html, /data-pipeline-action="again"[^>]*>再写一批</);
+  assert.match(html, /data-pipeline-action="result-stop"[^>]*>停止</);
+  // 进行中的批次不弹结果单；未传 resultBatch（已读过 / 已关闭）不弹
+  const running = JSON.parse(JSON.stringify(status));
+  running.active = true; running.batch.status = 'running';
+  assert.doesNotMatch(renderPipelineCard(running, { resultBatch: slip }), /data-pipeline-batch-result/);
+  assert.doesNotMatch(renderPipelineCard(status), /data-pipeline-batch-result/);
+  // 「读完展示一次」状态机：同一批次再次轮询到不重复弹；新批次结束再展示
+  const tracker = new Function([
+    'let PIPELINE_RESULT = null;',
+    'let PIPELINE_RESULT_SEEN_ID = null;',
+    sliceShellFn('function readPipelineBatchResult'),
+    'return { read: readPipelineBatchResult, getResult: () => PIPELINE_RESULT, clear: () => { PIPELINE_RESULT = null; } };',
+  ].join('\n'))();
+  tracker.read({ batch: { id: 'w1', status: 'running' } });
+  assert.equal(tracker.getResult(), null);
+  tracker.read({ batch: { id: 'w1', status: 'done', done: 5, failed: 0, calls: 5 } });
+  assert.equal(tracker.getResult().id, 'w1');
+  tracker.clear();
+  tracker.read({ batch: { id: 'w1', status: 'done', done: 5, failed: 0, calls: 5 } });
+  assert.equal(tracker.getResult(), null, '同一批次只展示一次');
+  tracker.read({ batch: { id: 'w2', status: 'done', done: 3, failed: 0, calls: 3 } });
+  assert.equal(tracker.getResult().id, 'w2');
+});
+
+test('index.html 行为: 峰时点主按钮先 confirm；取消零请求；确认后 POST /api/pipeline/step 带 force:true（页数 N 取状态）', async () => {
+  const peakStatus = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done' }, {
+    nextStep: 'write', stage: 'write', remainingAi: 9, offPeak: false, nextOffPeakAt: '2026-12-15T10:00:00.000Z',
+  });
+  peakStatus.batchConfig = { pages: 4, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 };
+  peakStatus.schedule.batch = { pages: 4, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 };
+  const makeConfirmHarness = function (initialStatus, confirmAnswer) {
+    const calls = { confirm: [], fetch: [], stop: 0, render: 0, load: 0 };
+    const windowStub = { confirm: function (message) { calls.confirm.push(message); return confirmAnswer; } };
+    const fetchJsonStub = async function (url, init) { calls.fetch.push({ url: url, init: init }); return { ok: true, started: true }; };
+    const stopStub = async function () { calls.stop += 1; return { ok: true }; };
+    const factory = new Function(
+      'initialStatus', 'calls', 'window', 'fetchJson', 'pipelineRunning', 'pipelineMainAction',
+      'pipelineOffPeak', 'pipelineDailyCap', 'pipelineTodayCalls', 'pipelineBatchPages', 'pipelineStop', 'BASE', 'PIPELINE_STEP_ENDPOINT',
+      [
+        'let PIPELINE_STATUS = initialStatus;',
+        'let PIPELINE_PENDING = false;',
+        'let PIPELINE_ACTION_ERROR = null;',
+        'let PIPELINE_RESULT = null;',
+        'function renderPipelineCardNow() { calls.render += 1; }',
+        'function loadPipelineStatus() { calls.load += 1; return Promise.resolve(); }',
+        sliceShellFn('function pipelineIsAiStep'),
+        sliceShellFn('function pipelineConfirmText'),
+        sliceShellFn('async function pipelineRunStep'),
+        sliceShellFn('async function pipelinePrimaryClick'),
+        'return { primary: pipelinePrimaryClick, run: pipelineRunStep, state: () => ({ PIPELINE_ACTION_ERROR, PIPELINE_PENDING }) };',
+      ].join('\n'),
+    );
+    return {
+      calls: calls,
+      h: factory(initialStatus, calls, windowStub, fetchJsonStub, pipelineRunning, pipelineMainAction,
+        pipelineOffPeak, pipelineDailyCap, pipelineTodayCalls, pipelineBatchPages, stopStub, '/', PIPELINE_STEP_ENDPOINT),
+    };
+  };
+
+  const cancelled = makeConfirmHarness(peakStatus, false);
+  await cancelled.h.primary();
+  assert.equal(cancelled.calls.confirm.length, 1);
+  assert.equal(cancelled.calls.confirm[0], '现在是高峰时段（DeepSeek 价格约为闲时的 2 倍），仍要现在写这一批（4 页）吗？');
+  assert.equal(cancelled.calls.fetch.length, 0, '取消确认后零请求');
+  assert.equal(cancelled.calls.stop, 0);
+
+  const confirmed = makeConfirmHarness(peakStatus, true);
+  await confirmed.h.primary();
+  assert.equal(confirmed.calls.confirm.length, 1);
+  assert.equal(confirmed.calls.fetch.length, 1);
+  assert.equal(confirmed.calls.fetch[0].url, '/api/pipeline/step');
+  assert.equal(confirmed.calls.fetch[0].init.method, 'POST');
+  assert.deepEqual(JSON.parse(confirmed.calls.fetch[0].init.body), { step: 'write', force: true });
+  assert.equal(confirmed.calls.load, 1, '动作结束后刷新状态');
+
+  // 闲时且未到日上限：不弹确认，请求体不带 force
+  const offPeak = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done' }, { nextStep: 'write', stage: 'write', remainingAi: 9, offPeak: true });
+  const normal = makeConfirmHarness(offPeak, true);
+  await normal.h.primary();
+  assert.equal(normal.calls.confirm.length, 0);
+  assert.deepEqual(JSON.parse(normal.calls.fetch[0].init.body), { step: 'write' });
+
+  // 今天已达每日上限：先 confirm（人话含用量与上限），确认后才带 force:true
+  const cappedStatus = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done' }, { nextStep: 'write', stage: 'write', remainingAi: 9, offPeak: true, todayCalls: 60, dailyCap: 60 });
+  const capRun = makeConfirmHarness(cappedStatus, true);
+  await capRun.h.primary();
+  assert.equal(capRun.calls.confirm.length, 1);
+  assert.match(capRun.calls.confirm[0], /每日上限/);
+  assert.match(capRun.calls.confirm[0], /60/);
+  assert.deepEqual(JSON.parse(capRun.calls.fetch[0].init.body), { step: 'write', force: true });
+  // 运行中点主按钮 = 停止（POST /api/pipeline/stop），不弹确认
+  const runningStatus = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'running' }, {
+    nextStep: 'write', stage: 'write', active: true,
+    batch: { id: 'w1', kind: 'write', status: 'running', pages: ['a'], done: 0, failed: 0, calls: 0, stopRequested: false },
+  });
+  const stopRun = makeConfirmHarness(runningStatus, true);
+  await stopRun.h.primary();
+  assert.equal(stopRun.calls.stop, 1);
+  assert.equal(stopRun.calls.fetch.length, 0);
+  assert.equal(stopRun.calls.confirm.length, 0);
+});
+
+test('设置页「生成时段」: 渲染峰段表/节假日表/批次参数/保存/恢复模板（仅 dsh 写手区块有官方模板）', () => {
+  const schedule = pipelineDefaultSchedule();
+  schedule.writers.dsh.peak = [{ days: [1, 3, 5], start: '08:30', end: '11:00' }];
+  schedule.holidays = ['2026-01-01', '2026-12-31'];
+  schedule.batch = { pages: 8, maxCalls: 20, consecutiveFailures: 3, dailyCap: 0 };
+  const html = renderScheduleSection(schedule, { writer: 'dsh' });
+  assert.match(html, /data-schedule-section/);
+  assert.match(html, /<h2>生成时段<\/h2>/);
+  assert.match(html, /北京时间（Asia\/Shanghai）/);
+  assert.equal(PIPELINE_TIMEZONE_LABEL, '北京时间（Asia/Shanghai）');
+  assert.match(html, /data-schedule-writer="dsh" class="on"/);
+  assert.match(html, /data-schedule-writer="mcode"/);
+  assert.match(html, /data-schedule-peak-row="0"/);
+  for (const [day, label] of [[1, '周一'], [2, '周二'], [3, '周三'], [4, '周四'], [5, '周五'], [6, '周六'], [7, '周日']]) {
+    assert.match(html, new RegExp('data-schedule-day value="' + day + '"'), '缺星期 ' + day);
+    assert.ok(html.includes('<span>' + label + '</span>'), '缺星期标签 ' + label);
+  }
+  assert.match(html, /data-schedule-day value="1" checked><span>周一/);
+  assert.match(html, /data-schedule-day value="2"><span>周二/);
+  assert.match(html, /data-schedule-day value="3" checked><span>周三/);
+  assert.match(html, /type="checkbox"[^>]*data-schedule-day/, '星期必须是真的 checkbox');
+  assert.match(html, /data-schedule-start value="08:30"/);
+  assert.match(html, /data-schedule-end value="11:00"/);
+  assert.match(html, /data-schedule-peak-del="0"/);
+  assert.match(html, /data-schedule-add-peak[^>]*>添加时段</);
+  assert.match(html, /data-schedule-holiday-row data-date="2026-01-01"/);
+  assert.match(html, /data-schedule-holiday-row data-date="2026-12-31"/);
+  assert.match(html, /data-schedule-holiday-del="1"/);
+  assert.match(html, /data-schedule-holiday-input[^>]*placeholder="添加日期（YYYY-MM-DD）"/);
+  assert.match(html, /data-schedule-holiday-add[^>]*>添加日期</);
+  assert.match(html, /data-schedule-batch="pages" value="8"/);
+  assert.match(html, /data-schedule-batch="maxCalls" value="20"/);
+  assert.match(html, /data-schedule-batch="consecutiveFailures" value="3"/);
+  assert.match(html, /data-schedule-batch="dailyCap" value="0"/);
+  assert.match(html, /type="number"/);
+  assert.match(html, /data-schedule-save[^>]*>保存</);
+  assert.match(html, /data-schedule-template[^>]*>恢复 DeepSeek 官方模板</);
+  assert.match(html, /data-schedule-reset[^>]*>恢复默认</);
+  // mcode 写手区块没有「恢复 DeepSeek 官方模板」
+  const mhtml = renderScheduleSection(schedule, { writer: 'mcode' });
+  assert.match(mhtml, /data-schedule-writer="mcode" class="on"/);
+  assert.doesNotMatch(mhtml, /data-schedule-template/);
+  assert.match(mhtml, /data-schedule-peak-empty/);
+  assert.match(mhtml, /峰时段（mcode）/);
+  // 设置页整页包含「生成时段」+ 提示消息（错误色）
+  const configHtml = renderConfigView({ writer: 'dsh' }, { schedule: schedule, scheduleWriter: 'dsh', scheduleMsg: { text: '保存失败：示例错误', isError: true } });
+  assert.match(configHtml, /<h2>生成时段<\/h2>/);
+  assert.match(configHtml, /data-schedule-msg[^>]*>保存失败：示例错误</);
+  // 内置默认与设计 §2.1 同口径
+  const defaults = pipelineDefaultSchedule();
+  assert.deepEqual(defaults.batch, { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 });
+  assert.deepEqual(defaults.batch, normalizeScheduleConfig(null).batch);
+  assert.deepEqual(PIPELINE_DEFAULT_BATCH, { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 });
+  assert.deepEqual(defaults.writers.dsh.peak, [
+    { days: [1, 2, 3, 4, 5], start: '09:00', end: '12:00' },
+    { days: [1, 2, 3, 4, 5], start: '14:00', end: '18:00' },
+  ]);
+  assert.deepEqual(defaults.writers.mcode.peak, []);
+  assert.equal(defaults.writers.dsh.timezone, 'Asia/Shanghai');
+  assert.equal(defaults.holidays.length, 62);
+  assert.ok(defaults.holidays.includes('2026-01-01') && defaults.holidays.includes('2026-10-07') && defaults.holidays.includes('2027-01-01') && defaults.holidays.includes('2027-10-07'));
+  assert.equal(defaults.holidays.length, PIPELINE_DEFAULT_HOLIDAYS.length);
+  // 「恢复 DeepSeek 官方模板」：只改 dsh 峰段与节假日；mcode 与批次参数保留
+  const edited = cloneScheduleConfig(schedule);
+  edited.writers.mcode.peak = [{ days: [6, 7], start: '10:00', end: '12:00' }];
+  edited.batch.pages = 9;
+  edited.holidays = ['2026-01-01'];
+  edited.writers.dsh.peak = [{ days: [2], start: '09:00', end: '10:00' }];
+  const restored = scheduleDshTemplate(edited);
+  assert.deepEqual(restored.writers.dsh.peak, PIPELINE_DEFAULT_PEAK_DSH.map(s => ({ days: [...s.days], start: s.start, end: s.end })));
+  assert.equal(restored.holidays.length, PIPELINE_DEFAULT_HOLIDAYS.length);
+  assert.deepEqual(restored.writers.mcode.peak, [{ days: [6, 7], start: '10:00', end: '12:00' }]);
+  assert.equal(restored.batch.pages, 9);
+  // index.html 接线：设置页走模块常量与渲染函数，不新增端点字面量
+  assert.match(SHELL_HTML, /renderScheduleBody\(/);
+  assert.match(SHELL_HTML, /PIPELINE_SCHEDULE_ENDPOINT/);
+  assert.match(SHELL_HTML, /data-schedule-save/);
+  assert.equal(SHELL_HTML.includes("'api/pipeline"), false);
+});
+
+test('index.html 行为: 生成时段表单读回草稿并发 PUT api/pipeline/schedule（断请求体）；校验失败显示服务端人话错误', async () => {
+  const root = { id: 'schedule-section' };
+  const row = {
+    days: [
+      { value: '1', checked: true }, { value: '2', checked: false }, { value: '3', checked: true }, { value: '4', checked: false },
+      { value: '5', checked: true }, { value: '6', checked: false }, { value: '7', checked: false },
+    ],
+    start: { value: '08:30' }, end: { value: '11:45' },
+  };
+  const holidayRows = [{ dataset: { date: '2026-01-01' } }, { dataset: { date: '2026-02-17' } }];
+  const batchEls = [
+    { dataset: { scheduleBatch: 'pages' }, value: '8' },
+    { dataset: { scheduleBatch: 'maxCalls' }, value: '20' },
+    { dataset: { scheduleBatch: 'consecutiveFailures' }, value: '3' },
+    { dataset: { scheduleBatch: 'dailyCap' }, value: '0' },
+  ];
+  const makeScheduleHarness = function (fetchStub) {
+    const msgs = [];
+    const saveBtn = { disabled: false, textContent: '保存' };
+    const counts = { refresh: 0, render: 0 };
+    const $ = function (sel, scope) {
+      if (sel === '#schedule-section') return root;
+      if (sel === '[data-schedule-save]') return saveBtn;
+      if (scope === row) {
+        if (sel === '[data-schedule-start]') return row.start;
+        if (sel === '[data-schedule-end]') return row.end;
+      }
+      return null;
+    };
+    const $$ = function (sel, scope) {
+      if (scope === root) {
+        if (sel === '[data-schedule-peak-row]') return [row];
+        if (sel === '[data-schedule-holiday-row]') return holidayRows;
+        if (sel === '[data-schedule-batch]') return batchEls;
+      }
+      if (scope === row && sel === '[data-schedule-day]') return row.days;
+      return [];
+    };
+    const factory = new Function(
+      'SCHEDULE_DRAFT', 'pipelineDefaultSchedule', 'scheduleActiveWriter', '$', '$$', 'BASE', 'PIPELINE_SCHEDULE_ENDPOINT',
+      'fetch', 'scheduleMessage', 'CURRENT_KEY', 'renderConfig', 'loadPipelineStatus', 'cloneScheduleConfig', 'counts',
+      [
+        'let SCHEDULE = null;',
+        'let SCHEDULE_ERROR = null;',
+        'let SCHEDULE_MSG = null;',
+        sliceShellFn('function readScheduleDom'),
+        sliceShellFn('async function saveScheduleConfig'),
+        'return { readScheduleDom, saveScheduleConfig, getSchedule: () => SCHEDULE, getDraft: () => SCHEDULE_DRAFT, getMsg: () => SCHEDULE_MSG };',
+      ].join('\n'),
+    );
+    const h = factory(
+      cloneScheduleConfig(pipelineDefaultSchedule()), pipelineDefaultSchedule, function () { return 'dsh'; }, $, $$, '/', PIPELINE_SCHEDULE_ENDPOINT,
+      fetchStub, function (text, isError) { msgs.push({ text: text, isError: isError }); }, 'home',
+      function () { counts.render += 1; }, async function () { counts.refresh += 1; }, cloneScheduleConfig, counts,
+    );
+    return { h: h, msgs: msgs, saveBtn: saveBtn, counts: counts };
+  };
+
+  const expectedBody = {
+    version: 1,
+    writers: {
+      dsh: { peak: [{ days: [1, 3, 5], start: '08:30', end: '11:45' }], timezone: 'Asia/Shanghai' },
+      mcode: { peak: [], timezone: 'Asia/Shanghai' },
+    },
+    holidays: ['2026-01-01', '2026-02-17'],
+    batch: { pages: 8, maxCalls: 20, consecutiveFailures: 3, dailyCap: 0 },
+  };
+  const requests = [];
+  const okFetch = async function (url, init) {
+    requests.push({ url: url, init: init });
+    return { ok: true, status: 200, json: async function () { return { ok: true, schedule: JSON.parse(init.body) }; } };
+  };
+  const okRun = makeScheduleHarness(okFetch);
+  assert.deepEqual(okRun.h.readScheduleDom(), expectedBody, '表单草稿 = 当前写手峰段 + 节假日 + 批次参数');
+  await okRun.h.saveScheduleConfig();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/pipeline/schedule');
+  assert.equal(requests[0].init.method, 'PUT');
+  assert.match(requests[0].init.headers['content-type'], /application\/json/);
+  assert.deepEqual(JSON.parse(requests[0].init.body), expectedBody, 'PUT 请求体 = 完整 schedule 配置');
+  assert.equal(okRun.counts.refresh, 1, '保存成功后刷新流水线状态');
+  assert.ok(okRun.h.getSchedule());
+  assert.equal(okRun.h.getMsg().isError, false);
+  assert.match(okRun.h.getMsg().text, /已保存/);
+
+  // 服务端校验失败（400 + 人话 error）：显示服务端错误原文、恢复按钮、不刷新状态
+  const humanError = 'writers.dsh.peak[0] 的 start 必须早于 end（收到 12:00–09:00；本版不支持跨夜时段）';
+  const badFetch = async function () { return { ok: false, status: 400, json: async function () { return { error: humanError }; } }; };
+  const badRun = makeScheduleHarness(badFetch);
+  await badRun.h.saveScheduleConfig();
+  assert.equal(badRun.counts.refresh, 0);
+  const lastMsg = badRun.msgs[badRun.msgs.length - 1];
+  assert.equal(lastMsg.isError, true);
+  assert.ok(lastMsg.text.includes(humanError), '必须显示服务端人话错误原文');
+  assert.equal(badRun.saveBtn.disabled, false);
+  assert.equal(badRun.saveBtn.textContent, '保存');
+});
+
+test('index.html 行为: #ask 自动展开既有「问一句」面板；「让写手回答」按钮与 data-ask-* 仍在', () => {
+  // 既有 ask 面板不丢：按钮文案、data-ask-* 选择器、渲染函数、hashchange 路由
+  assert.match(SHELL_HTML, /id="ask-ai"[^>]*>让写手回答（会调用写手 1 次）</);
+  assert.match(SHELL_HTML, /class="ask-panel hidden" id="ask-panel"/);
+  assert.match(SHELL_HTML, /id="ask-ai"/);
+  assert.match(SHELL_HTML, /renderAskHits\(/);
+  assert.match(SHELL_HTML, /renderAskAnswer\(/);
+  assert.match(SHELL_HTML, /data-ask-go/);
+  assert.match(SHELL_HTML, /ASK_AI_BUTTON_LABEL/);
+  assert.match(SHELL_HTML, /window\.addEventListener\('hashchange', route\)/);
+
+  const makeRouteHarness = function (hash, view) {
+    const classes = new Set(['hidden']);
+    let focused = 0;
+    let rendered = 0;
+    const tabs = [];
+    const panel = {
+      classList: {
+        toggle: function (name, force) {
+          if (force === undefined) { if (classes.has(name)) classes.delete(name); else classes.add(name); }
+          else if (force) classes.add(name); else classes.delete(name);
+        },
+        contains: function (name) { return classes.has(name); },
+      },
+    };
+    const q = { focus: function () { focused += 1; }, select: function () {} };
+    const documentStub = {
+      body: { dataset: view ? { view: view } : {} },
+      querySelector: function (sel) { if (sel === '#ask-panel') return panel; if (sel === '#ask-q') return q; return null; },
+    };
+    const factory = new Function(
+      'currentHash', 'document', '$', 'renderHome', 'syncTabs',
+      [sliceShellFn('function setAskOpen'), sliceShellFn('function route'), 'return route;'].join('\n'),
+    );
+    const routeFn = factory(function () { return hash; }, documentStub, function (sel) { return documentStub.querySelector(sel); },
+      function () { rendered += 1; }, function (a, b) { tabs.push([a, b]); });
+    return {
+      route: routeFn, panel: panel, classes: classes,
+      stats: function () { return { focused: focused, rendered: rendered, tabs: tabs }; },
+    };
+  };
+
+  // hashchange 变成 #ask：展开既有面板（移除 hidden、焦点给输入框），保留当前页面不重渲染
+  const fromHome = makeRouteHarness('ask', 'home');
+  fromHome.route();
+  assert.equal(fromHome.classes.has('hidden'), false, '#ask 应展开问一句面板');
+  assert.equal(fromHome.stats().focused, 1);
+  assert.equal(fromHome.stats().rendered, 0, '已有页面时不重渲染');
+
+  // 页面加载就是 #ask：先铺首页，再展开面板（不把 ask 当页面 key 渲染不存在的页面）
+  const initial = makeRouteHarness('ask', null);
+  initial.route();
+  assert.deepEqual(initial.stats().tabs, [['home', 'home']]);
+  assert.equal(initial.stats().rendered, 1);
+  assert.equal(initial.classes.has('hidden'), false);
+
+  // 从设置页切到 #ask：面板展开，不重渲染设置页
+  const fromConfig = makeRouteHarness('ask', 'config');
+  fromConfig.route();
+  assert.equal(fromConfig.stats().rendered, 0);
+  assert.equal(fromConfig.classes.has('hidden'), false);
+});

@@ -1822,6 +1822,515 @@ export function renderGlossaryView(model) {
 }
 
 // ---------------------------------------------------------------------------
+// 生成流水线（设计 2026-12-15 §2.6 / §2.7）：仓库主页流水线卡片。
+// 纯渲染 + 纯状态读取；取数 / 轮询 / 确认框都在 site/index.html。
+// ---------------------------------------------------------------------------
+export const PIPELINE_ENDPOINT = 'api/pipeline';
+export const PIPELINE_STEP_ENDPOINT = 'api/pipeline/step';
+export const PIPELINE_SKIP_ENDPOINT = 'api/pipeline/skip';
+export const PIPELINE_STOP_ENDPOINT = 'api/pipeline/stop';
+export const PIPELINE_SCHEDULE_ENDPOINT = 'api/pipeline/schedule';
+export const PIPELINE_POLL_MS = 1500;
+export const PIPELINE_STEPS = Object.freeze([
+  Object.freeze({ id: 'map', name: '地图', ai: false }),
+  Object.freeze({ id: 'glossary', name: '术语表', ai: true }),
+  Object.freeze({ id: 'plan', name: '计划', ai: false }),
+  Object.freeze({ id: 'write', name: '写页', ai: true }),
+  Object.freeze({ id: 'finalize', name: '终装', ai: false }),
+  Object.freeze({ id: 'home', name: '首页', ai: true }),
+]);
+export const PIPELINE_STATUS_LABELS = Object.freeze({
+  todo: '未开始', running: '进行中', done: '完成', failed: '失败', skipped: '跳过', interrupted: '失败',
+});
+export const PIPELINE_STOP_REASON_TEXT = Object.freeze({
+  stopped: '已手动停止',
+  'batch-calls': '本批用尽调用上限',
+  'consecutive-failures': '连续失败达到上限',
+  'daily-cap': '今天已达调用上限',
+  peak: '高峰时段自动暂停',
+  aborted: '越界写入已中止',
+  'glossary-failed': '术语表生成失败',
+  'server-restarted': '服务重启，批次中断',
+  'home-failed': '首页生成失败',
+});
+
+function pipelineNum(value, fallback) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function pipelineEffectiveSteps(status) {
+  if (!status || typeof status !== 'object') return {};
+  if (status.stepsEffective && typeof status.stepsEffective === 'object') return status.stepsEffective;
+  if (status.steps && typeof status.steps === 'object') return status.steps;
+  return {};
+}
+
+export function pipelineStepStatus(status, id) {
+  if (!status || typeof status !== 'object') return 'todo';
+  const statuses = status.effectiveStatuses;
+  if (statuses && typeof statuses[id] === 'string' && statuses[id]) return statuses[id];
+  const effective = pipelineEffectiveSteps(status);
+  if (effective[id] && typeof effective[id].status === 'string' && effective[id].status) return effective[id].status;
+  const disk = status.steps;
+  if (disk && disk[id] && typeof disk[id].status === 'string' && disk[id].status) return disk[id].status;
+  return 'todo';
+}
+
+export function pipelineRemainingAi(status) {
+  if (!status || typeof status !== 'object') return 0;
+  if (typeof status.remainingAi === 'number' && Number.isFinite(status.remainingAi)) return status.remainingAi;
+  if (status.worklist && typeof status.worklist.ai === 'number' && Number.isFinite(status.worklist.ai)) return status.worklist.ai;
+  if (typeof status.worklistAi === 'number' && Number.isFinite(status.worklistAi)) return status.worklistAi;
+  return 0;
+}
+
+export function pipelineBatchPages(status) {
+  if (!status || typeof status !== 'object') return null;
+  if (status.batchConfig && typeof status.batchConfig.pages === 'number' && Number.isFinite(status.batchConfig.pages)) return status.batchConfig.pages;
+  if (status.schedule && status.schedule.batch && typeof status.schedule.batch.pages === 'number' && Number.isFinite(status.schedule.batch.pages)) return status.schedule.batch.pages;
+  if (status.scheduleConfig && status.scheduleConfig.batch && typeof status.scheduleConfig.batch.pages === 'number' && Number.isFinite(status.scheduleConfig.batch.pages)) return status.scheduleConfig.batch.pages;
+  if (status.config && status.config.batch && typeof status.config.batch.pages === 'number' && Number.isFinite(status.config.batch.pages)) return status.config.batch.pages;
+  return null;
+}
+
+export function pipelineMaxCalls(status) {
+  if (!status || typeof status !== 'object') return null;
+  if (status.batchConfig && typeof status.batchConfig.maxCalls === 'number' && Number.isFinite(status.batchConfig.maxCalls)) return status.batchConfig.maxCalls;
+  if (status.schedule && status.schedule.batch && typeof status.schedule.batch.maxCalls === 'number' && Number.isFinite(status.schedule.batch.maxCalls)) return status.schedule.batch.maxCalls;
+  if (status.scheduleConfig && status.scheduleConfig.batch && typeof status.scheduleConfig.batch.maxCalls === 'number' && Number.isFinite(status.scheduleConfig.batch.maxCalls)) return status.scheduleConfig.batch.maxCalls;
+  return null;
+}
+
+export function pipelineDailyCap(status) {
+  if (!status || typeof status !== 'object') return null;
+  if (typeof status.dailyCap === 'number' && Number.isFinite(status.dailyCap)) return status.dailyCap;
+  if (status.batchConfig && typeof status.batchConfig.dailyCap === 'number' && Number.isFinite(status.batchConfig.dailyCap)) return status.batchConfig.dailyCap;
+  if (status.schedule && status.schedule.batch && typeof status.schedule.batch.dailyCap === 'number' && Number.isFinite(status.schedule.batch.dailyCap)) return status.schedule.batch.dailyCap;
+  if (status.scheduleConfig && status.scheduleConfig.batch && typeof status.scheduleConfig.batch.dailyCap === 'number' && Number.isFinite(status.scheduleConfig.batch.dailyCap)) return status.scheduleConfig.batch.dailyCap;
+  return null;
+}
+
+export function pipelineTodayCalls(status) {
+  if (!status || typeof status !== 'object') return 0;
+  if (typeof status.todayCalls === 'number' && Number.isFinite(status.todayCalls)) return status.todayCalls;
+  if (status.counters && typeof status.counters.calls === 'number' && Number.isFinite(status.counters.calls)) return status.counters.calls;
+  if (typeof status.callsToday === 'number' && Number.isFinite(status.callsToday)) return status.callsToday;
+  return 0;
+}
+
+// null = 状态里没给（不擅自当作峰/闲）；true = 闲时；false = 峰时。
+export function pipelineOffPeak(status) {
+  if (!status || typeof status !== 'object') return null;
+  if (typeof status.offPeak === 'boolean') return status.offPeak;
+  if (typeof status.isOffPeak === 'boolean') return status.isOffPeak;
+  if (typeof status.peak === 'boolean') return !status.peak;
+  return null;
+}
+
+export function pipelineRunning(status) {
+  if (!status || typeof status !== 'object') return false;
+  if (status.active === true) return true;
+  if (status.batch && status.batch.status === 'running') return true;
+  const effective = pipelineEffectiveSteps(status);
+  for (const def of PIPELINE_STEPS) {
+    if (effective[def.id] && effective[def.id].status === 'running') return true;
+  }
+  const disk = status.steps;
+  if (disk && typeof disk === 'object') {
+    for (const def of PIPELINE_STEPS) {
+      if (disk[def.id] && disk[def.id].status === 'running') return true;
+    }
+  }
+  return false;
+}
+
+export function pipelineStarted(status) {
+  if (!status || typeof status !== 'object') return false;
+  if (status.batch) return true;
+  if (pipelineTodayCalls(status) > 0) return true;
+  const steps = pipelineEffectiveSteps(status);
+  for (const def of PIPELINE_STEPS) {
+    const info = steps[def.id];
+    if (info && typeof info.status === 'string' && info.status !== 'todo') return true;
+  }
+  return false;
+}
+
+export function pipelineStepName(id) {
+  const hit = PIPELINE_STEPS.find(def => def.id === id);
+  return hit ? hit.name : String(id ?? '');
+}
+
+export function pipelineStopReasonText(reason) {
+  if (!reason) return '';
+  return hasOwn(PIPELINE_STOP_REASON_TEXT, reason) ? PIPELINE_STOP_REASON_TEXT[reason] : String(reason);
+}
+
+// nextOffPeakAt 是 UTC ISO 串；本版引擎只支持 Asia/Shanghai（UTC+8 无夏令时），直接换算成 HH:MM。
+export function pipelineFormatClock(iso) {
+  const t = Date.parse(String(iso ?? ''));
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t + 8 * 60 * 60 * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+}
+
+export function pipelineTimeChip(status) {
+  const offPeak = pipelineOffPeak(status);
+  if (offPeak === null) return null;
+  if (offPeak === true) return { kind: 'off-peak', text: '闲时（DeepSeek 约半价）' };
+  const clock = status && status.nextOffPeakAt ? pipelineFormatClock(status.nextOffPeakAt) : '';
+  return {
+    kind: 'peak',
+    text: clock ? '高峰：自动写页暂停，' + clock + ' 恢复；手动需确认' : '高峰：自动写页暂停，无闲时；手动需确认',
+  };
+}
+
+export function pipelineRunningText(status, id) {
+  const batch = status && status.batch && typeof status.batch === 'object' ? status.batch : null;
+  const pages = batch && Array.isArray(batch.pages) ? batch.pages : [];
+  const done = batch ? pipelineNum(batch.done, 0) : 0;
+  const failed = batch ? pipelineNum(batch.failed, 0) : 0;
+  if (id === 'write') {
+    if (batch && batch.kind === 'write' && pages.length > 0) {
+      const total = pages.length;
+      const idx = Math.min(total, done + failed + 1);
+      const page = pages[done + failed] || pages[total - 1] || '';
+      return '正在写第 ' + idx + '/' + total + ' 页' + (page ? '：' + page : '');
+    }
+    return '正在写页…';
+  }
+  if (id === 'glossary') {
+    const k = Math.floor(done / 3) + 1;
+    const terms = pages.slice((k - 1) * 3, k * 3);
+    return '正在写术语表 第 ' + k + ' 批' + (terms.length ? '：' + terms.join('、') : '');
+  }
+  if (id === 'home') return '正在写首页…';
+  const info = pipelineEffectiveSteps(status)[id];
+  return (info && info.summary) || '进行中…';
+}
+
+// 主按钮文案由状态决定（设计 §2.7-1）：运行中→停止；全部完成→已是最新；
+// 写页待做→写下一批（N 页，N 取配置）；未起步→开始生成；其它未完成步骤→继续：<下一步名>。
+export function pipelineMainAction(status) {
+  if (!status || typeof status !== 'object') return { kind: 'start', label: '开始生成', step: null, disabled: true };
+  const next = String(status.nextStep || status.currentStep || status.stage || '');
+  if (pipelineRunning(status)) {
+    const stopRequested = Boolean(status.batch && status.batch.stopRequested === true) || status.stopRequested === true;
+    return { kind: 'stop', label: stopRequested ? '正在停止…' : '停止', step: (status.batch && status.batch.kind) || next || null, disabled: stopRequested };
+  }
+  if (next === 'done') return { kind: 'done', label: '已是最新', step: 'done', disabled: true };
+  if (next === 'write') {
+    const pages = pipelineBatchPages(status);
+    return { kind: 'step', label: pages !== null ? '写下一批（' + pages + ' 页）' : '写下一批', step: 'write', disabled: false };
+  }
+  if (!pipelineStarted(status)) return { kind: 'step', label: '开始生成', step: next || 'map', disabled: false };
+  if (!next) return { kind: 'step', label: '继续', step: null, disabled: true };
+  return { kind: 'step', label: '继续：' + pipelineStepName(next), step: next, disabled: false };
+}
+
+function pipelineButtonHtml(label, action, step, disabled) {
+  return '<button type="button" class="btn pl-btn" data-pipeline-action="' + escapeHtml(action) + '"'
+    + (step ? ' data-pipeline-step="' + escapeHtml(step) + '"' : '')
+    + (disabled ? ' disabled' : '') + '>' + escapeHtml(label) + '</button>';
+}
+
+function pipelinePrimaryHtml(main, pending) {
+  return '<button type="button" class="btn primary pl-primary" data-pipeline-primary data-pipeline-action="primary"'
+    + (pending || main.disabled ? ' disabled' : '') + '>' + escapeHtml(main.label) + '</button>';
+}
+
+function pipelineStepIcon(displayStatus) {
+  const st = displayStatus === 'done' || displayStatus === 'running' || displayStatus === 'failed' || displayStatus === 'skipped'
+    ? displayStatus : 'todo';
+  return '<span class="pl-ico" data-status="' + st + '" aria-hidden="true"></span>';
+}
+
+// 仓库主页流水线卡片（设计 §2.6 / §2.7）：六步步骤条 + 主按钮 + 当前步详情 + 时段 chip +
+// 批次结果单 + 失败卡片内提示。resultBatch 由 index.html 的「读完即一次」状态传入。
+export function renderPipelineCard(status, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const resultBatch = options.resultBatch && typeof options.resultBatch === 'object' ? options.resultBatch : null;
+  const pollError = options.error ? String(options.error) : '';
+  const actionError = options.actionError && options.actionError.message ? options.actionError : null;
+  const pending = options.pending === true;
+  const valid = Boolean(status && typeof status === 'object');
+  const chip = valid ? pipelineTimeChip(status) : null;
+  const head = '<div class="pl-head"><div class="pl-title"><span class="pl-eyebrow">生成流水线</span><b>从零到最新</b></div>'
+    + (chip ? '<span class="pl-time pl-time-' + chip.kind + '" data-pipeline-time-chip="' + chip.kind + '"><i class="pl-time-dot" aria-hidden="true"></i>' + escapeHtml(chip.text) + '</span>' : '')
+    + '</div>';
+  if (!valid) {
+    return '<div class="card pl-card" data-pipeline-card>' + head
+      + '<p class="note pl-note">正在读取生成流水线状态…</p>'
+      + (pollError ? '<p class="pl-error" data-pipeline-poll-error role="status">读取流水线状态失败：' + escapeHtml(pollError) + '</p>' : '')
+      + '</div>';
+  }
+  const next = String(status.nextStep || status.currentStep || status.stage || '');
+  const running = pipelineRunning(status);
+  const batch = status.batch && typeof status.batch === 'object' ? status.batch : null;
+  const remaining = pipelineRemainingAi(status);
+  const maxCalls = pipelineMaxCalls(status);
+  const dailyCap = pipelineDailyCap(status);
+  const todayCalls = pipelineTodayCalls(status);
+  const main = pipelineMainAction(status);
+  const writeBatch = batch && batch.kind === 'write' ? batch : null;
+  const writeDone = writeBatch ? pipelineNum(writeBatch.done, 0) : 0;
+  const writeCalls = writeBatch ? pipelineNum(writeBatch.calls, 0) : 0;
+  const stopRequested = Boolean(batch && batch.stopRequested === true) || status.stopRequested === true;
+  const effective = pipelineEffectiveSteps(status);
+  let primaryRendered = false;
+  let stepsHtml = '';
+  for (const def of PIPELINE_STEPS) {
+    const id = def.id;
+    const info = effective[id] && typeof effective[id] === 'object' ? effective[id] : {};
+    const disk = status.steps && status.steps[id] && typeof status.steps[id] === 'object' ? status.steps[id] : {};
+    const rawStatus = pipelineStepStatus(status, id);
+    const stRunning = rawStatus === 'running' || Boolean(running && batch && batch.kind === id && batch.status === 'running');
+    const failed = rawStatus === 'failed' || rawStatus === 'interrupted';
+    const displayStatus = stRunning ? 'running' : (failed ? 'failed' : rawStatus);
+    const isCurrent = next === id;
+    const stepActionError = actionError && actionError.step === id ? String(actionError.message) : '';
+    const expanded = Boolean(isCurrent || stRunning || failed || rawStatus === 'skipped' || stepActionError);
+    let summaryText = '';
+    if (stRunning) summaryText = pipelineRunningText(status, id);
+    else if (failed) summaryText = '失败';
+    else if (rawStatus === 'skipped') summaryText = '已跳过';
+    else if (rawStatus === 'done') {
+      const doneSummary = (typeof info.summary === 'string' && info.summary) || (typeof disk.summary === 'string' && disk.summary) || '';
+      const doneAt = info.at || disk.at || '';
+      summaryText = '完成' + (doneSummary ? ' · ' + doneSummary : (doneAt ? ' · ' + pipelineFormatClock(doneAt) : ''));
+    } else if (id === 'write' && remaining > 0) summaryText = remaining + ' 项待写';
+    else summaryText = '未开始';
+    const parts = [];
+    if (stRunning) parts.push('<div class="pl-running" data-running-line="' + id + '">' + escapeHtml(pipelineRunningText(status, id)) + '</div>');
+    if (id === 'write' && rawStatus !== 'skipped' && !failed) {
+      const barTotal = writeDone + remaining;
+      const pct = barTotal > 0 ? Math.max(0, Math.min(100, Math.round(writeDone * 100 / barTotal))) : 0;
+      parts.push('<div class="pl-progress" data-pipeline-progress="write">'
+        + '<div class="pl-progress-label"><span>已写 ' + writeDone + ' / 待写 ' + remaining + '</span><span class="note">进度 ' + pct + '%</span></div>'
+        + '<div class="pl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div>'
+        + '<div class="pl-budget"><span>本批调用 ' + writeCalls + ' / ' + (maxCalls !== null ? maxCalls : '—') + '</span>'
+        + '<span>今天 ' + todayCalls + ' / ' + (dailyCap !== null && dailyCap > 0 ? dailyCap : '不限') + '</span></div>'
+        + '</div>');
+    }
+    if (failed || stepActionError) {
+      const stepError = (typeof info.error === 'string' && info.error) || (typeof disk.error === 'string' && disk.error) || (failed ? '这一步失败了（服务端没有给出原因）' : '');
+      let shownError = stepError || stepActionError;
+      if (stepError && stepActionError && stepActionError !== stepError) shownError = stepError + '；' + stepActionError;
+      parts.push('<div class="pl-error" data-step-error="' + id + '" role="alert">' + escapeHtml(shownError) + '</div>');
+      if (failed) parts.push('<div class="row pl-actions">' + pipelineButtonHtml('重试', 'retry', id, pending) + pipelineButtonHtml('跳过这步', 'skip', id, pending) + '</div>');
+    }
+    if (rawStatus === 'skipped') {
+      parts.push('<div class="pl-skipped" data-step-skipped="' + id + '"><span>已跳过</span>' + pipelineButtonHtml('重跑这步', 'rerun', id, pending) + '</div>');
+    }
+    if (id === 'write' && !failed && rawStatus !== 'skipped') {
+      // 主按钮只在写页步真正展开（进入 HTML 输出）时才算已渲染；未展开时交给卡片底部操作行。
+      if (expanded) {
+        parts.push('<div class="row pl-actions">'
+          + pipelinePrimaryHtml(main, pending)
+          + pipelineButtonHtml('停止', 'stop', null, pending || !running || stopRequested)
+          + pipelineButtonHtml('跳过这步', 'skip', 'write', pending || running)
+          + '</div>');
+        primaryRendered = true;
+      }
+    } else if (!failed && rawStatus !== 'skipped') {
+      if (running) parts.push('<div class="row pl-actions">' + pipelineButtonHtml('停止', 'stop', null, pending || stopRequested) + '</div>');
+      else parts.push('<div class="row pl-actions">' + pipelineButtonHtml('跳过这步', 'skip', id, pending || stRunning) + '</div>');
+    }
+    stepsHtml += '<div class="pl-step' + (expanded ? ' open' : '') + (isCurrent ? ' cur' : '') + '" data-step="' + id + '" data-step-status="' + displayStatus + '"'
+      + (isCurrent ? ' aria-current="step"' : '') + '>'
+      + '<div class="pl-step-head">' + pipelineStepIcon(displayStatus) + '<span class="pl-step-name">' + escapeHtml(def.name) + '</span></div>'
+      + '<div class="pl-step-sum" data-step-summary="' + id + '">' + escapeHtml(summaryText) + '</div>'
+      + (expanded ? '<div class="pl-step-detail" data-step-detail="' + id + '">' + parts.join('') + '</div>' : '')
+      + '</div>';
+  }
+  let resultHtml = '';
+  const finishedBatch = resultBatch && resultBatch.status && resultBatch.status !== 'running' && (!resultBatch.kind || resultBatch.kind === 'write') ? resultBatch : null;
+  if (finishedBatch && !running && (!batch || !batch.id || batch.id === finishedBatch.id)) {
+    const bDone = pipelineNum(finishedBatch.done, 0);
+    const bFailed = pipelineNum(finishedBatch.failed, 0);
+    const bCalls = pipelineNum(finishedBatch.calls, 0);
+    const writeInfo = effective.write && typeof effective.write === 'object' ? effective.write : {};
+    let reason = '';
+    if (bFailed > 0) reason = (typeof writeInfo.error === 'string' && writeInfo.error) || (typeof finishedBatch.error === 'string' && finishedBatch.error) || pipelineStopReasonText(finishedBatch.stopReason) || '写手调用失败';
+    else if (finishedBatch.stopReason) reason = pipelineStopReasonText(finishedBatch.stopReason);
+    const resultText = '本批成功 ' + bDone + '、失败 ' + bFailed + (reason ? '（原因：' + reason + '）' : '') + '、用 ' + bCalls + ' 次调用，剩余 ' + remaining + ' 页';
+    resultHtml = '<div class="pl-result" data-pipeline-batch-result role="status"><div class="pl-result-title">本批结果</div>'
+      + '<div class="pl-result-text">' + escapeHtml(resultText) + '</div>'
+      + '<div class="row pl-actions">'
+      + '<button type="button" class="btn primary" data-pipeline-action="again"' + (pending || running || remaining <= 0 ? ' disabled' : '') + '>再写一批</button>'
+      + '<button type="button" class="btn" data-pipeline-action="result-stop"' + (pending ? ' disabled' : '') + '>停止</button>'
+      + '</div></div>';
+  }
+  const cardActions = primaryRendered ? '' : '<div class="row pl-actions pl-card-actions">' + pipelinePrimaryHtml(main, pending) + '</div>';
+  const pollErrorHtml = pollError ? '<p class="pl-error" data-pipeline-poll-error role="status">读取流水线状态失败：' + escapeHtml(pollError) + '</p>' : '';
+  return '<div class="card pl-card" data-pipeline-card>' + head + pollErrorHtml
+    + '<div class="pl-steps" data-pipeline-steps>' + stepsHtml + '</div>'
+    + resultHtml + cardActions
+    + '<p class="note pl-foot">每批写完自动停下；闲时自动写，峰时手动需确认。</p>'
+    + '</div>';
+}
+
+// 生成时段（设计 2026-12-15 §2.1 / §2.6）：设置页「生成时段」区的默认值与纯渲染。
+// 默认值与 lib/schedule.js 同口径（浏览器壳不 import Node 模块，这里留一份只读默认）。
+export const PIPELINE_TIMEZONE = 'Asia/Shanghai';
+export const PIPELINE_TIMEZONE_LABEL = '北京时间（Asia/Shanghai）';
+export const PIPELINE_DEFAULT_BATCH = Object.freeze({ pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 });
+export const PIPELINE_DEFAULT_PEAK_DSH = Object.freeze([
+  Object.freeze({ days: Object.freeze([1, 2, 3, 4, 5]), start: '09:00', end: '12:00' }),
+  Object.freeze({ days: Object.freeze([1, 2, 3, 4, 5]), start: '14:00', end: '18:00' }),
+]);
+export const PIPELINE_WEEKDAYS = Object.freeze([
+  Object.freeze({ day: 1, label: '周一' }),
+  Object.freeze({ day: 2, label: '周二' }),
+  Object.freeze({ day: 3, label: '周三' }),
+  Object.freeze({ day: 4, label: '周四' }),
+  Object.freeze({ day: 5, label: '周五' }),
+  Object.freeze({ day: 6, label: '周六' }),
+  Object.freeze({ day: 7, label: '周日' }),
+]);
+const PIPELINE_HOLIDAY_SPECS = [
+  [2026, 1, 1, 3], [2026, 2, 15, 23], [2026, 4, 4, 6], [2026, 5, 1, 5],
+  [2026, 6, 19, 21], [2026, 9, 25, 27], [2026, 10, 1, 7],
+  [2027, 1, 1, 3], [2027, 2, 5, 13], [2027, 4, 3, 5], [2027, 5, 1, 5],
+  [2027, 6, 9, 9], [2027, 9, 15, 15], [2027, 10, 1, 7],
+];
+export const PIPELINE_DEFAULT_HOLIDAYS = Object.freeze(PIPELINE_HOLIDAY_SPECS.flatMap(function (spec) {
+  const out = [];
+  const year = spec[0];
+  const month = String(spec[1]).padStart(2, '0');
+  for (let day = spec[2]; day <= spec[3]; day += 1) out.push(year + '-' + month + '-' + String(day).padStart(2, '0'));
+  return out;
+}));
+
+export function pipelineDefaultSchedule() {
+  return {
+    version: 1,
+    writers: {
+      dsh: { peak: PIPELINE_DEFAULT_PEAK_DSH.map(seg => ({ days: [...seg.days], start: seg.start, end: seg.end })), timezone: PIPELINE_TIMEZONE },
+      mcode: { peak: [], timezone: PIPELINE_TIMEZONE },
+    },
+    holidays: [...PIPELINE_DEFAULT_HOLIDAYS],
+    batch: { ...PIPELINE_DEFAULT_BATCH },
+  };
+}
+
+export function normalizeScheduleConfig(input) {
+  const base = pipelineDefaultSchedule();
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return base;
+  const rawWriters = input.writers && typeof input.writers === 'object' && !Array.isArray(input.writers) ? input.writers : {};
+  for (const name of ['dsh', 'mcode']) {
+    const raw = rawWriters[name];
+    if (!raw || typeof raw !== 'object') continue;
+    if (Array.isArray(raw.peak)) {
+      base.writers[name].peak = raw.peak.filter(seg => seg && typeof seg === 'object').map(seg => ({
+        days: Array.isArray(seg.days) ? [...new Set(seg.days.filter(d => Number.isInteger(d) && d >= 1 && d <= 7))].sort((a, b) => a - b) : [],
+        start: typeof seg.start === 'string' ? seg.start : String(seg.start ?? ''),
+        end: typeof seg.end === 'string' ? seg.end : String(seg.end ?? ''),
+      }));
+    }
+    base.writers[name].timezone = PIPELINE_TIMEZONE;
+  }
+  if (Array.isArray(input.holidays)) base.holidays = input.holidays.filter(h => typeof h === 'string');
+  if (input.batch && typeof input.batch === 'object' && !Array.isArray(input.batch)) {
+    for (const key of ['pages', 'maxCalls', 'consecutiveFailures', 'dailyCap']) {
+      if (typeof input.batch[key] === 'number' && Number.isFinite(input.batch[key])) base.batch[key] = input.batch[key];
+    }
+  }
+  return base;
+}
+
+export function cloneScheduleConfig(input) {
+  return normalizeScheduleConfig(input);
+}
+
+// 「恢复 DeepSeek 官方模板」（仅 dsh 写手区块）：峰段与节假日改回内置默认；不动 mcode 与批次参数。
+export function scheduleDshTemplate(input) {
+  const next = input && typeof input === 'object' && !Array.isArray(input)
+    ? JSON.parse(JSON.stringify(input))
+    : pipelineDefaultSchedule();
+  if (!next.writers || typeof next.writers !== 'object') next.writers = {};
+  if (!next.writers.mcode || typeof next.writers.mcode !== 'object') next.writers.mcode = { peak: [], timezone: PIPELINE_TIMEZONE };
+  if (!Array.isArray(next.writers.mcode.peak)) next.writers.mcode.peak = [];
+  if (!next.batch || typeof next.batch !== 'object') next.batch = { ...PIPELINE_DEFAULT_BATCH };
+  next.version = 1;
+  if (!next.writers.dsh || typeof next.writers.dsh !== 'object') next.writers.dsh = {};
+  next.writers.dsh.peak = PIPELINE_DEFAULT_PEAK_DSH.map(seg => ({ days: [...seg.days], start: seg.start, end: seg.end }));
+  next.writers.dsh.timezone = PIPELINE_TIMEZONE;
+  next.holidays = [...PIPELINE_DEFAULT_HOLIDAYS];
+  return next;
+}
+
+export function renderScheduleBody(config, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const cfg = normalizeScheduleConfig(config);
+  const writer = options.writer === 'mcode' ? 'mcode' : 'dsh';
+  const wcfg = cfg.writers[writer];
+  let message = null;
+  if (options.message && typeof options.message === 'object') {
+    message = { text: String(options.message.text ?? ''), isError: Boolean(options.message.isError) };
+  } else if (typeof options.message === 'string' && options.message) {
+    message = { text: options.message, isError: false };
+  }
+  const loadError = options.error ? String(options.error) : '';
+  const writerButtons = ['dsh', 'mcode'].map(name => '<button type="button" data-schedule-writer="' + name + '"'
+    + (name === writer ? ' class="on"' : '') + '>' + escapeHtml(name) + '</button>').join('');
+  const peakRows = wcfg.peak.length
+    ? wcfg.peak.map((seg, i) => {
+      const days = Array.isArray(seg.days) ? seg.days : [];
+      const dayBoxes = PIPELINE_WEEKDAYS.map(d => '<label class="sched-day"><input type="checkbox" data-schedule-day value="' + d.day + '"'
+        + (days.includes(d.day) ? ' checked' : '') + '><span>' + escapeHtml(d.label) + '</span></label>').join('');
+      return '<tr data-schedule-peak-row="' + i + '"><td><div class="sched-days">' + dayBoxes + '</div></td>'
+        + '<td><input type="time" class="input sched-time" data-schedule-start value="' + escapeHtml(seg.start ?? '') + '" aria-label="开始时间"></td>'
+        + '<td><input type="time" class="input sched-time" data-schedule-end value="' + escapeHtml(seg.end ?? '') + '" aria-label="结束时间"></td>'
+        + '<td><button type="button" class="btn pl-btn" data-schedule-peak-del="' + i + '">删除</button></td></tr>';
+    }).join('')
+    : '<tr data-schedule-peak-empty><td colspan="4" class="note">这个写手还没有峰时段（全天闲时）。</td></tr>';
+  const holidayRows = cfg.holidays.length
+    ? cfg.holidays.map((date, i) => '<tr data-schedule-holiday-row data-date="' + escapeHtml(date) + '"><td class="sched-date">' + escapeHtml(date) + '</td>'
+      + '<td><button type="button" class="btn pl-btn" data-schedule-holiday-del="' + i + '">删除</button></td></tr>').join('')
+    : '<tr data-schedule-holiday-empty><td colspan="2" class="note">节假日表为空。</td></tr>';
+  const batchFields = [
+    ['pages', '每批页数', 1],
+    ['maxCalls', '每批调用上限', 1],
+    ['consecutiveFailures', '连续失败停批', 1],
+    ['dailyCap', '每日调用上限（0 = 不限）', 0],
+  ].map(item => '<label class="sched-field"><span>' + escapeHtml(item[1]) + '</span>'
+    + '<input type="number" class="input sched-num" min="' + item[2] + '" step="1" data-schedule-batch="' + item[0] + '" value="' + escapeHtml(cfg.batch[item[0]]) + '"></label>').join('');
+  const templateButton = writer === 'dsh'
+    ? '<button type="button" class="btn" data-schedule-template>恢复 DeepSeek 官方模板</button>'
+    : '';
+  return '<div class="sched-wrap" data-schedule-form>'
+    + (loadError ? '<p class="note" data-schedule-error style="color:var(--bad);margin:0">读取生成时段配置失败：' + escapeHtml(loadError) + '（下面显示默认值）。</p>' : '')
+    + '<div class="sched-block"><div class="sched-head"><div class="seg" data-schedule-writers>' + writerButtons + '</div>'
+    + '<span class="sched-tz" data-schedule-timezone>时区：' + escapeHtml(PIPELINE_TIMEZONE_LABEL) + '</span></div>'
+    + '<div class="hint">每种写手各自一套峰段；时区固定为' + escapeHtml(PIPELINE_TIMEZONE_LABEL) + '，周末与下面列出的节假日全天按闲时算。</div></div>'
+    + '<div class="sched-block"><h3>峰时段（' + escapeHtml(writer) + '）</h3>'
+    + '<div class="sched-table-wrap"><table class="sched-table"><thead><tr><th>星期（可多选）</th><th>开始</th><th>结束</th><th>操作</th></tr></thead>'
+    + '<tbody>' + peakRows + '</tbody></table></div>'
+    + '<div class="row"><button type="button" class="btn" data-schedule-add-peak>添加时段</button>'
+    + templateButton + '</div></div>'
+    + '<div class="sched-block"><h3>法定节假日</h3>'
+    + '<div class="sched-table-wrap"><table class="sched-table"><thead><tr><th>日期（YYYY-MM-DD）</th><th>操作</th></tr></thead>'
+    + '<tbody>' + holidayRows + '</tbody></table></div>'
+    + '<div class="sched-add"><input class="input" data-schedule-holiday-input placeholder="添加日期（YYYY-MM-DD）" aria-label="添加日期">'
+    + '<button type="button" class="btn" data-schedule-holiday-add>添加日期</button></div></div>'
+    + '<div class="sched-block"><h3>批次设置</h3><div class="sched-nums">' + batchFields + '</div>'
+    + '<div class="hint">每批页数、每批调用上限与连续失败停批都是硬上限（手动确认也不越过调用上限）；每日调用上限填 0 表示不限。</div></div>'
+    + '<div class="row"><button type="button" class="btn primary" data-schedule-save>保存</button>'
+    + '<button type="button" class="btn" data-schedule-reset>恢复默认</button>'
+    + '<span class="note sched-hint">「恢复默认」把全部写手、节假日与批次参数改回初始值；改完点「保存」才写入磁盘。</span></div>'
+    + '<p class="note" data-schedule-msg role="status" style="margin:0;color:' + (message && message.isError ? 'var(--bad)' : 'var(--muted)') + '">' + escapeHtml(message ? message.text : '') + '</p>'
+    + '</div>';
+}
+
+export function renderScheduleSection(config, opts = {}) {
+  return '<section class="sec" id="schedule" data-schedule-section><div class="sec-h"><span class="sec-n">03</span><h2>生成时段</h2>'
+    + '<span class="src prog">程序判定</span></div>'
+    + '<div id="schedule-body">' + renderScheduleBody(config, opts) + '</div></section>';
+}
+
+// ---------------------------------------------------------------------------
 // 设置页（规格 §11）：写手 / 模型 / 思考强度 / 额外规则 / 测试连接 / 档位 / 预算 / 花钱表。
 // 数据源 GET /api/config；保存走 PUT /api/config（只写 .lore/.state/sync.json）。
 // ---------------------------------------------------------------------------
@@ -1974,7 +2483,7 @@ export function validateConfigPatch(patch = {}) {
   return { ok: errors.length === 0, errors, value };
 }
 
-export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null, writerOptions = null, writerPick = null, modePick = null } = {}) {
+export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null, writerOptions = null, writerPick = null, modePick = null, schedule = null, scheduleWriter = null, scheduleMsg = null, scheduleError = null } = {}) {
   const cfg = normalizeConfig(config);
   // 选中态 = **未保存的选择** || 已保存值（计划 §7.37-1）。以前只认 CONFIG（磁盘值），点「测试连接」
   // 触发重渲染就把用户刚点的 dsh / auto 打回 mcode / notify（浏览器实测三缺陷之一）。
@@ -2056,7 +2565,8 @@ export function renderConfigView(config = null, { stateFile = '.lore/.state/sync
     + '<span class="src prog">程序判定</span></div>'
     + '<div class="field"><label>同步档位</label><div class="seg" data-mode-group>' + modes + '</div>'
     + '<div class="hint">' + SYNC_MODES.map(m => m.id + ' = ' + m.desc).join('；') + '</div></div>'
-    + '<p class="note">' + escapeHtml(budgetText) + '</p></section>';
+    + '<p class="note">' + escapeHtml(budgetText) + '</p></section>'
+    + renderScheduleSection(schedule, { writer: scheduleWriter, message: scheduleMsg, error: scheduleError });
 }
 
 // 设置页右栏 / 说明卡（设计稿 config.html 的三张卡）。

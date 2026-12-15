@@ -407,6 +407,77 @@ td .where{display:flex;gap:6px;flex-wrap:wrap}
 .ask-answer{display:grid;gap:8px}
 .ask-answer .error-state{margin:0}
 @media (max-width:700px){.ask-panel{left:12px;right:12px;width:auto;top:60px}}
+
+/* ── 生成流水线卡片（设计 2026-12-15 §2.7）：六步步骤条 + 主按钮 + 当前步详情 + 结果单 ── */
+.pl-card{margin:0 0 18px;padding:18px 20px;display:grid;gap:14px}
+.pl-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pl-title{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pl-eyebrow{font:700 10.5px/1 var(--font-mono);letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+.pl-title b{font:600 1.15em/1.35 var(--font-display)}
+.pl-time{display:inline-flex;align-items:center;gap:7px;font:600 12px/1.5 var(--font-mono);border:1px solid var(--line-2);border-radius:var(--r);padding:5px 10px;white-space:normal;max-width:100%;text-align:left}
+.pl-time-off-peak{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line));background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.pl-time-peak{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,var(--line));background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.pl-time-dot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.pl-steps{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.pl-step{flex:1 1 140px;min-width:0;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--r);padding:11px 12px;display:flex;flex-direction:column;gap:6px}
+.pl-step[data-step-status="running"]{border-color:var(--accent)}
+.pl-step.cur{background:var(--card);border-color:color-mix(in srgb,var(--accent) 55%,var(--line));box-shadow:var(--glow)}
+.pl-step[data-step-status="failed"]{border-color:color-mix(in srgb,var(--bad) 55%,var(--line))}
+.pl-step[data-step-status="skipped"]{opacity:.82}
+.pl-step.open{flex:1 1 100%}
+.pl-step-head{display:flex;align-items:center;gap:8px;min-width:0}
+.pl-step-name{font:600 13.5px/1.4 var(--font-mono);color:var(--ink);word-break:break-word}
+.pl-step-sum{font-size:13px;line-height:1.55;color:var(--muted);word-break:break-word;overflow-wrap:anywhere}
+.pl-ico{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:0 0 16px;border-radius:50%;border:1.5px solid var(--dim);box-sizing:border-box}
+.pl-ico[data-status="running"]{border-color:var(--accent)}
+.pl-ico[data-status="running"]::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);animation:lb-pulse 1.2s infinite}
+.pl-ico[data-status="done"]{border-color:var(--ok);background:var(--ok)}
+.pl-ico[data-status="done"]::after{content:"";width:4px;height:8px;border-right:2px solid var(--paper);border-bottom:2px solid var(--paper);transform:rotate(45deg);margin-top:-2px}
+.pl-ico[data-status="failed"]{border-color:var(--bad);color:var(--bad)}
+.pl-ico[data-status="failed"]::after{content:"×";font:700 12px/1 var(--font-mono)}
+.pl-ico[data-status="skipped"]{border-color:var(--line-2)}
+.pl-ico[data-status="skipped"]::after{content:"–";font:700 11px/1 var(--font-mono);color:var(--muted)}
+.pl-step-detail{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:10px;margin-top:2px;min-width:0}
+.pl-running{font:600 13px/1.6 var(--font-mono);color:var(--accent);word-break:break-word;overflow-wrap:anywhere}
+.pl-progress{display:grid;gap:8px}
+.pl-progress-label{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:600 12.5px/1.5 var(--font-mono);color:var(--ink-2)}
+.pl-bar{height:8px;border-radius:99px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+.pl-bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.pl-budget{display:flex;gap:16px;flex-wrap:wrap;font:500 12.5px/1.5 var(--font-mono);color:var(--muted)}
+.pl-error{font-size:13px;line-height:1.6;color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,transparent);border:1px solid color-mix(in srgb,var(--bad) 35%,var(--line));border-radius:var(--r-sm);padding:8px 10px;word-break:break-word;overflow-wrap:anywhere;white-space:pre-wrap}
+.pl-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pl-actions .btn{white-space:normal;text-align:left;max-width:100%}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.pl-skipped{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+.pl-result{display:grid;gap:8px;background:var(--paper-2);border:1px solid var(--line-2);border-radius:var(--r);padding:12px 14px;min-width:0}
+.pl-result-title{font:700 11px/1 var(--font-mono);letter-spacing:.1em;color:var(--accent);text-transform:uppercase}
+.pl-result-text{font-size:.94em;line-height:1.65;color:var(--ink);word-break:break-word;overflow-wrap:anywhere}
+.pl-foot{margin:0}
+@media (max-width:700px){.pl-step{flex:1 1 100%}.pl-card{padding:14px 12px}.pl-time{width:100%}}
+
+/* ── 设置页：生成时段（设计 2026-12-15 §2.6）── */
+.sched-wrap{display:grid;gap:18px;max-width:820px;min-width:0}
+.sched-block{display:grid;gap:10px;min-width:0}
+.sched-block h3{font:600 .98em/1.4 var(--font-display);color:var(--ink);margin:0}
+.sched-head{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.sched-tz{font:500 12.5px/1.5 var(--font-mono);color:var(--muted);word-break:break-word}
+.sched-table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card);max-width:100%}
+.sched-table{width:100%;border-collapse:collapse;font-size:13px}
+.sched-table th,.sched-table td{padding:8px 10px;vertical-align:middle;border-bottom:1px solid var(--line);background:none}
+.sched-table th{font:700 10.5px/1.4 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;background:var(--card-2);color:var(--muted);white-space:nowrap}
+.sched-days{display:flex;flex-wrap:wrap;gap:6px 10px}
+.sched-day{display:inline-flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap;cursor:pointer;color:var(--ink-2)}
+.sched-day input{width:15px;height:15px;accent-color:var(--accent)}
+.sched-time{width:124px;min-width:110px;padding:6px 8px;font-size:13px}
+.sched-date{font-family:var(--font-mono);white-space:nowrap}
+.sched-nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.sched-field{display:grid;gap:5px;font-size:13px;color:var(--ink-2)}
+.sched-num{padding:7px 9px;font-size:13.5px}
+.sched-add{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sched-add .input{flex:1 1 200px;min-width:0;width:auto;padding:7px 10px;font-size:13.5px}
+.sched-hint{margin:0}
+.sched-wrap .hint{font-size:.84em;color:var(--dim);line-height:1.6}
+@media (max-width:700px){.sched-table th,.sched-table td{padding:7px 8px}.sched-time{width:104px;min-width:96px}.sec-h{flex-wrap:wrap}}
 </style>
 </head>
 <body class="deep">
@@ -493,6 +564,10 @@ const {
   probeFailureText, writerAvailabilityText, sectionRewriteInstruction,
   syncPillText, syncPillClass,
   renderAskHits, renderAskAnswer, ASK_ENDPOINT, ASK_AI_ENDPOINT, ASK_AI_BUTTON_LABEL, ASK_AI_DISCLAIMER,
+  PIPELINE_ENDPOINT, PIPELINE_STEP_ENDPOINT, PIPELINE_SKIP_ENDPOINT, PIPELINE_STOP_ENDPOINT, PIPELINE_POLL_MS,
+  renderPipelineCard, pipelineMainAction, pipelineRunning, pipelineOffPeak, pipelineDailyCap, pipelineTodayCalls,
+  pipelineBatchPages,
+  PIPELINE_SCHEDULE_ENDPOINT, renderScheduleBody, cloneScheduleConfig, pipelineDefaultSchedule, scheduleDshTemplate,
 } = await import(SHELL_MODULE_URL);
 
 const BASE = baseFromPathname(location.pathname);
@@ -536,6 +611,21 @@ let MODE_PICK = null;
 // 设置页的状态提示（计划 §7.37-2）：只放在 DOM 里会被下一次 renderConfig() 的 innerHTML 重写吞掉
 // （实测：保存成功的提示当场消失）。存一份模块级副本，重渲染后写回。
 let CONFIG_MSG = null;
+// 生成流水线（设计 2026-12-15）：状态 / 轮询 / 批次结果单（一个结束批次读完只展示一次）。
+let PIPELINE_STATUS = null;
+let PIPELINE_ERROR = null;
+let PIPELINE_ACTION_ERROR = null;
+let PIPELINE_PENDING = false;
+let PIPELINE_RESULT = null;
+let PIPELINE_RESULT_SEEN_ID = null;
+let PIPELINE_TIMER = null;
+let PIPELINE_INFLIGHT = false;
+// 设置页「生成时段」（设计 2026-12-15）：SCHEDULE = 已保存（GET/PUT 返回）；SCHEDULE_DRAFT = 表单里的未保存编辑。
+let SCHEDULE = null;
+let SCHEDULE_ERROR = null;
+let SCHEDULE_DRAFT = null;
+let SCHEDULE_WRITER = null;
+let SCHEDULE_MSG = null;
 // 外观真源优先级（计划 §7.26-1）：URL 参数 > 服务端 prefs（.lore/.state/prefs.json）> localStorage > 默认。
 // 为什么服务端压过 localStorage：面板 iframe 在本机是**第三方存储分区**，分区键含 DSH 顶层端口，
 // 宿主每次重启换端口 → 壳读不到自己上次写的那份。服务端那份不随宿主端口变。
@@ -678,7 +768,19 @@ function syncTabs(view, hash) {
 
 function route() {
   const hash = currentHash();
+  // 设计 §2.7：插件面板的「问一句（让写手回答）」把内嵌 wiki 地址指到 <url>#ask。
+  // #ask 不是页面键（不渲染不存在的页面）：它只负责自动展开既有「问一句」面板；
+  // 首次直接带 #ask 打开时先铺好首页，再从任何页面切到 #ask 都保留当前页面在面板后面。
+  if (hash === 'ask') {
+    if (!document.body.dataset.view) {
+      syncTabs('home', 'home');
+      renderHome('home');
+    }
+    setAskOpen(true);
+    return;
+  }
   const view = viewOf(hash);
+  if (view !== 'home') stopPipelinePolling();
   syncTabs(view, hash);
   const heroSlot = $('#hero-band');
   if (heroSlot && view !== 'home') heroSlot.innerHTML = '';
@@ -686,6 +788,209 @@ function route() {
   if (view === 'glossary') return renderGlossary();
   if (view === 'config') return renderConfig();
   return renderPage(hash);
+}
+
+// ---------------------------------------------------------------------------
+// 生成流水线（设计 2026-12-15 §2.7）：主页卡片每 1.5s 轮询；动作走 /api/pipeline/*。
+// 错误只放进对应步骤卡片里（PIPELINE_ACTION_ERROR），不在页面顶部另画红条。
+// ---------------------------------------------------------------------------
+function pipelineStepIdOf(status) {
+  const batch = status && status.batch && typeof status.batch === 'object' ? status.batch : null;
+  const next = status ? String(status.nextStep || status.currentStep || status.stage || '') : '';
+  if (batch && batch.kind && pipelineRunning(status)) return batch.kind;
+  if (next && next !== 'done') return next;
+  return batch && batch.kind ? batch.kind : 'write';
+}
+
+function renderPipelineCardNow() {
+  const host = $('#pipeline-card');
+  if (!host) return;
+  host.innerHTML = renderPipelineCard(PIPELINE_STATUS, {
+    resultBatch: PIPELINE_RESULT,
+    error: PIPELINE_ERROR,
+    actionError: PIPELINE_ACTION_ERROR,
+    pending: PIPELINE_PENDING,
+  });
+}
+
+function stopPipelinePolling() {
+  if (PIPELINE_TIMER) {
+    clearInterval(PIPELINE_TIMER);
+    PIPELINE_TIMER = null;
+  }
+  PIPELINE_RESULT = null;
+}
+
+// 「批次结束且已读过后展示一次」：同一批次 id 读到时记下并展示一次；点「再写一批」/「停止」/离开主页后不再重复弹。
+function readPipelineBatchResult(status) {
+  const batch = status && status.batch && typeof status.batch === 'object' ? status.batch : null;
+  if (!batch || !batch.id) return;
+  if (batch.status === 'running') return;
+  if (batch.id === PIPELINE_RESULT_SEEN_ID) return;
+  PIPELINE_RESULT_SEEN_ID = batch.id;
+  PIPELINE_RESULT = batch;
+}
+
+async function loadPipelineStatus() {
+  if (PIPELINE_INFLIGHT) return;
+  PIPELINE_INFLIGHT = true;
+  try {
+    const body = await fetchJson(BASE + PIPELINE_ENDPOINT);
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      PIPELINE_STATUS = body;
+      PIPELINE_ERROR = null;
+      readPipelineBatchResult(body);
+    } else {
+      PIPELINE_ERROR = '状态响应不是对象';
+    }
+  } catch (e) {
+    PIPELINE_ERROR = e && e.message ? e.message : String(e || '未知错误');
+  } finally {
+    PIPELINE_INFLIGHT = false;
+  }
+  renderPipelineCardNow();
+}
+
+function startPipelinePolling() {
+  if (PIPELINE_TIMER) return;
+  loadPipelineStatus();
+  PIPELINE_TIMER = setInterval(function () {
+    if (document.hidden) return;
+    if (CURRENT_KEY !== 'home') return;
+    loadPipelineStatus();
+  }, PIPELINE_POLL_MS);
+}
+
+function pipelineIsAiStep(step) {
+  return step === 'glossary' || step === 'write' || step === 'home';
+}
+
+// 峰时 / 今天到日上限时的确认文案（仅 AI 步需要确认）；不需要确认返回空串。
+function pipelineConfirmText(step, status) {
+  if (!pipelineIsAiStep(step) || !status) return '';
+  const peak = pipelineOffPeak(status) === false;
+  const cap = pipelineDailyCap(status);
+  const used = pipelineTodayCalls(status);
+  const capHit = cap !== null && cap > 0 && used >= cap;
+  if (!peak && !capHit) return '';
+  const pages = pipelineBatchPages(status);
+  const pagesPart = pages !== null ? '（' + pages + ' 页）' : '';
+  if (peak) return '现在是高峰时段（DeepSeek 价格约为闲时的 2 倍），仍要现在写这一批' + pagesPart + '吗？';
+  return '今天的调用已达每日上限（已用 ' + used + ' / ' + cap + ' 次），仍要现在写这一批' + pagesPart + '吗？确认后会超出每日上限并继续计费。';
+}
+
+// 发 POST /api/pipeline/step；峰时/日上限先 confirm，确认后才带 force:true。取消则零请求。
+async function pipelineRunStep(step, options) {
+  const opts = options || {};
+  if (PIPELINE_PENDING) return { skipped: true };
+  let force = opts.force === true;
+  const message = pipelineConfirmText(step, PIPELINE_STATUS);
+  if (message && !force) {
+    let confirmed = false;
+    try {
+      confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function' ? Boolean(window.confirm(message)) : false;
+    } catch (e) { confirmed = false; }
+    if (!confirmed) return { cancelled: true };
+    force = true;
+  }
+  const payload = { step: step };
+  if (opts.rerun === true) payload.rerun = true;
+  if (force) payload.force = true;
+  PIPELINE_PENDING = true;
+  PIPELINE_ACTION_ERROR = null;
+  renderPipelineCardNow();
+  try {
+    const body = await fetchJson(BASE + PIPELINE_STEP_ENDPOINT, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    if (body && body.ok === false) {
+      PIPELINE_ACTION_ERROR = { step: step, message: (body && body.message) || ('步骤未执行（' + (body.reason || '未知原因') + '）') };
+    } else if (body && body.ok === true) {
+      PIPELINE_RESULT = null;
+    }
+    return body;
+  } catch (e) {
+    PIPELINE_ACTION_ERROR = { step: step, message: '请求失败：' + (e && e.message ? e.message : String(e || '未知错误')) };
+    return null;
+  } finally {
+    PIPELINE_PENDING = false;
+    renderPipelineCardNow();
+    loadPipelineStatus();
+  }
+}
+
+async function pipelineStop() {
+  if (PIPELINE_PENDING) return null;
+  PIPELINE_PENDING = true;
+  PIPELINE_ACTION_ERROR = null;
+  renderPipelineCardNow();
+  try {
+    const body = await fetchJson(BASE + PIPELINE_STOP_ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    if (body && body.ok === false) {
+      PIPELINE_ACTION_ERROR = { step: pipelineStepIdOf(PIPELINE_STATUS), message: (body && body.message) || '停止请求未被接受' };
+    } else {
+      PIPELINE_RESULT = null;
+    }
+    return body;
+  } catch (e) {
+    PIPELINE_ACTION_ERROR = { step: pipelineStepIdOf(PIPELINE_STATUS), message: '停止失败：' + (e && e.message ? e.message : String(e || '未知错误')) };
+    return null;
+  } finally {
+    PIPELINE_PENDING = false;
+    renderPipelineCardNow();
+    loadPipelineStatus();
+  }
+}
+
+async function pipelineSkip(step) {
+  if (PIPELINE_PENDING || !step) return null;
+  PIPELINE_PENDING = true;
+  PIPELINE_ACTION_ERROR = null;
+  renderPipelineCardNow();
+  try {
+    const body = await fetchJson(BASE + PIPELINE_SKIP_ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step: step }) });
+    if (body && body.ok === false) {
+      PIPELINE_ACTION_ERROR = { step: step, message: (body && body.message) || '跳过未被接受' };
+    } else {
+      PIPELINE_RESULT = null;
+    }
+    return body;
+  } catch (e) {
+    PIPELINE_ACTION_ERROR = { step: step, message: '跳过失败：' + (e && e.message ? e.message : String(e || '未知错误')) };
+    return null;
+  } finally {
+    PIPELINE_PENDING = false;
+    renderPipelineCardNow();
+    loadPipelineStatus();
+  }
+}
+
+async function pipelinePrimaryClick() {
+  const status = PIPELINE_STATUS;
+  if (!status || PIPELINE_PENDING) return null;
+  if (pipelineRunning(status)) return pipelineStop();
+  const main = pipelineMainAction(status);
+  if (main.kind !== 'step' || !main.step || main.disabled) return null;
+  return pipelineRunStep(main.step, {});
+}
+
+async function pipelineActionClick(action, step) {
+  if (action === 'primary') return pipelinePrimaryClick();
+  if (action === 'stop' || action === 'result-stop') return pipelineStop();
+  if (action === 'skip') return pipelineSkip(step);
+  if (action === 'retry' || action === 'rerun') return pipelineRunStep(step, { rerun: true });
+  if (action === 'again') return pipelineRunStep('write', {});
+  return null;
+}
+
+function wirePipeline() {
+  document.addEventListener('click', function (e) {
+    const el = e.target && e.target.closest ? e.target.closest('[data-pipeline-action]') : null;
+    if (!el || el.disabled) return;
+    pipelineActionClick(el.dataset.pipelineAction || '', el.dataset.pipelineStep || '');
+  });
+  window.addEventListener('pagehide', stopPipelinePolling);
+  window.addEventListener('beforeunload', stopPipelinePolling);
 }
 
 // ---------------------------------------------------------------------------
@@ -723,6 +1028,12 @@ function renderHome(scrollTarget) {
   } else if (!BOOT_ERROR && HOME_MODEL.pageCount === 0) {
     html += emptyHtml('还没有页面。', '地图算出来后跑 <code>lore sync write</code> + <code>lore sync finalize</code>，每页会出现 8 个编号节。');
   }
+  // 生成流水线卡片（设计 2026-12-15 §2.6）：与「现在刷新」同一区域（主页顶部）。
+  html += '<section class="sec" id="home-pipeline" data-home-pipeline><div id="pipeline-card">'
+    + renderPipelineCard(PIPELINE_STATUS, {
+      resultBatch: PIPELINE_RESULT, error: PIPELINE_ERROR, actionError: PIPELINE_ACTION_ERROR, pending: PIPELINE_PENDING,
+    })
+    + '</div></section>';
   html += '<section class="sec" id="home-intro">' + renderHomeIntro(HOME_MODEL) + '</section>';
   html += '<section class="sec" id="home-flows">' + renderHomeFlows(HOME_MODEL) + '</section>';
   html += '<section class="sec" id="home-architecture">' + renderHomeArchitecture(HOME_MODEL);
@@ -755,6 +1066,7 @@ function renderHome(scrollTarget) {
   document.body.dataset.view = 'home';
   wireMap();
   wireHomeRefresh();
+  startPipelinePolling();
   annotateTerms(prose);
   applySearchHighlight($('#q') ? $('#q').value : '');
   const main = $('#main');
@@ -947,15 +1259,24 @@ function renderConfig() {
   }
   // 计划 §7.37-1/2：重渲染**不清掉**用户未保存的选择，也不吞状态提示。
   // 选中态由 renderConfigView 以 pick || 磁盘值 决定；提示从 CONFIG_MSG 写回新元素。
-  prose.innerHTML = renderConfigView(CONFIG, {
+  const configOptions = {
     probeResult: PROBE_RESULT,
     writerOptions: WRITER_OPTIONS,
     writerPick: WRITER_PICK,
     modePick: MODE_PICK,
-  })
+  };
+  // 生成时段：SCHEDULE_DRAFT 只在浏览器里存在；typeof 守卫让旧的白盒切片测试（只注入旧变量）照样跑。
+  if (typeof SCHEDULE_DRAFT !== 'undefined' && SCHEDULE_DRAFT) {
+    configOptions.schedule = SCHEDULE_DRAFT;
+    configOptions.scheduleWriter = typeof scheduleActiveWriter === 'function' ? scheduleActiveWriter() : 'dsh';
+    configOptions.scheduleMsg = typeof SCHEDULE_MSG !== 'undefined' ? SCHEDULE_MSG : null;
+    configOptions.scheduleError = typeof SCHEDULE_ERROR !== 'undefined' ? SCHEDULE_ERROR : null;
+  }
+  prose.innerHTML = renderConfigView(CONFIG, configOptions)
     + '<p class="note" data-config-msg style="margin-top:10px"></p>';
   rail.innerHTML = renderConfigRail();
   wireConfig();
+  if (typeof wireSchedule === 'function') wireSchedule();
   if (CONFIG_MSG) configMessage(CONFIG_MSG.text, CONFIG_MSG.isError);
   window.scrollTo({ top: 0 });
   if (seq !== ROUTE_SEQ) return;
@@ -1112,6 +1433,181 @@ async function probeBackend() {
     if (btn) { btn.disabled = false; btn.textContent = '测试连接'; }
     configMessage('测试失败：' + (e.message || e), true);
   }
+}
+
+// ---------------------------------------------------------------------------
+// 设置页「生成时段」（设计 2026-12-15 §2.6）：峰段表 / 节假日表 / 批次参数，
+// 表单编辑写进 SCHEDULE_DRAFT，点「保存」才 PUT api/pipeline/schedule（校验交给服务端，错误原文显示）。
+// ---------------------------------------------------------------------------
+function scheduleActiveWriter() {
+  return SCHEDULE_WRITER === 'mcode' ? 'mcode' : 'dsh';
+}
+
+function scheduleMessage(text, isError) {
+  SCHEDULE_MSG = { text: String(text ?? ''), isError: Boolean(isError) };
+  const el = $('[data-schedule-msg]');
+  if (!el) return;
+  el.textContent = SCHEDULE_MSG.text;
+  el.style.color = SCHEDULE_MSG.isError ? 'var(--bad)' : 'var(--muted)';
+}
+
+function rerenderScheduleBody() {
+  const host = $('#schedule-body');
+  if (!host) return;
+  host.innerHTML = renderScheduleBody(SCHEDULE_DRAFT || pipelineDefaultSchedule(), {
+    writer: scheduleActiveWriter(),
+    message: SCHEDULE_MSG,
+    error: SCHEDULE_ERROR,
+  });
+  wireSchedule();
+}
+
+// 把当前表单读回完整 schedule 配置（未保存草稿）：当前写手的峰段行 + 节假日表 + 批次参数；
+// 另一个写手的数据从 SCHEDULE_DRAFT 原样带着走。
+function readScheduleDom() {
+  const draft = JSON.parse(JSON.stringify(SCHEDULE_DRAFT || pipelineDefaultSchedule()));
+  const writer = scheduleActiveWriter();
+  if (!draft.writers || typeof draft.writers !== 'object') draft.writers = {};
+  if (!draft.writers[writer] || typeof draft.writers[writer] !== 'object') draft.writers[writer] = { peak: [], timezone: 'Asia/Shanghai' };
+  const root = $('#schedule-section');
+  if (!root) return draft;
+  const rows = $$('[data-schedule-peak-row]', root);
+  draft.writers[writer].peak = rows.map(function (row) {
+    const days = $$('[data-schedule-day]', row).filter(function (cb) { return cb.checked; })
+      .map(function (cb) { return Number(cb.value); })
+      .filter(function (n) { return Number.isInteger(n) && n >= 1 && n <= 7; })
+      .sort(function (a, b) { return a - b; });
+    const startEl = $('[data-schedule-start]', row);
+    const endEl = $('[data-schedule-end]', row);
+    return { days: days, start: startEl ? String(startEl.value || '') : '', end: endEl ? String(endEl.value || '') : '' };
+  });
+  draft.writers[writer].timezone = 'Asia/Shanghai';
+  draft.holidays = $$('[data-schedule-holiday-row]', root).map(function (row) {
+    return String(row.dataset && row.dataset.date ? row.dataset.date : '');
+  });
+  $$('[data-schedule-batch]', root).forEach(function (el) {
+    const key = el.dataset ? el.dataset.scheduleBatch : '';
+    if (!key || !draft.batch || !Object.prototype.hasOwnProperty.call(draft.batch, key)) return;
+    const raw = String(el.value ?? '').trim();
+    draft.batch[key] = raw === '' ? null : Number(raw);
+  });
+  return draft;
+}
+
+function scheduleSetDraft(next) {
+  SCHEDULE_DRAFT = JSON.parse(JSON.stringify(next));
+  rerenderScheduleBody();
+}
+
+async function saveScheduleConfig() {
+  const body = readScheduleDom();
+  const btn = $('[data-schedule-save]');
+  if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+  scheduleMessage('保存中…', false);
+  try {
+    const res = await fetch(BASE + PIPELINE_SCHEDULE_ENDPOINT, {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(function () { return null; });
+    if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+    SCHEDULE = data && data.schedule ? data.schedule : body;
+    SCHEDULE_ERROR = null;
+    SCHEDULE_DRAFT = cloneScheduleConfig(SCHEDULE);
+    SCHEDULE_MSG = { text: '已保存（写入 .lore/.state/schedule.json）。', isError: false };
+    if (CURRENT_KEY === 'config') renderConfig();
+    // 保存成功后刷新流水线状态（时段 / 批次配置立即生效）。
+    await loadPipelineStatus();
+    return data;
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+    scheduleMessage('保存失败：' + (e && e.message ? e.message : String(e || '未知错误')), true);
+    return null;
+  }
+}
+
+function wireSchedule() {
+  const root = $('#schedule-section');
+  if (!root) return;
+  // 表单里任何改动都先落进草稿：随后点顶部写手按钮触发整页重渲染（renderConfig）时，
+  // 未保存的峰段 / 节假日 / 批次编辑不会被磁盘值打回。
+  root.oninput = function () { SCHEDULE_DRAFT = readScheduleDom(); };
+  root.onchange = function () { SCHEDULE_DRAFT = readScheduleDom(); };
+  $$('[data-schedule-writer]', root).forEach(function (btn) {
+    btn.onclick = function () {
+      const target = btn.dataset.scheduleWriter === 'mcode' ? 'mcode' : 'dsh';
+      if (target === scheduleActiveWriter()) return;
+      SCHEDULE_DRAFT = readScheduleDom();
+      SCHEDULE_WRITER = target;
+      SCHEDULE_MSG = null;
+      rerenderScheduleBody();
+    };
+  });
+  $$('[data-schedule-add-peak]', root).forEach(function (btn) {
+    btn.onclick = function () {
+      const draft = readScheduleDom();
+      draft.writers[scheduleActiveWriter()].peak.push({ days: [1, 2, 3, 4, 5], start: '09:00', end: '10:00' });
+      SCHEDULE_MSG = null;
+      scheduleSetDraft(draft);
+    };
+  });
+  $$('[data-schedule-peak-del]', root).forEach(function (btn) {
+    btn.onclick = function () {
+      const idx = Number(btn.dataset.schedulePeakDel);
+      const draft = readScheduleDom();
+      const peak = draft.writers[scheduleActiveWriter()].peak;
+      if (!Number.isInteger(idx) || idx < 0 || idx >= peak.length) return;
+      peak.splice(idx, 1);
+      SCHEDULE_MSG = null;
+      scheduleSetDraft(draft);
+    };
+  });
+  const holidayAdd = $('[data-schedule-holiday-add]', root);
+  if (holidayAdd) holidayAdd.onclick = function () {
+    const input = $('[data-schedule-holiday-input]', root);
+    const value = input ? String(input.value || '').trim() : '';
+    if (!value) { scheduleMessage('请先输入日期（YYYY-MM-DD）。', true); return; }
+    const draft = readScheduleDom();
+    if (!draft.holidays.includes(value)) draft.holidays.push(value);
+    SCHEDULE_MSG = null;
+    scheduleSetDraft(draft);
+  };
+  $$('[data-schedule-holiday-del]', root).forEach(function (btn) {
+    btn.onclick = function () {
+      const idx = Number(btn.dataset.scheduleHolidayDel);
+      const draft = readScheduleDom();
+      if (!Number.isInteger(idx) || idx < 0 || idx >= draft.holidays.length) return;
+      draft.holidays.splice(idx, 1);
+      SCHEDULE_MSG = null;
+      scheduleSetDraft(draft);
+    };
+  });
+  const templateBtn = $('[data-schedule-template]', root);
+  if (templateBtn) templateBtn.onclick = function () {
+    const draft = scheduleDshTemplate(readScheduleDom());
+    scheduleSetDraft(draft);
+    scheduleMessage('已恢复 DeepSeek 官方模板（峰段与节假日改回默认，点「保存」生效）。', false);
+  };
+  const resetBtn = $('[data-schedule-reset]', root);
+  if (resetBtn) resetBtn.onclick = function () {
+    scheduleSetDraft(pipelineDefaultSchedule());
+    scheduleMessage('已恢复默认设置（点「保存」生效）。', false);
+  };
+  const saveBtn = $('[data-schedule-save]', root);
+  if (saveBtn) saveBtn.onclick = saveScheduleConfig;
+}
+
+async function loadScheduleConfig() {
+  try {
+    const body = await fetchJson(BASE + PIPELINE_SCHEDULE_ENDPOINT);
+    SCHEDULE = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+    SCHEDULE_ERROR = SCHEDULE ? null : '服务端返回的不是配置对象';
+  } catch (e) {
+    SCHEDULE = null;
+    SCHEDULE_ERROR = e && e.message ? e.message : String(e || '未知错误');
+  }
+  SCHEDULE_DRAFT = cloneScheduleConfig(SCHEDULE || pipelineDefaultSchedule());
+  SCHEDULE_MSG = null;
+  SCHEDULE_WRITER = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1784,6 +2280,7 @@ async function boot() {
   wireChrome();
   wireSearch();
   wireAsk();
+  wirePipeline();
   wireTermPop();
   wirePolling();
   $('#prose').innerHTML = loadingHtml('正在载入 manifest / map.json / 首页介绍 / 术语表 / 设置…');
@@ -1831,6 +2328,8 @@ async function boot() {
       else { CONFIG = null; CONFIG_ERROR = e.message || String(e); }
     }
   }));
+  // 生成时段配置（GET api/pipeline/schedule）：失败只让「生成时段」区显示一条错误，不挡其余设置。
+  await loadScheduleConfig();
   // .home.json（首页五屏的 AI 段 / 屏 4 的决策 / 署名）：404 = 还没生成（空态），不是错误。
   try {
     const body = await fetchJson(BASE + 'wiki/.home.json');

@@ -2255,6 +2255,15 @@ for await (const chunk of llm.stream({
 - owner 裁决（2026-12-15 晚）：t-89（DSH 0.3 桥端口对账三处跳过）要修；t-61、t-64 要做；排在第一批之后派工（平台一次只允许一个实现任务在飞）。
 - 2026-12-15 owner 授权：目标由我自主推进（含立项、评审放行、派工），重要设计决策走会诊；禁止全量测试与可能 OOM 的测试。
 
+**实施记录（2026-12-15/16）**
+- 引擎侧（t-92/t-93）：提交 `eee5b7f`（lib/schedule.js、lib/pipeline.js、lib/runner.js、server.js 五端点 + recoverOnce）→ 窄测试 schedule 11/11、pipeline 16/16、pipeline-server+server+runner 134/134（修正 4 处测试期望后全绿）。
+- 引擎代码评审（2026-12-16）：PASS，12 条非阻塞 → t-95 全部修订并提交（轮询缓存、满批不误判 failed、aborted 传播、portal recoverOnce、自动档计入日上限、schedule-invalid fail-closed、时区归一、库层单飞、nextOffPeakAt null、glossary 派生 done、视图不改盘、started 前预检）；复测 schedule 14/14、pipeline 22/22、pipeline-server+server+runner 138/138。
+- 小票（t-89/t-61/t-64）已交付并提交（桥对账死 pid 直接重启 / 相对路径归一 / START_TIMEOUT_MS 30000；requireModuleArg trim；serve.js 预检 / 字面量锁 / loadRepos 清理）；插件测试 215/215、payloads 16/16。
+- 界面侧（t-94）：插件侧提交（五代理端点 + 面板重设计，插件 234/234）；网页壳侧提交（主页流水线卡片 + 设置页生成时段 + #ask，shell 95→96/96，修主按钮非写页步不渲染缺陷）。
+- 界面代码评审：第一轮 FAIL（2 🔴：设置页根 id `#schedule-section` 不匹配整块不可用、代理 step 超时 10s 太短；+1🟡+2🔵）→ 修复并提交（12 files, 454 insertions）；第二轮 PASS（9 条非阻塞：4🟡+5🔵）→ 全部修复并提交（停止原因码翻人话、同步步失败原因读 result、步骤卡展开含动作错误、stopReason 表补齐、去死常量、注释路由数对齐、代理剥内部字段）；窄测试 shell 100/100、插件 240/240（两次）。
+- 真机（mal，wiki 页面 7596，新引擎 + migrate 后新壳）：`GET /api/pipeline` 六步状态/闲峰/今日调用 12/60 正常；`GET /api/pipeline/schedule` 默认 dsh 模板 + 节假日表，非法 timezone 400；峰时 chip「高峰：自动写页暂停，23:59 恢复；手动需确认」、点主按钮弹 confirm 文案正确且取消零请求；点「开始生成」→ POST step glossary → 后台跑到 12 次调用停（done 36，stopReason batch-calls），页面显示「失败 本批用尽调用上限」；设置页保存发 PUT 1109 字节成功。
+- 待办 t-96：**DSH 重启**后复验插件面板（`/dsh-lore/pipeline*` 代理、面板新 UI、⋯ 菜单、bridge.stale）。此项需 owner 重启 DSH；在此之前目标保持 active。
+
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

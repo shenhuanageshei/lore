@@ -1978,12 +1978,31 @@ export function pipelineFormatClock(iso) {
 export function pipelineTimeChip(status) {
   const offPeak = pipelineOffPeak(status);
   if (offPeak === null) return null;
-  if (offPeak === true) return { kind: 'off-peak', text: '闲时（DeepSeek 约半价）' };
+  if (offPeak === true) {
+    // 只有 dsh 写手走 DeepSeek 官方峰谷价；mcode / 未知写手不能谎称 DeepSeek 半价。
+    const writer = pipelineWriterName(status);
+    return { kind: 'off-peak', text: writer === 'dsh' ? '闲时（DeepSeek 约半价）' : '闲时（当前写手）' };
+  }
   const clock = status && status.nextOffPeakAt ? pipelineFormatClock(status.nextOffPeakAt) : '';
   return {
     kind: 'peak',
     text: clock ? '高峰：自动写页暂停，' + clock + ' 恢复；手动需确认' : '高峰：自动写页暂停，无闲时；手动需确认',
   };
+}
+
+// 当前写手名（状态里 writer / scheduleWriter / schedule.writer / scheduleConfig.writer 任一给出）。
+export function pipelineWriterName(status) {
+  if (!status || typeof status !== 'object') return '';
+  const candidates = [
+    status.writer,
+    status.scheduleWriter,
+    status.schedule && status.schedule.writer,
+    status.scheduleConfig && status.scheduleConfig.writer,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return '';
 }
 
 export function pipelineRunningText(status, id) {
@@ -2244,7 +2263,8 @@ export function cloneScheduleConfig(input) {
   return normalizeScheduleConfig(input);
 }
 
-// 「恢复 DeepSeek 官方模板」（仅 dsh 写手区块）：峰段与节假日改回内置默认；不动 mcode 与批次参数。
+// 「恢复 DeepSeek 官方模板」（仅 dsh 写手区块）：只把 dsh 的峰段与时区改回内置默认；
+// 不动 mcode、批次参数，也不动全局节假日表（节假日归「恢复默认」按钮管）。
 export function scheduleDshTemplate(input) {
   const next = input && typeof input === 'object' && !Array.isArray(input)
     ? JSON.parse(JSON.stringify(input))
@@ -2257,7 +2277,6 @@ export function scheduleDshTemplate(input) {
   if (!next.writers.dsh || typeof next.writers.dsh !== 'object') next.writers.dsh = {};
   next.writers.dsh.peak = PIPELINE_DEFAULT_PEAK_DSH.map(seg => ({ days: [...seg.days], start: seg.start, end: seg.end }));
   next.writers.dsh.timezone = PIPELINE_TIMEZONE;
-  next.holidays = [...PIPELINE_DEFAULT_HOLIDAYS];
   return next;
 }
 
@@ -2325,7 +2344,7 @@ export function renderScheduleBody(config, opts = {}) {
 }
 
 export function renderScheduleSection(config, opts = {}) {
-  return '<section class="sec" id="schedule" data-schedule-section><div class="sec-h"><span class="sec-n">03</span><h2>生成时段</h2>'
+  return '<section class="sec" id="schedule-section" data-schedule-section><div class="sec-h"><span class="sec-n">03</span><h2>生成时段</h2>'
     + '<span class="src prog">程序判定</span></div>'
     + '<div id="schedule-body">' + renderScheduleBody(config, opts) + '</div></section>';
 }

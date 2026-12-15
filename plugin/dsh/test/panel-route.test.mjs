@@ -734,7 +734,8 @@ function defaultPipelineStatus(overrides = {}) {
     offPeak: true,
     nextOffPeakAt: null,
     batchConfig: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 },
-    schedule: { batch: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 } },
+    writer: 'dsh',
+    schedule: { writer: 'dsh', batch: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 } },
     dailyCap: 60,
     active: false,
   }, overrides);
@@ -1663,6 +1664,30 @@ test('面板 §2.7：时段 chip 在峰时显示恢复时刻，nextOffPeakAt 为
   }
 });
 
+test('面板 §2.7：非 dsh 写手闲时 chip 不写 DeepSeek 半价（显示「闲时（当前写手）」）；dsh 仍显示 DeepSeek 约半价', async () => {
+  const cases = [
+    { name: 'mcode', status: writeReadyStatus({ writer: 'mcode', schedule: { writer: 'mcode', batch: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 } } }), expected: '闲时（当前写手）' },
+    { name: 'dsh', status: writeReadyStatus({ writer: 'dsh' }), expected: '闲时（DeepSeek 约半价）' },
+  ];
+  for (const item of cases) {
+    const runtime = hookRuntime();
+    mountPipelinePanel(runtime);
+    const harness = pipelineHarness({ status: item.status });
+    let tree = null;
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-lore-time-chip', 'off-peak')));
+      });
+    } finally {
+      runtime.unmount();
+    }
+    const chip = nodeWithProp(tree, 'data-lore-time-chip', 'off-peak');
+    assert.ok(chip, item.name + '：闲时必须渲染时段 chip');
+    assert.equal(nodeTexts(chip).join(''), item.expected, item.name + '：闲时 chip 文案');
+    if (item.name === 'mcode') assert.doesNotMatch(nodeTexts(chip).join(''), /DeepSeek/, 'mcode chip 不得写 DeepSeek 半价');
+  }
+});
+
 test('面板 §2.7：失败错误显示在对应步骤卡片内并可重试/跳过（无整宽红色横幅）', async () => {
   const errorText = '写手返回 256 KiB 截断错误：内容过长';
   const failedSteps = {
@@ -1903,6 +1928,60 @@ test('面板 §2.7：面板打开期间按 pipelinePollMs 轮询 GET /dsh-lore/p
     });
   } finally {
     if (!unmounted) runtime.unmount();
+  }
+});
+
+test('面板 §2.7：轮询连续失败 ≥2 次 → 卡片标「状态已过期（读取失败）」且主按钮禁用，不基于旧状态发动作；恢复成功后清除', async () => {
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime, undefined, { pipelinePollMs: 15 });
+  const status = writeReadyStatus();
+  let failing = false;
+  let failures = 0;
+  const harness = pipelineHarness({
+    status,
+    pollStatus: () => {
+      if (failing) {
+        failures += 1;
+        throw new Error('连接中断');
+      }
+      return status;
+    },
+  });
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      // 首轮成功 → 主按钮可点（写下一批）
+      let tree = await settleUntil(runtime, (frame) => {
+        const button = primaryButton(frame);
+        return Boolean(button) && nodeTexts(button).join('') === '写下一批（5 页）';
+      });
+      assert.equal(primaryButton(tree).props.disabled, false, '首轮成功后主按钮可用');
+
+      // 首轮成功断言稳定通过后再打开失败开关 → 之后的轮询连续失败 → 两次失败后显示过期提示并禁用主按钮
+      failing = true;
+      tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('状态已过期（读取失败）') >= 0, { attempts: 100, waitMs: 30 });
+      assert.match(nodeTexts(tree).join('\n'), /状态已过期（读取失败）/, '连续失败后必须标状态已过期');
+      assert.ok(failures >= 2, '过期提示出现前必须已连续失败至少 2 次（实际 ' + failures + ' 次）');
+      assert.ok(nodeWithProp(tree, 'data-lore-pipeline-stale', '1'), '过期错误节点带 data-lore-pipeline-stale');
+      const staleButton = primaryButton(tree);
+      assert.ok(staleButton);
+      assert.equal(staleButton.props.disabled, true, '过期时主按钮必须禁用');
+      staleButton.props.onClick();
+      await runtime.settle();
+      await new Promise((done) => setTimeout(done, 20));
+      assert.equal(harness.calls.some((call) => call.url === '/dsh-lore/pipeline/step'), false, '过期状态不得发 step 动作');
+
+      // 恢复成功后：过期标注清除、主按钮重新可用
+      failing = false;
+      tree = await settleUntil(runtime, (frame) => {
+        const button = primaryButton(frame);
+        return Boolean(button) && button.props.disabled === false
+          && nodeTexts(frame).join('\n').indexOf('状态已过期') < 0;
+      }, { attempts: 100, waitMs: 30 });
+      assert.equal(primaryButton(tree).props.disabled, false, '恢复成功后主按钮重新可用');
+      assert.equal(nodeTexts(tree).join('\n').indexOf('状态已过期'), -1, '恢复成功后过期标注清除');
+    });
+  } finally {
+    runtime.unmount();
   }
 });
 

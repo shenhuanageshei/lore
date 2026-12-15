@@ -595,9 +595,12 @@ window.__ModuleLoader__.load({
       var offPeak = offPeakOf(status)
       if (offPeak === null) return null
       if (offPeak === true) {
+        // 只有 dsh 写手对应 DeepSeek 官方峰谷价；mcode / 未知写手显示通用文案。
+        var writer = writerNameOf(status)
+        var offPeakText = writer === 'dsh' ? '闲时（DeepSeek 约半价）' : '闲时（当前写手）'
         return h('span', { style: CHIP_IDLE, 'data-lore-time-chip': 'off-peak' },
           h('span', { style: { display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: '#1a7f37' } }),
-          '闲时（DeepSeek 约半价）')
+          offPeakText)
       }
       var clock = status && status.nextOffPeakAt ? formatClock(status.nextOffPeakAt) : ''
       var text = clock
@@ -606,6 +609,18 @@ window.__ModuleLoader__.load({
       return h('span', { style: CHIP_PEAK, 'data-lore-time-chip': 'peak' },
         h('span', { style: { display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: '#b45309' } }),
         text)
+    }
+
+    // 当前写手名（状态里 writer / scheduleWriter / schedule.writer / scheduleConfig.writer 任一给出）。
+    function writerNameOf(status) {
+      if (!status || typeof status !== 'object') return ''
+      var candidates = [status.writer, status.scheduleWriter,
+        status.schedule && status.schedule.writer,
+        status.scheduleConfig && status.scheduleConfig.writer]
+      for (var i = 0; i < candidates.length; i++) {
+        if (typeof candidates[i] === 'string' && candidates[i].replace(/^\s+|\s+$/g, '') !== '') return candidates[i].replace(/^\s+|\s+$/g, '')
+      }
+      return ''
     }
 
     // 步骤状态图标（设计 §2.7：不用 emoji；纯 CSS 圆点 / 对勾 / 叉 / 短横）。
@@ -740,6 +755,10 @@ window.__ModuleLoader__.load({
       var pipelineErrorState = React.useState('')
       var pipelineError = pipelineErrorState[0]
       var setPipelineError = pipelineErrorState[1]
+      // 连续轮询失败 ≥2 次 → 旧状态已过期：UI 标注并禁用主按钮（不许基于旧 nextStep/active 发动作）。
+      var pipelineStaleState = React.useState(false)
+      var pipelineStale = pipelineStaleState[0]
+      var setPipelineStale = pipelineStaleState[1]
       var pipelineSeqState = React.useState(0)
       var pipelineSeq = pipelineSeqState[0]
       var setPipelineSeq = pipelineSeqState[1]
@@ -852,6 +871,7 @@ window.__ModuleLoader__.load({
         setWriteOpen(false)
         setPipeline(null)
         setPipelineError('')
+        setPipelineStale(false)
         setActionPending(null)
         setActionError(null)
         setMenuOpen(false)
@@ -922,6 +942,7 @@ window.__ModuleLoader__.load({
         var timer = null
         var controller = null
         var repoDir = active.loreDir
+        var consecutiveFailures = 0
         function scheduleNext() {
           if (cancelled) return
           timer = setTimeout(tick, panelConfig.pipelinePollMs)
@@ -938,18 +959,26 @@ window.__ModuleLoader__.load({
               if (cancelled) return
               controller = null
               if (data && data.ok === false && data.reason === 'not-running') {
+                consecutiveFailures = 0
+                setPipelineStale(false)
                 setPipeline(null)
                 setPipelineError('')
               } else if (data && typeof data === 'object') {
+                consecutiveFailures = 0
+                setPipelineStale(false)
                 setPipeline(data)
                 setPipelineError('')
               } else {
+                consecutiveFailures += 1
+                if (consecutiveFailures >= 2) setPipelineStale(true)
                 setPipelineError('流水线状态返回为空')
               }
               scheduleNext()
             }, function onPipelineStatusFailed(error) {
               if (cancelled) return
               controller = null
+              consecutiveFailures += 1
+              if (consecutiveFailures >= 2) setPipelineStale(true)
               setPipelineError(String((error && error.message) || error))
               scheduleNext()
             })
@@ -1230,6 +1259,7 @@ window.__ModuleLoader__.load({
       function onPrimaryClick() {
         if (!active || actionPending) return
         if (!active.running) return
+        if (pipelineStale) return
         var status = pipeline
         if (!status) return
         if (pipelineRunning(status)) {
@@ -1317,7 +1347,8 @@ window.__ModuleLoader__.load({
       }
       var primaryDisabled = Boolean(startBusy || !active || !active.running || !pipeline || actionPending
         || (pipelineIsRunning && (batchStopRequested || stopPending))
-        || (pipeline && nextStep === 'done'))
+        || (pipeline && nextStep === 'done')
+        || pipelineStale)
       var menuDisabled = Boolean(startBusy) || listPhase !== 'ready'
 
       function menuItem(label, onClick, disabled, key) {
@@ -1402,7 +1433,12 @@ window.__ModuleLoader__.load({
           pipeline ? timeChipOf(pipeline) : null))
         if (pipeline) {
           if (pipelineError) {
-            cardChildren.push(h('div', { key: 'poll-error', style: PLAN_NOTE, 'data-lore-pipeline-error': '1' }, '读取流水线状态失败：' + pipelineError))
+            cardChildren.push(h('div', {
+              key: 'poll-error',
+              style: PLAN_NOTE,
+              'data-lore-pipeline-error': '1',
+              'data-lore-pipeline-stale': pipelineStale ? '1' : undefined,
+            }, (pipelineStale ? '状态已过期（读取失败）：' : '读取流水线状态失败：') + pipelineError))
           }
           var stepsInfo = effectiveStepsOf(pipeline)
           function makeStepCard(def) {
@@ -1588,11 +1624,14 @@ window.__ModuleLoader__.load({
                 }, '停止'))))
           }
         } else {
+          var loadingErrorText = pipelineError
+            ? ((pipelineStale ? '状态已过期（读取失败）：' : '读取流水线状态失败：') + pipelineError)
+            : ''
           cardChildren.push(h('div', {
             key: 'loading',
             style: PLAN_NOTE,
             'data-lore-pipeline-loading': '1',
-          }, pipelineError ? ('读取流水线状态失败：' + pipelineError) : '正在读取流水线状态…'))
+          }, loadingErrorText || '正在读取流水线状态…'))
         }
         pipelineCard = h('div', { style: PIPELINE_CARD, 'data-lore-pipeline': '1' }, cardChildren)
       }

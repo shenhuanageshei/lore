@@ -3,9 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import {
   handlePipelineRoute, PIPELINE_ROUTE_PATH, PIPELINE_STEP_ROUTE_PATH, PIPELINE_SKIP_ROUTE_PATH,
-  PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH, PIPELINE_PROXY_TIMEOUT_MS,
+  PIPELINE_STOP_ROUTE_PATH, PIPELINE_SCHEDULE_ROUTE_PATH, PIPELINE_PROXY_TIMEOUT_MS, PIPELINE_PROXY_STEP_TIMEOUT_MS,
 } from '../lib/panel-route.mjs';
 
 const LORE_DIR = join(process.cwd(), 'pipeline-fake-repo', '.lore');
@@ -74,6 +75,45 @@ test('流水线代理：五个端点常量字面量（设计 §2.5）', () => {
   assert.equal(PIPELINE_STOP_ROUTE_PATH, '/dsh-lore/pipeline/stop');
   assert.equal(PIPELINE_SCHEDULE_ROUTE_PATH, '/dsh-lore/pipeline/schedule');
   assert.equal(PIPELINE_PROXY_TIMEOUT_MS, 10000);
+  // step 代理走长档（与客户端请求超时同量级）：非 AI 步在 step 路由同步执行，大仓可能远超 10 秒。
+  assert.ok(PIPELINE_PROXY_STEP_TIMEOUT_MS >= 120000, 'step 代理超时至少 120000ms（当前 ' + PIPELINE_PROXY_STEP_TIMEOUT_MS + '）');
+  const clientSource = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+  const clientTimeout = clientSource.match(/var PIPELINE_REQUEST_TIMEOUT_MS = (\d+)/);
+  assert.ok(clientTimeout, 'client.js 里必须能读到 PIPELINE_REQUEST_TIMEOUT_MS');
+  assert.ok(PIPELINE_PROXY_STEP_TIMEOUT_MS >= Number(clientTimeout[1]),
+    'step 代理超时不得短于客户端请求超时（代理 ' + PIPELINE_PROXY_STEP_TIMEOUT_MS + ' / 客户端 ' + clientTimeout[1] + '）');
+});
+
+test('POST /dsh-lore/pipeline/step 走长超时档：不接受短档 pipelineProxyTimeoutMs 的截断，其余路由仍走短档', async () => {
+  // 非 step 选项 pipelineProxyTimeoutMs=30 不能截断 step 请求（上游 60ms 后才回仍应成功）。
+  const res = await call('POST', PIPELINE_STEP_ROUTE_PATH, {
+    body: JSON.stringify({ repo: 'demo', step: 'map' }),
+    options: baseOptions({
+      pipelineProxyTimeoutMs: 30,
+      fetchFn: async () => {
+        await new Promise((done) => setTimeout(done, 60));
+        return upstream(200, { ok: false, reason: 'peak', message: '现在是高峰时段' });
+      },
+    }),
+  });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: false, reason: 'peak', message: '现在是高峰时段' });
+
+  // step 自己的超时注入（pipelineStepProxyTimeoutMs）生效：上游挂住 → 40ms 后 502 upstream-timeout。
+  let stepSignal = null;
+  const timedOut = await call('POST', PIPELINE_STEP_ROUTE_PATH, {
+    body: JSON.stringify({ repo: 'demo', step: 'finalize' }),
+    options: baseOptions({
+      pipelineStepProxyTimeoutMs: 40,
+      fetchFn: (url, init) => {
+        stepSignal = init.signal || null;
+        return new Promise(() => {});
+      },
+    }),
+  });
+  assert.equal(timedOut.statusCode, 502);
+  assert.equal(timedOut.json().reason, 'upstream-timeout');
+  assert.ok(stepSignal && stepSignal.aborted === true, 'step 超时必须 abort 上游请求');
 });
 
 test('GET /dsh-lore/pipeline：代理到 /api/pipeline，原样转发查询串并透传状态码与 JSON', async () => {

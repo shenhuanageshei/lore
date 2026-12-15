@@ -620,6 +620,8 @@ let PIPELINE_RESULT = null;
 let PIPELINE_RESULT_SEEN_ID = null;
 let PIPELINE_TIMER = null;
 let PIPELINE_INFLIGHT = false;
+// 读取流水线状态的自带超时（毫秒）：fetch 挂住时必须 abort 并报错，不能把 1.5s 轮询永久卡在 INFLIGHT 上。
+const PIPELINE_STATUS_TIMEOUT_MS = 10000;
 // 设置页「生成时段」（设计 2026-12-15）：SCHEDULE = 已保存（GET/PUT 返回）；SCHEDULE_DRAFT = 表单里的未保存编辑。
 let SCHEDULE = null;
 let SCHEDULE_ERROR = null;
@@ -834,8 +836,22 @@ function readPipelineBatchResult(status) {
 async function loadPipelineStatus() {
   if (PIPELINE_INFLIGHT) return;
   PIPELINE_INFLIGHT = true;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+  let timedOut = false;
   try {
-    const body = await fetchJson(BASE + PIPELINE_ENDPOINT);
+    const timeoutMs = PIPELINE_STATUS_TIMEOUT_MS;
+    const timeoutText = timeoutMs >= 1000 ? (timeoutMs / 1000) + ' 秒' : timeoutMs + ' 毫秒';
+    const timeout = new Promise(function (_, reject) {
+      timer = setTimeout(function () {
+        timedOut = true;
+        try { if (controller) controller.abort(); } catch (e) { /* 已结束 */ }
+        reject(new Error('读取流水线状态超时（' + timeoutText + '没有响应）'));
+      }, timeoutMs);
+    });
+    const init = {};
+    if (controller) init.signal = controller.signal;
+    const body = await Promise.race([fetchJson(BASE + PIPELINE_ENDPOINT, init), timeout]);
     if (body && typeof body === 'object' && !Array.isArray(body)) {
       PIPELINE_STATUS = body;
       PIPELINE_ERROR = null;
@@ -844,8 +860,15 @@ async function loadPipelineStatus() {
       PIPELINE_ERROR = '状态响应不是对象';
     }
   } catch (e) {
-    PIPELINE_ERROR = e && e.message ? e.message : String(e || '未知错误');
+    if (timedOut) {
+      const timeoutMs = PIPELINE_STATUS_TIMEOUT_MS;
+      const timeoutText = timeoutMs >= 1000 ? (timeoutMs / 1000) + ' 秒' : timeoutMs + ' 毫秒';
+      PIPELINE_ERROR = '读取流水线状态超时（' + timeoutText + '没有响应）';
+    } else {
+      PIPELINE_ERROR = e && e.message ? e.message : String(e || '未知错误');
+    }
   } finally {
+    if (timer) { clearTimeout(timer); timer = null; }
     PIPELINE_INFLIGHT = false;
   }
   renderPipelineCardNow();
@@ -1585,7 +1608,7 @@ function wireSchedule() {
   if (templateBtn) templateBtn.onclick = function () {
     const draft = scheduleDshTemplate(readScheduleDom());
     scheduleSetDraft(draft);
-    scheduleMessage('已恢复 DeepSeek 官方模板（峰段与节假日改回默认，点「保存」生效）。', false);
+    scheduleMessage('已恢复 DeepSeek 官方模板（dsh 峰段改回默认，节假日表保持不动，点「保存」生效）。', false);
   };
   const resetBtn = $('[data-schedule-reset]', root);
   if (resetBtn) resetBtn.onclick = function () {

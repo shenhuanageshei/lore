@@ -2139,6 +2139,16 @@ test('pipeline 运行中: 写页进度/本批调用/今天 + 术语表与首页�
   // 时段 chip
   assert.deepEqual(pipelineTimeChip(pipelineStatusFixture({ offPeak: true })), { kind: 'off-peak', text: '闲时（DeepSeek 约半价）' });
   assert.match(renderPipelineCard(pipelineStatusFixture({ offPeak: true })), /闲时（DeepSeek 约半价）/);
+  // 非 dsh 写手（例 mcode）不写 DeepSeek 半价；dsh 才写。
+  const mcodeStatus = pipelineStatusFixture({
+    offPeak: true, writer: 'mcode',
+    schedule: { writer: 'mcode', peak: [], timezone: 'Asia/Shanghai', holidays: [], batch: { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 60 } },
+  });
+  assert.deepEqual(pipelineTimeChip(mcodeStatus), { kind: 'off-peak', text: '闲时（当前写手）' });
+  const mcodeHtml = renderPipelineCard(mcodeStatus);
+  assert.match(mcodeHtml, /闲时（当前写手）/);
+  assert.doesNotMatch(mcodeHtml, /闲时（DeepSeek 约半价）/, 'mcode 写手的闲时 chip 不得写 DeepSeek 半价');
+  assert.deepEqual(pipelineTimeChip(pipelineStatusFixture({ offPeak: true, writer: 'dsh' })), { kind: 'off-peak', text: '闲时（DeepSeek 约半价）' });
   assert.equal(pipelineFormatClock('2026-12-15T10:00:00.000Z'), '18:00');
   const peak = pipelineStatusFixture({ offPeak: false, nextOffPeakAt: '2026-12-15T10:00:00.000Z' });
   assert.equal(pipelineOffPeak(peak), false);
@@ -2299,6 +2309,9 @@ test('设置页「生成时段」: 渲染峰段表/节假日表/批次参数/保
   schedule.holidays = ['2026-01-01', '2026-12-31'];
   schedule.batch = { pages: 8, maxCalls: 20, consecutiveFailures: 3, dailyCap: 0 };
   const html = renderScheduleSection(schedule, { writer: 'dsh' });
+  // 渲染根 id 必须与 index.html 的 wireSchedule/readScheduleDom 选择器 #schedule-section 一致。
+  assert.match(html, /<section class="sec" id="schedule-section" data-schedule-section>/);
+  assert.doesNotMatch(html, /id="schedule"/, '不得再渲染 id="schedule"（index.html 查不到它）');
   assert.match(html, /data-schedule-section/);
   assert.match(html, /<h2>生成时段<\/h2>/);
   assert.match(html, /北京时间（Asia\/Shanghai）/);
@@ -2355,7 +2368,7 @@ test('设置页「生成时段」: 渲染峰段表/节假日表/批次参数/保
   assert.equal(defaults.holidays.length, 62);
   assert.ok(defaults.holidays.includes('2026-01-01') && defaults.holidays.includes('2026-10-07') && defaults.holidays.includes('2027-01-01') && defaults.holidays.includes('2027-10-07'));
   assert.equal(defaults.holidays.length, PIPELINE_DEFAULT_HOLIDAYS.length);
-  // 「恢复 DeepSeek 官方模板」：只改 dsh 峰段与节假日；mcode 与批次参数保留
+  // 「恢复 DeepSeek 官方模板」：只改 dsh 峰段（与时区）；mcode、批次参数与用户自定义的全局节假日都保留
   const edited = cloneScheduleConfig(schedule);
   edited.writers.mcode.peak = [{ days: [6, 7], start: '10:00', end: '12:00' }];
   edited.batch.pages = 9;
@@ -2363,7 +2376,8 @@ test('设置页「生成时段」: 渲染峰段表/节假日表/批次参数/保
   edited.writers.dsh.peak = [{ days: [2], start: '09:00', end: '10:00' }];
   const restored = scheduleDshTemplate(edited);
   assert.deepEqual(restored.writers.dsh.peak, PIPELINE_DEFAULT_PEAK_DSH.map(s => ({ days: [...s.days], start: s.start, end: s.end })));
-  assert.equal(restored.holidays.length, PIPELINE_DEFAULT_HOLIDAYS.length);
+  assert.equal(restored.writers.dsh.timezone, 'Asia/Shanghai');
+  assert.deepEqual(restored.holidays, ['2026-01-01'], '恢复 DeepSeek 官方模板不得抹掉用户自定义的全局节假日');
   assert.deepEqual(restored.writers.mcode.peak, [{ days: [6, 7], start: '10:00', end: '12:00' }]);
   assert.equal(restored.batch.pages, 9);
   // index.html 接线：设置页走模块常量与渲染函数，不新增端点字面量
@@ -2469,6 +2483,203 @@ test('index.html 行为: 生成时段表单读回草稿并发 PUT api/pipeline/s
   assert.ok(lastMsg.text.includes(humanError), '必须显示服务端人话错误原文');
   assert.equal(badRun.saveBtn.disabled, false);
   assert.equal(badRun.saveBtn.textContent, '保存');
+});
+
+test('index.html 行为: loadPipelineStatus 自带超时（AbortController）——挂起的 fetch 到点 abort、写 PIPELINE_ERROR、复位 INFLIGHT 后后续轮询可继续', async () => {
+  assert.match(SHELL_HTML, /const PIPELINE_STATUS_TIMEOUT_MS = 10000;/);
+  const makeLoadHarness = function (timeoutMs) {
+    const calls = { render: 0, fetch: 0, signals: [] };
+    let impl = null;
+    const factory = new Function(
+      'fetchJson', 'BASE', 'PIPELINE_ENDPOINT', 'PIPELINE_STATUS_TIMEOUT_MS', 'calls',
+      [
+        'let PIPELINE_STATUS = null;',
+        'let PIPELINE_ERROR = null;',
+        'let PIPELINE_RESULT = null;',
+        'let PIPELINE_RESULT_SEEN_ID = null;',
+        'let PIPELINE_INFLIGHT = false;',
+        sliceShellFn('function readPipelineBatchResult'),
+        'function renderPipelineCardNow() { calls.render += 1; }',
+        sliceShellFn('async function loadPipelineStatus'),
+        'return { load: loadPipelineStatus, state: () => ({ status: PIPELINE_STATUS, error: PIPELINE_ERROR, inflight: PIPELINE_INFLIGHT }) };',
+      ].join('\n'),
+    );
+    const fetchJsonStub = function (url, init) {
+      calls.fetch += 1;
+      calls.signals.push(init && init.signal);
+      return impl(url, init);
+    };
+    return {
+      h: factory(fetchJsonStub, '', PIPELINE_ENDPOINT, timeoutMs, calls),
+      calls: calls,
+      setImpl: function (fn) { impl = fn; },
+    };
+  };
+
+  const hanging = makeLoadHarness(25);
+  // 假 fetch 永不回包（连 abort 都不理）：靠自带超时 race 也能收尾，不能把轮询卡死。
+  hanging.setImpl(function () { return new Promise(function () {}); });
+  const first = hanging.h.load();
+  await new Promise(function (done) { setTimeout(done, 70); });
+  await first;
+  let st = hanging.h.state();
+  assert.equal(st.inflight, false, '超时后必须复位 PIPELINE_INFLIGHT');
+  assert.equal(st.status, null);
+  assert.match(st.error, /超时/, '超时错误写入 PIPELINE_ERROR');
+  assert.equal(hanging.calls.signals[0].aborted, true, '到点必须 abort 挂起的请求');
+  assert.ok(hanging.calls.render >= 1, '超时后要重渲染卡片显示读取失败');
+  assert.match(renderPipelineCard(pipelineStatusFixture(), { error: st.error }), /读取流水线状态失败：[\s\S]*超时/);
+
+  // 后续轮询能继续：换回正常 fetch → 状态读入、错误清空、INFLIGHT 再次复位。
+  hanging.setImpl(async function () { return pipelineStatusFixture(); });
+  await hanging.h.load();
+  st = hanging.h.state();
+  assert.equal(st.inflight, false);
+  assert.ok(st.status && st.status.nextStep === 'map', '超时后下一次轮询必须能继续并读入新状态');
+  assert.equal(st.error, null, '成功读取后清空 PIPELINE_ERROR');
+  assert.equal(hanging.calls.fetch, 2);
+});
+
+test('index.html 行为: 生成时段 wireSchedule 绑定的保存按钮真的 PUT api/pipeline/schedule（读回根 #schedule-section 的表单）；「恢复 DeepSeek 官方模板」保留自定义节假日', async () => {
+  // 渲染根 id 与 index.html 选择器一致（原缺陷：渲染 id="schedule" → wireSchedule 立刻 return → 保存无事件）。
+  const rendered = renderScheduleSection(cloneScheduleConfig(pipelineDefaultSchedule()), { writer: 'dsh' });
+  assert.match(rendered, /<section class="sec" id="schedule-section" data-schedule-section>/);
+  assert.match(rendered, /data-schedule-save[^>]*>保存</);
+  assert.match(rendered, /data-schedule-holiday-add[^>]*>添加日期</);
+  assert.equal((SHELL_HTML.match(/\$\('#schedule-section'\)/g) || []).length, 2, 'readScheduleDom 与 wireSchedule 都必须查 #schedule-section');
+  assert.equal(SHELL_HTML.includes("$('#schedule')"), false, '不得再查不存在的 #schedule');
+
+  const root = { id: 'schedule-section', oninput: null, onchange: null };
+  const row = {
+    days: [
+      { value: '1', checked: true }, { value: '2', checked: false }, { value: '3', checked: true }, { value: '4', checked: false },
+      { value: '5', checked: true }, { value: '6', checked: false }, { value: '7', checked: false },
+    ],
+    start: { value: '08:30' }, end: { value: '11:45' },
+  };
+  const holidayRows = [{ dataset: { date: '2026-01-01' } }, { dataset: { date: '2026-12-31' } }];
+  const batchEls = [
+    { dataset: { scheduleBatch: 'pages' }, value: '8' },
+    { dataset: { scheduleBatch: 'maxCalls' }, value: '20' },
+    { dataset: { scheduleBatch: 'consecutiveFailures' }, value: '3' },
+    { dataset: { scheduleBatch: 'dailyCap' }, value: '0' },
+  ];
+  const saveBtn = { disabled: false, textContent: '保存', onclick: null };
+  const templateBtn = { onclick: null };
+  const resetBtn = { onclick: null };
+  const addPeakBtn = { onclick: null };
+  const peakDelBtn = { dataset: { schedulePeakDel: '0' }, onclick: null };
+  const holidayAddBtn = { onclick: null };
+  const holidayInput = { value: '2026-05-01' };
+  const holidayDelBtn = { dataset: { scheduleHolidayDel: '1' }, onclick: null };
+  const writerBtns = [
+    { dataset: { scheduleWriter: 'dsh' }, onclick: null },
+    { dataset: { scheduleWriter: 'mcode' }, onclick: null },
+  ];
+  const bodyHost = { innerHTML: '' };
+  const msgEl = { textContent: '', style: {} };
+  const counts = { refresh: 0, render: 0 };
+  const requests = [];
+  const fetchStub = async function (url, init) {
+    requests.push({ url: url, init: init });
+    return { ok: true, status: 200, json: async function () { return { ok: true, schedule: JSON.parse(init.body) }; } };
+  };
+  const $ = function (sel, scope) {
+    if (sel === '#schedule-section') return root;
+    if (sel === '#schedule-body') return bodyHost;
+    if (sel === '[data-schedule-save]') return saveBtn;
+    if (sel === '[data-schedule-msg]') return msgEl;
+    if (sel === '[data-schedule-template]') return templateBtn;
+    if (sel === '[data-schedule-reset]') return resetBtn;
+    if (sel === '[data-schedule-holiday-add]' && scope === root) return holidayAddBtn;
+    if (sel === '[data-schedule-holiday-input]' && scope === root) return holidayInput;
+    if (scope === row) {
+      if (sel === '[data-schedule-start]') return row.start;
+      if (sel === '[data-schedule-end]') return row.end;
+    }
+    return null;
+  };
+  const $$ = function (sel, scope) {
+    if (scope === root) {
+      if (sel === '[data-schedule-peak-row]') return [row];
+      if (sel === '[data-schedule-holiday-row]') return holidayRows;
+      if (sel === '[data-schedule-batch]') return batchEls;
+      if (sel === '[data-schedule-writer]') return writerBtns;
+      if (sel === '[data-schedule-add-peak]') return [addPeakBtn];
+      if (sel === '[data-schedule-peak-del]') return [peakDelBtn];
+      if (sel === '[data-schedule-holiday-del]') return [holidayDelBtn];
+    }
+    if (scope === row && sel === '[data-schedule-day]') return row.days;
+    return [];
+  };
+  const initialDraft = cloneScheduleConfig(pipelineDefaultSchedule());
+  initialDraft.writers.dsh.peak = [{ days: [1, 3, 5], start: '08:30', end: '11:45' }];
+  initialDraft.holidays = ['2026-01-01', '2026-12-31'];
+  initialDraft.batch = { pages: 8, maxCalls: 20, consecutiveFailures: 3, dailyCap: 0 };
+  const factory = new Function(
+    'SCHEDULE_DRAFT', 'pipelineDefaultSchedule', 'cloneScheduleConfig', 'scheduleDshTemplate', 'renderScheduleBody', '$', '$$',
+    'BASE', 'PIPELINE_SCHEDULE_ENDPOINT', 'fetch', 'CURRENT_KEY', 'renderConfig', 'loadPipelineStatus', 'counts',
+    [
+      'let SCHEDULE = null;',
+      'let SCHEDULE_ERROR = null;',
+      'let SCHEDULE_MSG = null;',
+      'let SCHEDULE_WRITER = null;',
+      sliceShellFn('function scheduleActiveWriter'),
+      sliceShellFn('function scheduleMessage'),
+      sliceShellFn('function rerenderScheduleBody'),
+      sliceShellFn('function readScheduleDom'),
+      sliceShellFn('function scheduleSetDraft'),
+      sliceShellFn('async function saveScheduleConfig'),
+      sliceShellFn('function wireSchedule'),
+      'return { wireSchedule, readScheduleDom, getDraft: () => SCHEDULE_DRAFT, getMsg: () => SCHEDULE_MSG, getSchedule: () => SCHEDULE };',
+    ].join('\n'),
+  );
+  const h = factory(
+    initialDraft, pipelineDefaultSchedule, cloneScheduleConfig, scheduleDshTemplate, renderScheduleBody, $, $$,
+    '/', PIPELINE_SCHEDULE_ENDPOINT, fetchStub, 'config',
+    function () { counts.render += 1; }, async function () { counts.refresh += 1; }, counts,
+  );
+
+  // wireSchedule 必须在根上找到 save/template/reset 等控件并真正绑定。
+  h.wireSchedule();
+  assert.equal(typeof root.oninput, 'function', '根 oninput 必须绑定（草稿同步）');
+  assert.equal(typeof root.onchange, 'function', '根 onchange 必须绑定');
+  assert.equal(typeof saveBtn.onclick, 'function', 'data-schedule-save 必须绑定保存处理');
+  assert.equal(typeof templateBtn.onclick, 'function', 'data-schedule-template 必须绑定模板处理');
+  assert.equal(typeof resetBtn.onclick, 'function', 'data-schedule-reset 必须绑定恢复默认');
+  assert.equal(typeof addPeakBtn.onclick, 'function', 'data-schedule-add-peak 必须绑定');
+  assert.equal(typeof holidayAddBtn.onclick, 'function', 'data-schedule-holiday-add 必须绑定');
+  assert.equal(typeof writerBtns[1].onclick, 'function', '写手切换按钮必须绑定');
+
+  // 表单编辑经根 oninput 同步进草稿。
+  batchEls[0].value = '7';
+  root.oninput();
+  assert.equal(h.getDraft().batch.pages, 7, '根 oninput 后草稿必须读回 DOM 修改');
+
+  // 点保存 → 真的发 PUT api/pipeline/schedule，请求体来自 readScheduleDom 读回的草稿。
+  const saveResult = saveBtn.onclick();
+  assert.equal(typeof saveResult.then, 'function');
+  await saveResult;
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/pipeline/schedule');
+  assert.equal(requests[0].init.method, 'PUT');
+  assert.match(requests[0].init.headers['content-type'], /application\/json/);
+  const sent = JSON.parse(requests[0].init.body);
+  assert.deepEqual(sent.writers.dsh.peak, [{ days: [1, 3, 5], start: '08:30', end: '11:45' }]);
+  assert.deepEqual(sent.holidays, ['2026-01-01', '2026-12-31']);
+  assert.deepEqual(sent.batch, { pages: 7, maxCalls: 20, consecutiveFailures: 3, dailyCap: 0 });
+  assert.equal(counts.refresh, 1, '保存成功后刷新流水线状态');
+  assert.match(h.getMsg().text, /已保存/);
+
+  // 自定义全局节假日 → 点「恢复 DeepSeek 官方模板」→ 只重置 dsh 峰段，节假日保持自定义。
+  templateBtn.onclick();
+  assert.deepEqual(h.getDraft().holidays, ['2026-01-01', '2026-12-31'], '模板按钮不得改写全局节假日');
+  assert.deepEqual(h.getDraft().writers.dsh.peak, PIPELINE_DEFAULT_PEAK_DSH.map(s => ({ days: [...s.days], start: s.start, end: s.end })));
+  assert.match(h.getMsg().text, /节假日表保持不动/);
+
+  // 「恢复默认」仍会把全部（含节假日）改回初始值。
+  resetBtn.onclick();
+  assert.equal(h.getDraft().holidays.length, PIPELINE_DEFAULT_HOLIDAYS.length, '恢复默认仍应重置节假日到内置默认');
 });
 
 test('index.html 行为: #ask 自动展开既有「问一句」面板；「让写手回答」按钮与 data-ask-* 仍在', () => {

@@ -1493,7 +1493,12 @@ export const PIPELINE_STEP_ROUTE_PATH = '/dsh-lore/pipeline/step';
 export const PIPELINE_SKIP_ROUTE_PATH = '/dsh-lore/pipeline/skip';
 export const PIPELINE_STOP_ROUTE_PATH = '/dsh-lore/pipeline/stop';
 export const PIPELINE_SCHEDULE_ROUTE_PATH = '/dsh-lore/pipeline/schedule';
+// 代理超时分两档（设计 §2.4：map/plan/finalize 等非 AI 步在 POST /api/pipeline/step 内同步执行完才回包，
+// 大仓 763 页可能远超 10 秒；client.js 给该请求 PIPELINE_REQUEST_TIMEOUT_MS=120000 的余量）：
+//   · POST /dsh-lore/pipeline/step → PIPELINE_PROXY_STEP_TIMEOUT_MS（120000ms，与客户端请求超时一致）；
+//   · 其余代理路由（状态 GET / skip / stop / schedule）→ PIPELINE_PROXY_TIMEOUT_MS（10000ms）。
 export const PIPELINE_PROXY_TIMEOUT_MS = 10000;
+export const PIPELINE_PROXY_STEP_TIMEOUT_MS = 120000;
 
 const PIPELINE_PROXY_ROUTES = [
   { path: PIPELINE_ROUTE_PATH, upstream: '/api/pipeline', methods: ['GET'] },
@@ -1595,9 +1600,13 @@ export async function handlePipelineRoute(req, res, options = {}) {
     }
 
     const url = 'http://127.0.0.1:' + state.port + route.upstream + rawSearchOf(req?.url);
-    const timeoutMs = Number.isSafeInteger(options.pipelineProxyTimeoutMs) && options.pipelineProxyTimeoutMs > 0
+    const defaultTimeoutMs = Number.isSafeInteger(options.pipelineProxyTimeoutMs) && options.pipelineProxyTimeoutMs > 0
       ? options.pipelineProxyTimeoutMs
       : PIPELINE_PROXY_TIMEOUT_MS;
+    const stepTimeoutMs = Number.isSafeInteger(options.pipelineStepProxyTimeoutMs) && options.pipelineStepProxyTimeoutMs > 0
+      ? options.pipelineStepProxyTimeoutMs
+      : PIPELINE_PROXY_STEP_TIMEOUT_MS;
+    const timeoutMs = route.path === PIPELINE_STEP_ROUTE_PATH ? stepTimeoutMs : defaultTimeoutMs;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const fetchFn = typeof options.fetchFn === 'function' ? options.fetchFn : fetch;
     const headers = { accept: 'application/json' };

@@ -1483,7 +1483,8 @@ export async function handleSyncRoute(req, res, options = {}) {
 //   · 仓解析与运行判定复用既有 sync 代理那一套（resolveSyncTarget / runningStateOf：只认注册表
 //     里登记过的仓；pid 存活 + 端口可连才算运行）；
 //   · 未运行 → 200 + { ok:false, reason:'not-running', error:人话 }（不 5xx、不崩、零 fetch）；
-//   · 转发方法 / 上游路径 / 原始查询串 / JSON 体与上游状态码；上游回非 JSON → 502 结构化 error；
+//   · 转发方法 / 上游路径 / 剥掉面板内部路由字段（repo / loreDir）后的查询串与 JSON 体，以及上游状态码；
+//     上游回非 JSON → 502 结构化 error；
 //   · 上游超时 / 连接失败 → 502 + { ok:false, reason:'upstream-timeout'|'upstream-error', error }；
 //   · 请求闸沿用既有口径：GET 只判 Origin（同源）；POST/PUT 判 Origin + content-type=application/json；
 //     闸门在读请求体 / 读注册表 / fetch 之前（400 = 零副作用）；
@@ -1508,11 +1509,38 @@ const PIPELINE_PROXY_ROUTES = [
   { path: PIPELINE_SCHEDULE_ROUTE_PATH, upstream: '/api/pipeline/schedule', methods: ['GET', 'PUT'] },
 ];
 
-// 原始查询串（含前导 '?'；没有 query 返回 ''）。不重排参数，原样转给上游。
+// 原始查询串（含前导 '?'；没有 query 返回 ''）。
 function rawSearchOf(rawUrl) {
   const raw = typeof rawUrl === 'string' ? rawUrl : '';
   const at = raw.indexOf('?');
   return at >= 0 ? raw.slice(at) : '';
+}
+
+// repo / loreDir 只用于插件的仓解析，不属于上游 /api/pipeline* 的入参：转发前从 query 与 JSON body 剥掉，
+// 其余字段（顺序、编码、嵌套结构）保持透传。
+const PANEL_ROUTING_FIELDS = new Set(['repo', 'loreDir']);
+
+function decodeQueryKey(rawKey) {
+  try { return decodeURIComponent(String(rawKey).replace(/\+/g, ' ')); } catch { return String(rawKey); }
+}
+
+function stripPanelRoutingSearch(search) {
+  if (typeof search !== 'string' || search === '') return '';
+  const raw = search.charAt(0) === '?' ? search.slice(1) : search;
+  if (raw === '') return '';
+  const kept = raw.split('&').filter((part) => {
+    if (part === '') return false;
+    const eq = part.indexOf('=');
+    const key = decodeQueryKey(eq >= 0 ? part.slice(0, eq) : part);
+    return !PANEL_ROUTING_FIELDS.has(key);
+  });
+  return kept.length ? '?' + kept.join('&') : '';
+}
+
+function stripPanelRoutingBody(parsed) {
+  return Object.fromEntries(Object.keys(parsed)
+    .filter((key) => !PANEL_ROUTING_FIELDS.has(key))
+    .map((key) => [key, parsed[key]]));
 }
 
 export async function handlePipelineRoute(req, res, options = {}) {
@@ -1563,7 +1591,7 @@ export async function handlePipelineRoute(req, res, options = {}) {
         return;
       }
       body = parsed;
-      forwardedBody = typeof text === 'string' && text.trim() !== '' ? text : '{}';
+      forwardedBody = JSON.stringify(stripPanelRoutingBody(parsed));
     }
 
     // 仓参数：GET/PUT 通常走查询串；POST 走 JSON 体里的 repo（或 loreDir），查询串作后备。
@@ -1599,7 +1627,7 @@ export async function handlePipelineRoute(req, res, options = {}) {
       return;
     }
 
-    const url = 'http://127.0.0.1:' + state.port + route.upstream + rawSearchOf(req?.url);
+    const url = 'http://127.0.0.1:' + state.port + route.upstream + stripPanelRoutingSearch(rawSearchOf(req?.url));
     const defaultTimeoutMs = Number.isSafeInteger(options.pipelineProxyTimeoutMs) && options.pipelineProxyTimeoutMs > 0
       ? options.pipelineProxyTimeoutMs
       : PIPELINE_PROXY_TIMEOUT_MS;

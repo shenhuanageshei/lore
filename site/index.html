@@ -927,7 +927,8 @@ async function pipelineRunStep(step, options) {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
     });
     if (body && body.ok === false) {
-      PIPELINE_ACTION_ERROR = { step: step, message: (body && body.message) || ('步骤未执行（' + (body.reason || '未知原因') + '）') };
+      // 同步步骤（map/plan/finalize）失败时引擎回 {ok:false, started:false, step, result}，真实原因在 result.message/result.error；与 client.js 的 errorTextOf 同口径兜底。
+      PIPELINE_ACTION_ERROR = { step: step, message: (body && (body.message || (body.result && (body.result.message || body.result.error)))) || ('步骤未执行（' + (body.reason || '未知原因') + '）') };
     } else if (body && body.ok === true) {
       PIPELINE_RESULT = null;
     }

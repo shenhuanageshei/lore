@@ -1,5 +1,5 @@
 // plugin/dsh/lib/index.mjs —— Cordis 插件入口：把 lore 的八个只读工具注册进 DSH，
-// 并在宿主 webServer 上挂六个极小的看板端点（计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66 ·
+// 并在宿主 webServer 上挂十一个极小的看板端点（原六个 + 生成流水线五个；计划 §7.21 / t-55 · §7.25 / t-63 · §7.27 / t-66 ·
 // §7.32 / t-72 · §7.36 / t-76 · §7.37 / t-77）。
 //
 // 依据：计划 §7.19.3（设计 B）+ §7.21（工作台看板）。插件契约（读真实插件源码确认）：
@@ -21,11 +21,11 @@
 //     端点一起带走，与下面「八个工具与其余端点都不受牵连」自相矛盾）；其余流程照常走完，
 //     APPLIED 条目照常写——同一 ctx 重复 apply 只告警一次；
 //   · 单个工具注册抛错 → 捕获 + 一行 warn，其余工具继续注册（一个坏名字不许带走另外五个）。
-//   · **两条装配线互相独立**：tools 缺失只缺八个工具、webServer 缺失只缺五个端点；各自缺服务时
+//   · **两条装配线互相独立**：tools 缺失只缺八个工具、webServer 缺失只缺十一个看板端点；各自缺服务时
 //     各自打自己的一行 warn，互不阻断、互不吞。
 //
-// 看板端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36）：
-//   · inject 追加 'webServer'；注册**六个**路由（纯函数在 panel-route.mjs）：
+// 看板端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36 + 生成流水线设计 §2.5）：
+//   · inject 追加 'webServer'；注册**十一个**路由（原六个 + 生成流水线五个；纯函数在 panel-route.mjs）：
 //       GET/POST /dsh-lore/repos[/add|/remove] —— 前缀路由，列已登记仓与运行状态；两个写端点是子路径
 //                                  （t-72 / S2：加仓 = 只登记或跑 init；移除登记 = 只摘注册表、绝不删文件）；
 //       POST /dsh-lore/start     —— 精确路由，面板自动启动该仓 wiki（只允许注册表内的仓）；
@@ -40,6 +40,11 @@
 //                                  的候选来源③。闸门与写手桥同一份（同源 + 同一共享令牌），只读
 //                                  listProviders/listModels；**拿不到 llm 也照常挂载**（端点自己回
 //                                  {ok:false, reason:'no-llm'}，不把运行期事实当装配期判据）；
+//       GET  /dsh-lore/pipeline       —— 精确路由，流水线状态代理（设计 §2.5）；
+//       POST /dsh-lore/pipeline/step  —— 精确路由，代理执行流水线步骤；
+//       POST /dsh-lore/pipeline/skip  —— 精确路由，代理跳过步骤；
+//       POST /dsh-lore/pipeline/stop  —— 精确路由，代理请求停止；
+//       GET/PUT /dsh-lore/pipeline/schedule —— 精确路由，代理读写生成时段配置；
 //   · webServer 服务缺失 → **一行 warn 跳过**；单个路由注册抛错 → 该路由一行 warn，其余端点照常——
 //     八个工具与其余端点都不受牵连（不阻断装配）；
 //   · disposer 交给 ctx.effect（宿主有该面时）并同时作为 apply 的返回值，重复 apply 幂等：
@@ -302,16 +307,21 @@ function ignoredConfigKeys(config) {
 
 // 挂看板端点：返回 disposer 数组（webServer.register 的返回值；不可用 / 抛错时为空数组）。
 // 服务缺失只 warn 一行——八个工具不依赖 webServer，绝不能被它拖下水；反过来本函数**无条件被调用**，
-// tools 面缺失时它照常注册六个端点（t-63：端点注册独立于 tools）。
+// tools 面缺失时它照常注册十一个端点（t-63：端点注册独立于 tools）。
 //
-// 六个端点（计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36 + §7.37）：
+// 十一个端点（原六个来自计划 §7.21 + §7.25 + §7.27 + §7.32 + §7.36 + §7.37；另五个来自生成流水线设计 §2.5）：
 //   · GET  /dsh-lore/repos      —— 已登记仓与运行状态 + 每仓桥端口读数 bridge{port,stale}
 //                                    （prefix：容忍 query string 与子路径 404；§7.43 / S3）；
 //   · POST /dsh-lore/start      —— 面板自动启动该仓 wiki（exact：只认这一个路径）；
 //   · GET  /dsh-lore/selfcheck  —— 装配自检（prefix：只读 SELFCHECK 状态，纯函数形状）；
 //   · POST /dsh-lore/sync/*     —— 写页控制（prefix：四个精确子路径由 handleSyncRoute 分派）；
 //   · POST /dsh-lore/write      —— 写手桥（exact；端点内部已兜底，这里再吞一层）；
-//   · GET  /dsh-lore/llm/models —— 宿主模型清单（exact；llm 不可用也照挂，端点自己回 no-llm）。
+//   · GET  /dsh-lore/llm/models —— 宿主模型清单（exact；llm 不可用也照挂，端点自己回 no-llm）；
+//   · GET  /dsh-lore/pipeline       —— 流水线状态代理（exact，设计 §2.5）；
+//   · POST /dsh-lore/pipeline/step  —— 代理执行流水线步骤（exact）；
+//   · POST /dsh-lore/pipeline/skip  —— 代理跳过步骤（exact）；
+//   · POST /dsh-lore/pipeline/stop  —— 代理请求停止（exact）；
+//   · GET/PUT /dsh-lore/pipeline/schedule —— 代理读写生成时段配置（exact）。
 function registerPanelRoutes(ctx) {
   const webServer = ctx?.webServer;
   if (!webServer || typeof webServer.register !== 'function') {
@@ -479,7 +489,7 @@ export function apply(ctx, config = {}) {
   }
 
   // 工具面与看板端点是**两条独立的装配线**（t-63 收口）：工具面缺失只缺八个工具——这里**不再早退**，
-  // 免得把六个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
+  // 免得把十一个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
   const register = ctx?.tools?.register;
   // 工具服务面形状（自检字段）：present = ctx.tools 这个服务对象**存在**（不管形状对不对），
   // registerType = typeof ctx.tools.register。两者分开才能区分「宿主没给工具面」与「给了但形状不对」。

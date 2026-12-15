@@ -1852,6 +1852,7 @@ export const PIPELINE_STOP_REASON_TEXT = Object.freeze({
   'glossary-failed': '术语表生成失败',
   'server-restarted': '服务重启，批次中断',
   'home-failed': '首页生成失败',
+  error: '执行异常',
 });
 
 function pipelineNum(value, fallback) {
@@ -2133,7 +2134,9 @@ export function renderPipelineCard(status, opts = {}) {
         + '</div>');
     }
     if (failed || stepActionError) {
-      const stepError = (typeof info.error === 'string' && info.error) || (typeof disk.error === 'string' && disk.error) || (failed ? '这一步失败了（服务端没有给出原因）' : '');
+      const rawStepError = (typeof info.error === 'string' && info.error) || (typeof disk.error === 'string' && disk.error) || (failed ? '这一步失败了（服务端没有给出原因）' : '');
+      // 引擎在 steps.<step>.error 里可能写入停止原因机器码（如 batch-calls）：已知键翻成人话，未知串原样保留。
+      const stepError = rawStepError ? pipelineStopReasonText(rawStepError) : '';
       let shownError = stepError || stepActionError;
       if (stepError && stepActionError && stepActionError !== stepError) shownError = stepError + '；' + stepActionError;
       parts.push('<div class="pl-error" data-step-error="' + id + '" role="alert">' + escapeHtml(shownError) + '</div>');
@@ -2173,6 +2176,8 @@ export function renderPipelineCard(status, opts = {}) {
     let reason = '';
     if (bFailed > 0) reason = (typeof writeInfo.error === 'string' && writeInfo.error) || (typeof finishedBatch.error === 'string' && finishedBatch.error) || pipelineStopReasonText(finishedBatch.stopReason) || '写手调用失败';
     else if (finishedBatch.stopReason) reason = pipelineStopReasonText(finishedBatch.stopReason);
+    // 与步骤卡片同口径：writeInfo.error 等原始字段若恰为已知停止原因键，翻成人话再展示。
+    if (reason) reason = pipelineStopReasonText(reason);
     const resultText = '本批成功 ' + bDone + '、失败 ' + bFailed + (reason ? '（原因：' + reason + '）' : '') + '、用 ' + bCalls + ' 次调用，剩余 ' + remaining + ' 页';
     resultHtml = '<div class="pl-result" data-pipeline-batch-result role="status"><div class="pl-result-title">本批结果</div>'
       + '<div class="pl-result-text">' + escapeHtml(resultText) + '</div>'

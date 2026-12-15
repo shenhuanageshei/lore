@@ -116,7 +116,7 @@ test('POST /dsh-lore/pipeline/step 走长超时档：不接受短档 pipelinePro
   assert.ok(stepSignal && stepSignal.aborted === true, 'step 超时必须 abort 上游请求');
 });
 
-test('GET /dsh-lore/pipeline：代理到 /api/pipeline，原样转发查询串并透传状态码与 JSON', async () => {
+test('GET /dsh-lore/pipeline：代理到 /api/pipeline，剥掉 repo 后转发其余查询串并透传状态码与 JSON', async () => {
   const upstreamBody = { version: 1, stage: 'write', offPeak: true, worklist: { total: 763, ai: 763 } };
   const seen = [];
   const res = await call('GET', PIPELINE_ROUTE_PATH + '?repo=demo&trace=1&flag=a%20b', {
@@ -131,14 +131,14 @@ test('GET /dsh-lore/pipeline：代理到 /api/pipeline，原样转发查询串�
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.json(), upstreamBody, '上游 JSON 原样返回');
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, 'http://127.0.0.1:7122/api/pipeline?repo=demo&trace=1&flag=a%20b', '路径 + 原始查询串原样转发');
+  assert.equal(seen[0].url, 'http://127.0.0.1:7122/api/pipeline?trace=1&flag=a%20b', '路径 + 剥掉 repo 后的其余查询串（顺序与编码）透传');
   assert.equal(seen[0].init.method, 'GET');
   assert.equal(seen[0].init.body, undefined, 'GET 不带 body');
   assert.equal(seen[0].init.headers.accept, 'application/json');
   assert.equal(seen[0].init.headers['content-type'], undefined);
 });
 
-test('POST /dsh-lore/pipeline/step：方法/路径/查询串/JSON 体原样转发，ok/started 与状态码透传', async () => {
+test('POST /dsh-lore/pipeline/step：方法/路径/查询串透传，JSON 体剥掉 repo 后转发，ok/started 与状态码透传', async () => {
   const rawBody = JSON.stringify({ repo: 'demo', step: 'write', force: true, rerun: false });
   const seen = [];
   const res = await call('POST', PIPELINE_STEP_ROUTE_PATH + '?trace=step', {
@@ -155,7 +155,7 @@ test('POST /dsh-lore/pipeline/step：方法/路径/查询串/JSON 体原样转�
   assert.equal(seen.length, 1);
   assert.equal(seen[0].url, 'http://127.0.0.1:7122/api/pipeline/step?trace=step');
   assert.equal(seen[0].init.method, 'POST');
-  assert.equal(seen[0].init.body, rawBody, 'JSON 体逐字透传（含 step / force / rerun）');
+  assert.equal(seen[0].init.body, JSON.stringify({ step: 'write', force: true, rerun: false }), 'JSON 体剥掉 repo 后透传（含 step / force / rerun）');
   assert.equal(seen[0].init.headers['content-type'], 'application/json');
 });
 
@@ -180,9 +180,10 @@ test('POST /dsh-lore/pipeline/skip 与 /stop：各自转发到对应上游路径
   assert.equal(seen[0].url, 'http://127.0.0.1:7122/api/pipeline/skip');
   assert.equal(seen[0].init.method, 'POST');
   assert.equal(JSON.parse(seen[0].init.body).step, 'glossary');
+  assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(seen[0].init.body), 'repo'), false, 'skip 上游 body 不含 repo');
   assert.equal(seen[1].url, 'http://127.0.0.1:7122/api/pipeline/stop');
   assert.equal(seen[1].init.method, 'POST');
-  assert.equal(JSON.parse(seen[1].init.body).repo, 'demo');
+  assert.deepEqual(JSON.parse(seen[1].init.body), {}, 'stop 上游 body 只剩空对象（repo 被剥掉）');
 });
 
 test('GET/PUT /dsh-lore/pipeline/schedule：方法、JSON 体、查询串与上游状态码（含 400 校验失败）透传', async () => {
@@ -200,16 +201,16 @@ test('GET/PUT /dsh-lore/pipeline/schedule：方法、JSON 体、查询串与上�
   });
   assert.equal(get.statusCode, 200);
   assert.deepEqual(get.json(), { batch: { pages: 5, maxCalls: 12, dailyCap: 60 } });
-  assert.equal(seen[0].url, 'http://127.0.0.1:7122/api/pipeline/schedule?repo=demo');
+  assert.equal(seen[0].url, 'http://127.0.0.1:7122/api/pipeline/schedule');
   assert.equal(seen[0].init.method, 'GET');
 
   const putBody = JSON.stringify({ repo: 'demo', batch: { pages: 3, maxCalls: 9, consecutiveFailures: 2, dailyCap: 0 } });
   const put = await call('PUT', PIPELINE_SCHEDULE_ROUTE_PATH + '?repo=demo', { body: putBody, options });
   assert.equal(put.statusCode, 200);
   assert.deepEqual(put.json(), { batch: { pages: 5, maxCalls: 12, dailyCap: 60 } });
-  assert.equal(seen[1].url, 'http://127.0.0.1:7122/api/pipeline/schedule?repo=demo');
+  assert.equal(seen[1].url, 'http://127.0.0.1:7122/api/pipeline/schedule');
   assert.equal(seen[1].init.method, 'PUT');
-  assert.equal(seen[1].init.body, putBody);
+  assert.equal(seen[1].init.body, JSON.stringify({ batch: { pages: 3, maxCalls: 9, consecutiveFailures: 2, dailyCap: 0 } }));
 
   // 上游 400（非法 schedule）必须原样带状态码与 JSON 回来，不能被改写成 502/200。
   reply = upstream(400, { error: 'timezone 只支持 Asia/Shanghai', errors: ['timezone 只支持 Asia/Shanghai'] });
@@ -222,6 +223,51 @@ test('GET/PUT /dsh-lore/pipeline/schedule：方法、JSON 体、查询串与上�
   const failed = await call('PUT', PIPELINE_SCHEDULE_ROUTE_PATH, { body: JSON.stringify({ repo: 'demo' }), options });
   assert.equal(failed.statusCode, 500);
   assert.deepEqual(failed.json(), { error: '磁盘写入失败' });
+});
+
+test('流水线代理：转发前剥掉面板内部路由字段 repo / loreDir（query 与 JSON body），其余字段透传', async () => {
+  const seen = [];
+  const options = baseOptions({
+    fetchFn: async (url, init) => {
+      seen.push({ url, init });
+      return upstream(200, { ok: true });
+    },
+  });
+  const res = await call('POST', PIPELINE_STEP_ROUTE_PATH + '?repo=demo&loreDir=' + encodeURIComponent(LORE_DIR) + '&trace=1&flag=a%20b', {
+    body: JSON.stringify({
+      repo: 'demo', loreDir: LORE_DIR, step: 'write', force: true, rerun: false,
+      nested: { repo: 'keep-me', loreDir: 'keep-me-too' }, extra: 0,
+    }),
+    options,
+  });
+  assert.equal(res.statusCode, 200);
+  assert.equal(seen[0].url, 'http://127.0.0.1:7122/api/pipeline/step?trace=1&flag=a%20b', 'query 剥掉 repo/loreDir，其余参数顺序与编码透传');
+  assert.equal(seen[0].url.includes('repo='), false);
+  assert.equal(seen[0].url.includes('loreDir='), false);
+  const forwarded = JSON.parse(seen[0].init.body);
+  assert.equal(Object.prototype.hasOwnProperty.call(forwarded, 'repo'), false, 'body 不含 repo');
+  assert.equal(Object.prototype.hasOwnProperty.call(forwarded, 'loreDir'), false, 'body 不含 loreDir');
+  assert.deepEqual(forwarded, {
+    step: 'write', force: true, rerun: false,
+    nested: { repo: 'keep-me', loreDir: 'keep-me-too' }, extra: 0,
+  }, '其余字段（含嵌套对象）透传');
+
+  // 仅带 loreDir 的 GET：仍能按 loreDir 解析仓；剥掉后没有剩余参数就不带 '?'
+  const onlyLoreDir = await call('GET', PIPELINE_ROUTE_PATH + '?loreDir=' + encodeURIComponent(LORE_DIR), {
+    headers: { host: HOST },
+    options,
+  });
+  assert.equal(onlyLoreDir.statusCode, 200);
+  assert.equal(seen[1].url, 'http://127.0.0.1:7122/api/pipeline');
+
+  // PUT：query 带 loreDir、body 带 repo，两处内部字段都剥掉，其余透传
+  const put = await call('PUT', PIPELINE_SCHEDULE_ROUTE_PATH + '?loreDir=' + encodeURIComponent(LORE_DIR) + '&trace=keep', {
+    body: JSON.stringify({ repo: 'demo', batch: { pages: 2 } }),
+    options,
+  });
+  assert.equal(put.statusCode, 200);
+  assert.equal(seen[2].url, 'http://127.0.0.1:7122/api/pipeline/schedule?trace=keep');
+  assert.deepEqual(JSON.parse(seen[2].init.body), { batch: { pages: 2 } });
 });
 
 test('仓未运行：五个端点一律 200 {ok:false, reason:"not-running", error:人话}，零 fetch', async () => {

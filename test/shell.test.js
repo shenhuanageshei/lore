@@ -2303,6 +2303,105 @@ test('index.html 行为: 峰时点主按钮先 confirm；取消零请求；确�
   assert.equal(stopRun.calls.confirm.length, 0);
 });
 
+test('pipeline 停止原因码显示为人话: 步骤 error 与结果单 writeInfo.error 命中停止原因键时翻译，未知串原样保留', () => {
+  // 步骤卡片：error='batch-calls'（真机术语表步出现过的机器码）翻成人话
+  const failedStep = pipelineWithSteps({ map: 'done', glossary: 'failed' }, { nextStep: 'glossary', stage: 'glossary' });
+  failedStep.stepsEffective.glossary = { status: 'failed', error: 'batch-calls' };
+  const stepHtml = renderPipelineCard(failedStep);
+  const glossaryCard = stepHtml.slice(stepHtml.indexOf('data-step="glossary"'), stepHtml.indexOf('data-step="plan"'));
+  const stepErrorMatch = glossaryCard.match(/data-step-error="glossary"[^>]*>([^<]*)</);
+  assert.ok(stepErrorMatch, '术语表失败卡片必须有错误节点');
+  assert.equal(stepErrorMatch[1], '本批用尽调用上限', 'batch-calls 必须翻译成人话');
+  assert.equal(stepErrorMatch[1].includes('batch-calls'), false, '不得原样显示机器码');
+  for (const [code, text] of [
+    ['daily-cap', '今天已达调用上限'], ['peak', '高峰时段自动暂停'], ['stopped', '已手动停止'],
+    ['aborted', '越界写入已中止'], ['consecutive-failures', '连续失败达到上限'],
+    ['error', '执行异常'], ['home-failed', '首页生成失败'],
+  ]) {
+    assert.equal(pipelineStopReasonText(code), text, code + ' 必须翻成 ' + text);
+  }
+  // 未知串保持原样
+  const unknownStep = pipelineWithSteps({ map: 'done', glossary: 'failed' }, { nextStep: 'glossary', stage: 'glossary' });
+  unknownStep.stepsEffective.glossary = { status: 'failed', error: '写手桥超时了' };
+  assert.match(renderPipelineCard(unknownStep), /data-step-error="glossary"[^>]*>写手桥超时了</);
+  // 结果单：writeInfo.error='batch-calls' 同样翻成人话；未知串保持原样
+  const status = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'failed' }, { nextStep: 'write', stage: 'write', remainingAi: 758 });
+  status.stepsEffective.write.error = 'batch-calls';
+  const slip = { id: 'w1', kind: 'write', status: 'stopped', done: 4, failed: 1, calls: 9, stopReason: 'batch-calls' };
+  const resultHtml = renderPipelineCard(status, { resultBatch: slip });
+  assert.ok(resultHtml.includes('本批成功 4、失败 1（原因：本批用尽调用上限）、用 9 次调用，剩余 758 页'));
+  assert.equal(resultHtml.includes('原因：batch-calls'), false);
+  const unknownResult = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done', write: 'failed' }, { nextStep: 'write', stage: 'write', remainingAi: 758 });
+  unknownResult.stepsEffective.write.error = '写手拒绝了这次调用';
+  assert.ok(renderPipelineCard(unknownResult, { resultBatch: slip }).includes('本批成功 4、失败 1（原因：写手拒绝了这次调用）、用 9 次调用，剩余 758 页'));
+});
+
+test('index.html 行为: 同步步骤失败 {ok:false, started:false, step, result} 时显示 result.message / result.error，不再落「未知原因」', async () => {
+  const makeErrorHarness = function (initialStatus) {
+    const calls = { fetch: [], render: 0, load: 0 };
+    let responseBody = null;
+    const fetchJsonStub = async function (url, init) { calls.fetch.push({ url: url, init: init }); return responseBody; };
+    const factory = new Function(
+      'initialStatus', 'calls', 'fetchJson', 'pipelineRunning', 'pipelineMainAction',
+      'pipelineOffPeak', 'pipelineDailyCap', 'pipelineTodayCalls', 'pipelineBatchPages', 'pipelineStop', 'BASE', 'PIPELINE_STEP_ENDPOINT',
+      [
+        'let PIPELINE_STATUS = initialStatus;',
+        'let PIPELINE_PENDING = false;',
+        'let PIPELINE_ACTION_ERROR = null;',
+        'let PIPELINE_RESULT = null;',
+        'function renderPipelineCardNow() { calls.render += 1; }',
+        'function loadPipelineStatus() { calls.load += 1; return Promise.resolve(); }',
+        sliceShellFn('function pipelineIsAiStep'),
+        sliceShellFn('function pipelineConfirmText'),
+        sliceShellFn('async function pipelineRunStep'),
+        'return { run: pipelineRunStep, state: () => ({ PIPELINE_ACTION_ERROR, PIPELINE_PENDING }) };',
+      ].join('\n'),
+    );
+    const h = factory(initialStatus, calls, fetchJsonStub, pipelineRunning, pipelineMainAction,
+      pipelineOffPeak, pipelineDailyCap, pipelineTodayCalls, pipelineBatchPages, async () => ({ ok: true }), '/', PIPELINE_STEP_ENDPOINT);
+    return {
+      calls: calls,
+      setResponse: (body) => { responseBody = body; },
+      h: h,
+    };
+  };
+  const harness = makeErrorHarness(pipelineStatusFixture());
+  const cases = [
+    {
+      name: 'result.message', body: { ok: false, started: false, step: 'map', result: { message: '地图生成失败：map.json 写入失败', error: 'raw-detail' } },
+      expected: '地图生成失败：map.json 写入失败',
+    },
+    {
+      name: 'result.error', body: { ok: false, started: false, step: 'plan', result: { error: '计划步骤异常：磁盘已满' } },
+      expected: '计划步骤异常：磁盘已满',
+    },
+    {
+      name: '顶层 message 优先', body: { ok: false, started: false, step: 'finalize', message: '顶层人话原因', result: { message: '子结果原因' } },
+      expected: '顶层人话原因',
+    },
+    {
+      name: '缺省原因用 reason 兜底', body: { ok: false, started: false, step: 'finalize', reason: 'busy' },
+      expected: '步骤未执行（busy）',
+    },
+    {
+      name: '缺省原因无 reason', body: { ok: false, started: false, step: 'finalize' },
+      expected: '步骤未执行（未知原因）',
+    },
+  ];
+  for (const item of cases) {
+    harness.setResponse(item.body);
+    await harness.h.run(item.body.step, {});
+    const state = harness.h.state();
+    assert.ok(state.PIPELINE_ACTION_ERROR, item.name + '：必须有 actionError');
+    assert.equal(state.PIPELINE_ACTION_ERROR.step, item.body.step, item.name + '：错误挂在对应步骤');
+    assert.equal(state.PIPELINE_ACTION_ERROR.message, item.expected, item.name + '：错误文案');
+  }
+  // 每次 run 都真的 POST 了 step，且 finally 后 pending 复位
+  assert.equal(harness.calls.fetch.length, cases.length);
+  assert.equal(harness.calls.fetch[0].url, '/api/pipeline/step');
+  assert.equal(harness.h.state().PIPELINE_PENDING, false);
+});
+
 test('设置页「生成时段」: 渲染峰段表/节假日表/批次参数/保存/恢复模板（仅 dsh 写手区块有官方模板）', () => {
   const schedule = pipelineDefaultSchedule();
   schedule.writers.dsh.peak = [{ days: [1, 3, 5], start: '08:30', end: '11:00' }];

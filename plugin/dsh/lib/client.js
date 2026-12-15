@@ -62,7 +62,6 @@ window.__ModuleLoader__.load({
     var PIPELINE_STEP_ENDPOINT = '/dsh-lore/pipeline/step'
     var PIPELINE_SKIP_ENDPOINT = '/dsh-lore/pipeline/skip'
     var PIPELINE_STOP_ENDPOINT = '/dsh-lore/pipeline/stop'
-    var PIPELINE_SCHEDULE_ENDPOINT = '/dsh-lore/pipeline/schedule'
     var PANEL_ID = 'lore'
     // 计划 §7.21 评审 #5：iframe 8 秒没 load 就覆盖提示 + 重试；判定只在客户端（服务端不参与，避免假阳性）。
     var LOAD_TIMEOUT_MS = 8000
@@ -532,6 +531,8 @@ window.__ModuleLoader__.load({
         aborted: '越界写入已中止',
         'glossary-failed': '术语表生成失败',
         'server-restarted': '服务重启，批次中断',
+        'home-failed': '首页生成失败',
+        error: '执行异常',
       }
       return Object.prototype.hasOwnProperty.call(map, reason) ? map[reason] : String(reason)
     }
@@ -1449,7 +1450,9 @@ window.__ModuleLoader__.load({
             var isCurrent = nextStep === key
             var stRunning = st === 'running' || Boolean(pipelineIsRunning && pipelineBatch && pipelineBatch.kind === key)
             var displayStatus = stRunning ? 'running' : st
-            var expanded = Boolean(isCurrent || stRunning || st === 'failed' || st === 'interrupted' || st === 'skipped')
+            var actionMessage = actionError && actionError.step === key && typeof actionError.message === 'string'
+              ? actionError.message : ''
+            var expanded = Boolean(isCurrent || stRunning || st === 'failed' || st === 'interrupted' || st === 'skipped' || Boolean(actionMessage))
             var runLineText = stRunning ? runningTextOf(pipeline, key) : ''
             var summaryText = ''
             if (stRunning) summaryText = runLineText
@@ -1477,11 +1480,11 @@ window.__ModuleLoader__.load({
 
             var stepError = ''
             if (st === 'failed' || st === 'interrupted') {
-              stepError = (typeof info.error === 'string' && info.error) || (typeof diskInfo.error === 'string' && diskInfo.error)
+              var rawStepError = (typeof info.error === 'string' && info.error) || (typeof diskInfo.error === 'string' && diskInfo.error)
                 || '这一步失败了（服务端没有给出原因）'
+              // 引擎在 steps.<step>.error 里可能写入停止原因机器码（如 batch-calls）：已知键翻成人话，未知串原样保留。
+              stepError = stopReasonText(rawStepError)
             }
-            var actionMessage = actionError && actionError.step === key && typeof actionError.message === 'string'
-              ? actionError.message : ''
             var hasError = (st === 'failed' || st === 'interrupted') || Boolean(actionMessage)
             var detailChildren = []
             if (expanded) {
@@ -1602,6 +1605,8 @@ window.__ModuleLoader__.load({
             } else if (pipelineBatch.stopReason) {
               resultReason = stopReasonText(pipelineBatch.stopReason)
             }
+            // 与步骤卡片同口径：writeInfo.error 等原始字段若恰为已知停止原因键，翻成人话再展示。
+            if (resultReason) resultReason = stopReasonText(resultReason)
             var resultText = '本批成功 ' + bDone + '、失败 ' + bFailed
               + (resultReason ? '（原因：' + resultReason + '）' : '')
               + '、用 ' + bCalls + ' 次调用，剩余 ' + remainingPages + ' 页'

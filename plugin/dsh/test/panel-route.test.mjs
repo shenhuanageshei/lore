@@ -1827,6 +1827,133 @@ test('面板 §2.7：批次结束结果单显示成功/失败（原因）/调用
   assert.deepEqual(JSON.parse(stepCall.init.body), { repo: harness.repo.loreDir, step: 'write' });
 });
 
+test('面板 §2.7：步骤错误与结果单原因命中停止原因码时翻成人话（batch-calls / error / home-failed），未知串原样', async () => {
+  const stepCases = [
+    {
+      name: '步骤 error=batch-calls',
+      status: writeReadyStatus({
+        nextStep: 'glossary', stage: 'glossary',
+        steps: { map: { status: 'done' }, glossary: { status: 'failed', error: 'batch-calls' } },
+        stepsEffective: { map: { status: 'done' }, glossary: { status: 'failed', error: 'batch-calls' } },
+      }),
+      stepKey: 'glossary', expected: '本批用尽调用上限',
+    },
+    {
+      name: '步骤 error=error',
+      status: writeReadyStatus({
+        nextStep: 'glossary', stage: 'glossary',
+        steps: { map: { status: 'done' }, glossary: { status: 'failed', error: 'error' } },
+        stepsEffective: { map: { status: 'done' }, glossary: { status: 'failed', error: 'error' } },
+      }),
+      stepKey: 'glossary', expected: '执行异常',
+    },
+    {
+      name: '步骤 error=home-failed',
+      status: writeReadyStatus({
+        nextStep: 'home', stage: 'home',
+        steps: { map: { status: 'done' }, glossary: { status: 'done' }, plan: { status: 'done' }, write: { status: 'done' }, finalize: { status: 'done' }, home: { status: 'failed', error: 'home-failed' } },
+        stepsEffective: { map: { status: 'done' }, glossary: { status: 'done' }, plan: { status: 'done' }, write: { status: 'done' }, finalize: { status: 'done' }, home: { status: 'failed', error: 'home-failed' } },
+      }),
+      stepKey: 'home', expected: '首页生成失败',
+    },
+    {
+      name: '未知错误串保持原样',
+      status: writeReadyStatus({
+        nextStep: 'glossary', stage: 'glossary',
+        steps: { map: { status: 'done' }, glossary: { status: 'failed', error: '写手桥超时了' } },
+        stepsEffective: { map: { status: 'done' }, glossary: { status: 'failed', error: '写手桥超时了' } },
+      }),
+      stepKey: 'glossary', expected: '写手桥超时了',
+    },
+  ];
+  for (const item of stepCases) {
+    const runtime = hookRuntime();
+    mountPipelinePanel(runtime);
+    const harness = pipelineHarness({ status: item.status });
+    let tree = null;
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-error', item.stepKey)));
+      });
+    } finally {
+      runtime.unmount();
+    }
+    const errorNode = nodeWithProp(tree, 'data-step-error', item.stepKey);
+    assert.ok(errorNode, item.name + '：必须渲染步骤错误节点');
+    assert.equal(nodeTexts(errorNode).join(''), item.expected, item.name + '：错误必须翻成人话（未知串原样）');
+  }
+
+  const resultCases = [
+    { name: '结果单 writeInfo.error=batch-calls', writeError: 'batch-calls', expected: '本批成功 4、失败 1（原因：本批用尽调用上限）、用 9 次调用，剩余 758 页' },
+    { name: '结果单 writeInfo.error=daily-cap', writeError: 'daily-cap', expected: '本批成功 4、失败 1（原因：今天已达调用上限）、用 9 次调用，剩余 758 页' },
+  ];
+  for (const item of resultCases) {
+    const steps = {
+      map: { status: 'done' }, glossary: { status: 'done' }, plan: { status: 'done' },
+      write: { status: 'failed', error: item.writeError }, finalize: { status: 'todo' }, home: { status: 'todo' },
+    };
+    const status = writeReadyStatus({
+      steps, stepsEffective: steps,
+      batch: { kind: 'write', status: 'done', pages: ['a', 'b', 'c', 'd', 'e'], done: 4, failed: 1, calls: 9, stopReason: null },
+      worklist: { total: 758, ai: 758, mechanical: 0 }, remainingAi: 758,
+    });
+    const runtime = hookRuntime();
+    mountPipelinePanel(runtime);
+    const harness = pipelineHarness({ status });
+    let tree = null;
+    try {
+      await withFetch(harness.fetchFn, async () => {
+        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-lore-batch-result', '1')));
+      });
+    } finally {
+      runtime.unmount();
+    }
+    const result = nodeWithProp(tree, 'data-lore-batch-result', '1');
+    assert.ok(result, item.name + '：必须渲染结果单');
+    const resultText = nodeTexts(result).join('\n');
+    assert.ok(resultText.includes(item.expected), item.name + '：原因应翻成人话，实际：' + resultText);
+    assert.equal(resultText.includes(item.writeError), false, item.name + '：结果单不得原样显示机器码');
+  }
+});
+
+test('面板 §2.7：动作失败（busy）后轮询把 nextStep 推进到别步，该步仍展开并显示 actionError 不静默丢失', async () => {
+  const initialStatus = writeReadyStatus();
+  const advancedStatus = writeReadyStatus({ nextStep: 'finalize', stage: 'finalize' });
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime);
+  const harness = pipelineHarness({
+    status: initialStatus,
+    pollStatus: (n) => (n === 1 ? initialStatus : advancedStatus),
+    stepResponse: { ok: false, reason: 'busy', message: '已有批次在运行，稍后再试' },
+  });
+  let tree = null;
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      tree = await settleUntil(runtime, (frame) => {
+        const button = primaryButton(frame);
+        return Boolean(button) && nodeTexts(button).join('') === '写下一批（5 页）';
+      });
+      assert.ok(primaryButton(tree), '初始应能点主按钮发起写页步骤');
+      primaryButton(tree).props.onClick();
+      tree = await settleUntil(runtime, (frame) => {
+        const errorNode = nodeWithProp(frame, 'data-step-error', 'write');
+        return Boolean(errorNode) && harness.pipelineCalls() >= 2;
+      });
+      await runtime.settle();
+    });
+  } finally {
+    runtime.unmount();
+  }
+  assert.ok(harness.pipelineCalls() >= 2, '动作后应轮询到推进后的 nextStep=finalize 状态');
+  const errorNode = nodeWithProp(tree, 'data-step-error', 'write');
+  assert.ok(errorNode, 'nextStep 推进后写页步骤仍必须显示 actionError');
+  assert.equal(nodeTexts(errorNode).join(''), '已有批次在运行，稍后再试', 'actionError 文案必须可见');
+  const card = allNodesOf(tree).find((node) => node.props && node.props['data-step'] === 'write');
+  assert.ok(card, '写页步骤卡片必须仍存在');
+  assert.equal(allNodesOf(card).includes(errorNode), true, 'actionError 必须在对应步骤卡片内部');
+  assert.ok(nodeWithProp(tree, 'data-step-detail', 'write'), '写页步骤必须保持展开（expanded 含 actionMessage）');
+});
+
 test('面板 §2.7：峰时点主按钮先 window.confirm（固定文案含配置页数），确认后带 force:true 重发；取消则零请求', async () => {
   const peakStatus = writeReadyStatus({
     offPeak: false,

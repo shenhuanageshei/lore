@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-15T15:59:12.889Z",
-    "sha": "a7c015d",
+    "at": "2026-12-15T16:08:15.290Z",
+    "sha": "eee5b7f",
     "extractor": "builtin-5",
     "cache": {
       "hit": 121,
@@ -12498,7 +12498,7 @@
       "sources": [
         "lib/runner.js"
       ],
-      "loc": 456,
+      "loc": 458,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -12652,6 +12652,12 @@
         },
         {
           "from": "lib/schedule.js",
+          "specifier": "defaultSchedule",
+          "localName": "defaultSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
           "specifier": "isOffPeak",
           "localName": "isOffPeak",
           "kind": "named"
@@ -12780,6 +12786,11 @@
         {
           "name": "clearRunnerPid",
           "localName": "clearRunnerPid",
+          "kind": "call"
+        },
+        {
+          "name": "defaultSchedule",
+          "localName": "defaultSchedule",
           "kind": "call"
         },
         {

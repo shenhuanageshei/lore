@@ -234,7 +234,7 @@ export function bridgeReconcileState() {
 //   deps：测试注入面（serversPath / reposPath / readFile / writeFile / mkdir / rename / isAlive /
 //         kill / probe / spawnFn / timeoutMs / pollMs / killTimeoutMs / now），生产不传。
 // 返回 reconcileBridgePorts 的 promise（测试可 await；apply 里**不 await**——装配期不能被一个
-// 最多 10s/仓的重启拖住），或 null（= 本次没有对账）。
+// 最多 30s/仓（START_TIMEOUT_MS，t-89）的重启拖住），或 null（= 本次没有对账）。
 // 所有失败都收敛成一行 warn：不抛给宿主、不阻断工具与看板端点。
 export function bridgeReconcileTick(ctx, deps = {}) {
   if (BRIDGE_RECONCILE.reconciled) return null;
@@ -246,7 +246,7 @@ export function bridgeReconcileTick(ctx, deps = {}) {
   promise.then((result) => {
     if (result && Array.isArray(result.restarted)) SELFCHECK.bridgeRestarts.push(...result.restarted);
     if (result && Array.isArray(result.skipped)) {
-      // 跳过的原因必须可见（pid-not-owner / kill-failed / restart-failed …），否则「为什么没重启」
+      // 跳过的原因必须可见（not-running / kill-failed / kill-ineffective / restart-failed …），否则「为什么没重启」
       // 只能靠猜（宿主日志读不到时尤其致命——自检端点的 warnings 环缓冲会收下这几行）。
       for (const item of result.skipped) {
         warn('[dsh-lore] 桥端口对账跳过 ' + item.repo + '：' + item.reason
@@ -451,6 +451,9 @@ export function apply(ctx, config = {}) {
   }
   // loreRoot 已启用（§7.32-A 第④档）。类型不对时给**恰一行**可诊断的 warn（不静默当没配置），
   // 空串 / null 视为「未配置」（与既有 config 口径一致）。
+  // 判定口径与 tools.mjs 的 loreDirUnderRoot 守卫一致：只接受 trim 后非空的字符串（工具层对
+  // 非字符串 / 空白同样直接忽略），这里负责在注册期把非字符串的坏类型如实告警，文案与守卫的
+  // 「必须是字符串目录路径」同义（不静默吞）。
   let loreRoot = null;
   if (config && typeof config === 'object' && config.loreRoot != null && String(config.loreRoot).trim() !== '') {
     if (typeof config.loreRoot === 'string') loreRoot = config.loreRoot.trim();

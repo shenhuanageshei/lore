@@ -20,9 +20,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import {
-  BRIDGE_TOKEN_HASH_KEY, REPOS_ROUTE_PATH, START_ROUTE_PATH, bridgePortOf, bridgePortOfEnv,
+  BRIDGE_TOKEN_HASH_KEY, REPOS_ROUTE_PATH, START_ROUTE_PATH, START_TIMEOUT_MS, bridgePortOf, bridgePortOfEnv,
   bridgeStampPatch, bridgeTokenHashOf, bridgeTokenHashOfEnv, bridgeTokenHashRecorded, buildReposView,
   buildSelfcheckPayload, handleReposRoute, handleStartRoute, hostPortOf, reconcileBridgePorts,
   recordBridgeStamp, startRepo, writerBridgeEnvForPort,
@@ -529,36 +529,86 @@ test('对账③：桥不可用（无 llm）/ 端口不可知 → 零动作且不
   resetBridgeReconcileState();
 });
 
-test('对账④：核对不过（探活失败 / pid 已死）→ 不 kill、不重启，skipped 原因可见', async () => {
-  // 端口探活失败：pid 活着但端口不可连 → 不 kill
-  const h1 = bridgeHarness({
-    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: OLD_PORT }],
-    alive: [111],
-    probeOk: () => false,
-  });
-  const r1 = await reconcileBridgePorts(reconcileOptions(h1));
-  assert.deepEqual(h1.calls.kill, [], '核对不过绝不 kill');
-  assert.deepEqual(h1.calls.spawn, []);
-  assert.deepEqual(r1.skipped, [{ repo: 'a', reason: 'pid-not-owner', detail: 'port-unreachable', from: OLD_PORT }]);
-
-  // pid 已死：什么都别做（重启由面板/对账之外的路径负责；这里不能误杀别人的端口）
-  const h2 = bridgeHarness({
+// t-89 / S1：对账不再因为「旧进程已死 / 端口已关」就跳过——死 pid 无需 kill，直接重启；
+// pid 活着但端口探活失败不 kill（避免误杀复用 pid 的无关进程），直接启动新实例。
+test('对账④a（t-89）：pid 已死 → 不 kill、直接 start 一次、记录 restarted', async () => {
+  const h = bridgeHarness({
     servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: OLD_PORT }],
     alive: [],
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7102, started: 'now' }],
   });
-  const r2 = await reconcileBridgePorts(reconcileOptions(h2));
-  assert.deepEqual(h2.calls.kill, []);
-  assert.deepEqual(h2.calls.probe, [], 'pid 不活时连探活都不用做');
-  assert.deepEqual(r2.skipped, [{ repo: 'a', reason: 'pid-not-owner', detail: 'pid-not-alive', from: OLD_PORT }]);
+  const result = await reconcileBridgePorts(reconcileOptions(h));
+  assert.deepEqual(h.calls.kill, [], '死 pid 无需 kill');
+  assert.ok(!h.calls.probe.includes(7001), 'pid 已死时无需对旧端口 7001 探活（startRepo 启动等待会探新端口 7102）');
+  assert.equal(h.calls.spawn.length, 1, '直接重新启动恰好一次');
+  assert.deepEqual(h.calls.spawn[0].args.slice(1), ['start', '--lore', LORE_A]);
+  assert.equal(h.calls.spawn[0].options.env[WRITER_BRIDGE_ENV],
+    'http://127.0.0.1:' + HOST_PORT + '/dsh-lore/write', '重启注入当前端口的桥 env');
+  assert.equal(h.calls.spawn[0].options.env[WRITER_TOKEN_ENV], TOKEN);
+  assert.equal(result.restarted.length, 1, '重启成功必须记录 restarted');
+  assert.equal(result.restarted[0].repo, 'a');
+  assert.equal(result.restarted[0].from, OLD_PORT);
+  assert.equal(result.restarted[0].to, HOST_PORT);
+  assert.deepEqual(result.skipped, []);
+  const entry = h.fs.json('servers.json')[0];
+  assert.equal(entry.pid, 9002);
+  assert.equal(entry.bridgePort, HOST_PORT);
+  assert.equal(entry.bridgeTokenHash, TOKEN_HASH);
+});
 
-  // 条目缺 port/pid（不是「在跑」条目）→ 也不动
+test('对账④b（t-89）：pid 活着但探活失败 → 不 kill、直接 start 一次', async () => {
+  const h = bridgeHarness({
+    servers: [{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: OLD_PORT }],
+    alive: [111],
+    probeOk: (port) => port !== 7001,   // 旧端口失联；新起的 7102 可连
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7102, started: 'now' }],
+  });
+  const result = await reconcileBridgePorts(reconcileOptions(h));
+  assert.deepEqual(h.calls.kill, [], '端口探活失败时绝不 kill（pid 可能被别的进程复用）');
+  assert.equal(h.calls.spawn.length, 1, '直接启动新实例恰好一次');
+  assert.equal(result.restarted.length, 1);
+  assert.equal(result.restarted[0].repo, 'a');
+  assert.deepEqual(result.skipped, []);
+  assert.equal(h.fs.json('servers.json')[0].pid, 9002);
+});
+
+test('对账④c：条目缺 port/pid（不是「在跑」条目）→ 既有 skipped 语义仍可见', async () => {
   const h3 = bridgeHarness({
     servers: [{ loreDir: LORE_A, pid: 0, port: 0, bridgePort: OLD_PORT }],
     alive: [],
   });
   const r3 = await reconcileBridgePorts(reconcileOptions(h3));
   assert.deepEqual(r3.skipped, [{ repo: 'a', reason: 'not-running', from: OLD_PORT }]);
+  assert.deepEqual(h3.calls.kill, []);
+  assert.deepEqual(h3.calls.spawn, []);
   assert.equal(h3.fs.writes.length, 0);
+});
+
+test('对账④d（t-89）：相对 loreDir ".lore" 条目 → 归一为绝对路径后能重启，并写回绝对路径', async () => {
+  const h = bridgeHarness({
+    servers: [{ loreDir: '.lore', pid: 111, port: 7001, bridgePort: OLD_PORT }],
+    repos: [{ name: 'a', loreDir: LORE_A }],
+    alive: [],
+    // 模拟 serve.js 新登记仍写相对值：插件写出时也必须归一为绝对路径。
+    onSpawn: () => [{ loreDir: '.lore', pid: 9002, port: 7102, started: 'now' }],
+  });
+  const result = await reconcileBridgePorts(reconcileOptions(h));
+  assert.equal(h.calls.spawn.length, 1);
+  assert.deepEqual(h.calls.spawn[0].args.slice(1), ['start', '--lore', LORE_A],
+    '启动参数用按 repos 注册表归一后的绝对 loreDir');
+  assert.deepEqual(h.calls.kill, []);
+  assert.equal(result.restarted.length, 1);
+  assert.equal(result.restarted[0].repo, 'a', '按归一路径匹配到仓名');
+  const entry = h.fs.json('servers.json')[0];
+  assert.equal(entry.loreDir, LORE_A, '写回 servers.json 的 loreDir 归一为绝对路径');
+  assert.equal(isAbsolute(entry.loreDir), true);
+  assert.equal(entry.bridgePort, HOST_PORT);
+  assert.equal(entry.bridgeTokenHash, TOKEN_HASH);
+});
+
+test('t-89 / S1：启动等待默认值 START_TIMEOUT_MS ≥ 30000（30 秒）', () => {
+  assert.equal(typeof START_TIMEOUT_MS, 'number');
+  assert.ok(START_TIMEOUT_MS >= 30000, 'START_TIMEOUT_MS 必须 ≥30000，实际 ' + START_TIMEOUT_MS);
 });
 
 test('对账⑤：kill 抛错 → 不崩、如实记录，其它仓继续被重启', async () => {

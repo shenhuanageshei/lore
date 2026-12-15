@@ -184,6 +184,27 @@ test('payloads: depth / limit 五类非法值 → 抛错；module 必填字符�
   }
 });
 
+// t-61：module 参数先 trim 再判定、返回 trim 后的值（与 findPage 口径统一）。
+test('payloads: module 前后空白能命中（trim 后查询）；纯空白报错', () => {
+  const fx = starFixture();
+  try {
+    const ctx = contextPayload(fx.lore, { module: ' lib/hub.js ' });
+    assert.equal(ctx.found, true, 'module 前后带空格仍应命中');
+    assert.equal(ctx.id, 'lib/hub.js');
+    const impact = impactPayload(fx.lore, { module: '\tlib/hub.js\n' });
+    assert.equal(impact.found, true, '前后制表符/换行同样 trim 后命中');
+    assert.equal(impact.module, 'lib/hub.js');
+    // 未知模块的错误文案用 trim 后的 id（不回显首尾空白）。
+    assert.throws(() => contextPayload(fx.lore, { module: '  lib/nope.js  ' }), /没有这个模块：lib\/nope\.js/);
+    for (const blank of ['   ', '\t\n', ' \r\n ']) {
+      assert.throws(() => contextPayload(fx.lore, { module: blank }), /module must be a non-empty string/);
+      assert.throws(() => impactPayload(fx.lore, { module: blank }), /module must be a non-empty string/);
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('payloads: 预算截断 —— impact 大图触发 truncated.hits（稳定前缀 + 真实 total）', () => {
   const dependents = Array.from({ length: 300 }, (_, i) => ({ id: 'lib/m' + String(i).padStart(3, '0') + '.js', layer: 2 }));
   const fx = createMapFixture({
@@ -438,4 +459,3 @@ test('payloads: lore_map 单模块 —— 地图记录缺 entryScore/reasons 时
     fx.cleanup();
   }
 });
-

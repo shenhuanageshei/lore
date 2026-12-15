@@ -32,6 +32,15 @@ test('shouldRunAuto: schedule 到点且今天没跑 → true；今天跑过 → 
   assert.equal(shouldRunAuto({ config: cfgAuto, pendingTs: null, lastRunDate: null, now: NOW, runnerAlive: false }).run, false);
 });
 
+test('shouldRunAuto: 非法时段配置 → fail-closed reason=schedule-invalid（t-95 #6）', () => {
+  const bad = { writer: 'dsh', peak: [], timezone: 'UTC', holidays: [] };
+  const r = shouldRunAuto({
+    config: cfgAuto, pendingTs: '2026-06-10T11:00:00', lastRunDate: null,
+    now: NOW, runnerAlive: false, schedule: bad,
+  });
+  assert.deepEqual(r, { run: false, reason: 'schedule-invalid' });
+});
+
 const GOOD_PAGE = `---\ntitle: X\nsummary: s\n---\n# X\n\n正文足够长，超过旧文三分之一的长度要求，这里再凑一些字数保证比例没问题。\n\n<!-- LORE_JOURNAL:START -->\n- old\n<!-- LORE_JOURNAL:END -->\n`;
 const OLD_PAGE = GOOD_PAGE;
 
@@ -794,5 +803,41 @@ test('runAuto（auto 档）：人工排队的页跳过自动闸——automatic:f
     assert.equal(pageCalls, 1, '排队 = 人工重试：本轮必须写，不被退避闸拦');
     assert.equal(res.pages.find(p => p.page === 'lib/a.js')?.ok, true);
     assert.deepEqual((res.skipped ?? []).filter(s => s.page === 'lib/a.js'), [], '排队页不进 skipped');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runAuto 日上限（t-95 #5）：自动档调用写入同一 counters，dailyCap=2 时第 3 次被拦 reason=daily-cap', async () => {
+  const { root, lore } = autoRepo(['lib/a.js', 'lib/b.js', 'lib/c.js']);
+  try {
+    const state = join(lore, '.state');
+    wf(join(state, 'sync.json'), JSON.stringify({ mode: 'notify', backend: 'mcode' }) + '\n');
+    const { defaultSchedule, saveSchedule } = await import('../lib/schedule.js');
+    const cfg = defaultSchedule();
+    cfg.writers.mcode = { peak: [], timezone: 'Asia/Shanghai' };
+    cfg.batch = { pages: 5, maxCalls: 12, consecutiveFailures: 2, dailyCap: 2 };
+    saveSchedule(lore, cfg);
+    const clock = new Date('2026-12-14T20:00:00+08:00');
+    const fakeNow = () => new Date(clock.getTime());
+    let calls = 0;
+    const backend = fakeBackend('mcode', async () => { calls += 1; return SEG_TEXT; });
+    const res = await runAuto(lore, { backend, spawnFn: noopSpawn, now: fakeNow });
+    assert.equal(calls, 2, '日上限 2：前两页各 1 次调用');
+    assert.equal(res.pages.length, 2);
+    assert.equal(res.stopReason, 'daily-cap');
+    const { loadPipelineState, pipelineStatus } = await import('../lib/pipeline.js');
+    const st = loadPipelineState(lore);
+    assert.equal(st.counters.day, '2026-12-14');
+    assert.equal(st.counters.calls, 2, '自动档调用写入同一份 counters');
+    assert.equal(pipelineStatus(lore, { now: clock }).todayCalls, 2, '与流水线视图同一口径');
+    // 第 3 页被日上限拦住：再跑一轮零调用、reason=daily-cap
+    let more = 0;
+    const res2 = await runAuto(lore, {
+      backend: fakeBackend('mcode', async () => { more += 1; return SEG_TEXT; }),
+      spawnFn: noopSpawn, now: fakeNow,
+    });
+    assert.equal(more, 0, '第 3 次调用不发生');
+    assert.equal(res2.pages.length, 0);
+    assert.equal(res2.stopReason, 'daily-cap');
+    assert.equal(loadPipelineState(lore).counters.calls, 2);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

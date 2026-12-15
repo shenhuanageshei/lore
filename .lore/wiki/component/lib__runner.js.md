@@ -3,8 +3,8 @@ title: lib/runner.js
 summary: 自动重写调度中枢：判定何时跑、派谁写、何时组装
 last_updated: 2026-12-15
 code_sha: b52fbe1
-atoms: 24
-commits: 24
+atoms: 25
+commits: 25
 map_fp: db914af61e6a7e16ff15ef437931c762625df6cc0a4fac42df714ae43a66cbbe
 glossary_fp: 32db19ba6dee667e417e8e8cd9492e7f93d04dd0dfbb7e0488faa43daa235d0d
 module: lib/runner.js
@@ -64,6 +64,7 @@ lib/runner.js 是自动档的调度中枢。shouldRunAuto 是纯函数，判断�
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat(t-92/t-93 引擎侧): 生成流水线 + 分批写页 + 峰谷时段 —— lib/schedule.js（dsh DeepSeek 官方模板/mcode 无峰/内置 2026-2027 节假日/nextOffPeakAt/配置校验）；lib/pipeline.js（六步状态机/skip-reset/recoverOnce/批次预算/术语表批次/首页计数）；server.js 五个 /api/pipeline* 端点 + 后台任务表 + 启动 recoverOnce；runner 峰谷闸与自动档每批 pages** — 窄测试：schedule 11/11、pipeline 16/16、pipeline-server+server+runner 134/134。 (eee5b7f, 2026-12-16)
 - **fix(runner): 深度页的「机制档」字面量对齐 lint —— auto 档不再把机制档削掉** — prompt 只说「机制档」，而 lint（lintMissingMechanism）认的是字面量 `## 机制详解`—— (08b09f4, 2026-10-23)
 - **fix(shell,cli,doctor,cost,runner,scripts): 代码评审收口 —— 2 🟡 + 4 🔵** — 🟡#2 壳侧消费预算状态：budgetNotice(SYNC_STATUS) 接入状态灯文案，超限可见、未配置静默。 (72bfe23, 2026-09-09)
 - **fix(cost,budget,human,atom): 审计修复轮 C —— D3/D4 预算闸可触发且有出口 / D6 清除 CLI / D9 语义** — D3：预算维度支持 tokens|calls|ms，未配置 tokens 时用 calls 兜底——此前 used 恒 0， (f4ed36c, 2026-09-09)

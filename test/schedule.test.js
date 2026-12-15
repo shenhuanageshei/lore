@@ -8,6 +8,7 @@ import {
   DEFAULT_CN_HOLIDAYS, DEFAULT_BATCH, SCHEDULE_TIMEZONE,
   defaultSchedule, resolveSchedule, isOffPeak, nextOffPeakAt,
   validateSchedule, loadSchedule, saveSchedule, schedulePath, shanghaiDateString,
+  resolveWriterName,
 } from '../lib/schedule.js';
 
 const at = (s) => new Date(s);
@@ -164,4 +165,53 @@ test('shanghaiDateString：按北京时间切日（UTC 16:00 已是次日）', (
 test('非法时区不会静默当北京时间：isOffPeak 显式抛错，validateSchedule 400 人话', () => {
   assert.throws(() => isOffPeak(at('2026-12-14T10:00:00+08:00'), { peak: [], timezone: 'UTC', holidays: [] }), /Asia\/Shanghai/);
   assert.equal(validateSchedule({ writers: { dsh: { timezone: 'America/New_York', peak: [] } } }).ok, false);
+});
+
+test('时区归一（t-95 #7）：resolveSchedule 把非法/未知 timezone 归一为 Asia/Shanghai，isOffPeak 不再因它抛', () => {
+  const cfg = {
+    writers: {
+      dsh: { peak: [{ days: [1], start: '09:00', end: '12:00' }], timezone: 'Mars/Olympus' },
+      mcode: { peak: [], timezone: 'UTC' },
+    },
+    holidays: [],
+  };
+  const s = resolveSchedule(cfg, 'dsh');
+  assert.equal(s.timezone, SCHEDULE_TIMEZONE);
+  assert.equal(isOffPeak(at('2026-12-14T10:00:00+08:00'), s), false, '归一后仍按北京时间判峰');
+  assert.equal(isOffPeak(at('2026-12-14T12:00:00+08:00'), s), true);
+  const m = resolveSchedule(cfg, 'mcode');
+  assert.equal(m.timezone, SCHEDULE_TIMEZONE);
+  assert.equal(isOffPeak(at('2026-12-14T10:00:00+08:00'), m), true);
+  // 完整配置直接传 isOffPeak（无顶层 peak）也经 resolveSchedule 归一，不再抛
+  assert.equal(isOffPeak(at('2026-12-14T10:00:00+08:00'), cfg), false);
+});
+
+test('写手名解析单一实现 resolveWriterName（t-95 #7）：sync.json.writer 优先，其次 config.backend，缺省 dsh', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lore-writer-'));
+  const stateDir = join(root, '.state');
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    assert.equal(resolveWriterName(stateDir), 'dsh', '无配置缺省 dsh');
+    assert.equal(resolveWriterName(stateDir, { backend: 'mcode' }), 'mcode', '显式 config.backend');
+    writeFileSync(join(stateDir, 'sync.json'), JSON.stringify({ writer: 'dsh', backend: 'mcode' }) + '\n');
+    assert.equal(resolveWriterName(stateDir), 'dsh', 'sync.json.writer 优先于 backend');
+    assert.equal(resolveWriterName(stateDir, { backend: 'dsh' }), 'dsh');
+    writeFileSync(join(stateDir, 'sync.json'), JSON.stringify({ writer: 'codex', backend: 'mcode' }) + '\n');
+    assert.equal(resolveWriterName(stateDir), 'mcode', '非法 writer 回落到 backend');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('nextOffPeakAt：扫描窗口内找不到闲时 → null，绝不返回仍是峰时的 Date（t-95 #9）', () => {
+  const s = dsh();
+  const monday10 = at('2026-12-14T10:00:00+08:00');
+  assert.equal(nextOffPeakAt(monday10, s, { horizonMinutes: 30 }), null, '30 分钟内没有闲时（12:00 才恢复）');
+  assert.equal(nextOffPeakAt(monday10, s, { horizonMinutes: 0 }), null, '窗口 0 不扫描');
+  assert.equal(nextOffPeakAt(monday10, s).toISOString(), at('2026-12-14T12:00:00+08:00').toISOString(), '默认窗口仍找到 12:00');
+  // 全周 00:00-23:59 峰段：按设计周末仍全天闲时；若返回 Date 必须真的是闲时
+  const allPeak = {
+    writer: 'dsh', peak: [{ days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '23:59' }],
+    timezone: 'Asia/Shanghai', holidays: [],
+  };
+  const nxt = nextOffPeakAt(monday10, allPeak);
+  if (nxt !== null) assert.equal(isOffPeak(nxt, allPeak), true, '返回的时刻必须是闲时');
 });

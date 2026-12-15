@@ -15,12 +15,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ENGINE_ROOT, START_ROUTE_PATH, findRepoByName, findRepoByLoreDir, handleStartRoute, headerValue,
-  isJsonContentType, isSameOriginRequest, resolveRequestedRepo, serveScriptPath, startRequestGuardError,
+  ENGINE_ROOT, REPOS_ROUTE_PATH, START_ROUTE_PATH, START_TIMEOUT_MS, findRepoByName, findRepoByLoreDir,
+  handleStartRoute, headerValue, isJsonContentType, isSameOriginRequest, resolveRequestedRepo,
+  serveScriptPath, startRequestGuardError,
 } from '../lib/panel-route.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -320,6 +322,31 @@ test('子进程起不来（异步 spawn error）→ 不把宿主带崩：仍在�
   assert.equal(res.json().running, false);
   assert.match(res.json().error, /启动超时/, '子进程没起来 → 照常走既有的人话超时错误');
   assert.equal(calls.length, 1);
+});
+
+// t-64 / S3：spawn 之前先检查 <引擎根>/lib/serve.js 是否存在；不存在立即返回人话错误（200 + error），
+// 不等待超时、不 spawn、不写注册表。
+test('t-64：serve.js 缺失 → spawn 前预检立即返回人话错误（200，零 spawn，不等待）', async () => {
+  const reg = registry();
+  let spawnCalls = 0;
+  const missingRoot = join(tmpdir(), 'lore-missing-engine-' + process.pid + '-' + Date.now());
+  const startedAt = Date.now();
+  const res = await callStart(baseOptions(reg, () => {
+    spawnCalls += 1;
+    throw new Error('serve.js 缺失时绝不该 spawn');
+  }, { engineRoot: missingRoot, timeoutMs: 5000, pollMs: 50 }));
+  const elapsed = Date.now() - startedAt;
+
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.equal(body.running, false);
+  assert.match(body.error, /serve\.js/, '人话错误点名缺失的引擎脚本');
+  assert.match(body.error, /不存在/, '说清是哪类失败');
+  assert.ok(body.error.includes(missingRoot.replace(/\\/g, '/')) || body.error.includes(missingRoot),
+    '错误文本带出具体查找路径：' + body.error);
+  assert.equal(spawnCalls, 0, '预检失败零 spawn');
+  assert.ok(elapsed < 1000, '立即返回，不等有界超时（实际 ' + elapsed + 'ms）');
+  assert.deepEqual(reg.state.servers, [], '预检失败不改注册表');
 });
 
 test('引擎根来自插件自身位置：spawn 的脚本 = plugin/dsh 之外三级的 lib/serve.js', async () => {
@@ -628,4 +655,32 @@ test('resolveRequestedRepo：名字与 loreDir 都不命中时明确返回 null�
   assert.equal(resolveRequestedRepo(repos, '', join(process.cwd(), 'nope', '.lore')), null,
     '空仓名 + 不匹配的 loreDir 都不算命中（路由层更早一步就挡 400 缺 repo）');
   assert.equal(resolveRequestedRepo([], 'demo', LORE_DIR), null);
+});
+
+// t-64 / S3：跨 bundle 不能 import，所以从两个文件各读一次源文本，锁端点字面量与启动等待秒数相等。
+test('t-64 / t-89：端点字面量与 START_TIMEOUT_MS 在 panel-route.mjs 与 client.js 两边一致', () => {
+  const serverSrc = readFileSync(new URL('../lib/panel-route.mjs', import.meta.url), 'utf8');
+  const clientSrc = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+  const serverRepos = /export const REPOS_ROUTE_PATH = '([^']+)'/.exec(serverSrc)?.[1];
+  const serverStart = /export const START_ROUTE_PATH = '([^']+)'/.exec(serverSrc)?.[1];
+  const clientRepos = /var REPOS_ENDPOINT = '([^']+)'/.exec(clientSrc)?.[1];
+  const clientStart = /var START_ENDPOINT = '([^']+)'/.exec(clientSrc)?.[1];
+  assert.equal(serverRepos, REPOS_ROUTE_PATH);
+  assert.equal(serverStart, START_ROUTE_PATH);
+  assert.equal(clientRepos, serverRepos, 'client.js 的 REPOS_ENDPOINT 必须等于 REPOS_ROUTE_PATH');
+  assert.equal(clientStart, serverStart, 'client.js 的 START_ENDPOINT 必须等于 START_ROUTE_PATH');
+
+  const serverTimeout = Number(/export const START_TIMEOUT_MS = (\d+)/.exec(serverSrc)?.[1]);
+  const clientServerTimeout = Number(/var SERVER_START_TIMEOUT_MS = (\d+)/.exec(clientSrc)?.[1]);
+  assert.equal(serverTimeout, START_TIMEOUT_MS);
+  assert.equal(clientServerTimeout, serverTimeout,
+    'client.js 的 SERVER_START_TIMEOUT_MS 必须与 panel-route.mjs 的 START_TIMEOUT_MS 相等');
+  assert.ok(serverTimeout >= 30000, '服务端启动等待必须 ≥30 秒（t-89）');
+
+  const marginMatch = /var START_REQUEST_TIMEOUT_MS = SERVER_START_TIMEOUT_MS \+ (\d+)/.exec(clientSrc);
+  assert.ok(marginMatch, '客户端启动请求超时应写成 SERVER_START_TIMEOUT_MS + 余量');
+  const clientRequestTimeout = clientServerTimeout + Number(marginMatch[1]);
+  assert.ok(clientRequestTimeout > serverTimeout, '客户端自身超时必须大于服务端等待');
+  assert.match(clientSrc, /waitText\(SERVER_START_TIMEOUT_MS\)/, '等待说明文案由同一常量派生');
+  assert.doesNotMatch(clientSrc, /服务端自己的等待是 10 秒/, '旧 10 秒文案不得残留');
 });

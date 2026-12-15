@@ -16,7 +16,7 @@
 //   · **自动启动**（计划 §7.25 / t-63）：选中的仓 running:false → 自动 POST /dsh-lore/start，
 //     期间显示「正在启动 wiki…」且按钮 disabled；成功后重读列表（拿到服务端登记的 port/url）并重设
 //     iframe src；失败显示服务端 error 文本 + 「重试」。**不会自己 kill 任何进程**（服务端也没有 kill 面）。
-//   · **启动请求自带超时**（t-63 确认评审 ①）：默认 15 秒，略大于服务端 ≤10 秒的有界等待。宿主迟迟
+//   · **启动请求自带超时**（t-63 确认评审 ①）：默认 45 秒，略大于服务端 30 秒的有界等待（t-89 抬高）。宿主迟迟
 //     不回应（路由卡住 / 连接半开）也按失败态收场——人话原因 + 可点的「重试」，绝不永久停在启动中。
 //   · iframe 加载失败 / 8 秒未 load → 覆盖提示（「启动可能失败」）+ 「重试」。
 //   · **默认进主页**（计划 §7.26-3）：iframe src = <该仓 url>#home——壳支持 hash 路由，
@@ -67,10 +67,13 @@ window.__ModuleLoader__.load({
     // 第三方分区（键含宿主端口），宿主一重启就读不到，等于没记。
     var STORAGE_KEY = 'dsh-lore-panel-repo'
 
-    // 启动请求**自身**的超时（t-63 确认评审 ①）。服务端的有界等待 ≤10s，客户端比它略长（15s）：
+    // 服务端启动等待的缺省（t-89 从 10s 抬到 30s）= lib/panel-route.mjs 的 START_TIMEOUT_MS。
+    // 两个 bundle 无法共享模块 → 这里保留同值常量，测试锁两边相等（contract 用例）。
+    var SERVER_START_TIMEOUT_MS = 30000
+    // 启动请求**自身**的超时（t-63 确认评审 ①）。服务端的有界等待 30s，客户端比它多留 15s 余量（45s）：
     // 宿主路由若迟迟不回应（路由卡住 / 连接半开 / 宿主正在重启），没有自身超时的话面板会**永久**停在
     // 「正在启动 wiki…」且按钮 disabled——没有任何逃生口。到点按失败态显示人话并放开「重试」。
-    var START_REQUEST_TIMEOUT_MS = 15000
+    var START_REQUEST_TIMEOUT_MS = SERVER_START_TIMEOUT_MS + 15000
     // 仓库列表请求的超时（同一类问题：GET /dsh-lore/repos 挂住时，面板会永久停在「正在读取仓库列表…」，
     // 而 loading 态把「刷新状态」也禁用了——没有逃生口）。10 秒足够本地回环，超时后落进既有的 error 分支
     // （带可点的「重试」）。
@@ -91,7 +94,7 @@ window.__ModuleLoader__.load({
     // apply 时记下的客户端上下文：组件（factory 层）默认拿不到 apply 的 ctx，与 dsh-thincoder-suite
     // 用模块级变量把服务带回组件的做法同一形态。只读，渲染期不改动它。
     var panelContext = null
-    // 可注入（apply 的第二个参数）：单测传小值，不真等 15 秒 / 10 秒；生产永远走缺省。
+    // 可注入（apply 的第二个参数）：单测传小值，不真等 45 秒 / 10 秒；生产永远走缺省。
     var panelConfig = {
       startRequestTimeoutMs: START_REQUEST_TIMEOUT_MS,
       listRequestTimeoutMs: LIST_REQUEST_TIMEOUT_MS,
@@ -220,10 +223,11 @@ window.__ModuleLoader__.load({
     // 不谎报有服务端诊断（拿不到就是拿不到）：
     var START_REQUEST_TIMEOUT_HINT = '可能是宿主路由卡住或连接中断——点「重试」再来一次，或按下面的命令手动起服务。'
 
-    // 「服务端自己的等待是 10 秒」= lib/panel-route.mjs 的 START_TIMEOUT_MS（10000）——两个 bundle 无法
-    // 共享模块，改那边这个值必须同步这句（与 REPOS_ENDPOINT 的同步标记同款）。
+    // 「服务端自己的等待是 30 秒」= lib/panel-route.mjs 的 START_TIMEOUT_MS（30000，t-89）——两个 bundle
+    // 无法共享模块：SERVER_START_TIMEOUT_MS 必须与它相等（测试锁相等），文案由同一常量派生。
     function startTimeoutMessage(ms) {
-      return '启动请求超时：' + waitText(ms) + '内没有等到宿主回应（服务端自己的等待是 10 秒，'
+      return '启动请求超时：' + waitText(ms) + '内没有等到宿主回应（服务端自己的等待是 '
+        + waitText(SERVER_START_TIMEOUT_MS) + '，'
         + '这里给它的回包留了余量）。' + START_REQUEST_TIMEOUT_HINT
     }
 
@@ -326,7 +330,7 @@ window.__ModuleLoader__.load({
 
     // POST /dsh-lore/start（计划 §7.25）。服务端成功后回 { running:true, port, url }；
     // 失败回 200 + { running:false, error }（不用 5xx）；400 是「请求闸没过 / 仓没登记 / 请求体坏」。
-    // **自身超时**（t-63 确认评审 ①）：默认 15 秒，见上面的 START_REQUEST_TIMEOUT_MS。
+    // **自身超时**（t-63 确认评审 ①）：默认 45 秒，见上面的 START_REQUEST_TIMEOUT_MS。
     //
     // **请求体同时带 repo 与 loreDir**（t-63 修的真 bug）：缺 name 的仓在 /dsh-lore/repos 里由服务端
     // 用 loreDir 兜底成显示名，所以这里 repo 会等于 loreDir 文本——只按仓名精确匹配必然 400。
@@ -468,21 +472,41 @@ window.__ModuleLoader__.load({
       // 拉仓库列表：没有选择时默认选第一个 running 的仓（没有 running 就选第一个，好让自动启动面板可见）。
       // **自带超时**（LIST_REQUEST_TIMEOUT_MS）：宿主路由挂住时落进下面既有的 error 分支（带可点的
       // 「重试」），不会永久停在「正在读取仓库列表…」而 loading 态又把「刷新状态」禁用（没有逃生口）。
+      // t-64 / S3 卸载清理：cleanup 必须 clearTimeout + abort，且所有回调先看 active 标志——
+      // 不泄漏挂起的计时器 / 请求，也绝不向已卸载组件 setState。
       React.useEffect(function loadRepos() {
-        var cancelled = false
+        var active = true
+        var settled = false
+        var timer = null
         var timeoutMs = panelConfig.listRequestTimeoutMs
         var controller = typeof AbortController === 'function' ? new AbortController() : null
         setListPhase('loading')
         setListError('')
         var init = { headers: { accept: 'application/json' } }
         if (controller) init.signal = controller.signal
-        var request = fetch(REPOS_ENDPOINT, init)
+        function clearListTimer() {
+          if (timer) { clearTimeout(timer); timer = null }
+        }
+        timer = setTimeout(function onListTimeout() {
+          if (!active || settled) return
+          active = false
+          settled = true
+          timer = null
+          try { if (controller) controller.abort() } catch (e) { /* 已结束 */ }
+          setListError('读取仓库列表超时：' + waitText(timeoutMs)
+            + '内没有等到宿主回应——点「重试」再来一次。')
+          setListPhase('error')
+        }, timeoutMs)
+        fetch(REPOS_ENDPOINT, init)
           .then(function (response) {
             if (!response.ok) throw new Error('HTTP ' + response.status)
             return response.json()
           })
           .then(function (data) {
-            if (cancelled) return
+            if (!active) return
+            active = false
+            settled = true
+            clearListTimer()
             var list = data && Array.isArray(data.repos)
               ? data.repos.filter(function (repo) { return repo && typeof repo.loreDir === 'string' })
               : []
@@ -499,18 +523,20 @@ window.__ModuleLoader__.load({
               return running ? running.loreDir : (list.length ? list[0].loreDir : null)
             })
             setListPhase('ready')
-          })
-        withStartTimeout(request, timeoutMs, function onListTimeout() {
-          try { if (controller) controller.abort() } catch (e) { /* 已结束 */ }
-          return new Error('读取仓库列表超时：' + waitText(timeoutMs)
-            + '内没有等到宿主回应——点「重试」再来一次。')
-        })
-          .catch(function (error) {
-            if (cancelled) return
+          }, function onError(error) {
+            if (!active) return
+            active = false
+            settled = true
+            clearListTimer()
             setListError(String((error && error.message) || error))
             setListPhase('error')
           })
-        return function cleanup() { cancelled = true }
+        return function cleanup() {
+          active = false
+          settled = true
+          clearListTimer()
+          try { if (controller) controller.abort() } catch (e) { /* 已结束 */ }
+        }
       }, [listSeq])
 
       // 切仓 / 重试 → iframe 回到 loading。
@@ -1122,7 +1148,7 @@ window.__ModuleLoader__.load({
     }
 
     // apply(ctx, config)：config 只有五个可注入值（全为**可测性**存在，生产宿主不传、走缺省）：
-    //   startRequestTimeoutMs（启动请求自身，默认 15000ms）
+    //   startRequestTimeoutMs（启动请求自身，默认 45000ms = SERVER_START_TIMEOUT_MS 30000 + 余量 15000）
     //   listRequestTimeoutMs（仓库列表请求，默认 10000ms）
     //   syncRequestTimeoutMs（t-72：sync plan/rewrite/run 请求，默认 15000ms）
     //   syncPollMs（t-72：写手状态轮询间隔，默认 2000ms）

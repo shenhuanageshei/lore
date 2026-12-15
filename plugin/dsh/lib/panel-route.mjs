@@ -128,6 +128,104 @@ function loreKey(loreDir) {
   }
 }
 
+// —— 相对 loreDir 归一（t-89 / S1）——
+// servers.json 里历史条目可能写的是相对路径（如 loreDir: '.lore'，当时 serve.js 的 cwd 是仓库根）。
+// 插件进程的 cwd 与那个仓库通常无关，直接 resolve 会得到错误的绝对路径 → 对账/启动/面板全部对不上。
+// 归一规则（写死）：
+//   · 绝对路径 → resolve 归一（去 .. / 统一分隔符）；
+//   · 相对路径 → 优先按 repos 注册表找真实 loreDir：
+//       ① 按当前 cwd resolve 后精确命中某条登记（同一路径判定，win32 忽略大小写）；
+//       ② 否则取**最长前缀**命中当前 cwd 的已登记仓根（dirname(登记 loreDir)），相对路径按该仓根 resolve；
+//       ③ 否则若相对路径（规范化后）唯一地是某条登记 loreDir 的路径后缀，取那条登记；
+//       ④ 都找不到 → resolve(entry.loreDir)（按当前 cwd，规范兜底）。
+function sameResolvedPath(a, b) {
+  const left = String(a).replace(/\\/g, '/');
+  const right = String(b).replace(/\\/g, '/');
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function pathContains(root, target) {
+  const left = resolve(root).replace(/\\/g, '/').replace(/\/+$/, '');
+  const right = resolve(target).replace(/\\/g, '/').replace(/\/+$/, '');
+  const l = process.platform === 'win32' ? left.toLowerCase() : left;
+  const r = process.platform === 'win32' ? right.toLowerCase() : right;
+  return r === l || r.startsWith(l + '/');
+}
+
+// 导出的纯函数（可单测）：给定原始 loreDir 与 repos 注册表数组，返回归一后的绝对路径；无效输入 null。
+export function normalizeLoreDir(raw, repos = [], cwd = process.cwd()) {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  const trimmed = raw.trim();
+  let abs;
+  try { abs = resolve(trimmed); } catch { return null; }
+  if (isAbsolute(trimmed)) return abs;
+
+  const registry = [];
+  for (const repo of Array.isArray(repos) ? repos : []) {
+    if (!repo || typeof repo.loreDir !== 'string' || repo.loreDir.trim() === '') continue;
+    try {
+      const rAbs = resolve(repo.loreDir.trim());
+      registry.push({ abs: rAbs, root: dirname(rAbs) });
+    } catch { /* 坏条目跳过 */ }
+  }
+  const lookup = (candidate) => registry.find((r) => sameResolvedPath(r.abs, candidate)) || null;
+
+  // ① 相对路径按当前 cwd resolve 后命中登记。
+  let cwdResolved = abs;
+  try { cwdResolved = resolve(cwd, trimmed); } catch { /* 保持 resolve(trimmed) */ }
+  const exact = lookup(cwdResolved);
+  if (exact) return exact.abs;
+
+  // ② repos 注册表最长前缀：cwd 落在哪个已登记仓根里（嵌套仓取更长者）。
+  let best = null;
+  for (const r of registry) {
+    if (!pathContains(r.root, cwd)) continue;
+    if (!best || r.root.length > best.root.length) best = r;
+  }
+  if (best) {
+    let joined = null;
+    try { joined = resolve(best.root, trimmed); } catch { joined = null; }
+    if (joined) {
+      const hit = lookup(joined);
+      return hit ? hit.abs : joined;
+    }
+  }
+
+  // ③ 唯一后缀命中（旧条目只有 '.lore'；按路径段边界匹配，避免 '.lore' 误配 'x.lore'）。
+  const rel = trimmed.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  if (rel !== '' && !rel.startsWith('../') && rel !== '..') {
+    const matches = registry.filter((r) => {
+      const p = r.abs.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (process.platform === 'win32') {
+        const lp = p.toLowerCase(); const lr = rel.toLowerCase();
+        return lp === lr || lp.endsWith('/' + lr);
+      }
+      return p === rel || p.endsWith('/' + rel);
+    });
+    if (matches.length === 1) return matches[0].abs;
+  }
+
+  return abs;
+}
+
+// 把 servers 条目数组里的 loreDir 归一为绝对路径（读入/对账/写出一律走这一处）。
+function normalizeServerEntries(servers, repos) {
+  const list = Array.isArray(servers) ? servers : [];
+  return list.map((entry) => {
+    if (!entry || typeof entry !== 'object' || typeof entry.loreDir !== 'string' || entry.loreDir.trim() === '') return entry;
+    const normalized = normalizeLoreDir(entry.loreDir, repos);
+    if (!normalized || normalized === entry.loreDir) return entry;
+    return Object.assign({}, entry, { loreDir: normalized });
+  });
+}
+
+// 读 repos 注册表（归一后的条目；缺失/坏 → 空数组，不抛）。
+function readReposRegistry(reposPath, readFile) {
+  if (typeof reposPath !== 'string' || reposPath === '') return [];
+  const registry = readRegistry(reposPath, readFile);
+  return registry.state === 'ok' ? registry.data : [];
+}
+
 // 端口归一（口径写死，别再分叉）：**JSON 数字与数字字符串都接受**——统一 Number(port) 后**在本函数内**
 // 判 Number.isSafeInteger：布尔 / null / 小数（1.5）/ 越界（1e999 → Infinity）/ 非数字串 / 空串一律 → NaN。
 // t-63 收口：判定住在这里，注释与实现一致（旧实现的注释说「小数 → NaN」却把 1.5 原样返回，靠调用方
@@ -166,8 +264,14 @@ export function normalizePort(raw) {
 //   · url = running ? 'http://127.0.0.1:<port>/site/' : null；
 //   · 坏条目（缺 loreDir 字符串）跳过，不编造。
 export function buildReposView({ repos, servers, isAlive, bridge } = {}) {
-  const repoList = Array.isArray(repos) ? repos : [];
-  const serverList = Array.isArray(servers) ? servers : [];
+  const rawRepos = Array.isArray(repos) ? repos : [];
+  // t-89：repos / servers 的 loreDir 一律按绝对路径归一（关联键与输出都用归一后的路径）。
+  const repoList = rawRepos.map((repo) => {
+    if (!repo || typeof repo.loreDir !== 'string' || repo.loreDir.trim() === '') return repo;
+    const normalized = normalizeLoreDir(repo.loreDir, rawRepos);
+    return normalized && normalized !== repo.loreDir ? Object.assign({}, repo, { loreDir: normalized }) : repo;
+  });
+  const serverList = normalizeServerEntries(servers, repoList);
   const alive = typeof isAlive === 'function' ? isAlive : isPidAlive;
   // 桥读数（§7.43 / S3）：只有调用方明确给出 bridge 才输出该字段（旧形状逐字不变）。
   const bridgeInfo = bridge && typeof bridge === 'object' ? bridge : null;
@@ -1055,9 +1159,10 @@ async function handleSyncRewriteRoute(req, res, options = {}) {
   // 仓的 wiki 服务没在跑 → 没有可代理的目标：400 + 「先启动」（**零 fetch**）。
   const readFile = typeof options.readFile === 'function' ? options.readFile : readFileSync;
   const servers = readRegistry(options.serversPath ?? defaultServersPath(), readFile);
+  const reposForServers = readReposRegistry(options.reposPath ?? defaultReposPath(), readFile);
   const state = await runningStateOf({
     loreDir: target.loreDir,
-    servers: servers.data,
+    servers: normalizeServerEntries(servers.data, reposForServers),
     isAlive: typeof options.isAlive === 'function' ? options.isAlive : isPidAlive,
     probe: typeof options.probe === 'function' ? options.probe : probePort,
   });
@@ -1543,7 +1648,7 @@ export async function handleReposRoute(req, res, options = {}) {
 //   · spawn 的脚本路径**只从插件自身文件位置推**（import.meta.url → ../../../lib/serve.js），
 //     **绝不来自入参**；
 //   · 单飞：同一仓的并发启动请求合并成一个（Map<repo, Promise>），完成即清除；
-//   · 有界等待（默认 ≤10s）：轮询注册表 + 端口可连；超时返回**人话错误**（HTTP 200，不用 5xx）；
+//   · 有界等待（默认 30s，t-89 从 10s 抬高）：轮询注册表 + 端口可连；超时返回**人话错误**（HTTP 200，不用 5xx）；
 //   · **绝不 kill** 任何进程；**失败不写注册表**（注册表只由 serve.js 自己写）。
 //
 // 已运行判定与 GET /dsh-lore/repos 的 running 略有不同：这里还要求**端口可连**——面板要拿它当
@@ -1551,8 +1656,10 @@ export async function handleReposRoute(req, res, options = {}) {
 
 export const START_ROUTE_PATH = '/dsh-lore/start';
 
-// 有界等待的默认值（计划 §7.25：≤10s）。测试注入更小的值，不真等 10 秒。
-export const START_TIMEOUT_MS = 10000;
+// 有界等待的默认值。t-89：10s 太短（真机冷启动常超时 → 对账 restart-failed），抬到 30s；
+// 对账（reconcileBridgePorts）与启动端点（startRepo / handleStartRoute）共用这一份缺省。
+// 客户端 client.js 的 SERVER_START_TIMEOUT_MS 必须与这里相等（跨 bundle 无法共享模块，测试锁相等）。
+export const START_TIMEOUT_MS = 30000;
 export const START_POLL_MS = 200;
 
 // 请求体上限：这个端点只收 {"repo":"...","loreDir":"..."}，给 64 KiB 已经是极大方了。
@@ -1727,13 +1834,16 @@ export function writerBridgeEnvForPort(port, token) {
 // t-85：端口、令牌指纹、注入时间**同写同清**——给得出合法指纹就一起写，给不出就**一并清掉**
 // （绝不留下「端口是新的、指纹是旧的」这种半截记录：旧指纹会演成「看起来已轮换、其实没轮换」，
 // 那正是同端口复用这个坑本身；而没有指纹 = stale，下一次对账会自己补上）。
-export function bridgeStampPatch(entries, loreDir, { bridgePort, at, tokenHash = null, restarted = false } = {}) {
+export function bridgeStampPatch(entries, loreDir, { bridgePort, at, tokenHash = null, restarted = false, repos = [] } = {}) {
   const list = Array.isArray(entries) ? entries : [];
-  const key = loreKey(loreDir);
+  // t-89：写出时也把 loreDir 归一为绝对路径（旧 servers.json 可能带相对条目录入）。
+  const normalizedEntries = normalizeServerEntries(list, repos);
+  const targetLoreDir = normalizeLoreDir(loreDir, repos) || loreDir;
+  const key = loreKey(targetLoreDir);
   const hash = typeof tokenHash === 'string' && BRIDGE_TOKEN_HASH_PATTERN.test(tokenHash) ? tokenHash : null;
   let updated = false;
   let entry = null;
-  const next = list.map((raw) => {
+  const next = normalizedEntries.map((raw) => {
     if (updated || !raw || typeof raw !== 'object' || typeof raw.loreDir !== 'string') return raw;
     if (key === null || loreKey(raw.loreDir) !== key) return raw;
     updated = true;
@@ -1755,6 +1865,8 @@ export function bridgeStampPatch(entries, loreDir, { bridgePort, at, tokenHash =
 // 永不抛：失败收敛成 { ok:false, error }，调用方（startRepo / 对账）如实带回，不静默吞。
 export function recordBridgeStamp({
   serversPath = defaultServersPath(),
+  reposPath = defaultReposPath(),
+  repos = null,
   loreDir,
   bridgePort,
   // 令牌指纹（t-85）：sha256(token) 前 12 位 hex；null = 这次拿不到指纹（该字段随记录一起清掉）。
@@ -1773,7 +1885,8 @@ export function recordBridgeStamp({
   if (registry.state !== 'ok') {
     return { ok: false, error: registry.state === 'missing' ? 'no-entry' : 'servers-unreadable' };
   }
-  const patched = bridgeStampPatch(registry.data, loreDir, { bridgePort: port, at, tokenHash, restarted });
+  const reposList = Array.isArray(repos) ? repos : readReposRegistry(reposPath, readFile);
+  const patched = bridgeStampPatch(registry.data, loreDir, { bridgePort: port, at, tokenHash, restarted, repos: reposList });
   if (!patched.updated) return { ok: false, error: 'no-entry' };
   try {
     writeRegistryFile(serversPath, patched.entries, writeFile, { mkdir, rename });
@@ -1798,11 +1911,14 @@ function killProcess(pid) {
 //   · servers.json 读不到（坏）→ checked:0 + note（照 repos 端点同款提示），不抛；
 //   · 对每个条目 stale = 「记录端口 ≠ 当前端口」**或**「记录令牌指纹 ≠ 当前令牌指纹」（两者含缺失）；
 //     都不 stale → 零动作（unchanged++）；
-//     stale → 先核对（探活 entry.port **且** isAlive(entry.pid)）→ 通过才 kill、等它消失、
-//     再 startRepo 重启（注入**当前端口 + 当前令牌**的桥 env）、写新 bridgePort/bridgeTokenHash/
-//     bridgeInjectedAt/bridgeRestartedAt；两类不符合并成**一次**重启，reason 记 'port'|'token'|'both'；
-//   · 核对不过 → **不 kill、不重启**，记 skipped（reason:'pid-not-owner'，detail 再分
-//     'pid-not-alive' / 'port-unreachable'；条目本身没有 pid/端口时 reason:'not-running'）；
+//     stale（t-89 修正，不再因旧进程已死/端口已关就跳过）：
+//       · pid 活 + entry.port 探活成功（正常老服务）→ 先核对再 kill、等它消失 → startRepo 重启；
+//       · pid 不在（!isAlive）→ 无需 kill → 直接 startRepo 重启（记录 restarted）；
+//       · pid 在但端口探活失败 → **不 kill**（避免误杀复用 pid 的无关进程）→ 直接 startRepo 启动新实例；
+//     重启注入**当前端口 + 当前令牌**的桥 env，写新 bridgePort/bridgeTokenHash/bridgeInjectedAt/
+//     bridgeRestartedAt；两类不符合并成**一次**重启，reason 记 'port'|'token'|'both'；
+//   · 相对 loreDir（如 '.lore'）读入/对账/写出时归一为绝对路径（优先 repos 注册表最长匹配，找不到 resolve）；
+//   · 条目本身没有 pid/端口 → 仍记 skipped reason:'not-running'（既有 skipped 语义保留）；
 //   · kill 抛错 → skipped reason:'kill-failed' + 原文，**继续下一个仓**（绝不崩）；
 //   · 重启失败 / 超时 → skipped reason:'restart-failed' + 人话原文，继续下一个仓；
 //     为了让「仓库启动后立刻可见」，条目更新由 startRepo 自己完成（同一份注入项），这里只补 bridgeRestartedAt。
@@ -1810,7 +1926,7 @@ export async function reconcileBridgePorts({
   hostPort,
   token = '',
   serversPath = defaultServersPath(),
-  reposPath = null,
+  reposPath = defaultReposPath(),
   readFile = readFileSync,
   writeFile = writeFileSync,
   mkdir = mkdirSync,
@@ -1849,19 +1965,21 @@ export async function reconcileBridgePorts({
   }
   result.checked = registry.data.length;
 
-  // 仓名（可选，只为 restarted 记录里给人看的 label；读不到就退回 loreDir，不编造）。
+  // repos 注册表：既给 restarted 记录提供仓名 label，也给相对 loreDir 归一提供真实路径（t-89）。
+  // 读不到 → 空数组（不抛、不编造）。
+  const repos = readReposRegistry(reposPath, readFile);
   const names = new Map();
-  if (typeof reposPath === 'string' && reposPath !== '') {
-    const repos = readRegistry(reposPath, readFile);
-    for (const repo of repos.state === 'ok' ? repos.data : []) {
-      if (!repo || typeof repo.loreDir !== 'string' || repo.loreDir.trim() === '') continue;
-      const key = loreKey(repo.loreDir);
-      if (key === null || names.has(key)) continue;
-      names.set(key, typeof repo.name === 'string' && repo.name.trim() !== '' ? repo.name : repo.loreDir);
-    }
+  for (const repo of repos) {
+    if (!repo || typeof repo.loreDir !== 'string' || repo.loreDir.trim() === '') continue;
+    const normalized = normalizeLoreDir(repo.loreDir, repos) || resolve(repo.loreDir);
+    const key = loreKey(normalized);
+    if (key === null || names.has(key)) continue;
+    names.set(key, typeof repo.name === 'string' && repo.name.trim() !== '' ? repo.name : normalized);
   }
 
-  for (const entry of registry.data) {
+  // 读入归一：相对 loreDir 先按 repos 注册表（最长匹配）/ resolve 变成绝对路径，后续对账/启动/写回都用绝对值。
+  const servers = normalizeServerEntries(registry.data, repos);
+  for (const entry of servers) {
     if (!entry || typeof entry !== 'object' || typeof entry.loreDir !== 'string' || entry.loreDir.trim() === '') continue;
     const key = loreKey(entry.loreDir);
     const label = (key !== null && names.get(key)) || entry.loreDir;
@@ -1883,39 +2001,36 @@ export async function reconcileBridgePorts({
     }
     let alive = false;
     try { alive = Boolean(isAlive(pid)); } catch { alive = false; }
-    if (!alive) {
-      // 核对不过：pid 不在 → 无法确认这个端口现在是「我们记录的那个服务」，不 kill。
-      // reason 沿用设计 §7.43-2 的名（pid-not-owner = 归属未核实），detail 保留可诊断的细分。
-      result.skipped.push({ repo: label, reason: 'pid-not-owner', detail: 'pid-not-alive', from });
-      continue;
-    }
     let open = false;
-    try { open = Boolean(await probe(serverPort)); } catch { open = false; }
-    if (!open) {
-      result.skipped.push({ repo: label, reason: 'pid-not-owner', detail: 'port-unreachable', from });
-      continue;
+    if (alive) {
+      // pid 还在：探活确认端口上是否仍是我们的服务。
+      try { open = Boolean(await probe(serverPort)); } catch { open = false; }
     }
-
-    // 核对通过（这个端口上的服务确实属于我们记录的 pid）才动手。
-    try {
-      kill(pid);
-    } catch (e) {
-      result.skipped.push({ repo: label, reason: 'kill-failed', from, error: shortText(e?.message ?? e) });
-      continue;
+    if (alive && open) {
+      // 正常老服务（pid 活 + 端口可达）→ 先核对再 kill，等它真正消失后重启。
+      try {
+        kill(pid);
+      } catch (e) {
+        result.skipped.push({ repo: label, reason: 'kill-failed', from, error: shortText(e?.message ?? e) });
+        continue;
+      }
+      const deadline = Date.now() + Math.max(0, killTimeoutMs);
+      let stillAlive = true;
+      for (;;) {
+        try { stillAlive = Boolean(isAlive(pid)); } catch { stillAlive = true; }
+        if (!stillAlive) break;
+        if (Date.now() >= deadline) break;
+        await sleep(pollMs);
+      }
+      if (stillAlive) {
+        // kill 发出去了但进程还在：不硬起第二个（那会出现两个服务抢同一份注册表）——如实记下。
+        result.skipped.push({ repo: label, reason: 'kill-ineffective', from });
+        continue;
+      }
     }
-    const deadline = Date.now() + Math.max(0, killTimeoutMs);
-    let stillAlive = true;
-    for (;;) {
-      try { stillAlive = Boolean(isAlive(pid)); } catch { stillAlive = true; }
-      if (!stillAlive) break;
-      if (Date.now() >= deadline) break;
-      await sleep(pollMs);
-    }
-    if (stillAlive) {
-      // kill 发出去了但进程还在：不硬起第二个（那会出现两个服务抢同一份注册表）——如实记下。
-      result.skipped.push({ repo: label, reason: 'kill-ineffective', from });
-      continue;
-    }
+    // t-89：!alive（pid 已死）或 alive && !open（pid 可能被复用、端口早已失联）都不 kill：
+    // 直接按当前端口 + 令牌启动新实例（startRepo）。旧 pid 已死无需 kill；pid 活着但探不到服务时
+    // 杀它可能误杀复用该 pid 的无关进程。
 
     let started = null;
     try {
@@ -1927,6 +2042,8 @@ export async function reconcileBridgePorts({
         spawnFn,
         engineRoot,
         serversPath,
+        reposPath,
+        repos,
         timeoutMs,
         pollMs,
         env,
@@ -1953,7 +2070,7 @@ export async function reconcileBridgePorts({
     // 并把最终值钉在**本次端口**上。写失败不谎报成功——记一条 skipped 但 restarted 照记（重启是事实）。
     const at = stampTime(now);
     const stamp = recordBridgeStamp({
-      serversPath, loreDir: entry.loreDir, bridgePort: result.hostPort, tokenHash: currentHash, at, restarted: true,
+      serversPath, reposPath, repos, loreDir: entry.loreDir, bridgePort: result.hostPort, tokenHash: currentHash, at, restarted: true,
       readFile, writeFile, mkdir, rename,
     });
     if (!stamp || stamp.ok !== true) {
@@ -2179,6 +2296,9 @@ export async function startRepo({
   spawnFn = spawn,
   engineRoot = ENGINE_ROOT,
   serversPath = defaultServersPath(),
+  reposPath = defaultReposPath(),
+  repos = null,
+  exists = existsSync,
   timeoutMs = START_TIMEOUT_MS,
   pollMs = START_POLL_MS,
   // 写手桥环境（计划 §7.36 / t-76）：起 wiki 时把它注入子进程（serve.js → server.js 逐级继承）。
@@ -2190,8 +2310,10 @@ export async function startRepo({
   rename = renameSync,
   now = () => new Date(),
 } = {}) {
-  const loreDir = repo?.loreDir;
-  const readServers = () => readRegistry(serversPath, readFile).data;
+  const reposList = Array.isArray(repos) ? repos : readReposRegistry(reposPath, readFile);
+  // t-89：新写入/新启动的条目必须是绝对路径。
+  const loreDir = normalizeLoreDir(repo?.loreDir, reposList) || repo?.loreDir;
+  const readServers = () => normalizeServerEntries(readRegistry(serversPath, readFile).data, reposList);
 
   // 1) 已在跑 → 直接回答，零 spawn（点两下不会起两个服务）。
   const already = await runningStateOf({ loreDir, servers: readServers(), isAlive, probe });
@@ -2200,6 +2322,15 @@ export async function startRepo({
   // 2) 起子进程：detached + unref，让它活得比宿主请求长（Windows 上宿主 job object 仍可能带走整棵
   //    进程树——那是宿主行为，本端点只负责「打开面板时把它拉起来」，见计划 §7.25 真机事实）。
   const script = serveScriptPath(engineRoot);
+  // t-64 / S3：spawn 之前先确认引擎脚本真的存在。缺失时立即返回人话错误（不等待、不 spawn、不写注册表），
+  // 不再白等一个超时周期。
+  if (typeof exists !== 'function' || !exists(script)) {
+    return {
+      running: false,
+      error: '启动失败：lore 引擎脚本不存在（' + script + '）——找不到 <引擎根>/lib/serve.js，'
+        + '插件可能不是从完整的 lore 仓库以 link: 方式安装的；请修复引擎路径后重试（未启动任何进程）。',
+    };
+  }
   const spawnOptions = { detached: true, stdio: 'ignore', windowsHide: true };
   if (env) spawnOptions.env = { ...process.env, ...env };
   const child = spawnFn(process.execPath, [script, 'start', '--lore', loreDir], spawnOptions);
@@ -2237,6 +2368,8 @@ export async function startRepo({
   const tokenHash = bridgeTokenHashOfEnv(env);
   const stamp = recordBridgeStamp({
     serversPath,
+    reposPath,
+    repos: reposList,
     loreDir,
     bridgePort,
     tokenHash,
@@ -2348,9 +2481,12 @@ export async function handleStartRoute(req, res, options = {}) {
     }
 
     const startOptions = {
-      repo,
+      repo: Object.assign({}, repo, { loreDir: normalizeLoreDir(repo.loreDir, reposRegistry.data) || repo.loreDir }),
       readFile,
       serversPath,
+      reposPath,
+      repos: reposRegistry.data,
+      exists: typeof options.existsSync === 'function' ? options.existsSync : existsSync,
       isAlive: typeof options.isAlive === 'function' ? options.isAlive : isPidAlive,
       probe: typeof options.probe === 'function' ? options.probe : probePort,
       spawnFn: typeof options.spawnFn === 'function' ? options.spawnFn : spawn,
@@ -2377,7 +2513,7 @@ export async function handleStartRoute(req, res, options = {}) {
     // 按请求字符串分键会让它们各起一个 serve.js——计划 §7.25「同一仓并发合并」就破了。
     // startRepo 自己的错误在下面统一转成人话（**绝不 rejected**）。
     const flights = options.flights instanceof Map ? options.flights : START_FLIGHTS;
-    const flightKey = loreKey(repo.loreDir) ?? repoName;
+    const flightKey = loreKey(startOptions.repo.loreDir) ?? repoName;
     let flight = flights.get(flightKey);
     if (!flight) {
       flight = startRepo(startOptions).then(

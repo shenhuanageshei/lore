@@ -914,7 +914,7 @@ test('面板：启动失败 → 显示服务端 error 文本 + 可点的「重�
   }
 });
 
-// t-63 确认评审 ①🔵：面板给 POST /dsh-lore/start 的 fetch **自带超时**（默认 15s，略大于服务端 ≤10s
+// t-63 确认评审 ①🔵：面板给 POST /dsh-lore/start 的 fetch **自带超时**（默认 45s，略大于服务端 30s；t-89 抬高
 // 等待）。没有它时，宿主迟迟不回应会让面板永久停在「正在启动 wiki…」+ 按钮 disabled——没有逃生口。
 // 单测把超时注入成 30ms（不真等 15 秒）：到点必须按失败态显示人话 + 放开「重试」，且挂住的请求被
 // AbortController abort 收尾。
@@ -998,6 +998,50 @@ test('面板：仓库列表请求悬挂 → 列表请求自身超时，落进可
     assert.equal(nodesOf(tree, 'iframe').length, 0, '列表没读到就不该渲染仓的 iframe');
   } finally {
     runtime.unmount();
+  }
+});
+
+// t-64 / S3：loadRepos 的 useEffect cleanup 必须 clearTimeout + abort——卸载后不泄漏计时器/请求，
+// 挂起的请求回调也不会再向已卸载组件 setState。
+test('t-64：loadRepos 卸载清理 → clearTimeout + abort 挂起的列表请求', async () => {
+  const runtime = hookRuntime();
+  const listTimeoutMs = 300;
+  mountPanel(runtime, { listRequestTimeoutMs: listTimeoutMs });
+  let signal = null;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const created = [];
+  const cleared = [];
+  globalThis.setTimeout = function patchedSetTimeout(fn, ms) {
+    const handle = originalSetTimeout.apply(this, arguments);
+    if (ms === listTimeoutMs) created.push(handle);
+    return handle;
+  };
+  globalThis.clearTimeout = function patchedClearTimeout(handle) {
+    if (created.indexOf(handle) !== -1) cleared.push(handle);
+    return originalClearTimeout.apply(this, arguments);
+  };
+  const fetchFn = async (url, init = {}) => {
+    if (url === '/dsh-lore/repos') {
+      signal = init.signal || null;
+      return new Promise(() => {});   // 永远挂着，模拟宿主路由卡住
+    }
+    throw new Error('unexpected url: ' + url);
+  };
+
+  try {
+    await withFetch(fetchFn, async () => { await runtime.settle(); });
+    assert.equal(created.length, 1, 'loadRepos 创建了一个列表超时计时器');
+    assert.ok(signal, '列表请求必须挂 AbortController signal');
+    assert.equal(signal.aborted, false);
+
+    runtime.unmount();
+
+    assert.equal(signal.aborted, true, '卸载时必须 abort 挂起的列表请求');
+    assert.equal(cleared.indexOf(created[0]) !== -1, true, '卸载时必须 clearTimeout 列表超时计时器');
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
   }
 });
 

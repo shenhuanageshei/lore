@@ -19,10 +19,10 @@ import { acceptHomeReject, homeFailureSnapshot } from './lib/sync.js';
 import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
-import { loadSchedule, validateSchedule, saveSchedule, resolveSchedule, isOffPeak, nextOffPeakAt, shanghaiDateString } from './lib/schedule.js';
+import { loadSchedule, validateSchedule, saveSchedule } from './lib/schedule.js';
 import {
-  runStep, nextStepOf, skipStep, requestStop, recoverOnce, pipelineStatus,
-  loadPipelineState, currentWriterName, STEPS, AI_STEPS,
+  runStep, precheckRunStep, skipStep, requestStop, recoverOnce, pipelineStatus,
+  STEPS, AI_STEPS,
 } from './lib/pipeline.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1136,35 +1136,39 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     const rerun = body && body.rerun === true;
     const clock = pipelineClock;
     const t = clock();
-    const target = rawStep || nextStepOf(root, { now: t, persist: false });
-    if (target === 'done') return sendJson(res, 200, { ok: true, done: true, step: 'done', message: '流水线已是最新，没有待执行步骤' });
+    // t-95 #12：先同步完成 runStep 的同一份闸门预检（峰时/日上限/busy）——
+    // 预检被拒直接回 {ok:false, reason}，绝不先回 started:true 再由后台悄悄失败。
+    const pre = precheckRunStep(root, { step: rawStep || undefined, force, now: t });
+    if (pre.done) return sendJson(res, 200, { ok: true, done: true, step: 'done', message: pre.message || '流水线已是最新，没有待执行步骤' });
+    if (!pre.ok) {
+      if (pre.reason === 'busy') return sendJson(res, 200, { ok: false, reason: 'busy', message: pre.message || '该仓库已有流水线任务在运行' });
+      if (pre.reason === 'peak') {
+        return sendJson(res, 200, {
+          ok: false, reason: 'peak', ...(pre.step ? { step: pre.step } : {}),
+          nextOffPeakAt: pre.nextOffPeakAt ?? null,
+          ...(pre.noOffPeak ? { noOffPeak: true } : {}),
+          writer: pre.writerName,
+          message: pre.message || '现在是高峰时段，本次未调用写手',
+        });
+      }
+      if (pre.reason === 'daily-cap') {
+        return sendJson(res, 200, {
+          ok: false, reason: 'daily-cap', ...(pre.step ? { step: pre.step } : {}),
+          used: pre.used, dailyCap: pre.dailyCap,
+          message: pre.message || '今天已达调用上限',
+        });
+      }
+      return sendJson(res, 200, {
+        ok: false, reason: pre.reason, ...(pre.step ? { step: pre.step } : {}),
+        ...(pre.message ? { message: pre.message } : {}),
+      });
+    }
+    const target = pre.step;
     const key = pipelineTaskKey(root);
     const active = PIPELINE_TASKS.get(key);
     if (active) return sendJson(res, 200, { ok: false, reason: 'busy', message: '该仓库已有流水线任务在运行（' + (active.kind || 'task') + '）' });
     const isAi = AI_STEPS.includes(target);
-    const writerName = currentWriterName(root);
-    const scheduleCfg = loadSchedule(root);
-    if (isAi) {
-      const eff = resolveSchedule(scheduleCfg, writerName);
-      if (!isOffPeak(t, eff) && !force) {
-        const nextAt = nextOffPeakAt(t, eff);
-        const shifted = new Date(nextAt.getTime() + 8 * 3600 * 1000);
-        const hhmm = String(shifted.getUTCHours()).padStart(2, '0') + ':' + String(shifted.getUTCMinutes()).padStart(2, '0');
-        return sendJson(res, 200, {
-          ok: false, reason: 'peak', nextOffPeakAt: nextAt.toISOString(), writer: writerName,
-          message: '现在是高峰时段（写手 ' + writerName + '，价格约为闲时的 2 倍），未调用写手；下一个闲时 ' + hhmm + '（' + nextAt.toISOString() + '）。确认后可带 force:true 强制本次。',
-        });
-      }
-      const dailyCap = scheduleCfg.batch.dailyCap;
-      const st = loadPipelineState(root);
-      const used = st.counters && st.counters.day === shanghaiDateString(t) ? Number(st.counters.calls) || 0 : 0;
-      if (!force && dailyCap > 0 && used >= dailyCap) {
-        return sendJson(res, 200, {
-          ok: false, reason: 'daily-cap', used, dailyCap,
-          message: '今天已达调用上限（' + used + ' / ' + dailyCap + ' 次）；明天自动重置，或确认后带 force:true 强制本次。',
-        });
-      }
-    }
+    const writerName = pre.writerName;
     const taskWriter = pipelineWriter ?? writer ?? (pipeline && pipeline.writer) ?? null;
     const taskResolveWriter = resolveWriter ?? (pipeline && pipeline.resolveWriter) ?? null;
     const entry = { kind: target, startedAt: Date.now() };
@@ -1471,6 +1475,9 @@ sel.onchange=()=>{document.documentElement.setAttribute('data-theme',sel.value);
 // 新 /lore:init 的仓库免重启 portal 自动出现在路由+切仓下拉（修「启动快照」bug）。
 export function createPortalServer(repoMapOrFn) {
   const getMap = typeof repoMapOrFn === 'function' ? repoMapOrFn : () => repoMapOrFn;
+  // 崩溃恢复（t-95 #4）：portal 转发 /api/pipeline* 时按进程/实例内 once-set 对每个仓做一次
+  // recoverOnce（失败不阻断转发）。GET /api/pipeline 本身仍永远纯只读。
+  const recoveredRepos = new Set();
   return http.createServer(async (req, res) => {
     // 顶层兜底（与 createServer 同款同理由）：portal 也是长时进程，未预期的抛错同样会以
     // unhandledRejection 击落它。整段处理体都在 try 里——含 getMap()（注册表读取）与 handleApi 转发。
@@ -1504,6 +1511,14 @@ export function createPortalServer(repoMapOrFn) {
       if (rel === 'api' || rel.startsWith('api/')) {
         // v0.6「portal 只读」翻转（用户需求：portal 下控制台可操作）：API 按 repo 转发，
         // localHost guard 在 handleApi 内同样生效，写面仍限对应 repo 的 .state。
+        if (rel === 'api/pipeline' || rel.startsWith('api/pipeline/')) {
+          const loreDir = repoMap[name];
+          const rkey = homeRefreshKey(loreDir);
+          if (!recoveredRepos.has(rkey)) {
+            recoveredRepos.add(rkey);
+            try { recoverOnce(loreDir); } catch { /* 恢复失败不阻断后续转发 */ }
+          }
+        }
         if (await handleApi(repoMap[name], req, res, '/' + rel, {})) return;
         res.writeHead(404); return res.end('not found');
       }

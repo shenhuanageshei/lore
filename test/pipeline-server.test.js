@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createServer } from '../server.js';
-import { pipelineStatePath } from '../lib/pipeline.js';
+import { createServer, createPortalServer } from '../server.js';
+import { pipelineStatePath, loadPipelineState, savePipelineState } from '../lib/pipeline.js';
 import { defaultSchedule, saveSchedule, resolveSchedule } from '../lib/schedule.js';
 import { shouldRunAuto, tickAuto, runAuto } from '../lib/runner.js';
 import { writeAutoPending, readAutoPending, readAutoRuns } from '../lib/syncstate.js';
@@ -392,6 +392,85 @@ test('server 启动初始化 recoverOnce：预置 running 批次 → 启动后 i
     assert.equal(final.batch.done, 1);
     assert.equal(final.counters.calls, 2, '崩溃前 1 次 + 新批 1 次');
   } finally { server.close(); rmSync(fx.root, { recursive: true, force: true }); }
+});
+
+test('portal 崩溃恢复（t-95 #4）：预置 running 的仓经 portal 首次 GET /api/pipeline 前 recoverOnce → interrupted', async () => {
+  const fx = makeRepo(['lib/a.js', 'lib/b.js']);
+  const seeded = {
+    version: 1, stage: 'write',
+    steps: {
+      map: { status: 'todo', at: null, summary: null, error: null },
+      glossary: { status: 'done', at: '2026-12-14T11:00:00.000Z', summary: 'ok', error: null },
+      plan: { status: 'done', at: '2026-12-14T11:01:00.000Z', summary: 'ok', error: null },
+      write: { status: 'running', at: '2026-12-14T11:02:00.000Z', summary: '写第 1 页', error: null },
+      finalize: { status: 'todo', at: null, summary: null, error: null },
+      home: { status: 'todo', at: null, summary: null, error: null },
+    },
+    batch: {
+      id: 'write-portal-crashed', kind: 'write', status: 'running', startedAt: '2026-12-14T11:02:00.000Z',
+      pages: ['lib/a.js'], done: 0, failed: 0, calls: 1, consecutiveFailed: 0,
+      stopRequested: false, stopReason: null,
+    },
+    counters: { day: '2026-12-14', calls: 1 },
+  };
+  writeFileSync(pipelineStatePath(fx.lore), JSON.stringify(seeded, null, 2) + '\n');
+  const server = createPortalServer({ alpha: fx.lore });
+  const port = await listen(server);
+  try {
+    const before = JSON.parse(readFileSync(pipelineStatePath(fx.lore), 'utf8'));
+    assert.equal(before.batch.status, 'running');
+    const r = await jsonFetch('http://127.0.0.1:' + port + '/alpha/api/pipeline');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.batch.status, 'interrupted');
+    assert.equal(r.body.batch.stopReason, 'server-restarted');
+    const raw = JSON.parse(readFileSync(pipelineStatePath(fx.lore), 'utf8'));
+    assert.equal(raw.batch.status, 'interrupted');
+    assert.equal(raw.steps.write.status, 'failed');
+    // 之后的 GET 仍是只读（字节不变，不再重复恢复）
+    const bytes = readFileSync(pipelineStatePath(fx.lore), 'utf8');
+    const again = await jsonFetch('http://127.0.0.1:' + port + '/alpha/api/pipeline');
+    assert.equal(again.body.batch.status, 'interrupted');
+    assert.equal(readFileSync(pipelineStatePath(fx.lore), 'utf8'), bytes);
+  } finally { server.close(); rmSync(fx.root, { recursive: true, force: true }); }
+});
+
+test('AI 步 started 预检（t-95 #12）：峰时/日上限被拒时 POST step 直接回 ok:false reason，绝不回 started:true', async () => {
+  // 峰时：write/glossary/home 都是 AI 步，预检阶段直接拒绝
+  const fxPeak = makeRepo(['lib/a.js']);
+  const counterPeak = { calls: 0 };
+  const peakServer = createServer(fxPeak.lore, { now: () => PEAK_MS, writer: okBackend('mcode', counterPeak) });
+  const peakPort = await listen(peakServer);
+  const peakBase = 'http://127.0.0.1:' + peakPort;
+  try {
+    for (const step of ['write', 'glossary', 'home']) {
+      const r = await jsonFetch(peakBase + '/api/pipeline/step', 'POST', { step });
+      assert.equal(r.status, 200);
+      assert.equal(r.body.ok, false, step + ' 峰时被拒');
+      assert.equal(r.body.reason, 'peak', step + ' reason=peak');
+      assert.equal(r.body.started, undefined, step + ' 被拒响应不得出现 started:true');
+    }
+    assert.equal(counterPeak.calls, 0, '零写手调用');
+  } finally { peakServer.close(); rmSync(fxPeak.root, { recursive: true, force: true }); }
+
+  // 日上限：预置今天已用 2 次（dailyCap=2）→ 直接 daily-cap，不启动任务
+  const fxCap = makeRepo(['lib/a.js', 'lib/b.js']);
+  const cfg = defaultSchedule();
+  cfg.batch = { pages: 2, maxCalls: 12, consecutiveFailures: 2, dailyCap: 2 };
+  saveSchedule(fxCap.lore, cfg);
+  const st = loadPipelineState(fxCap.lore);
+  st.counters = { day: '2026-12-14', calls: 2 };
+  savePipelineState(fxCap.lore, st);
+  const counterCap = { calls: 0 };
+  const capServer = createServer(fxCap.lore, { now: () => OFFPEAK_MS, writer: okBackend('mcode', counterCap) });
+  const capPort = await listen(capServer);
+  try {
+    const r = await jsonFetch('http://127.0.0.1:' + capPort + '/api/pipeline/step', 'POST', { step: 'write' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.ok, false);
+    assert.equal(r.body.reason, 'daily-cap');
+    assert.equal(r.body.started, undefined, '日上限被拒响应不得出现 started:true');
+    assert.equal(counterCap.calls, 0, '日上限拦截零调用');
+  } finally { capServer.close(); rmSync(fxCap.root, { recursive: true, force: true }); }
 });
 
 // --- runner 自动档：峰谷闸 + 自动每批 batch.pages + 峰时中当前页完成后停 ---

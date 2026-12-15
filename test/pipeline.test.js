@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   runStep, nextStepOf, skipStep, requestStop, recoverOnce, pipelineStatus,
-  loadPipelineState, savePipelineState, pipelineStatePath,
+  loadPipelineState, savePipelineState, pipelineStatePath, STEP_STATUSES,
 } from '../lib/pipeline.js';
 import { defaultSchedule, saveSchedule } from '../lib/schedule.js';
 
@@ -598,5 +598,159 @@ test('pipelineStatus：纯只读（不创建/不改写 pipeline.json），含步
     pipelineStatus(lore, { now: OFFPEAK });
     const after = readFileSync(pipelineStatePath(lore), 'utf8');
     assert.equal(after, before, 'pipelineStatus 零副作用');
+  } finally { cleanup(fx); }
+});
+
+test('pipelineStatus 缓存（t-95 #1）：相同输入连续两次调用第二次不再 spawn git；输入变化后重建快照', async () => {
+  const fx = makeFixture(['lib/a.js', 'lib/b.js']);
+  try {
+    const lore = fx.lore;
+    let gitCalls = 0;
+    const gitExec = (...args) => { gitCalls += 1; return execFileSync(...args); };
+    const first = pipelineStatus(lore, { now: OFFPEAK, gitExec });
+    const afterFirst = gitCalls;
+    assert.ok(afterFirst > 0, '缓存未命中时会读 git');
+    const second = pipelineStatus(lore, { now: OFFPEAK, gitExec });
+    assert.equal(gitCalls, afterFirst, '相同输入第二次命中快照缓存：零 git spawn');
+    assert.equal(second.nextStep, first.nextStep);
+    assert.equal(second.worklist.total, first.worklist.total);
+    assert.equal(second.remainingAi, first.remainingAi);
+    // 输入变化（map.json 指纹变）→ 签名变 → 重建快照（会再次探 git）
+    appendFileSync(join(lore, 'map.json'), '\n');
+    pipelineStatus(lore, { now: OFFPEAK, gitExec });
+    assert.ok(gitCalls > afterFirst, '输入变化后缓存失效并重新读取');
+  } finally { cleanup(fx); }
+});
+
+test('批满不误判（t-95 #2）：pages=maxCalls 且全成功 → batch done、步骤 done、无 stopReason（write 与 glossary）', async () => {
+  const fx = makeFixture(['lib/a.js', 'lib/b.js']);
+  try {
+    const lore = fx.lore;
+    const cfg = defaultSchedule();
+    cfg.batch = { pages: 2, maxCalls: 2, consecutiveFailures: 2, dailyCap: 60 };
+    saveSchedule(lore, cfg);
+    await runStep(lore, { step: 'plan', now: OFFPEAK });
+    let calls = 0;
+    const backend = { name: 'mcode', supportsSchema: true, rewriteSegments: async () => { calls += 1; return SEG_TEXT; } };
+    const r = await runStep(lore, { step: 'write', now: OFFPEAK, writer: backend });
+    assert.equal(calls, 2);
+    assert.equal(r.batch.done, 2);
+    assert.equal(r.batch.calls, 2);
+    assert.equal(r.batch.status, 'done');
+    assert.equal(r.stopReason, null);
+    assert.equal(loadPipelineState(lore).steps.write.status, 'done');
+  } finally { cleanup(fx); }
+
+  const terms = ['术语甲', '术语乙', '术语丙'];
+  const fxg = makeFixture(['lib/a.js'], { candidates: terms });
+  try {
+    const lore = fxg.lore;
+    const cfg = defaultSchedule();
+    cfg.batch = { pages: 5, maxCalls: 1, consecutiveFailures: 2, dailyCap: 60 };
+    saveSchedule(lore, cfg);
+    const gb = glossaryBackend();
+    const r = await runStep(lore, { step: 'glossary', now: OFFPEAK, writer: gb.backend });
+    assert.equal(gb.getCalls(), 1, '3 个词恰为一批 = 1 次调用 = maxCalls');
+    assert.equal(r.ok, true);
+    assert.equal(r.batch.status, 'done');
+    assert.equal(r.batch.calls, 1);
+    assert.equal(r.stopReason, null);
+    assert.equal(loadPipelineState(lore).steps.glossary.status, 'done');
+    assert.equal(readGlossaryFromFixture(lore).terms.length, 3);
+  } finally { cleanup(fxg); }
+});
+
+function readGlossaryFromFixture(lore) { return JSON.parse(readFileSync(join(lore, 'glossary.json'), 'utf8')); }
+
+test('aborted 传播（t-95 #3）：写页越界返回 aborted → 停止后续页、批次 stopped、步骤 failed 带原因', async () => {
+  const fx = makeFixture(['lib/a.js', 'lib/b.js']);
+  try {
+    const lore = fx.lore;
+    await runStep(lore, { step: 'plan', now: OFFPEAK });
+    let calls = 0;
+    const backend = {
+      name: 'mcode', supportsSchema: true,
+      rewriteSegments: async () => {
+        calls += 1;
+        // 写手越过 .lore/ 改源码 → writePage 的越界闸抛 BoundaryChangeError → writeSync 返回 aborted
+        writeFileSync(join(fx.root, 'lib', 'a.js'), 'export const x = 999;\n');
+        return SEG_TEXT;
+      },
+    };
+    const r = await runStep(lore, { step: 'write', now: OFFPEAK, writer: backend });
+    assert.equal(calls, 1, 'aborted 后不再写第二页');
+    assert.equal(r.stopReason, 'aborted');
+    assert.equal(r.batch.status, 'stopped');
+    assert.equal(r.batch.stopReason, 'aborted');
+    assert.equal(r.batch.done, 0);
+    assert.equal(r.batch.failed, 1);
+    const st = loadPipelineState(lore);
+    assert.equal(st.steps.write.status, 'failed');
+    assert.match(String(st.steps.write.error), /out-of-bound|aborted/);
+    assert.equal(existsSync(join(lore, '.state', 'write', 'lib', 'b.js.json')), false);
+  } finally { cleanup(fx); }
+});
+
+test('库层单飞（t-95 #8）：已有活动任务时 runStep 直接返回 {ok:false, reason:"busy"}，不覆盖状态、不调写手', async () => {
+  const fx = makeFixture(['lib/a.js', 'lib/b.js']);
+  try {
+    const lore = fx.lore;
+    await runStep(lore, { step: 'plan', now: OFFPEAK });
+    let release; const gate = new Promise(res => { release = res; });
+    let startedResolve; const started = new Promise(res => { startedResolve = res; });
+    let firstCalls = 0;
+    const blocking = {
+      name: 'mcode', supportsSchema: true,
+      rewriteSegments: async () => { firstCalls += 1; if (startedResolve) { startedResolve(); startedResolve = null; } await gate; return SEG_TEXT; },
+    };
+    const p1 = runStep(lore, { step: 'write', now: OFFPEAK, writer: blocking });
+    await started;
+    let secondCalls = 0;
+    const second = { name: 'mcode', supportsSchema: true, rewriteSegments: async () => { secondCalls += 1; return SEG_TEXT; } };
+    const busy = await runStep(lore, { step: 'write', now: OFFPEAK, writer: second });
+    assert.equal(busy.ok, false);
+    assert.equal(busy.reason, 'busy');
+    assert.equal(secondCalls, 0, 'busy 拒绝零调用');
+    // 被拒的第二次调用不应改写进行中的 state（批次仍 running / 仍是 first 的批次）
+    const during = loadPipelineState(lore);
+    assert.equal(during.batch.status, 'running');
+    release();
+    const r1 = await p1;
+    assert.equal(r1.ok, true);
+    assert.equal(r1.batch.status, 'done');
+    assert.equal(firstCalls, 2);
+  } finally { cleanup(fx); }
+});
+
+test('glossary 派生 done + interrupted 枚举（t-95 #10）：glossary.json 已存在但未跑过 → stepsEffective=done，磁盘态不变', () => {
+  const fx = makeFixture(['lib/a.js']);
+  try {
+    const lore = fx.lore;
+    assert.ok(STEP_STATUSES.includes('interrupted'), 'STEP_STATUSES 与设计 schema 一致');
+    assert.ok(STEP_STATUSES.includes('running'));
+    writeFileSync(join(lore, 'glossary.json'), JSON.stringify({ version: 1, terms: [] }) + '\n');
+    assert.equal(loadPipelineState(lore).steps.glossary.status, 'todo');
+    const st = pipelineStatus(lore, { now: OFFPEAK });
+    assert.equal(st.steps.glossary.status, 'todo', 'steps 保留磁盘原样');
+    assert.equal(st.stepsEffective.glossary.status, 'done', '派生视图显示 done');
+    assert.equal(st.effectiveStatuses.glossary, 'done');
+    assert.equal(existsSync(pipelineStatePath(lore)), false, '视图不写盘');
+  } finally { cleanup(fx); }
+});
+
+test('视图不改写磁盘态（t-95 #11）：输入变化复位只出现在 stepsEffective / effectiveStatuses，steps 仍是磁盘 skipped', async () => {
+  const fx = makeFixture(['lib/a.js']);
+  try {
+    const lore = fx.lore;
+    nextStepOf(lore, { now: OFFPEAK });
+    skipStep(lore, { step: 'plan', now: OFFPEAK });
+    assert.equal(loadPipelineState(lore).steps.plan.status, 'skipped');
+    const before = readFileSync(pipelineStatePath(lore), 'utf8');
+    appendFileSync(join(lore, 'map.json'), '\n');
+    const st = pipelineStatus(lore, { now: OFFPEAK });
+    assert.equal(readFileSync(pipelineStatePath(lore), 'utf8'), before, 'GET 永不写盘');
+    assert.equal(st.steps.plan.status, 'skipped', 'steps 保留磁盘原样');
+    assert.equal(st.stepsEffective.plan.status, 'todo', '输入变化复位在派生视图可见');
+    assert.equal(st.effectiveStatuses.plan, 'todo');
   } finally { cleanup(fx); }
 });

@@ -57,13 +57,13 @@
     "version": 1,
     "stage": "map|glossary|plan|write|finalize|home|done",
     "steps": { "map": { "status": "todo|running|done|failed|skipped|interrupted", "at": "ISO", "summary": "…", "error": "…" }, … },
-    "batch": { "id": "…", "kind": "write", "status": "running|done|stopped|interrupted|failed", "startedAt": "…", "pages": ["…"], "done": 3, "failed": 1, "calls": 7, "consecutiveFailed": 0, "stopRequested": false, "stopReason": "…" },
+    "batch": { "id": "…", "kind": "write|glossary|home", "status": "running|done|stopped|interrupted|failed", "startedAt": "…", "pages": ["…"], "done": 3, "failed": 1, "calls": 7, "consecutiveFailed": 0, "stopRequested": false, "stopReason": "…" },
     "counters": { "day": "2026-12-15", "calls": 12 }
   }
   ```
   - 步骤状态：`todo`（未开始）/ `running`（进行中）/ `done`（完成）/ `failed`（失败）/ `skipped`（跳过）；批次被中断时步骤状态可置 `interrupted`（= 失败但原因已知可重试）。
   - `running` 由执行器在启动一个步骤时写入、结束时改回 done/failed；服务重启后若发现 `steps.*.status === 'running'` 或 `batch.status === 'running'` 而本进程没有对应的活动任务 → 见下「崩溃恢复」。
-- **崩溃恢复**：服务启动时、以及（兜底）每次 `pipelineStatus` 首次读时，检查 `batch.status === 'running'` 且当前进程没有该批的活动任务 → 原子写回 `batch.status = 'interrupted'`、`stopReason = 'server-restarted'`，并把对应步骤 `steps[batch.step].status` 从 `running` 改为 `failed`（error 写「服务重启，批次中断」）；之后允许开新批（单飞只看本进程的活动任务 + 磁盘状态，二者一致后不再 `busy`）。测试：预置 `running` 文件 + 无活动任务 → 首次读变 `interrupted` → `step write` 可开新批。
+- **崩溃恢复**：**服务启动初始化时做一次（`recoverOnce()`），且只在启动时做**；`pipelineStatus` 与 `GET /api/pipeline` 永远纯只读不写盘。启动检查 `batch.status === 'running'`（或任一步骤 `status === 'running'`）且当前进程没有该批的活动任务 → 原子写回 `batch.status = 'interrupted'`、`stopReason = 'server-restarted'`，并把对应步骤 `steps[batch.kind].status` 从 `running` 改为 `failed`（error 写「服务重启，批次中断」）；之后允许开新批（单飞只看本进程的活动任务 + 磁盘状态，二者一致后不再 `busy`）。测试：预置 `running` 文件 + 无活动任务 → 首次读变 `interrupted` → `step write` 可开新批。
 - `pipelineStatus(loreDir, { writer, now })`：只读视图（**零副作用**——`planSync` 已核实纯读不写盘（`lib/sync.js:253-375` 内无任何 write/mkdir/rename）；轮询每 1.5s 安全）。返回：六步状态、当前步骤、worklist 总数/ai 数（`planSync` 的 worklist）、批次进度、今日调用、闲/峰、下一闲时时刻、配置摘要。**注意**：`pipelineStatus` 本身不写盘；崩溃恢复写在 server 启动/进程首次访问时单独做一次。
 - `nextStepOf(loreDir)`：按 2.3 顺序判定第一个候选步骤；候选步骤若 `status === 'skipped'` 则**越过**它继续判定下一步。
 - **跳过语义（owner 裁决）**：`POST /api/pipeline/skip {step}` 把该步置 `skipped`；`nextStepOf` 越过它直到：① 用户对该步显式 `POST /api/pipeline/step {step, rerun:true}`（先把 status 重置 `todo` 再执行）；② 相关输入变化（map.json 变化 → 复位 map/plan/skipped；glossary 变化 → 复位 plan/write；git HEAD 变化 / worklist 变化 → 复位 write/finalize）。复位检测按文件 mtime/hash 或 `planSync` 的指纹字段实现，复位的步写回 `todo`。
@@ -82,7 +82,7 @@
   - **中途触顶**：在 glossary/home 进行中触达 dailyCap 或被迫峰时开跑时，**当前正在进行的调用/批次完成后停止**，已完成结果保留（术语表已写的词保留，写页已写的页保留），state 记 `stopped` + `stopReason`；不丢已付费结果。
   - 计数：每次真实写手调用 +1（含失败、含重试、含两段式的第二次）；按本地日历日（Asia/Shanghai 的日期）重置。
 - **写页重试口径（评审 #7）**：沿用 `lib/write.js writePage` 现行行为——每页最多重试 **1 次**（仅「可重试的 schema/校验失败」；其它错误直接失败）。**每次真实调用都计数**（第一次失败的尝试 + 重试 + 成功那次）。页最终成功（含重试后）→ `done++`、`consecutiveFailed = 0`；页最终失败 → `failed++`、`consecutiveFailed++`。因此「第 1 页第一次失败、重试后成功」→ `calls=2`，不触发连续失败。
-- **glossary 调用口径（评审 #6）**：用现有 `lib/glossary.js` 的批量入口——每批 ≤3 个词 = 1 次写手调用；调用次数 = 批次数；超上限或失败时按 2.1 的「中途触顶」保留已完成的词。
+- **glossary 调用口径（评审 #6）**：用现有 `lib/glossary.js` 的批量入口——每批 ≤3 个词 = 1 次写手调用；调用次数 ≈ 批次数，**若单批遇到非法 JSON 现有逻辑会重试一次，那次也计入 calls**（与写页口径同）；超上限或失败时按 2.1 的「中途触顶」保留已完成的词。
 - **配置 `.lore/.state/schedule.json`**：
   ```json
   { "version": 1,

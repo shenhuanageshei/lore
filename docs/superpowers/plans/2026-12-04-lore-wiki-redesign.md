@@ -2245,6 +2245,13 @@ for await (const chunk of llm.stream({
 2. 插件：假 `sync.js` 产出 > 256 KiB 的 plan JSON（例：763 项）→ 走 `--out` 能成功解析并得到 worklist 长度 763（**不经 stdout 截断**）；临时文件用后不存在；老行为回落（子进程不写文件）+ stdout 可用 → 仍成功；两者都不可用 → 报错含截断/原因，不崩。
 3. 窄测试：`node --test test/sync.test.js "plugin/dsh/test/*.test.mjs"` 全绿（贴计数，没有跑全量）。
 4. 真机：mal 仓面板点「写页」→ 不再报「不是 JSON」；计划条目数显示真实值（763 个待写，其中 ai 763）。
+### 7.45 生成流水线 + 分批写页 + 峰谷时段 + 面板重设计（2026-12-15 需求与设计文档）
+
+- 需求：`docs/superpowers/specs/2026-12-15-lore-generation-pipeline-requirements.md`
+- 设计：`docs/superpowers/specs/2026-12-15-lore-generation-pipeline-design.md`
+- owner 裁决（2026-12-15）：分批 A（一批 5 页、可暂停/继续、每批最多 12 次调用、连续 2 页失败提前停、可选日上限 60）；双入口（DSH 插件侧栏面板 + wiki 仓库主页，照「现在刷新」的位置）；峰谷时段：dsh 默认 DeepSeek 官方模板（北京时间周一至周五非节假日 9:00-12:00、14:00-18:00 为峰，其余闲时），mcode 默认不限制，法定节假日内置可编辑；峰时手动点写页弹确认后可强行。
+- 设计评审：待 owner 发起。
+
 ## 8. 风险与回滚
 
 （本节 2026-12-07 恢复：上次修 §7.4 整行乱码时误删了本节标题行，条目未丢。）

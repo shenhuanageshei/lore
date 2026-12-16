@@ -1,10 +1,10 @@
 ---
 title: Index
 summary: table of contents
-last_updated: 2026-12-15
-code_sha: b641fb4
-atoms: 616
-commits: 595
+last_updated: 2026-12-16
+code_sha: 298d99e
+atoms: 618
+commits: 596
 ---
 # lore wiki — index
 
@@ -27,6 +27,7 @@ commits: 595
 - [[lib/fold.js]]
 - [[lib/glossary.js]]
 - [[lib/graph.js]]
+- [[lib/holiday-feed.js]]
 - [[lib/home.js]]
 - [[lib/homeseg.js]]
 - [[lib/hook.js]]

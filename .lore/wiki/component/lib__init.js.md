@@ -1,7 +1,7 @@
 ---
 title: lib/init.js
 summary: 初始化 lore 仓库：探测组件、生成 config、对齐资产
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 code_sha: b52fbe1
 atoms: 33
 commits: 33

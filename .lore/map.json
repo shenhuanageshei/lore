@@ -1,11 +1,11 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-15T16:56:36.812Z",
-    "sha": "b641fb4",
+    "at": "2026-12-16T13:05:10.601Z",
+    "sha": "298d99e",
     "extractor": "builtin-5",
     "cache": {
-      "hit": 121,
+      "hit": 123,
       "miss": 0,
       "corrupt": false
     }
@@ -4741,6 +4741,206 @@
       "entryScore": 1,
       "reasons": [
         "一层深"
+      ]
+    },
+    {
+      "id": "lib/holiday-feed.js",
+      "sources": [
+        "lib/holiday-feed.js"
+      ],
+      "loc": 166,
+      "extracted": true,
+      "language": "js",
+      "symbols": [
+        {
+          "name": "HOLIDAY_FEED_AUTO_INTERVAL_MS",
+          "kind": "const"
+        },
+        {
+          "name": "HOLIDAY_FEED_MIRRORS",
+          "kind": "const"
+        },
+        {
+          "name": "HOLIDAY_FEED_SOURCE",
+          "kind": "const"
+        },
+        {
+          "name": "HOLIDAY_FEED_TIMEOUT_MS",
+          "kind": "const"
+        },
+        {
+          "name": "HOLIDAY_META_FILE",
+          "kind": "const"
+        },
+        {
+          "name": "fetchHolidayYear",
+          "kind": "function"
+        },
+        {
+          "name": "holidayFeedUrls",
+          "kind": "function"
+        },
+        {
+          "name": "holidayMetaPath",
+          "kind": "function"
+        },
+        {
+          "name": "isPlainObject",
+          "kind": "function"
+        },
+        {
+          "name": "loadHolidayMeta",
+          "kind": "function"
+        },
+        {
+          "name": "maybeAutoRefreshHolidays",
+          "kind": "function"
+        },
+        {
+          "name": "parseHolidayYear",
+          "kind": "function"
+        },
+        {
+          "name": "refreshHolidays",
+          "kind": "function"
+        },
+        {
+          "name": "saveHolidayMeta",
+          "kind": "function"
+        },
+        {
+          "name": "shortErr",
+          "kind": "function"
+        }
+      ],
+      "exports": [
+        "HOLIDAY_FEED_AUTO_INTERVAL_MS",
+        "HOLIDAY_FEED_MIRRORS",
+        "HOLIDAY_FEED_SOURCE",
+        "HOLIDAY_FEED_TIMEOUT_MS",
+        "HOLIDAY_META_FILE",
+        "fetchHolidayYear",
+        "holidayFeedUrls",
+        "holidayMetaPath",
+        "loadHolidayMeta",
+        "maybeAutoRefreshHolidays",
+        "parseHolidayYear",
+        "refreshHolidays",
+        "saveHolidayMeta"
+      ],
+      "defaultExport": null,
+      "imports": [
+        {
+          "from": "lib/schedule.js",
+          "specifier": "isValidDateString",
+          "localName": "isValidDateString",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "saveSchedule",
+          "localName": "saveSchedule",
+          "kind": "named"
+        },
+        {
+          "from": "lib/schedule.js",
+          "specifier": "shanghaiDateString",
+          "localName": "shanghaiDateString",
+          "kind": "named"
+        }
+      ],
+      "calls": [
+        {
+          "name": "fetchHolidayYear",
+          "localName": "fetchHolidayYear",
+          "kind": "call"
+        },
+        {
+          "name": "holidayFeedUrls",
+          "localName": "holidayFeedUrls",
+          "kind": "call"
+        },
+        {
+          "name": "holidayMetaPath",
+          "localName": "holidayMetaPath",
+          "kind": "call"
+        },
+        {
+          "name": "isPlainObject",
+          "localName": "isPlainObject",
+          "kind": "call"
+        },
+        {
+          "name": "isValidDateString",
+          "localName": "isValidDateString",
+          "kind": "call"
+        },
+        {
+          "name": "loadHolidayMeta",
+          "localName": "loadHolidayMeta",
+          "kind": "call"
+        },
+        {
+          "name": "loadSchedule",
+          "localName": "loadSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "parseHolidayYear",
+          "localName": "parseHolidayYear",
+          "kind": "call"
+        },
+        {
+          "name": "refreshHolidays",
+          "localName": "refreshHolidays",
+          "kind": "call"
+        },
+        {
+          "name": "saveHolidayMeta",
+          "localName": "saveHolidayMeta",
+          "kind": "call"
+        },
+        {
+          "name": "saveSchedule",
+          "localName": "saveSchedule",
+          "kind": "call"
+        },
+        {
+          "name": "shanghaiDateString",
+          "localName": "shanghaiDateString",
+          "kind": "call"
+        },
+        {
+          "name": "shortErr",
+          "localName": "shortErr",
+          "kind": "call"
+        }
+      ],
+      "layer": 1,
+      "layerName": "编排层",
+      "depth": 2,
+      "fanIn": 1,
+      "fanOut": 1,
+      "upstream": [
+        "server.js"
+      ],
+      "downstream": [
+        "lib/schedule.js"
+      ],
+      "external": [
+        "fs",
+        "path"
+      ],
+      "entryScore": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
       ]
     },
     {
@@ -12219,10 +12419,9 @@
         "fs",
         "path"
       ],
-      "entryScore": 2,
+      "entryScore": 1,
       "reasons": [
-        "一层深",
-        "扇入后 25%"
+        "一层深"
       ]
     },
     {
@@ -13298,9 +13497,10 @@
       "layer": 1,
       "layerName": "编排层",
       "depth": 2,
-      "fanIn": 3,
+      "fanIn": 4,
       "fanOut": 1,
       "upstream": [
+        "lib/holiday-feed.js",
         "lib/pipeline.js",
         "lib/runner.js",
         "server.js"
@@ -16111,7 +16311,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1552,
+      "loc": 1572,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -16553,6 +16753,24 @@
           "kind": "named"
         },
         {
+          "from": "lib/holiday-feed.js",
+          "specifier": "loadHolidayMeta",
+          "localName": "loadHolidayMeta",
+          "kind": "named"
+        },
+        {
+          "from": "lib/holiday-feed.js",
+          "specifier": "maybeAutoRefreshHolidays",
+          "localName": "maybeAutoRefreshHolidays",
+          "kind": "named"
+        },
+        {
+          "from": "lib/holiday-feed.js",
+          "specifier": "refreshHolidays",
+          "localName": "refreshHolidays",
+          "kind": "named"
+        },
+        {
           "from": "lib/human.js",
           "specifier": "HumanStoreError",
           "localName": "HumanStoreError",
@@ -16823,6 +17041,11 @@
           "kind": "call"
         },
         {
+          "name": "loadHolidayMeta",
+          "localName": "loadHolidayMeta",
+          "kind": "call"
+        },
+        {
           "name": "loadSchedule",
           "localName": "loadSchedule",
           "kind": "call"
@@ -16830,6 +17053,11 @@
         {
           "name": "localHost",
           "localName": "localHost",
+          "kind": "call"
+        },
+        {
+          "name": "maybeAutoRefreshHolidays",
+          "localName": "maybeAutoRefreshHolidays",
           "kind": "call"
         },
         {
@@ -16955,6 +17183,11 @@
         {
           "name": "recoverOnce",
           "localName": "recoverOnce",
+          "kind": "call"
+        },
+        {
+          "name": "refreshHolidays",
+          "localName": "refreshHolidays",
           "kind": "call"
         },
         {
@@ -17102,7 +17335,7 @@
       "layerName": "编排层",
       "depth": 1,
       "fanIn": 1,
-      "fanOut": 15,
+      "fanOut": 16,
       "upstream": [
         "lib/portal.js"
       ],
@@ -17113,6 +17346,7 @@
         "lib/doctor.js",
         "lib/failures.js",
         "lib/glossary.js",
+        "lib/holiday-feed.js",
         "lib/human.js",
         "lib/lint.js",
         "lib/pipeline.js",
@@ -17515,6 +17749,14 @@
       "kind": "import",
       "evidence": [
         "import @ lib/glossary.js"
+      ]
+    },
+    {
+      "from": "lib/holiday-feed.js",
+      "to": "lib/schedule.js",
+      "kind": "import",
+      "evidence": [
+        "import @ lib/holiday-feed.js"
       ]
     },
     {
@@ -18431,6 +18673,14 @@
     },
     {
       "from": "server.js",
+      "to": "lib/holiday-feed.js",
+      "kind": "import",
+      "evidence": [
+        "import @ server.js"
+      ]
+    },
+    {
+      "from": "server.js",
       "to": "lib/human.js",
       "kind": "import",
       "evidence": [
@@ -18547,6 +18797,14 @@
       ]
     },
     {
+      "module": "lib/holiday-feed.js",
+      "score": 2,
+      "reasons": [
+        "一层深",
+        "扇入后 25%"
+      ]
+    },
+    {
       "module": "lib/home.js",
       "score": 2,
       "reasons": [
@@ -18636,14 +18894,6 @@
     },
     {
       "module": "lib/portal.js",
-      "score": 2,
-      "reasons": [
-        "一层深",
-        "扇入后 25%"
-      ]
-    },
-    {
-      "module": "lib/readstate.js",
       "score": 2,
       "reasons": [
         "一层深",
@@ -18836,6 +19086,13 @@
     },
     {
       "module": "lib/outcap.js",
+      "score": 1,
+      "reasons": [
+        "一层深"
+      ]
+    },
+    {
+      "module": "lib/readstate.js",
       "score": 1,
       "reasons": [
         "一层深"
@@ -19160,6 +19417,15 @@
       "id": "test/graph.test.js",
       "imports": [
         "lib/graph.js"
+      ],
+      "spawns": []
+    },
+    {
+      "id": "test/holiday-feed.test.js",
+      "imports": [
+        "lib/holiday-feed.js",
+        "lib/schedule.js",
+        "server.js"
       ],
       "spawns": []
     },

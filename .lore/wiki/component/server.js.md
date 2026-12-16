@@ -1,11 +1,11 @@
 ---
 title: server.js
 summary: 本机 lore 静态服务与 API 的总闸门
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 code_sha: b52fbe1
-atoms: 44
-commits: 43
-map_fp: d6275631bbac58c90718370f0488739310102e5c364d600d0ee660d20bd89387
+atoms: 45
+commits: 44
+map_fp: 5fe9f54b3dee5422440873ce0ee80b202cc820d9254f6baca8c080eca6e262d7
 glossary_fp: 5a37f4a0906b8090100d932f23d5cd0679b29427db3b3181de6e9f4df596932d
 module: server.js
 layer: 1
@@ -15,7 +15,7 @@ tour_step: 0
 
 # server.js
 
-> 编排层 · 不在路线里 · 扇入 1 / 扇出 15
+> 编排层 · 不在路线里 · 扇入 1 / 扇出 16
 
 ## 01 一句话
 
@@ -34,12 +34,12 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 04 它在全局里的位置
 
 - 层：编排层（依赖深度第 2 层）
-- 深度：1 · 扇入 / 扇出：1 / 15
+- 深度：1 · 扇入 / 扇出：1 / 16
 - 路线：不在路线里
 
 | 关系 | 模块 | 说明 |
 | --- | --- | --- |
-| 它用谁 | `lib/ask.js` · `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/failures.js` · `lib/glossary.js` · `lib/human.js` · `lib/lint.js` · `lib/pipeline.js` · `lib/runner.js` · `lib/schedule.js` · `lib/serve.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
+| 它用谁 | `lib/ask.js` · `lib/backend.js` · `lib/cost.js` · `lib/doctor.js` · `lib/failures.js` · `lib/glossary.js` · `lib/holiday-feed.js` · `lib/human.js` · `lib/lint.js` · `lib/pipeline.js` · `lib/runner.js` · `lib/schedule.js` · `lib/serve.js` · `lib/sync.js` · `lib/syncstate.js` · `lib/write.js` | 本模块 import 的模块（顺着依赖读的下一步） |
 | 谁用它 | `lib/portal.js` | 依赖本模块的模块（入边） |
 | 它用到的外部包 | `child_process` · `crypto` · `fs` · `http` · `os` · `path` · `url` | 本模块 import 的外部包（不计入扇入 / 扇出） |
 
@@ -64,6 +64,7 @@ server.js 是 lore 的本机门面：createServer 起一个只绑 127.0.0.1 的 
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat: 节假日联网更新（手动按钮 + 30 天自动检查）—— lib/holiday-feed.js 从 free 源 holiday-cn（三镜像回退/8s 超时）拉当年+次年 JSON，isOffDay=true 合并进 schedule.json（抓到年份替换、其它年份保留），元数据落 holidays-feed.json；server.js 新增 GET /api/pipeline/holidays 与 POST /api/pipeline/holidays/refresh，主入口启动后自动检查（30 天节流）；设置页节假日区加按钮与「上次联网更新」元数据** — holiday-feed 6/6、shell 102/102、server+pipeline-server 91/91。真机（mal）：启动自动抓取 62 天（2026:33、2027:29），浏览器点按钮 21:04:15→21:04:25 并提示「已更新：抓到 2026、2027 年共 62 个法定节假日（来源 holiday-cn）」。 (298d99e, 2026-12-16)
 - **fix(t-95/t-89/t-61/t-64): 引擎评审 12 条修订（轮询缓存/批满不误判/aborted/portal 恢复/自动档计入日上限/schedule-invalid fail-closed/时区归一/单飞/nextOffPeakAt null/glossary 派生/派生视图/started 预检）+ 桥对账死进程直接重启与超时 30s + requireModuleArg trim + serve.js 预检/字面量锁/loadRepos 清理** — 窄测试：schedule 14/14、pipeline 22/22、pipeline-server+server+runner 138/138、插件 215/215、payloads 16/16。 (a40548d, 2026-12-16)
 - **feat(t-92/t-93 引擎侧): 生成流水线 + 分批写页 + 峰谷时段 —— lib/schedule.js（dsh DeepSeek 官方模板/mcode 无峰/内置 2026-2027 节假日/nextOffPeakAt/配置校验）；lib/pipeline.js（六步状态机/skip-reset/recoverOnce/批次预算/术语表批次/首页计数）；server.js 五个 /api/pipeline* 端点 + 后台任务表 + 启动 recoverOnce；runner 峰谷闸与自动档每批 pages** — 窄测试：schedule 11/11、pipeline 16/16、pipeline-server+server+runner 134/134。 (eee5b7f, 2026-12-16)
 - **fix(t-88): 空答案自证字段名 —— engine /api/ask/ai 原样透传 detail（stopReason/sampleChunkKeys/textDeltaKeys/chars）；插件对 text-delta 恒带 textDeltaKeys（前3块键名并集，绝不含值）** — 插件 202/202、server 80/80；真机待重启后读取真实键名。 (3591ad7, 2026-12-12)

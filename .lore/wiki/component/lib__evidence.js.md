@@ -1,7 +1,7 @@
 ---
 title: lib/evidence.js
 summary: 证据账本：每条人向结论的来源、锚点与置信都可查
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 code_sha: b52fbe1
 atoms: 3
 commits: 3

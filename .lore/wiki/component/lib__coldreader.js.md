@@ -1,7 +1,7 @@
 ---
 title: lib/coldreader.js
 summary: 让冷读者复述页面，判红只按确定性规则，不靠人眼。
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 code_sha: 8afcd10
 atoms: 1
 commits: 1

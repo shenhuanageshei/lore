@@ -1,10 +1,10 @@
 ---
 title: Home
 summary: 五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成
-last_updated: 2026-12-15
-code_sha: b641fb4
-atoms: 616
-commits: 595
+last_updated: 2026-12-16
+code_sha: 298d99e
+atoms: 618
+commits: 596
 ---
 
 # lore
@@ -47,7 +47,7 @@ commits: 595
 - [[lib/fingerprint.js]] · 扇入 `0`
 - [[lib/hook.js]] · 扇入 `0`
 
-### 编排层（共 49 个模块 · 通常是承载业务流程）
+### 编排层（共 50 个模块 · 通常是承载业务流程）
 
 - [[lib/write.js]] · 扇入 `10`
 - [[lib/config.js]] · 扇入 `9`
@@ -93,13 +93,13 @@ commits: 595
 
 ### 统计数字
 
-- 页面 `58`
-- 模块 `58`
+- 页面 `59`
+- 模块 `59`
 - 路线步数 `15`
 - 术语 `35`
 
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `b641fb4` · 最后更新 `2026-12-15` · 模块 `58` · 依赖边 `170`
+- 代码版本 `298d99e` · 最后更新 `2026-12-16` · 模块 `59` · 依赖边 `172`
 <!-- LORE_HOME_STATUS:END -->

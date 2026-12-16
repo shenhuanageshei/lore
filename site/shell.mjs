@@ -1822,7 +1822,7 @@ export function renderGlossaryView(model) {
 }
 
 // ---------------------------------------------------------------------------
-// 生成流水线（设计 2026-12-15 §2.6 / §2.7）：仓库主页流水线卡片。
+// 生成流水线（设计 2026-12-15 §2.6 / §2.7）：设置页管理区里的流水线卡片（主页只做阅读）。
 // 纯渲染 + 纯状态读取；取数 / 轮询 / 确认框都在 site/index.html。
 // ---------------------------------------------------------------------------
 export const PIPELINE_ENDPOINT = 'api/pipeline';
@@ -2066,7 +2066,7 @@ function pipelineStepIcon(displayStatus) {
   return '<span class="pl-ico" data-status="' + st + '" aria-hidden="true"></span>';
 }
 
-// 仓库主页流水线卡片（设计 §2.6 / §2.7）：六步步骤条 + 主按钮 + 当前步详情 + 时段 chip +
+// 设置页流水线卡片（设计 §2.6 / §2.7）：六步步骤条 + 主按钮 + 当前步详情 + 时段 chip +
 // 批次结果单 + 失败卡片内提示。resultBatch 由 index.html 的「读完即一次」状态传入。
 export function renderPipelineCard(status, opts = {}) {
   const options = opts && typeof opts === 'object' ? opts : {};

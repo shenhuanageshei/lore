@@ -693,6 +693,24 @@ function primaryButton(tree) {
   return nodesOf(tree, 'button').find((button) => button.props['data-lore-primary'] === '1');
 }
 
+// 流水线详情默认收起在顶栏开关后面：测试先等状态就绪，再像用户一样点开抽屉。
+function pipelineToggle(tree) {
+  return nodeWithProp(tree, 'data-lore-pipeline-toggle', '1');
+}
+
+function pipelineReady(tree) {
+  const toggle = pipelineToggle(tree);
+  return Boolean(toggle) && toggle.props['data-lore-pipeline-ready'] === '1';
+}
+
+async function openPipelineDrawer(runtime, tree) {
+  const toggle = pipelineToggle(tree);
+  assert.ok(toggle, '顶栏必须有流水线详情开关');
+  assert.equal(toggle.props.disabled, false, '运行中的仓应能展开流水线详情');
+  toggle.props.onClick();
+  return runtime.settle();
+}
+
 // 假端点：GET /dsh-lore/repos 读 repos.list；POST /dsh-lore/start 交给 onStart 模拟「服务起来了」。
 function fakeEndpoints({ list, startPayload, onStart }) {
   const calls = [];
@@ -1535,8 +1553,9 @@ test('面板 §2.7：主按钮文案随状态变化（未起步→开始生成 /
       await withFetch(harness.fetchFn, async () => {
         tree = await settleUntil(runtime, (frame) => {
           const button = primaryButton(frame);
-          return Boolean(button) && nodeTexts(button).join('') === item.expected;
+          return Boolean(button) && nodeTexts(button).join('') === item.expected && pipelineReady(frame);
         });
+        tree = await openPipelineDrawer(runtime, tree);
       });
     } finally {
       runtime.unmount();
@@ -1551,6 +1570,46 @@ test('面板 §2.7：主按钮文案随状态变化（未起步→开始生成 /
     if (item.name === '全部完成') {
       assert.equal(button.props.disabled, true, '已是最新时主按钮禁用');
     }
+  }
+});
+
+test('面板 §2.7：流水线详情默认收起（不占 iframe 上方空间），点顶栏进度开关才以覆盖层显示并可关闭', async () => {
+  const runtime = hookRuntime();
+  mountPipelinePanel(runtime);
+  const status = writeReadyStatus();
+  const harness = pipelineHarness({ status });
+  try {
+    await withFetch(harness.fetchFn, async () => {
+      let tree = await settleUntil(runtime, pipelineReady);
+      assert.equal(nodesOf(tree, 'iframe').length, 1, '主页 iframe 必须存在');
+      assert.equal(nodeWithProp(tree, 'data-lore-pipeline', '1'), undefined, '默认不渲染流水线卡片');
+      assert.equal(nodeWithProp(tree, 'data-lore-pipeline-drawer', '1'), undefined, '默认不渲染流水线抽屉');
+      assert.equal(allNodesOf(tree).some((node) => node.props && node.props['data-step'] !== undefined), false, '默认不渲染步骤卡片');
+      const toggle = pipelineToggle(tree);
+      assert.match(nodeTexts(toggle).join(''), /待写 763/, '收起时顶栏开关显示待写数量');
+      assert.equal(toggle.props['aria-expanded'], 'false');
+
+      tree = await openPipelineDrawer(runtime, tree);
+      const drawer = nodeWithProp(tree, 'data-lore-pipeline-drawer', '1');
+      assert.ok(drawer, '点开关后必须出现流水线抽屉');
+      assert.equal(drawer.props.style.position, 'absolute', '抽屉必须悬浮覆盖，不占文档流（不能把主页挤下去）');
+      assert.ok(nodeWithProp(tree, 'data-lore-pipeline', '1'), '抽屉里渲染流水线卡片');
+      assert.match(nodeTexts(tree).join('\n'), /763 项待写/);
+      assert.equal(pipelineToggle(tree).props['aria-expanded'], 'true');
+      assert.equal(nodesOf(tree, 'iframe').length, 1, '打开抽屉后主页 iframe 仍在');
+
+      nodeWithProp(tree, 'data-lore-pipeline-close', '1').props.onClick();
+      tree = await runtime.settle();
+      assert.equal(nodeWithProp(tree, 'data-lore-pipeline-drawer', '1'), undefined, '点「收起」后抽屉消失');
+      assert.equal(nodeWithProp(tree, 'data-lore-pipeline', '1'), undefined, '收起后流水线卡片不在 DOM');
+
+      tree = await openPipelineDrawer(runtime, tree);
+      nodeWithProp(tree, 'data-lore-pipeline-scrim', '1').props.onClick();
+      tree = await runtime.settle();
+      assert.equal(nodeWithProp(tree, 'data-lore-pipeline-drawer', '1'), undefined, '点遮罩后抽屉关闭');
+    });
+  } finally {
+    runtime.unmount();
   }
 });
 
@@ -1617,8 +1676,10 @@ test('面板 §2.7：运行中显示写页进度/预算/进行中文案与闲时
     await withFetch(harness.fetchFn, async () => {
       tree = await settleUntil(runtime, (frame) => {
         const button = primaryButton(frame);
-        return Boolean(button) && nodeTexts(button).join('') === '停止';
+        return Boolean(button) && nodeTexts(button).join('') === '停止' && pipelineReady(frame);
       });
+      assert.match(nodeTexts(pipelineToggle(tree)).join(''), /写页 2\/3/, '收起时顶栏开关显示本批进度');
+      tree = await openPipelineDrawer(runtime, tree);
       const texts = nodeTexts(tree).join('\n');
       assert.match(texts, /正在写第 3\/3 页：lib\/c\.js/, '写页进行中文案与当前页');
       assert.match(texts, /已写 2 \/ 待写 100/, '写页进度');
@@ -1648,7 +1709,8 @@ test('面板 §2.7：时段 chip 在峰时显示恢复时刻，nextOffPeakAt 为
     let tree = null;
     try {
       await withFetch(harness.fetchFn, async () => {
-        tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('高峰：自动写页暂停') >= 0);
+        tree = await settleUntil(runtime, pipelineReady);
+        tree = await openPipelineDrawer(runtime, tree);
       });
     } finally {
       runtime.unmount();
@@ -1676,7 +1738,8 @@ test('面板 §2.7：非 dsh 写手闲时 chip 不写 DeepSeek 半价（显示�
     let tree = null;
     try {
       await withFetch(harness.fetchFn, async () => {
-        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-lore-time-chip', 'off-peak')));
+        tree = await settleUntil(runtime, pipelineReady);
+        tree = await openPipelineDrawer(runtime, tree);
       });
     } finally {
       runtime.unmount();
@@ -1701,7 +1764,9 @@ test('面板 §2.7：失败错误显示在对应步骤卡片内并可重试/跳�
   const harness = pipelineHarness({ status });
   try {
     await withFetch(harness.fetchFn, async () => {
-      const tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-error', 'write')));
+      let tree = await settleUntil(runtime, pipelineReady);
+      tree = await openPipelineDrawer(runtime, tree);
+      assert.ok(nodeWithProp(tree, 'data-step-error', 'write'));
       const errorNode = nodeWithProp(tree, 'data-step-error', 'write');
       const card = allNodesOf(tree).find((node) => node.props && node.props['data-step'] === 'write');
       assert.ok(card, '必须渲染写页步骤卡片');
@@ -1742,7 +1807,9 @@ test('面板 §2.7：失败重试带 rerun:true；已跳过步骤显示「重跑
     const harness = pipelineHarness({ status: writeReadyStatus({ steps: failedSteps, stepsEffective: failedSteps, batch: null }) });
     try {
       await withFetch(harness.fetchFn, async () => {
-        const tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-error', 'write')));
+        let tree = await settleUntil(runtime, pipelineReady);
+        tree = await openPipelineDrawer(runtime, tree);
+        assert.ok(nodeWithProp(tree, 'data-step-error', 'write'));
         const card = allNodesOf(tree).find((node) => node.props && node.props['data-step'] === 'write');
         const retry = nodesOf(card, 'button').find((button) => nodeTexts(button).join('') === '重试');
         assert.ok(retry, '失败卡片内必须有「重试」');
@@ -1768,7 +1835,9 @@ test('面板 §2.7：失败重试带 rerun:true；已跳过步骤显示「重跑
     let tree = null;
     try {
       await withFetch(harness.fetchFn, async () => {
-        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-skipped', 'glossary')));
+        tree = await settleUntil(runtime, pipelineReady);
+        tree = await openPipelineDrawer(runtime, tree);
+        assert.ok(nodeWithProp(tree, 'data-step-skipped', 'glossary'));
         const card = allNodesOf(tree).find((node) => node.props && node.props['data-step'] === 'glossary');
         assert.ok(card, '已跳过步骤必须有卡片');
         assert.match(nodeTexts(card).join('\n'), /已跳过/);
@@ -1808,7 +1877,8 @@ test('面板 §2.7：批次结束结果单显示成功/失败（原因）/调用
   const harness = pipelineHarness({ status });
   try {
     await withFetch(harness.fetchFn, async () => {
-      const tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-lore-batch-result', '1')));
+      let tree = await settleUntil(runtime, pipelineReady);
+      tree = await openPipelineDrawer(runtime, tree);
       const result = nodeWithProp(tree, 'data-lore-batch-result', '1');
       const resultText = nodeTexts(result).join('\n');
       assert.match(resultText, /本批成功 4、失败 1（原因：写手输出被截断：超过上限）、用 9 次调用，剩余 758 页/);
@@ -1873,7 +1943,9 @@ test('面板 §2.7：步骤错误与结果单原因命中停止原因码时翻�
     let tree = null;
     try {
       await withFetch(harness.fetchFn, async () => {
-        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-step-error', item.stepKey)));
+        tree = await settleUntil(runtime, pipelineReady);
+        tree = await openPipelineDrawer(runtime, tree);
+        assert.ok(nodeWithProp(tree, 'data-step-error', item.stepKey), item.name + '：打开抽屉后应有步骤错误节点');
       });
     } finally {
       runtime.unmount();
@@ -1903,7 +1975,8 @@ test('面板 §2.7：步骤错误与结果单原因命中停止原因码时翻�
     let tree = null;
     try {
       await withFetch(harness.fetchFn, async () => {
-        tree = await settleUntil(runtime, (frame) => Boolean(nodeWithProp(frame, 'data-lore-batch-result', '1')));
+        tree = await settleUntil(runtime, pipelineReady);
+        tree = await openPipelineDrawer(runtime, tree);
       });
     } finally {
       runtime.unmount();
@@ -1931,8 +2004,9 @@ test('面板 §2.7：动作失败（busy）后轮询把 nextStep 推进到别步
     await withFetch(harness.fetchFn, async () => {
       tree = await settleUntil(runtime, (frame) => {
         const button = primaryButton(frame);
-        return Boolean(button) && nodeTexts(button).join('') === '写下一批（5 页）';
+        return Boolean(button) && nodeTexts(button).join('') === '写下一批（5 页）' && pipelineReady(frame);
       });
+      tree = await openPipelineDrawer(runtime, tree);
       assert.ok(primaryButton(tree), '初始应能点主按钮发起写页步骤');
       primaryButton(tree).props.onClick();
       tree = await settleUntil(runtime, (frame) => {
@@ -2042,7 +2116,7 @@ test('面板 §2.7：面板打开期间按 pipelinePollMs 轮询 GET /dsh-lore/p
   let unmounted = false;
   try {
     await withFetch(harness.fetchFn, async () => {
-      await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('生成流水线') >= 0);
+      await settleUntil(runtime, pipelineReady);
       await new Promise((done) => setTimeout(done, 80));
       const before = harness.pipelineCalls();
       assert.ok(before >= 2, '面板打开期间必须反复轮询（实际 ' + before + ' 次）');
@@ -2085,7 +2159,12 @@ test('面板 §2.7：轮询连续失败 ≥2 次 → 卡片标「状态已过期
 
       // 首轮成功断言稳定通过后再打开失败开关 → 之后的轮询连续失败 → 两次失败后显示过期提示并禁用主按钮
       failing = true;
-      tree = await settleUntil(runtime, (frame) => nodeTexts(frame).join('\n').indexOf('状态已过期（读取失败）') >= 0, { attempts: 100, waitMs: 30 });
+      tree = await settleUntil(runtime, (frame) => {
+        const toggle = pipelineToggle(frame);
+        return Boolean(toggle) && toggle.props['data-lore-pipeline-stale'] === '1';
+      }, { attempts: 100, waitMs: 30 });
+      assert.match(nodeTexts(pipelineToggle(tree)).join(''), /状态已过期/, '收起时顶栏开关也要暴露状态过期，不能静默');
+      tree = await openPipelineDrawer(runtime, tree);
       assert.match(nodeTexts(tree).join('\n'), /状态已过期（读取失败）/, '连续失败后必须标状态已过期');
       assert.ok(failures >= 2, '过期提示出现前必须已连续失败至少 2 次（实际 ' + failures + ' 次）');
       assert.ok(nodeWithProp(tree, 'data-lore-pipeline-stale', '1'), '过期错误节点带 data-lore-pipeline-stale');

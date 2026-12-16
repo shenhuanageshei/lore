@@ -1936,7 +1936,7 @@ function pipelineWithSteps(statusMap, over = {}) {
   return base;
 }
 
-test('pipeline 卡片: 六步步骤条（地图→术语表→计划→写页→终装→首页）+ 主按钮 + 主页接线 + 1.5s 轮询', () => {
+test('pipeline 卡片: 六步步骤条（地图→术语表→计划→写页→终装→首页）+ 主按钮 + 只接在设置页 + 1.5s 轮询', () => {
   const status = pipelineWithSteps({ map: 'done', glossary: 'done', plan: 'done' }, {
     nextStep: 'write', stage: 'write', remainingAi: 763, worklist: { total: 763, ai: 763, mechanical: 0 },
   });
@@ -1956,6 +1956,13 @@ test('pipeline 卡片: 六步步骤条（地图→术语表→计划→写页→
   assert.equal(/[🟢🟠🟡🔴✅❌⏳]/.test(html), false);
   // index.html 接线：模块常量 + 渲染 + 1.5s 轮询 + 切走/卸载清理
   assert.match(SHELL_HTML, /renderPipelineCard\(PIPELINE_STATUS/);
+  assert.match(SHELL_HTML, /id="pipeline-section"/, '设置页必须有流水线卡片宿主');
+  assert.match(sliceShellFn('function renderConfig'), /renderPipelineCardNow\(\)/, '设置页渲染流水线卡片');
+  assert.match(sliceShellFn('function renderConfig'), /startPipelinePolling\(\)/, '设置页开始轮询流水线');
+  assert.doesNotMatch(sliceShellFn('function renderHome'), /startPipelinePolling|pipeline-card|home-pipeline/, '主页不再插入或轮询流水线（阅读页不被控制台挤下去）');
+  assert.doesNotMatch(SHELL_HTML, /id="home-pipeline"|data-home-pipeline/, '主页旧卡片宿主必须移除');
+  assert.match(sliceShellFn('function route'), /if \(view !== 'config'\) stopPipelinePolling\(\)/, '离开设置页即停止流水线轮询');
+  assert.match(sliceShellFn('function startPipelinePolling'), /CURRENT_KEY !== 'config'/, '只有当前是设置页才继续轮询');
   assert.match(SHELL_HTML, /PIPELINE_POLL_MS/);
   assert.match(SHELL_HTML, /clearInterval\(/);
   assert.match(SHELL_HTML, /pagehide/);

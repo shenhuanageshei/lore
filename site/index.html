@@ -782,7 +782,8 @@ function route() {
     return;
   }
   const view = viewOf(hash);
-  if (view !== 'home') stopPipelinePolling();
+  // 生成流水线只属于设置页的管理区；离开设置页（包括回到主页）就停轮询。
+  if (view !== 'config') stopPipelinePolling();
   syncTabs(view, hash);
   const heroSlot = $('#hero-band');
   if (heroSlot && view !== 'home') heroSlot.innerHTML = '';
@@ -793,7 +794,7 @@ function route() {
 }
 
 // ---------------------------------------------------------------------------
-// 生成流水线（设计 2026-12-15 §2.7）：主页卡片每 1.5s 轮询；动作走 /api/pipeline/*。
+// 生成流水线（设计 2026-12-15 §2.7，后改为设置页管理区）：设置页卡片每 1.5s 轮询；动作走 /api/pipeline/*。
 // 错误只放进对应步骤卡片里（PIPELINE_ACTION_ERROR），不在页面顶部另画红条。
 // ---------------------------------------------------------------------------
 function pipelineStepIdOf(status) {
@@ -879,7 +880,7 @@ function startPipelinePolling() {
   loadPipelineStatus();
   PIPELINE_TIMER = setInterval(function () {
     if (document.hidden) return;
-    if (CURRENT_KEY !== 'home') return;
+    if (CURRENT_KEY !== 'config') return;
     loadPipelineStatus();
   }, PIPELINE_POLL_MS);
 }
@@ -1052,12 +1053,6 @@ function renderHome(scrollTarget) {
   } else if (!BOOT_ERROR && HOME_MODEL.pageCount === 0) {
     html += emptyHtml('还没有页面。', '地图算出来后跑 <code>lore sync write</code> + <code>lore sync finalize</code>，每页会出现 8 个编号节。');
   }
-  // 生成流水线卡片（设计 2026-12-15 §2.6）：与「现在刷新」同一区域（主页顶部）。
-  html += '<section class="sec" id="home-pipeline" data-home-pipeline><div id="pipeline-card">'
-    + renderPipelineCard(PIPELINE_STATUS, {
-      resultBatch: PIPELINE_RESULT, error: PIPELINE_ERROR, actionError: PIPELINE_ACTION_ERROR, pending: PIPELINE_PENDING,
-    })
-    + '</div></section>';
   html += '<section class="sec" id="home-intro">' + renderHomeIntro(HOME_MODEL) + '</section>';
   html += '<section class="sec" id="home-flows">' + renderHomeFlows(HOME_MODEL) + '</section>';
   html += '<section class="sec" id="home-architecture">' + renderHomeArchitecture(HOME_MODEL);
@@ -1090,7 +1085,6 @@ function renderHome(scrollTarget) {
   document.body.dataset.view = 'home';
   wireMap();
   wireHomeRefresh();
-  startPipelinePolling();
   annotateTerms(prose);
   applySearchHighlight($('#q') ? $('#q').value : '');
   const main = $('#main');
@@ -1296,9 +1290,13 @@ function renderConfig() {
     configOptions.scheduleMsg = typeof SCHEDULE_MSG !== 'undefined' ? SCHEDULE_MSG : null;
     configOptions.scheduleError = typeof SCHEDULE_ERROR !== 'undefined' ? SCHEDULE_ERROR : null;
   }
-  prose.innerHTML = renderConfigView(CONFIG, configOptions)
+  // 生成流水线是低频管理动作：收到设置页最上面，主页只留阅读内容，不再被控制台挤下去。
+  prose.innerHTML = '<section class="sec" id="pipeline-section" data-pipeline-section><div id="pipeline-card"></div></section>'
+    + renderConfigView(CONFIG, configOptions)
     + '<p class="note" data-config-msg style="margin-top:10px"></p>';
   rail.innerHTML = renderConfigRail();
+  if (typeof renderPipelineCardNow === 'function') renderPipelineCardNow();
+  if (typeof startPipelinePolling === 'function') startPipelinePolling();
   wireConfig();
   if (typeof wireSchedule === 'function') wireSchedule();
   if (CONFIG_MSG) configMessage(CONFIG_MSG.text, CONFIG_MSG.isError);

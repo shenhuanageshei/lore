@@ -165,7 +165,13 @@ window.__ModuleLoader__.load({
     var MENU = { position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 30, minWidth: '196px', display: 'flex', flexDirection: 'column', gap: '2px', padding: '4px', background: 'Canvas', color: 'CanvasText', border: '1px solid rgba(127,127,127,.35)', borderRadius: '10px', boxShadow: '0 8px 24px rgba(0,0,0,.18)' }
     var MENU_ITEM = { display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', padding: '6px 10px', fontSize: '13px', color: 'inherit', background: 'transparent', border: 'none', borderRadius: '6px', cursor: 'pointer', whiteSpace: 'normal' }
     var MENU_ITEM_DISABLED = { opacity: 0.45, cursor: 'default' }
-    var PIPELINE_CARD = { margin: '8px 12px 0', padding: '10px 12px', border: '1px solid rgba(127,127,127,.28)', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px', background: 'rgba(127,127,127,.04)' }
+    // 流水线详情不再插在 iframe 上面（那会把主页挤到屏幕下半截）：
+    // 默认收起，只在点顶栏进度开关时作为覆盖层盖在 iframe 上，关闭后主页仍是首屏主体。
+    var PIPELINE_TOGGLE_ACTIVE = { fontWeight: 600, borderColor: 'rgba(37,99,235,.55)', background: 'rgba(37,99,235,.12)' }
+    var PIPELINE_BACKDROP = { position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(15,23,42,.18)' }
+    var PIPELINE_DRAWER = { position: 'absolute', top: '10px', left: '12px', right: '12px', zIndex: 21, maxHeight: 'calc(100% - 20px)', overflow: 'auto', boxSizing: 'border-box', background: 'Canvas', color: 'CanvasText', borderRadius: '14px', border: '1px solid rgba(127,127,127,.3)', boxShadow: '0 18px 48px rgba(0,0,0,.24)' }
+    var PIPELINE_CLOSE = { marginLeft: 'auto', padding: '2px 9px', fontSize: '12px', color: 'inherit', background: 'rgba(127,127,127,.10)', border: '1px solid rgba(127,127,127,.35)', borderRadius: '999px', cursor: 'pointer', whiteSpace: 'nowrap' }
+    var PIPELINE_CARD = { padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }
     var PIPELINE_HEAD = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }
     var PIPELINE_TITLE = { fontWeight: 600, fontSize: '13px' }
     var STEPS_ROW = { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'stretch' }
@@ -568,6 +574,40 @@ window.__ModuleLoader__.load({
       return false
     }
 
+    // 顶栏进度开关文案（收起时只显示这一颗按钮，不把整张卡片铺在主页上方）。
+    function pipelineToggleLabel(status, stale) {
+      if (stale) return '流水线 · 状态已过期'
+      if (!status || typeof status !== 'object') return '流水线'
+      if (pipelineRunning(status)) {
+        var batch = status.batch && typeof status.batch === 'object' ? status.batch : null
+        if (batch && batch.kind === 'write' && Array.isArray(batch.pages) && batch.pages.length > 0) {
+          return '写页 ' + (numOr(batch.done, 0) + numOr(batch.failed, 0)) + '/' + batch.pages.length
+        }
+        var runningSteps = effectiveStepsOf(status)
+        for (var i = 0; i < STEP_DEFS.length; i++) {
+          var info = runningSteps[STEP_DEFS[i].key]
+          if (info && info.status === 'running') {
+            var runningKey = STEP_DEFS[i].key
+            if (runningKey === 'write') return '写页中'
+            if (runningKey === 'glossary') return '写术语表'
+            if (runningKey === 'home') return '写首页'
+            return stepNameOf(runningKey) + '中'
+          }
+        }
+        return '生成中'
+      }
+      var effective = effectiveStepsOf(status)
+      for (var j = 0; j < STEP_DEFS.length; j++) {
+        var step = effective[STEP_DEFS[j].key]
+        if (step && (step.status === 'failed' || step.status === 'interrupted')) return '流水线 · 有步骤失败'
+      }
+      var next = status.nextStep || status.currentStep || status.stage || ''
+      if (next === 'done') return '流水线 · 已完成'
+      var remaining = remainingPagesOf(status)
+      if (remaining > 0) return '流水线 · 待写 ' + remaining
+      return '流水线'
+    }
+
     function runningTextOf(status, key) {
       var batch = status && status.batch && typeof status.batch === 'object' ? status.batch : null
       var pages = batch && Array.isArray(batch.pages) ? batch.pages : []
@@ -772,6 +812,10 @@ window.__ModuleLoader__.load({
       var menuOpenState = React.useState(false)
       var menuOpen = menuOpenState[0]
       var setMenuOpen = menuOpenState[1]
+      // 流水线详情默认收起：主页 iframe 是主体，点顶栏进度开关才把详情盖出来（不占文档流）。
+      var pipelineOpenState = React.useState(false)
+      var pipelineOpen = pipelineOpenState[0]
+      var setPipelineOpen = pipelineOpenState[1]
       var frameHashState = React.useState(HOME_HASH)
       var frameHash = frameHashState[0]
       var setFrameHash = frameHashState[1]
@@ -876,6 +920,7 @@ window.__ModuleLoader__.load({
         setActionPending(null)
         setActionError(null)
         setMenuOpen(false)
+        setPipelineOpen(false)
         setFrameHash(HOME_HASH)
       }, [selected])
 
@@ -1387,6 +1432,8 @@ window.__ModuleLoader__.load({
       ]
 
       var statusRunning = Boolean(active && active.running)
+      var pipelineToggleDisabled = Boolean(startBusy || !active || !active.running || !active.url || listPhase !== 'ready')
+      var pipelineToggleText = pipelineToggleLabel(pipeline, pipelineStale)
       var toolbar = h('div', { style: TOPBAR, 'data-lore-topbar': '1' },
         h('span', { style: { fontWeight: 600 } }, '仓库'),
         h('select', {
@@ -1406,6 +1453,23 @@ window.__ModuleLoader__.load({
           }),
           statusRunning ? '已运行' : '未启动'),
         h('span', { style: TOPBAR_RIGHT },
+          h('button', {
+            type: 'button',
+            'data-lore-pipeline-toggle': '1',
+            'data-lore-pipeline-ready': pipeline ? '1' : '0',
+            'data-lore-pipeline-stale': pipelineStale ? '1' : undefined,
+            'aria-expanded': pipelineOpen ? 'true' : 'false',
+            'aria-controls': 'lore-pipeline-drawer',
+            title: '查看生成流水线详情',
+            onClick: function onPipelineToggle() {
+              setMenuOpen(false)
+              setPipelineOpen(function flip(open) { return !open })
+            },
+            disabled: pipelineToggleDisabled,
+            style: pipelineToggleDisabled
+              ? BUTTON_DISABLED
+              : (pipelineOpen ? mergeStyle(BUTTON, PIPELINE_TOGGLE_ACTIVE) : BUTTON),
+          }, pipelineToggleText),
           h('button', {
             type: 'button',
             'data-lore-primary': '1',
@@ -1431,7 +1495,13 @@ window.__ModuleLoader__.load({
         var cardChildren = []
         cardChildren.push(h('div', { key: 'head', style: PIPELINE_HEAD },
           h('span', { style: PIPELINE_TITLE }, '生成流水线'),
-          pipeline ? timeChipOf(pipeline) : null))
+          pipeline ? timeChipOf(pipeline) : null,
+          h('button', {
+            type: 'button',
+            'data-lore-pipeline-close': '1',
+            onClick: function onPipelineClose() { setPipelineOpen(false) },
+            style: PIPELINE_CLOSE,
+          }, '收起')))
         if (pipeline) {
           if (pipelineError) {
             cardChildren.push(h('div', {
@@ -1698,6 +1768,22 @@ window.__ModuleLoader__.load({
               h('div', { style: { fontWeight: 600 } }, '启动可能失败：' + active.name + ' 的 wiki 没有响应'),
               h('div', { style: { opacity: 0.8, maxWidth: '620px', wordBreak: 'break-word' } }, '地址：' + active.url + '（超过 8 秒没有加载完成，或连接被拒绝）'),
               h('button', { type: 'button', onClick: retryFrame, style: BUTTON }, '重试'))
+            : null,
+          pipelineOpen && pipelineCard
+            ? h('div', { key: 'pipeline-layer', 'data-lore-pipeline-layer': '1' },
+              h('div', {
+                style: PIPELINE_BACKDROP,
+                'data-lore-pipeline-scrim': '1',
+                onClick: function onPipelineBackdrop() { setPipelineOpen(false) },
+              }),
+              h('div', {
+                id: 'lore-pipeline-drawer',
+                role: 'dialog',
+                'aria-modal': 'true',
+                'aria-label': '生成流水线',
+                style: PIPELINE_DRAWER,
+                'data-lore-pipeline-drawer': '1',
+              }, pipelineCard))
             : null)
       }
 
@@ -1810,7 +1896,6 @@ window.__ModuleLoader__.load({
         addRow,
         removeRow,
         note ? h('div', { style: NOTE }, note) : null,
-        pipelineCard,
         writePanel,
         body)
     }

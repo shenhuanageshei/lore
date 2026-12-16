@@ -20,6 +20,7 @@ import { fuelReadout } from './lib/doctor.js';
 import { isAlive } from './lib/serve.js';
 import { HumanStoreError, appendHuman, visitRecord } from './lib/human.js';
 import { loadSchedule, validateSchedule, saveSchedule } from './lib/schedule.js';
+import { loadHolidayMeta, refreshHolidays, maybeAutoRefreshHolidays } from './lib/holiday-feed.js';
 import {
   runStep, precheckRunStep, skipStep, requestStop, recoverOnce, pipelineStatus,
   STEPS, AI_STEPS,
@@ -1236,6 +1237,20 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     return sendJson(res, 405, { error: 'method not allowed' });
   }
 
+  // --- 节假日联网更新（2026-12-16）：GET 读上次结果元数据；POST 手动刷新（免费源 holiday-cn，当年+次年）。
+  // 只在用户点「联网更新节假日」时打网络；失败返回 ok:false + 人话、保留现有表。
+  if (pathname === '/api/pipeline/holidays') {
+    if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+    return sendJson(res, 200, { ok: true, meta: loadHolidayMeta(root) });
+  }
+  if (pathname === '/api/pipeline/holidays/refresh') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
+    let result;
+    try { result = await refreshHolidays({ loreDir: root, now: pipelineClock(), fetchFn: hostFetch }); }
+    catch (e) { result = { ok: false, message: '节假日更新失败：' + publicMessage(root, e) }; }
+    return sendJson(res, 200, result);
+  }
+
   // --- 首页刷新（规格 §8.5 / 计划 §7.3）：写端点之一（另一个是上面的 /api/prefs） ---
   // 只跑本地 `lore home`（不接受任意命令）；串行——同一时间只允许一个，
   // 忙时返回 { busy:true }，启动成功返回 { started:true, jobId }。非 POST → 405。
@@ -1549,4 +1564,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     try { (await import('./lib/runner.js')).tickAuto(rootDir); }
     catch { /* ticker 永不击落 server */ }
   }, 60_000).unref();
+  // 节假日月度自动检查（2026-12-16）：只在真实服务主入口启动（测试 createServer 不触发网络）；
+  // 距上次检查不足 30 天直接跳过；失败静默保留现有表。每日打一次判断 + 启动后 3 秒首跑。
+  const holidayAutoCheck = () => { maybeAutoRefreshHolidays({ loreDir: rootDir }).catch(() => { /* 自动检查失败不击落 server */ }); };
+  setTimeout(holidayAutoCheck, 3000).unref();
+  setInterval(holidayAutoCheck, 24 * 60 * 60 * 1000).unref();
 }

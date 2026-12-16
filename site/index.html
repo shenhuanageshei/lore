@@ -567,7 +567,7 @@ const {
   PIPELINE_ENDPOINT, PIPELINE_STEP_ENDPOINT, PIPELINE_SKIP_ENDPOINT, PIPELINE_STOP_ENDPOINT, PIPELINE_POLL_MS,
   renderPipelineCard, pipelineMainAction, pipelineRunning, pipelineOffPeak, pipelineDailyCap, pipelineTodayCalls,
   pipelineBatchPages,
-  PIPELINE_SCHEDULE_ENDPOINT, renderScheduleBody, cloneScheduleConfig, pipelineDefaultSchedule, scheduleDshTemplate,
+  PIPELINE_SCHEDULE_ENDPOINT, PIPELINE_HOLIDAY_META_ENDPOINT, PIPELINE_HOLIDAY_REFRESH_ENDPOINT, renderScheduleBody, cloneScheduleConfig, pipelineDefaultSchedule, scheduleDshTemplate,
 } = await import(SHELL_MODULE_URL);
 
 const BASE = baseFromPathname(location.pathname);
@@ -626,6 +626,8 @@ const PIPELINE_STATUS_TIMEOUT_MS = 10000;
 let SCHEDULE = null;
 let SCHEDULE_ERROR = null;
 let SCHEDULE_DRAFT = null;
+// 节假日联网更新元数据（GET /api/pipeline/holidays）：上次检查/成功时间、来源与公告链接。
+let SCHEDULE_HOLIDAY_META = null;
 let SCHEDULE_WRITER = null;
 let SCHEDULE_MSG = null;
 // 外观真源优先级（计划 §7.26-1）：URL 参数 > 服务端 prefs（.lore/.state/prefs.json）> localStorage > 默认。
@@ -1289,6 +1291,7 @@ function renderConfig() {
     configOptions.scheduleWriter = typeof scheduleActiveWriter === 'function' ? scheduleActiveWriter() : 'dsh';
     configOptions.scheduleMsg = typeof SCHEDULE_MSG !== 'undefined' ? SCHEDULE_MSG : null;
     configOptions.scheduleError = typeof SCHEDULE_ERROR !== 'undefined' ? SCHEDULE_ERROR : null;
+    configOptions.scheduleHolidayFeed = typeof SCHEDULE_HOLIDAY_META !== 'undefined' ? SCHEDULE_HOLIDAY_META : null;
   }
   // 生成流水线是低频管理动作：收到设置页最上面，主页只留阅读内容，不再被控制台挤下去。
   prose.innerHTML = '<section class="sec" id="pipeline-section" data-pipeline-section><div id="pipeline-card"></div></section>'
@@ -1480,6 +1483,7 @@ function rerenderScheduleBody() {
     writer: scheduleActiveWriter(),
     message: SCHEDULE_MSG,
     error: SCHEDULE_ERROR,
+    holidayFeed: typeof SCHEDULE_HOLIDAY_META !== 'undefined' ? SCHEDULE_HOLIDAY_META : null,
   });
   wireSchedule();
 }
@@ -1614,6 +1618,31 @@ function wireSchedule() {
     scheduleSetDraft(pipelineDefaultSchedule());
     scheduleMessage('已恢复默认设置（点「保存」生效）。', false);
   };
+  const holidayRefreshBtn = $('[data-schedule-holiday-refresh]', root);
+  if (holidayRefreshBtn) holidayRefreshBtn.onclick = async function () {
+    if (holidayRefreshBtn.disabled) return;
+    holidayRefreshBtn.disabled = true;
+    holidayRefreshBtn.textContent = '正在联网更新…';
+    scheduleMessage('正在从 holiday-cn 拉取当年 + 次年节假日…', false);
+    try {
+      const res = await fetch(BASE + PIPELINE_HOLIDAY_REFRESH_ENDPOINT, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+      });
+      const data = await res.json().catch(function () { return null; });
+      if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+      if (!data || data.ok !== true) throw new Error((data && data.message) || '联网更新失败');
+      await loadScheduleConfig();
+      SCHEDULE_MSG = { text: data.message || '已联网更新节假日。', isError: false };
+      if (CURRENT_KEY === 'config') renderConfig();
+      await loadPipelineStatus();
+      return data;
+    } catch (e) {
+      holidayRefreshBtn.disabled = false;
+      holidayRefreshBtn.textContent = '联网更新节假日';
+      scheduleMessage('联网更新失败：' + (e && e.message ? e.message : String(e || '未知错误')), true);
+      return null;
+    }
+  };
   const saveBtn = $('[data-schedule-save]', root);
   if (saveBtn) saveBtn.onclick = saveScheduleConfig;
 }
@@ -1628,6 +1657,11 @@ async function loadScheduleConfig() {
     SCHEDULE_ERROR = e && e.message ? e.message : String(e || '未知错误');
   }
   SCHEDULE_DRAFT = cloneScheduleConfig(SCHEDULE || pipelineDefaultSchedule());
+  // 节假日联网更新的元数据（失败不影响配置读取：只是少一行「上次更新」提示）。
+  try {
+    const metaBody = await fetchJson(BASE + PIPELINE_HOLIDAY_META_ENDPOINT);
+    SCHEDULE_HOLIDAY_META = metaBody && metaBody.meta && typeof metaBody.meta === 'object' ? metaBody.meta : null;
+  } catch { SCHEDULE_HOLIDAY_META = null; }
   SCHEDULE_MSG = null;
   SCHEDULE_WRITER = null;
 }

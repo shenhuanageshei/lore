@@ -1830,6 +1830,9 @@ export const PIPELINE_STEP_ENDPOINT = 'api/pipeline/step';
 export const PIPELINE_SKIP_ENDPOINT = 'api/pipeline/skip';
 export const PIPELINE_STOP_ENDPOINT = 'api/pipeline/stop';
 export const PIPELINE_SCHEDULE_ENDPOINT = 'api/pipeline/schedule';
+// 节假日联网更新（2026-12-16）：免费源 holiday-cn；GET 读元数据，POST 触发刷新。
+export const PIPELINE_HOLIDAY_META_ENDPOINT = 'api/pipeline/holidays';
+export const PIPELINE_HOLIDAY_REFRESH_ENDPOINT = 'api/pipeline/holidays/refresh';
 export const PIPELINE_POLL_MS = 1500;
 export const PIPELINE_STEPS = Object.freeze([
   Object.freeze({ id: 'map', name: '地图', ai: false }),
@@ -2324,6 +2327,18 @@ export function renderScheduleBody(config, opts = {}) {
   const templateButton = writer === 'dsh'
     ? '<button type="button" class="btn" data-schedule-template>恢复 DeepSeek 官方模板</button>'
     : '';
+  // 节假日联网更新（2026-12-16）：元数据来自 GET /api/pipeline/holidays（options.holidayFeed）。
+  const feedMeta = options.holidayFeed && typeof options.holidayFeed === 'object' ? options.holidayFeed : null;
+  const feedAt = feedMeta && typeof feedMeta.lastSuccessAt === 'string' ? feedMeta.lastSuccessAt : '';
+  let feedLabel;
+  if (feedAt) {
+    const d = new Date(feedAt);
+    const when = Number.isNaN(d.getTime()) ? feedAt : d.toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' });
+    const yrs = Array.isArray(feedMeta.years) && feedMeta.years.length ? ' · 已抓 ' + feedMeta.years.join('、') + ' 年' : '';
+    feedLabel = '上次联网更新：' + when + '（来源 holiday-cn' + yrs + (typeof feedMeta.holidayCount === 'number' ? ' · 表内共 ' + feedMeta.holidayCount + ' 天' : '') + '）';
+  } else {
+    feedLabel = '尚未联网更新过（当前用内置默认表 2026/2027；可点右侧按钮从 holiday-cn 拉取官方放假日期）';
+  }
   return '<div class="sched-wrap" data-schedule-form>'
     + (loadError ? '<p class="note" data-schedule-error style="color:var(--bad);margin:0">读取生成时段配置失败：' + escapeHtml(loadError) + '（下面显示默认值）。</p>' : '')
     + '<div class="sched-block"><div class="sched-head"><div class="seg" data-schedule-writers>' + writerButtons + '</div>'
@@ -2335,6 +2350,9 @@ export function renderScheduleBody(config, opts = {}) {
     + '<div class="row"><button type="button" class="btn" data-schedule-add-peak>添加时段</button>'
     + templateButton + '</div></div>'
     + '<div class="sched-block"><h3>法定节假日</h3>'
+    + '<p class="note" data-schedule-holiday-meta style="margin:0 0 6px">' + escapeHtml(feedLabel) + '</p>'
+    + '<div class="row" style="margin-bottom:6px"><button type="button" class="btn" data-schedule-holiday-refresh>联网更新节假日</button>'
+    + '<span class="note">从免费开源数据源 holiday-cn（每日抓取国务院公告）拉取当年 + 次年，抓到的年份会用官方放假日期替换（其它年份与手工添加的其它年份保留）；失败保留现有表。</span></div>'
     + '<div class="sched-table-wrap"><table class="sched-table"><thead><tr><th>日期（YYYY-MM-DD）</th><th>操作</th></tr></thead>'
     + '<tbody>' + holidayRows + '</tbody></table></div>'
     + '<div class="sched-add"><input class="input" data-schedule-holiday-input placeholder="添加日期（YYYY-MM-DD）" aria-label="添加日期">'
@@ -2507,7 +2525,7 @@ export function validateConfigPatch(patch = {}) {
   return { ok: errors.length === 0, errors, value };
 }
 
-export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null, writerOptions = null, writerPick = null, modePick = null, schedule = null, scheduleWriter = null, scheduleMsg = null, scheduleError = null } = {}) {
+export function renderConfigView(config = null, { stateFile = '.lore/.state/sync.json', probeResult = null, writerOptions = null, writerPick = null, modePick = null, schedule = null, scheduleWriter = null, scheduleMsg = null, scheduleError = null, scheduleHolidayFeed = null } = {}) {
   const cfg = normalizeConfig(config);
   // 选中态 = **未保存的选择** || 已保存值（计划 §7.37-1）。以前只认 CONFIG（磁盘值），点「测试连接」
   // 触发重渲染就把用户刚点的 dsh / auto 打回 mcode / notify（浏览器实测三缺陷之一）。
@@ -2590,7 +2608,7 @@ export function renderConfigView(config = null, { stateFile = '.lore/.state/sync
     + '<div class="field"><label>同步档位</label><div class="seg" data-mode-group>' + modes + '</div>'
     + '<div class="hint">' + SYNC_MODES.map(m => m.id + ' = ' + m.desc).join('；') + '</div></div>'
     + '<p class="note">' + escapeHtml(budgetText) + '</p></section>'
-    + renderScheduleSection(schedule, { writer: scheduleWriter, message: scheduleMsg, error: scheduleError });
+    + renderScheduleSection(schedule, { writer: scheduleWriter, message: scheduleMsg, error: scheduleError, holidayFeed: scheduleHolidayFeed });
 }
 
 // 设置页右栏 / 说明卡（设计稿 config.html 的三张卡）。

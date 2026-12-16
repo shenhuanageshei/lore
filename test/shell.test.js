@@ -29,7 +29,7 @@ import {
   ASK_EMPTY_HINT, ASK_AI_BUTTON_LABEL, ASK_AI_DISCLAIMER, ASK_ENDPOINT, ASK_AI_ENDPOINT,
   moduleMatches, baseFromPathname,
   syncPillText, syncPillClass,
-  PIPELINE_ENDPOINT, PIPELINE_STEP_ENDPOINT, PIPELINE_SKIP_ENDPOINT, PIPELINE_STOP_ENDPOINT, PIPELINE_SCHEDULE_ENDPOINT, PIPELINE_POLL_MS,
+  PIPELINE_ENDPOINT, PIPELINE_STEP_ENDPOINT, PIPELINE_SKIP_ENDPOINT, PIPELINE_STOP_ENDPOINT, PIPELINE_SCHEDULE_ENDPOINT, PIPELINE_HOLIDAY_META_ENDPOINT, PIPELINE_HOLIDAY_REFRESH_ENDPOINT, PIPELINE_POLL_MS,
   PIPELINE_STEPS, PIPELINE_TIMEZONE_LABEL, PIPELINE_DEFAULT_HOLIDAYS, PIPELINE_DEFAULT_BATCH, PIPELINE_DEFAULT_PEAK_DSH,
   renderPipelineCard, pipelineMainAction, pipelineRunning, pipelineOffPeak, pipelineDailyCap, pipelineTodayCalls, pipelineBatchPages,
   pipelineTimeChip, pipelineRemainingAi, pipelineFormatClock, pipelineStopReasonText,
@@ -2850,3 +2850,27 @@ test('index.html 行为: #ask 自动展开既有「问一句」面板；「让�
   assert.equal(fromConfig.stats().rendered, 0);
   assert.equal(fromConfig.classes.has('hidden'), false);
 });
+
+test('生成时段：节假日联网更新按钮 + 上次更新元数据（renderScheduleBody）', () => {
+  assert.equal(PIPELINE_HOLIDAY_META_ENDPOINT, 'api/pipeline/holidays');
+  assert.equal(PIPELINE_HOLIDAY_REFRESH_ENDPOINT, 'api/pipeline/holidays/refresh');
+  const noMeta = renderScheduleBody(undefined, { writer: 'dsh' });
+  assert.match(noMeta, /data-schedule-holiday-refresh[^>]*>联网更新节假日</);
+  assert.match(noMeta, /data-schedule-holiday-meta[^>]*>尚未联网更新过/);
+  const withMeta = renderScheduleBody(undefined, {
+    writer: 'dsh',
+    holidayFeed: { lastSuccessAt: '2026-12-16T00:00:00.000Z', years: [2026, 2027], holidayCount: 33 },
+  });
+  assert.match(withMeta, /data-schedule-holiday-meta[^>]*>上次联网更新：/);
+  assert.match(withMeta, /已抓 2026、2027 年/);
+  assert.match(withMeta, /表内共 33 天/);
+});
+
+test('index.html 接线：节假日联网更新按钮走 POST 并刷新配置；配置页读元数据端点', () => {
+  const html = String(SHELL_HTML);
+  assert.match(html, /data-schedule-holiday-refresh/);
+  assert.match(html, /PIPELINE_HOLIDAY_REFRESH_ENDPOINT/);
+  assert.match(html, /PIPELINE_HOLIDAY_META_ENDPOINT/);
+  assert.match(html, /holidayFeed/);
+});
+

@@ -1,8 +1,8 @@
 {
   "version": 5,
   "generated": {
-    "at": "2026-12-16T13:05:10.601Z",
-    "sha": "298d99e",
+    "at": "2026-12-23T06:33:58.971Z",
+    "sha": "f752598",
     "extractor": "builtin-5",
     "cache": {
       "hit": 123,
@@ -581,7 +581,7 @@
       "sources": [
         "lib/backend.js"
       ],
-      "loc": 991,
+      "loc": 1013,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -758,6 +758,10 @@
           "kind": "function"
         },
         {
+          "name": "resolveWriterEffort",
+          "kind": "function"
+        },
+        {
           "name": "resolveWriterModel",
           "kind": "function"
         },
@@ -822,6 +826,7 @@
         "probeBackends",
         "probeWriterBridge",
         "resolveBackendChain",
+        "resolveWriterEffort",
         "resolveWriterModel",
         "shellQuote",
         "staleDiagnosticDirs",
@@ -945,6 +950,11 @@
         {
           "name": "pruneDiagnosticDirs",
           "localName": "pruneDiagnosticDirs",
+          "kind": "call"
+        },
+        {
+          "name": "resolveWriterEffort",
+          "localName": "resolveWriterEffort",
           "kind": "call"
         },
         {
@@ -3329,7 +3339,7 @@
       "sources": [
         "lib/doctor.js"
       ],
-      "loc": 587,
+      "loc": 595,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -8308,7 +8318,7 @@
       "sources": [
         "lib/manifest.js"
       ],
-      "loc": 248,
+      "loc": 284,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -10956,7 +10966,7 @@
       "sources": [
         "lib/pipeline.js"
       ],
-      "loc": 1163,
+      "loc": 1170,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -11473,6 +11483,12 @@
           "kind": "named"
         },
         {
+          "from": "lib/syncstate.js",
+          "specifier": "readWriterSelection",
+          "localName": "readWriterSelection",
+          "kind": "named"
+        },
+        {
           "from": "lib/write.js",
           "specifier": "glossaryChanged",
           "localName": "glossaryChanged",
@@ -11814,6 +11830,11 @@
         {
           "name": "readWriteArtifact",
           "localName": "readWriteArtifact",
+          "kind": "call"
+        },
+        {
+          "name": "readWriterSelection",
+          "localName": "readWriterSelection",
           "kind": "call"
         },
         {
@@ -12800,7 +12821,7 @@
       "sources": [
         "lib/runner.js"
       ],
-      "loc": 481,
+      "loc": 482,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -13040,6 +13061,12 @@
         },
         {
           "from": "lib/syncstate.js",
+          "specifier": "readWriterSelection",
+          "localName": "readWriterSelection",
+          "kind": "named"
+        },
+        {
+          "from": "lib/syncstate.js",
           "specifier": "runnerAlive",
           "localName": "runnerAlive",
           "kind": "named"
@@ -13160,6 +13187,11 @@
         {
           "name": "readSyncConfig",
           "localName": "readSyncConfig",
+          "kind": "call"
+        },
+        {
+          "name": "readWriterSelection",
+          "localName": "readWriterSelection",
           "kind": "call"
         },
         {
@@ -14237,7 +14269,7 @@
       "sources": [
         "lib/sync.js"
       ],
-      "loc": 1332,
+      "loc": 1333,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -15283,7 +15315,7 @@
       "sources": [
         "lib/syncstate.js"
       ],
-      "loc": 220,
+      "loc": 232,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -15376,6 +15408,10 @@
           "kind": "function"
         },
         {
+          "name": "readWriterSelection",
+          "kind": "function"
+        },
+        {
           "name": "runnerAlive",
           "kind": "function"
         },
@@ -15414,6 +15450,7 @@
         "readRunnerPid",
         "readSyncConfig",
         "readSyncMode",
+        "readWriterSelection",
         "runnerAlive",
         "writeAutoPending",
         "writeBudgetConfig",
@@ -16311,7 +16348,7 @@
       "sources": [
         "server.js"
       ],
-      "loc": 1572,
+      "loc": 1672,
       "extracted": true,
       "language": "js",
       "symbols": [
@@ -16453,6 +16490,10 @@
         },
         {
           "name": "WRITER_EFFORTS",
+          "kind": "const"
+        },
+        {
+          "name": "WRITER_REFRESHING",
           "kind": "const"
         },
         {
@@ -16616,6 +16657,10 @@
           "kind": "function"
         },
         {
+          "name": "startWriterRefresh",
+          "kind": "function"
+        },
+        {
           "name": "staticProbe",
           "kind": "function"
         },
@@ -16637,6 +16682,10 @@
         },
         {
           "name": "writerOptions",
+          "kind": "function"
+        },
+        {
+          "name": "writerOptionsFast",
           "kind": "function"
         },
         {
@@ -17266,6 +17315,11 @@
           "kind": "call"
         },
         {
+          "name": "startWriterRefresh",
+          "localName": "startWriterRefresh",
+          "kind": "call"
+        },
+        {
           "name": "staticProbe",
           "localName": "staticProbe",
           "kind": "call"
@@ -17326,6 +17380,11 @@
           "kind": "call"
         },
         {
+          "name": "writerOptionsFast",
+          "localName": "writerOptionsFast",
+          "kind": "call"
+        },
+        {
           "name": "writerUnavailableMessage",
           "localName": "writerUnavailableMessage",
           "kind": "call"
@@ -17364,7 +17423,8 @@
         "http",
         "os",
         "path",
-        "url"
+        "url",
+        "zlib"
       ],
       "entryScore": 5,
       "reasons": [
@@ -19869,6 +19929,20 @@
       "truncated": 0
     },
     {
+      "id": "docs/dsh-lore-slash-commands.md",
+      "title": "dsh-lore 斜杠命令与官方生成路线指引（设计说明）",
+      "modules": [
+        "lib/payloads.js"
+      ],
+      "symbols": [
+        {
+          "module": "lib/payloads.js",
+          "symbol": "askPayload"
+        }
+      ],
+      "truncated": 0
+    },
+    {
       "id": "docs/superpowers/notes/2026-06-08-lore-golden-page-sync.md",
       "title": "GOLDEN PAGE 样例 —— component: sync",
       "modules": [
@@ -20853,29 +20927,6 @@
         {
           "module": "lib/source.js",
           "symbol": "CODE_EXT"
-        }
-      ],
-      "truncated": 0
-    },
-    {
-      "id": "docs/superpowers/plans/2026-07-19-lore-multi-host.md",
-      "title": "lore 多宿主兼容（Codex + opencode）实施计划",
-      "modules": [
-        "lib/migrate.js",
-        "lib/runner.js"
-      ],
-      "symbols": [
-        {
-          "module": "lib/migrate.js",
-          "symbol": "alignAssets"
-        },
-        {
-          "module": "lib/migrate.js",
-          "symbol": "alignResidentAssets"
-        },
-        {
-          "module": "lib/runner.js",
-          "symbol": "axisPrompt"
         }
       ],
       "truncated": 0

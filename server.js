@@ -197,7 +197,9 @@ function writePrefsAtomic(root, prefs) {
 // efforts 是静态五档：mcode 的 --effort 本身是自由值，这里只给常用档位，用户仍可用「自定义…」填别的。
 export const WRITER_EFFORTS = Object.freeze(['off', 'low', 'medium', 'high', 'max']);
 const WRITER_COMMAND = 'mcode provider list --json';
-const WRITER_TIMEOUT_MS = 5000;
+// 实测 mcode provider list --json 冷启动 ~14s（不是 5s）：先打印 6KB JSON，再继续打印日志 6s 才退出。
+// 原来的 5s timeout 把进程在 JSON 打印前就杀掉，于是永远只剩 minimax 配置的 4 个模型。
+const WRITER_TIMEOUT_MS = 30_000;
 const WRITER_CACHE_TTL_MS = 60_000;
 
 // 默认读数路径 = ~/.minimax/config.yaml（与 mcode 的 ~/.mcode 同级）。
@@ -223,8 +225,13 @@ export function parseMinimaxModels(text) {
     while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
     stack.push({ indent, key });
     if (stack.length !== 4) continue;
-    if (stack[0].indent !== 0 || stack[0].key !== 'provider' || stack[2].key !== 'models') continue;
-    const provider = stack[1].key;
+    if (stack[0].indent !== 0 || stack[2].key !== 'models') continue;
+    // provider.<name>.models.<model> → <name>/<model>（内置 minimax 等）
+    // custom_provider.<name>.models.<model> → custom_provider:<name>/<model>（与 mcode provider list 的 providerId 同形）
+    let provider = null;
+    if (stack[0].key === 'provider') provider = stack[1].key;
+    else if (stack[0].key === 'custom_provider') provider = 'custom_provider:' + stack[1].key;
+    else continue;
     const model = stack[3].key;
     if (!provider || !model) continue;
     if (out.some(entry => entry.provider === provider && entry.model === model)) continue;

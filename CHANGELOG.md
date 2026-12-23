@@ -45,7 +45,7 @@ All notable changes to **lore** are documented here. Format loosely follows
 
 **修复（写手模型）**
 
-- **mcode 模型清单丢模型**（`server.js`, `parseWriterModels`）：`mcode provider list --json` 在 JSON 后继续向 stdout 打印带 ANSI 的日志时，旧实现整段 `JSON.parse` 失败返回空列表；现截取首个完整 JSON 对象，实测本机 mcode 配置的 16 个 custom_provider 模型全部拉回（合并 minimax 4 个共 20 个）。
+- **mcode 模型清单丢模型 / 冷启动超时**（`server.js`, `parseWriterModels` / `parseMinimaxModels`）：实测本机 `mcode provider list --json` 约 14s 才退出，旧 5s timeout 在 JSON 输出前就杀进程；且 JSON 后还有带 ANSI 的日志让整段 `JSON.parse` 失败。现把 timeout 提到 30s、截取首个完整 JSON 对象，并直接从 `~/.minimax/config.yaml` 的 `provider` + `custom_provider` 受限解析出全部配置模型（无需等慢 CLI）；实测本机 16 个 custom_provider + 4 个 minimax 内置 = 20 个模型，冷启动首次请求即可列出。
 - **设置页的模型/强度未真正传给写手**（`lib/syncstate.js`, `lib/backend.js`, `lib/pipeline.js`, `lib/runner.js`, `plugin/dsh/lib/panel-route.mjs`）：流水线 `/lore-sync` 与 auto runner 过去只传 `backend`，mcode 忽略设置页 `model`/`effort`；现新增 `readWriterSelection` 并把设置值透传到写手链。dsh 走插件桥时请求体带 `provider/model` 与 `effort`（宿主 `LlmRuntime.stream` 直接按该 provider/model 派发，`effort` 转为 `reasoningEffort`）；未配置时才回落环境变量/宿主默认。调用会话自身的模型不参与写页。
 - **DSH 宿主模型缺少 provider 提示**（`plugin/dsh/lib/panel-route.mjs`）：`/dsh-lore/llm/models` 的 label 改为 `<provider 展示名> · <模型展示名>`，设置页下拉中同名模型可区分渠道（value 仍为稳定的 `provider/model`）。
 

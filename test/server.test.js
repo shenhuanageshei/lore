@@ -8,7 +8,7 @@ import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl, parseWriterModels,
+import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl, parseWriterModels, parseMinimaxModels,
   askHits, clampAskLimit, buildAskPrompt, ASK_PROMPT_SLICE_BUDGET, ASK_NEEDS_WRITER_MESSAGE,
   ASK_EMPTY_ANSWER_MESSAGE } from '../server.js';
 import {
@@ -33,6 +33,34 @@ test('parseWriterModels: mcode JSON 后跟带 ANSI 的日志也能完整解析 c
   ]);
   assert.deepEqual(parseWriterModels('not json'), []);
   assert.deepEqual(parseWriterModels('{"providers":[]}'), []);
+});
+
+
+test('parseMinimaxModels: 同时解析内置 provider 与 custom_provider（mcode 冷启动/CLI 超时也能立即列全配置模型）', () => {
+  const yaml = [
+    'provider:',
+    '  minimax:',
+    '    models:',
+    '      MiniMax-M4:',
+    '        name: M4',
+    'custom_provider:',
+    '  llmqax:',
+    '    options:',
+    '      apiKey: should-not-leak',
+    '    models:',
+    '      glm-5.4:',
+    '        name: GLM 5.4',
+    '  deepseek:',
+    '    models:',
+    '      deepseek-v4-pro:',
+    '        name: Pro',
+    '',
+  ].join('\n');
+  assert.deepEqual(parseMinimaxModels(yaml), [
+    { provider: 'minimax', model: 'MiniMax-M4' },
+    { provider: 'custom_provider:llmqax', model: 'glm-5.4' },
+    { provider: 'custom_provider:deepseek', model: 'deepseek-v4-pro' },
+  ]);
 });
 
 test('serves a file with correct mime', async () => {
@@ -1485,7 +1513,7 @@ test('GET /api/writer/options: 白名单命令 → providerId/modelId 选项；�
     assert.equal(calls.length, 1);
     assert.equal(calls[0].cmd, 'mcode provider list --json', '唯一允许执行的命令（命令字符串写死，不接用户输入）');
     assert.equal(calls[0].opts.encoding, 'utf8');
-    assert.equal(calls[0].opts.timeout, 5000);
+    assert.equal(calls[0].opts.timeout, 30000);
 
     // 60 秒内命中缓存（每次打开设置页都 spawn 一次是浪费）；过期后重取
     clock += 59_000;

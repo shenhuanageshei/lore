@@ -2442,10 +2442,17 @@ async function loadDeferredBootData() {
   }
   // 写手下拉数据源（计划 §7.26-4）：mcode 缺失 / 超时 → 端点回空列表 → 设置页两个字段回退文本框。
   // 失败不写错误条：设置页仍能保存（文本框行为与改动前一致），只是没有下拉。
+  const hadWriterOptions = Boolean(WRITER_OPTIONS);
   try {
     const body = await fetchJson(BASE + 'api/writer/options');
     WRITER_OPTIONS = body && Array.isArray(body.models) && body.models.length ? body : null;
   } catch (e) { WRITER_OPTIONS = null; }
+  // 直接打开 #config 时首屏可能早于异步模型清单到达（先画成文本框）；清单到了且用户还没改字段，
+  // 自动重绘一次，让模型/强度立刻变成带完整候选的下拉，无需手动切页或刷新。
+  if (!hadWriterOptions && WRITER_OPTIONS && CURRENT_KEY === 'config' && document.body.dataset.view === 'config') {
+    const field = $('[data-config="model"]');
+    if (field && field.tagName !== 'SELECT') renderConfig();
+  }
   await loadSyncStatus();
 }
 

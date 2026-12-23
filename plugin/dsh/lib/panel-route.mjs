@@ -2902,7 +2902,7 @@ function bodyTextOf(chunk) {
   return null;
 }
 
-export async function collectLlmChunks(llm, { provider, model, system, prompt } = {}) {
+export async function collectLlmChunks(llm, { provider, model, system, prompt, effort } = {}) {
   // 请求形状与宿主 llm.stream 契约逐字一致：**即使没有 provider/model**，purpose / sessionId /
   // messages 也必须显式齐全（宿主按这几个字段认「这是一次写页调用」；缺了会被当成残缺请求）。
   const request = {
@@ -2913,6 +2913,9 @@ export async function collectLlmChunks(llm, { provider, model, system, prompt } 
   if (typeof system === 'string' && system.trim() !== '') request.system = system;
   if (typeof provider === 'string' && provider !== '') request.provider = provider;
   if (typeof model === 'string' && model !== '') request.model = model;
+  // 设置页的思考强度（off/low/medium/high/max）：作为宿主 LlmRuntime 的 reasoningEffort 透传；
+  // 具体模型若不支持该档位，宿主会报错回来，绝不静默换档。
+  if (typeof effort === 'string' && effort.trim() !== '') request.reasoningEffort = effort.trim();
   const parts = [];
   const chunkTypes = {};
   const sampleChunkKeys = [];
@@ -3071,6 +3074,8 @@ export async function handleWriteRoute(req, res, options = {}) {
       return;
     }
     const system = typeof body.system === 'string' && body.system.trim() !== '' ? body.system : null;
+    const effortRaw = body.effort ?? body.reasoningEffort;
+    const effort = typeof effortRaw === 'string' && effortRaw.trim() !== '' ? effortRaw.trim() : null;
 
     if (!llm) {
       sendJson(res, 200, { ok: false, reason: 'no-llm', message: NO_LLM_MESSAGE });
@@ -3094,7 +3099,7 @@ export async function handleWriteRoute(req, res, options = {}) {
 
     let collected = null;
     try {
-      collected = await collectLlmChunks(llm, { provider, model, system, prompt });
+      collected = await collectLlmChunks(llm, { provider, model, system, prompt, effort });
     } catch (e) {
       // 到这里 provider/model 一定已确定（空模型不会走到 stream）→ 失败就是 llm-error（保留原文）。
       sendJson(res, 200, { ok: false, reason: 'llm-error', message: String(e?.message ?? e) });
@@ -3199,7 +3204,9 @@ export async function collectHostLlmModels(llm, { limit = LLM_MODELS_LIMIT } = {
       if (!model) continue;
       const value = provider.provider + '/' + model.id;
       if (byValue.has(value)) continue;
-      byValue.set(value, { value, label: model.label });
+      // 设置页下拉的 label 带上 provider 展示名：不同 provider 可能有同名模型（如多个 deepseek 渠道），
+      // 只显示模型名会分不清该选哪个渠道；value 仍是稳定的 '<provider>/<model>'。
+      byValue.set(value, { value, label: provider.label + ' · ' + model.label });
       if (byValue.size >= limit) break;
     }
     if (byValue.size >= limit) break;

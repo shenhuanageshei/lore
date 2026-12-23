@@ -36,6 +36,31 @@ All notable changes to **lore** are documented here. Format loosely follows
 - 本仓 `doctor` 的 2 条自指金丝雀仍红：post-commit hook 缺失 + journal 断流（环境事实，非代码回归）；装上 hook 并恢复捕获后转绿。
 ## [Unreleased]
 
+### 2026-12-23 — DSH 命令与官方路线、写手模型对齐、wiki 首屏提速、MITNA 许可
+
+**新增**
+
+- **DSH 原生斜杠命令**（`plugin/dsh/lib/commands.mjs`）：`/lore`（流水线状态/帮助）、`/lore-sync [force] [仓名]`（调用官方 `/dsh-lore/pipeline/step` 桥；未启动时经 `/dsh-lore/start` 启动后重试）、`/lore-stop`、`/lore-ask <问题>`（只读检索）。DSH 命令名不允许冒号，故 Claude Code 的 `/lore:sync` 在 DSH 叫 `/lore-sync`。
+- **官方生成路线硬约束**（`plugin/dsh/lib/policy.mjs`）：八个 `lore_*` 工具描述与 `systemPrompt` 常驻段写明只能走设置页/Lore 面板的生成器与流水线桥，禁止读 `~/.dsh/.credentials.yaml` 等凭据、禁止自写脚本绕过、禁止迁移 `.lore`。设计见 [`docs/dsh-lore-slash-commands.md`](docs/dsh-lore-slash-commands.md)。
+
+**修复（写手模型）**
+
+- **mcode 模型清单丢模型**（`server.js`, `parseWriterModels`）：`mcode provider list --json` 在 JSON 后继续向 stdout 打印带 ANSI 的日志时，旧实现整段 `JSON.parse` 失败返回空列表；现截取首个完整 JSON 对象，实测本机 mcode 配置的 16 个 custom_provider 模型全部拉回（合并 minimax 4 个共 20 个）。
+- **设置页的模型/强度未真正传给写手**（`lib/syncstate.js`, `lib/backend.js`, `lib/pipeline.js`, `lib/runner.js`, `plugin/dsh/lib/panel-route.mjs`）：流水线 `/lore-sync` 与 auto runner 过去只传 `backend`，mcode 忽略设置页 `model`/`effort`；现新增 `readWriterSelection` 并把设置值透传到写手链。dsh 走插件桥时请求体带 `provider/model` 与 `effort`（宿主 `LlmRuntime.stream` 直接按该 provider/model 派发，`effort` 转为 `reasoningEffort`）；未配置时才回落环境变量/宿主默认。调用会话自身的模型不参与写页。
+- **DSH 宿主模型缺少 provider 提示**（`plugin/dsh/lib/panel-route.mjs`）：`/dsh-lore/llm/models` 的 label 改为 `<provider 展示名> · <模型展示名>`，设置页下拉中同名模型可区分渠道（value 仍为稳定的 `provider/model`）。
+
+**性能**
+
+- **`/api/pipeline` 不再卡死整台 wiki**（`lib/manifest.js`, `lib/pipeline.js`, `server.js`）：`makeCountCommitsSince` 对与 HEAD 相同的页面零 git spawn，其他 sha 批量一次 `git log --name-only` 计数；`pipelineStatus` 缓存按输入签名命中后不再每 5s 强制重建，服务启动预热。
+- **状态读数轻量路径**（`lib/doctor.js`）：`fuelReadout` 使用轻量 journal 统计，跳过全量噪音/确认派生（实测该路径从 ~11s 降到 ~0.2s）。
+- **异步 `/api/writer/options`**（`server.js`）：不再在请求线程同步执行 `mcode provider list`（实测 5s 冷启动），改为启动/后台异步刷新；静态大文本与 map/glossary 响应支持 gzip。
+- **首屏并行与延后**（`site/index.html`）：manifest/map/glossary/gates/config/home/schedule 并行加载；`/api/home/failure`、`/api/writer/options`、`/api/sync/status` 移到首屏渲染后；地图连线/术语标注延到首帧后。实测 threat-intel（524 页）浏览器 `lore:first-render` 187ms（优化前约 1.0–2.7s），DSH 插件代理 `/dsh-lore/pipeline` 37–50ms、`/dsh-lore/repos` 5.5ms。
+
+**变更**
+
+- **许可证改为 MITNA-1.0（MIT + NO ANTHROPIC License）**：新增根 `LICENSE`（SPDX `LicenseRef-MITNA-1.0`），`package.json` / `plugin/dsh/package.json` 声明 `SEE LICENSE IN LICENSE`，README 增加许可证说明。该许可为源码可用许可，非 OSI 批准的开源许可。
+- 新增依赖 CC Safety Net 的 `~/.dsh/.credentials.yaml` 保护提案（`.artifacts/security-audit-2026-12-23/cc-safety-policy-proposal.json`）；用户应用后常规 shell 读命令触发 `secret.deny-path` 拦截（注意：OS 级/运行时绕过仍不在该工具命令文本分析的覆盖范围）。
+
 ### 2026-12-07 — P5 知识图谱 + 首页五屏
 
 **新增**

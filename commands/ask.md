@@ -25,3 +25,9 @@ node "${CLAUDE_PLUGIN_ROOT}/lib/ask.js" "$(pwd)/.lore" "<问题>"
 - wiki 不足才兜底：页里 `[[链接]]` 跳相关页、或指向代码路径再看源码。
 - 无候选 / `.manifest.json` 缺 → 先跑 `/lore:sync` 合成 wiki。
 - 只读：不改任何东西。
+
+## DSH 宿主（DeepSeek Harness）
+
+- DSH 里等价命令是 **`/lore-ask <问题>`**（不能注册冒号）：只读检索 wiki 命中页与节切片，直接显示在命令面板，不写盘、不创建模型消息。
+- 要给 agent 综合回答，直接在对话里问，agent 会用 `lore_ask` / `lore_page` 工具从 wiki 作答。
+- 生成/重写 wiki 必须走官方生成路线（`/lore-sync` 或 Lore 设置页的流水线）；禁止读取 `~/.dsh/.credentials.yaml` 等凭据、禁止自写脚本绕过生成器、禁止迁移 `.lore` 目录。

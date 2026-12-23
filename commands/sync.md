@@ -170,3 +170,10 @@ flowchart TD
 ```
 
 删除子页配置 → 受管页自动删除（含翻译 sidecar）；源文件缺失/越界/预算超限 → `theme-deep-*` 诊断。
+
+## DSH 宿主（DeepSeek Harness）
+
+- DSH 里等价命令是 **`/lore-sync`**（DSH 斜杠命令名不允许冒号，所以不是 `/lore:sync`）。
+- **只能走官方生成路线**：`/lore-sync` 调本插件已注册的宿主代理 `POST /dsh-lore/pipeline/step`，使用 DSH/Lore 设置页配置的生成器、写手与时段/预算闸；未运行时先经 `/dsh-lore/start` 自动启动。不要再按本文件上面的 `node lib/sync.js plan/write/finalize` 手工绕过生成器。
+- **红线**：禁止读取 `~/.dsh/.credentials.yaml` 或任何凭据文件；禁止自写脚本绕过生成器；禁止迁移 `.lore` 目录。官方路线不可用或失败时，如实报告原因并停在原处。
+- 查看状态：`/lore`；请求停止：`/lore-stop`；完整说明：`/lore help`。

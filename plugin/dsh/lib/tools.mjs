@@ -50,6 +50,7 @@ import { defaultReposPath, listRepos } from '../../../lib/repos.js';
 // win32 忽略大小写）。② 命中后要判它是不是已登记仓——不在插件里另写一份比较。
 import { sameLoreDir } from '../../../lib/registry.js';
 import { ENGINE_ROOT } from './panel-route.mjs';
+import { LORE_OFFICIAL_ROUTE_RULE } from './policy.mjs';
 
 // 工作区根拿不到时给调用方的**一句人话**（计划 §7.19.3 第 1 步）。逐字固定，便于宿主/测试识别。
 // 这三条常量是**文案本体**（不带前缀）：runTool 返回时统一加 `<工具名>: ` 前缀，
@@ -563,7 +564,9 @@ export function makeLoreTools({
   //   lore_page 显式传 PAGE_LIMIT（20,000）——resolvedBy 守卫据此判定，不再一刀切按 6,000。
   const defineTool = ({ name, description, parameters, build, limit = DEFAULT_LIMIT }) => ({
     name,
-    description,
+    // 每个 lore_* 工具描述都带同一条官方生成路线红线（单一文案源 policy.mjs）：模型在工具列表里
+    // 就能看到「生成/重写 wiki 只走 DSH 设置页的生成器与流水线桥；禁读凭据、禁自写脚本绕过、禁迁 .lore」。
+    description: description + '\n' + LORE_OFFICIAL_ROUTE_RULE,
     parameters,
     output: {
       schema: { type: 'string' },

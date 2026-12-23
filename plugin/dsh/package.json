@@ -2,6 +2,7 @@
   "name": "@dsh-external/dsh-lore",
   "version": "0.1.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "main": "lib/index.mjs",
   "exports": {
@@ -21,7 +22,7 @@
       "platform": "web"
     }
   },
-  "description": "DSH 原生插件：把 lore 的六个只读检索工具（lore_graph / lore_map / lore_tour / lore_page / lore_ask / lore_glossary）装进宿主，并提供侧栏 Lore 工作台看板",
+  "description": "DSH 原生插件：八个 lore 只读检索工具 + 侧栏 Lore 工作台看板 + 官方生成路线斜杠命令（/lore、/lore-sync、/lore-stop、/lore-ask）与 agent 路线指引",
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""
   }

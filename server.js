@@ -2,10 +2,11 @@
 import http from 'node:http';
 import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { dirname, join, normalize, resolve, sep, extname } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawn, execFileSync, execSync } from 'node:child_process';
+import { spawn, execFileSync, execSync, exec } from 'node:child_process';
 import { writeSyncMode, writeSyncConfig, appendRewriteRequest, readRewriteRequests,
   readSyncConfig, readBudgetConfig, runnerAlive, readAutoRuns } from './lib/syncstate.js';
 import { budgetStatus, versionStamp } from './lib/cost.js';
@@ -34,11 +35,19 @@ async function readJson(req) {
   return JSON.parse(body || '{}');
 }
 
-function sendJson(res, status, value) {
+function sendJson(res, status, value, req = null) {
   // 动态内容一律 no-store（本仓踩过 no-cache 的坑：无验证器时浏览器仍吃 disk cache，
   // 于是「server 是新的、用户看到旧的」。127.0.0.1 重下零体感）。
+  const text = JSON.stringify(value) + '\n';
+  if (req && text.length >= 16384 && /\bgzip\b/.test(String(req.headers && req.headers['accept-encoding'] || ''))) {
+    const gz = gzipSync(Buffer.from(text), { level: 1 });
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
+      'content-encoding': 'gzip', 'content-length': gz.length, vary: 'Accept-Encoding' });
+    res.end(gz);
+    return true;
+  }
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(JSON.stringify(value) + '\n');
+  res.end(text);
   return true;   // handleApi 各分支 `return sendJson(...)` 即「已处理」——调用方据此停止后续路由
 }
 
@@ -345,8 +354,32 @@ export async function fetchHostLlmModels({ env = process.env, fetchFn = fetch, t
 // 只取「值 / 标签」两样：value = '<providerId>/<modelId>'（写进 sync.json 的 model 字段就是这一形态），
 // label = displayName（缺了退回 modelId——不编造名字）。坏 JSON / 缺字段逐条跳过，不整体抛错。
 export function parseWriterModels(text) {
+  const raw = String(text ?? '');
   let data;
-  try { data = JSON.parse(String(text ?? '')); } catch { return []; }
+  try { data = JSON.parse(raw); } catch {
+    // mcode 0.x 在 stdout 的 JSON 后面继续打印带 ANSI 的时间戳日志（
+    // 实测 `mcode provider list --json` 末尾有 "[2026-…] INFO: [] Subagent model rules reloaded …"）。
+    // 旧实现直接 JSON.parse 整段 → 抛错 → 返回 []，设置页只剩 minimax 的 4 个模型，
+    // mcode 自己配置的 custom_provider 全部消失。这里从首个 '{' 起做字符串感知的括号配对，
+    // 只截取第一个完整 JSON 对象（之后的日志一律忽略）。
+    const start = raw.indexOf('{');
+    if (start < 0) return [];
+    let depth = 0, inString = false, escaped = false, end = -1;
+    for (let i = start; i < raw.length; i++) {
+      const ch = raw[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') { inString = true; continue; }
+      if (ch === '{') depth++;
+      else if (ch === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
+    }
+    if (end < 0) return [];
+    try { data = JSON.parse(raw.slice(start, end)); } catch { return []; }
+  }
   const providers = Array.isArray(data?.providers) ? data.providers : [];
   const models = [];
   for (const provider of providers) {
@@ -385,6 +418,7 @@ export function readWriterOptions({ exec = execSync, minimaxPath = defaultMinima
 // 测试注入不同 stub 时互不串味，也不需要在进程里清全局缓存。
 // 桶内再按 minimax 路径分段：同一进程里两个 server（注入了不同的假 config.yaml）不得互相读到对方的候选。
 const WRITER_CACHE = new WeakMap();   // exec → Map(<minimax 路径> → { at, value })
+const WRITER_REFRESHING = new Set();   // 生产路径：异步刷新 mcode provider 列表时去重
 
 export function writerOptions({ exec = execSync, minimaxPath = defaultMinimaxConfigPath(), now = Date.now(), ttlMs = WRITER_CACHE_TTL_MS } = {}) {
   // now 有两种注入口径：createServer / handleApi 传的是**函数**（() => Date.now()，与 /api/prefs、
@@ -399,6 +433,47 @@ export function writerOptions({ exec = execSync, minimaxPath = defaultMinimaxCon
   const value = readWriterOptions({ exec, minimaxPath });
   byKey.set(key, { at, value });
   return value;
+}
+
+// 生产热路径：绝不在请求上同步 execSync `mcode provider list --json`（本机冷启动 5s，实测阻塞整个
+// wiki 事件循环）。命中缓存直接返回；未命中/过期时异步刷新（不阻塞），本次先用已有旧值或 minimax
+// 目录的候选（只影响设置页下拉的完整度，几秒后自动补齐）。测试注入自定义 writerExec 时仍走同步
+// writerOptions（保证注入桩的调用计数与同步契约）。
+function startWriterRefresh(key, minimaxPath) {
+  if (WRITER_REFRESHING.has(key)) return;
+  WRITER_REFRESHING.add(key);
+  try {
+    exec(WRITER_COMMAND, { encoding: 'utf8', timeout: WRITER_TIMEOUT_MS, windowsHide: true }, (err, stdout) => {
+      WRITER_REFRESHING.delete(key);
+      let mcodeModels = [];
+      try { if (!err) mcodeModels = parseWriterModels(stdout); } catch { mcodeModels = []; }
+      let minimaxModels = [];
+      try { minimaxModels = readMinimaxModels({ minimaxPath }); } catch { minimaxModels = []; }
+      const value = { models: mergeWriterModels(mcodeModels, minimaxModels), efforts: [...WRITER_EFFORTS], source: 'mcode' };
+      let bucket = WRITER_CACHE.get(execSync);
+      if (!bucket) { bucket = new Map(); WRITER_CACHE.set(execSync, bucket); }
+      bucket.set(key, { at: Date.now(), value });
+    });
+  } catch { WRITER_REFRESHING.delete(key); }
+}
+
+function writerOptionsFast({ minimaxPath = defaultMinimaxConfigPath(), now = Date.now(), ttlMs = WRITER_CACHE_TTL_MS, allowSpawn = false } = {}) {
+  const at = typeof now === 'function' ? now() : now;
+  let byKey = WRITER_CACHE.get(execSync);
+  if (!byKey) { byKey = new Map(); WRITER_CACHE.set(execSync, byKey); }
+  const key = minimaxPath ?? '';
+  const hit = byKey.get(key);
+  if (hit && at - hit.at < ttlMs) return hit.value;
+  if (!WRITER_REFRESHING.has(key)) {
+    // Windows 上 exec() 自己（创建 cmd.exe 子进程）也会阻塞调用线程 ~0.5s——所以请求路径必须
+    // 先发响应，再在下一个事件循环刷新；启动预热（allowSpawn:true）才允许同步发起。
+    if (allowSpawn) startWriterRefresh(key, minimaxPath);
+    else setImmediate(() => startWriterRefresh(key, minimaxPath));
+  }
+  if (hit) return hit.value;
+  let minimaxModels = [];
+  try { minimaxModels = readMinimaxModels({ minimaxPath }); } catch { minimaxModels = []; }
+  return { models: mergeWriterModels([], minimaxModels), efforts: [...WRITER_EFFORTS], source: 'mcode' };
 }
 
 // Only accept the local-loopback Host header on write APIs — blocks DNS-rebinding
@@ -493,7 +568,7 @@ export function stampShellAssetVersion(html, version) {
 // fallback（可选）：primary 根下找不到目标时，用 { rootDir, rel } 在备用根再探一次。
 // fresh clone 里 .lore/site/（migrate 副本，.gitignore）可能不存在，而仓库根有 site/——
 // 静态兜底让 /site/ 永不 404 白屏。备用根同样走 traversal guard 与相同的 MIME/no-store。
-export function serveStatic(rootDir, rel, res, reqPath = '/' + rel, fallback = null) {
+export function serveStatic(rootDir, rel, res, reqPath = '/' + rel, fallback = null, req = null) {
   const primary = staticProbe(rootDir, rel);
   if (!primary) { res.writeHead(403); return res.end('forbidden'); }
   // usable = 指向真实文件；目录必须已经有 index.html（否则视为找不到，让备用根接手）。
@@ -523,9 +598,27 @@ export function serveStatic(rootDir, rel, res, reqPath = '/' + rel, fallback = n
     return res.end();
   }
 
+  // 静态大文本（shell.mjs / HTML / manifest 等）gzip：本地 1.3MB manifest 实测 1360KB→83KB、2ms，
+  // 首屏三份 JSON 的响应时间从 ~110ms 降到几十 ms。只有客户端声明支持 gzip 才压缩；其余路径字节不变。
+  const ext = extname(pick.full).toLowerCase();
+  const wantsGzip = Boolean(req && pick.st && pick.st.size >= 8192 && /\bgzip\b/.test(String(req.headers && req.headers['accept-encoding'] || '')));
+  if (wantsGzip && ['.html', '.mjs', '.js', '.css', '.json', '.md', '.svg'].includes(ext)) {
+    try {
+      let buf = readFileSync(pick.full);
+      if (ext === '.html') {
+        const html = buf.toString('utf8');
+        if (html.includes(SHELL_ASSET_PLACEHOLDER)) buf = Buffer.from(stampShellAssetVersion(html, shellAssetVersion(dirname(pick.full))));
+      }
+      const gz = gzipSync(buf, { level: 1 });
+      res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream', 'cache-control': 'no-store',
+        'content-encoding': 'gzip', 'content-length': gz.length, vary: 'Accept-Encoding' });
+      return res.end(gz);
+    } catch { /* 读不到就退回下方流式路径 */ }
+  }
+
   // HTML 里的壳版本占位符由**服务端**盖戳（见上方 shellAssetVersion 注释）。
   // 只有真的含占位符的 HTML 走这条路；其余静态文件仍是原来的流式路径（字节级不变）。
-  if (extname(pick.full).toLowerCase() === '.html') {
+  if (ext === '.html') {
     try {
       const html = readFileSync(pick.full, 'utf8');
       if (html.includes(SHELL_ASSET_PLACEHOLDER)) {
@@ -944,7 +1037,7 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   if (pathname === '/api/map') {
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
     try {
-      return sendJson(res, 200, readMap(root));
+      return sendJson(res, 200, readMap(root), req);
     } catch (e) {
       const message = publicMessage(root, e);
       // readMap 对坏 JSON 只回 JSON.parse 原文（不带文件名）——这里补上「哪个文件坏了」，别让读者猜。
@@ -958,7 +1051,7 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
     try {
       // 未生成（缺文件）= 空态，不是错误：壳要能显示「术语表还没生成」而不是报错页。
       const glossary = readGlossary(root);
-      return sendJson(res, 200, glossary ?? { version: 1, terms: [] });
+      return sendJson(res, 200, glossary ?? { version: 1, terms: [] }, req);
     } catch (e) {
       return sendJson(res, 500, { error: publicMessage(root, e) });
     }
@@ -1100,7 +1193,9 @@ export async function handleApi(root, req, res, pathname, { spawnFn = spawn, rep
   // --- 写手下拉数据源（计划 §7.26-4）：只跑写死的白名单命令，不接任何用户输入 ---
   if (pathname === '/api/writer/options') {
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
-    const base = writerOptions({ exec: writerExec, minimaxPath: writerMinimaxPath, now, ttlMs: writerTtlMs });
+    const base = writerExec === execSync
+      ? writerOptionsFast({ minimaxPath: writerMinimaxPath, now, ttlMs: writerTtlMs })
+      : writerOptions({ exec: writerExec, minimaxPath: writerMinimaxPath, now, ttlMs: writerTtlMs });
     // 来源③（计划 §7.37-4）：宿主 llm 的模型清单（dsh 写手真正能用的那些）。取不到就只保留现有两源；
     // 桥**配了但取不到**时附一条 host 诊断（不报错、不改候选）——静默少一源也是要能被查出来的。
     // hostFetch 是**所有宿主桥调用**的注入点（这里 + 下面的 /api/ask/ai）；生产恒为全局 fetch，
@@ -1447,7 +1542,7 @@ export function createServer(rootDir, { spawnFn = spawn, reposPath = join(homedi
       const rel = pathname.replace(/^\/+/, '');
       // fresh clone：`.lore/site/` 是 migrate 副本（.gitignore 忽略），而单仓服务的静态根是 `.lore`。
       // 副本缺失（或复制失败）时用仓库根的 site/ 兜底，绝不让 /site/ 404 白屏。
-      return serveStatic(root, rel, res, pathname, siteFallbackFor(root, rel));
+      return serveStatic(root, rel, res, pathname, siteFallbackFor(root, rel), req);
     } catch (e) {
       return failInternal(res, req, e);
     }
@@ -1537,7 +1632,7 @@ export function createPortalServer(repoMapOrFn) {
         if (await handleApi(repoMap[name], req, res, '/' + rel, {})) return;
         res.writeHead(404); return res.end('not found');
       }
-      return serveStatic(repoMap[name], rel, res, pathname, siteFallbackFor(repoMap[name], rel));
+      return serveStatic(repoMap[name], rel, res, pathname, siteFallbackFor(repoMap[name], rel), req);
     } catch (e) {
       return failInternal(res, req, e);
     }
@@ -1548,6 +1643,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [, , rootDir, portStr] = process.argv;
   if (!rootDir || !portStr) { console.error('usage: node server.js <rootDir> <port>'); process.exit(1); }
   const srv = createServer(rootDir);
+  // 预计算热缓存（2026-12-23 性能）：大仓首次 pipelineStatus 约 1s（planSync 读页/HTML 指纹），
+  // 不预热的话 DSH 面板一开轮询就会把事件循环堵住，连 iframe 的静态文件都要排队。
+  // 只在真实服务主入口预热（测试 createServer 零影响）；启动多花 ~1s，换来每次打开面板 <200ms。
+  try { pipelineStatus(rootDir); } catch { /* 预热失败不影响启动 */ }
+  try { writerOptionsFast({ allowSpawn: true }); } catch { /* 异步刷新，失败自然降级 */ }
   // EADDRINUSE: the port was stolen between start()'s probe and our bind (findPort TOCTOU).
   // Exit cleanly with a diagnostic instead of crashing as an uncaught 'error' event — lib/serve.js
   // start() watches for this non-zero exit and re-rolls the port. stdio is 'ignore' under start(),

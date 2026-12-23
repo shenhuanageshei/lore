@@ -76,6 +76,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeLoreTools } from './tools.mjs';
+import { registerLoreCommands, registerLorePromptSection } from './commands.mjs';
 import {
   handleReposRoute, handleStartRoute, handleSelfcheckRoute, handleSyncRoute, handleWriteRoute,
   handleLlmModelsRoute, handlePipelineRoute, bridgeTokenHashOf, hostPortOf, reconcileBridgePorts,
@@ -453,6 +454,40 @@ function registerPanelRoutes(ctx) {
   return disposers;
 }
 
+
+// 可选宿主能力（commands / systemPrompt）的装配：
+//   · 用 ctx.inject([service], cb) 让能力缺失的宿主（旧版/精简 profile）照常保留工具与看板端点；
+//   · 回调内注册失败只 warn 一行，不影响其余装配；
+//   · 把子 fiber / 注册 disposer 收进 collectors，由本插件 disposer 释放（热重载同一 ctx 可重新 apply）。
+function attachOptionalService(ctx, serviceName, setup, collectors, label) {
+  const collect = (value) => {
+    if (Array.isArray(value)) { for (const item of value) { if (typeof item === 'function') collectors.push(item); } return; }
+    if (typeof value === 'function') collectors.push(value);
+  };
+  const run = (target) => {
+    try { collect(setup(target)); } catch (e) {
+      warn('[dsh-lore] ' + label + '注册失败（已忽略，其余功能照常）：' + String(e?.message ?? e));
+    }
+  };
+  if (typeof ctx?.inject === 'function') {
+    try {
+      const fiber = ctx.inject([serviceName], (childCtx) => { run(childCtx || ctx); });
+      if (fiber && typeof fiber.dispose === 'function') {
+        collectors.push(() => { try { const pending = fiber.dispose(); if (pending && typeof pending.catch === 'function') pending.catch(() => {}); } catch { /* 已释放 */ } });
+      }
+    } catch (e) {
+      warn('[dsh-lore] ' + label + '装配失败（已忽略，其余功能照常）：' + String(e?.message ?? e));
+    }
+    return;
+  }
+  // 非 Cordis 的测试假 ctx：服务已直接挂在 ctx 上时立即装配；没有则静默跳过（与可选服务同义）。
+  let present = false;
+  try {
+    present = Boolean(ctx && typeof ctx === 'object' && (ctx[serviceName] != null || (typeof ctx.get === 'function' && ctx.get(serviceName) != null)));
+  } catch { present = false; }
+  if (present) run(ctx);
+}
+
 // apply(ctx, config)：不读取也不写任何文件；工具执行时按宿主会话 cwd / 显式 repo 解析项目根。
 export function apply(ctx, config = {}) {
   // 自检（计划 §7.27）：**每次** apply 调用都记账——含幂等命中。本端点要回答的第一个问题就是
@@ -518,6 +553,12 @@ export function apply(ctx, config = {}) {
   // **无条件**挂看板端点（不依赖 tools 面是否可用）；它自己缺 webServer 时只打自己那一行 warn。
   const routeDisposers = registerPanelRoutes(ctx);
 
+  // 可选宿主能力：DSH 斜杠命令（ctx.commands.register → /lore、/lore-sync、/lore-stop、/lore-ask）
+  // 与每个会话常驻的 agent 路线指引（ctx.systemPrompt.section）。都走 ctx.inject，能力缺失不阻断装配。
+  const optionalDisposers = [];
+  attachOptionalService(ctx, 'commands', (childCtx) => registerLoreCommands(childCtx), optionalDisposers, '/ 斜杠命令');
+  attachOptionalService(ctx, 'systemPrompt', (childCtx) => registerLorePromptSection(childCtx?.systemPrompt), optionalDisposers, 'agent 路线指引');
+
   // 桥端口对账（计划 §7.43 / S2）：attach 时一次性核对「记录端口 vs 当前宿主端口」。
   // 不 await（装配期不能被慢重启拖住）；内部把一切失败收敛成一行 warn，不阻断装配。
   // 桥不可用 / 端口不可知时先不动、并在有界窗口内等宿主服务就绪（见 scheduleBridgeReconcile）。
@@ -533,6 +574,9 @@ export function apply(ctx, config = {}) {
     if (ctx && typeof ctx === 'object' && APPLIED.get(ctx) === dispose) APPLIED.delete(ctx);
     for (const disposeRoute of routeDisposers) {
       try { disposeRoute(); } catch { /* 已经释放 */ }
+    }
+    for (const disposeOptional of optionalDisposers) {
+      try { disposeOptional(); } catch { /* 已经释放 */ }
     }
   };
 

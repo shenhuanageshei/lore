@@ -1085,15 +1085,22 @@ function renderHome(scrollTarget) {
   rail.innerHTML = renderHomeRail(HOME_MODEL);
   document.body.classList.add('deep');
   document.body.dataset.view = 'home';
-  wireMap();
   wireHomeRefresh();
-  annotateTerms(prose);
-  applySearchHighlight($('#q') ? $('#q').value : '');
   const main = $('#main');
   if (scrollTarget === 'map' && $('#home-map')) { $('#home-map').scrollIntoView({ block: 'start' }); }
   else if (scrollTarget === 'decisions' && $('#home-decisions')) { $('#home-decisions').scrollIntoView({ block: 'start' }); }
   else if (main) window.scrollTo({ top: 0 });
   if (seq !== ROUTE_SEQ) return;
+  // 首屏正文先上屏；地图连线/术语下划线与搜索高亮（wireMap 大 DOM 查询实测 ~60ms）放到第一帧之后，
+  // 让 200ms 内先看到首页内容，交互细节随后补齐。
+  const afterPaint = function () {
+    if (seq !== ROUTE_SEQ) return;
+    wireMap();
+    annotateTerms(prose);
+    applySearchHighlight($('#q') ? $('#q').value : '');
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { setTimeout(afterPaint, 0); });
+  else setTimeout(afterPaint, 0);
 }
 
 // 「现在刷新」按钮：POST 本地刷新端点（服务端串行跑一次 lore home，只做本地生成、不接受参数）。
@@ -2340,30 +2347,32 @@ async function boot() {
   wireTermPop();
   wirePolling();
   $('#prose').innerHTML = loadingHtml('正在载入 manifest / map.json / 首页介绍 / 术语表 / 设置…');
-  try {
-    const body = await fetchJson(BASE + 'wiki/.manifest.json');
-    if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.axes)) {
-      throw httpError('manifest 结构不合法（缺 axes）', 200);
+  // 首屏数据全部并行发起（manifest / map / glossary / gates / config / home / schedule）；
+  // 不再「先等 manifest、再等四个、再等 schedule+home」串成 ~4 个 RTT 的瀑布。
+  const manifestPromise = (async function loadManifest() {
+    try {
+      const body = await fetchJson(BASE + 'wiki/.manifest.json');
+      if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.axes)) {
+        throw httpError('manifest 结构不合法（缺 axes）', 200);
+      }
+      MANIFEST = body;
+      MANIFEST_MISSING = false;
+    } catch (e) {
+      // 404 = 还没 sync 过 → 空骨架照常渲染（路线/地图/统计都还在），不是错误。
+      // 非 404 / 坏 JSON / 网络失败才是真异常 → BOOT_ERROR 红条，绝不静默吞掉。
+      const state = classifyManifestFailure(e);
+      MANIFEST = emptyManifest();
+      MANIFEST_MISSING = state.missing;
+      BOOT_ERROR = state.error;
     }
-    MANIFEST = body;
-    MANIFEST_MISSING = false;
-  } catch (e) {
-    // 404 = 还没 sync 过 → 空骨架照常渲染（路线/地图/统计都还在），不是错误。
-    // 非 404 / 坏 JSON / 网络失败才是真异常 → BOOT_ERROR 红条，绝不静默吞掉。
-    const state = classifyManifestFailure(e);
-    MANIFEST = emptyManifest();
-    MANIFEST_MISSING = state.missing;
-    BOOT_ERROR = state.error;
-  }
-  rebuildIndex();
-  LAST_GENERATED = MANIFEST.generated || null;
+  })();
   const loaders = [
     ['map', 'api/map'],
     ['glossary', 'api/glossary'],
     ['gates', 'api/gates'],
     ['config', 'api/config'],
   ];
-  await Promise.all(loaders.map(async function (item) {
+  const loadersPromise = Promise.all(loaders.map(async function (item) {
     const key = item[0];
     try {
       const body = await fetchJson(BASE + item[1]);
@@ -2384,17 +2393,36 @@ async function boot() {
       else { CONFIG = null; CONFIG_ERROR = e.message || String(e); }
     }
   }));
-  // 生成时段配置（GET api/pipeline/schedule）：失败只让「生成时段」区显示一条错误，不挡其余设置。
-  await loadScheduleConfig();
-  // .home.json（首页五屏的 AI 段 / 屏 4 的决策 / 署名）：404 = 还没生成（空态），不是错误。
-  try {
-    const body = await fetchJson(BASE + 'wiki/.home.json');
-    HOME = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
-    HOME_ERROR = null;
-  } catch (e) {
-    if (e && e.status === 404) { HOME = null; HOME_ERROR = null; }
-    else { HOME = null; HOME_ERROR = e && e.message ? e.message : String(e); }
-  }
+  // 首屏关键路径只等首页渲染要用的数据：时段配置 + .home.json（并行；两者都是毫秒级）。
+  // 慢端点（/api/home/failure 0.4s、/api/writer/options 冷 5s、/api/sync/status 0.4s）全部放到
+  // route() 之后后台加载——先让用户看到首页，再补右栏/顶部小状态；绝不再让设置下拉阻塞首屏。
+  const extrasPromise = Promise.all([
+    loadScheduleConfig(),
+    (async function loadHomeJson() {
+      // .home.json（首页五屏的 AI 段 / 屏 4 的决策 / 署名）：404 = 还没生成（空态），不是错误。
+      try {
+        const body = await fetchJson(BASE + 'wiki/.home.json');
+        HOME = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+        HOME_ERROR = null;
+      } catch (e) {
+        if (e && e.status === 404) { HOME = null; HOME_ERROR = null; }
+        else { HOME = null; HOME_ERROR = e && e.message ? e.message : String(e); }
+      }
+    })(),
+  ]);
+  await manifestPromise;
+  rebuildIndex();
+  LAST_GENERATED = MANIFEST.generated || null;
+  await Promise.all([loadersPromise, extrasPromise]);
+  wireRepoSwitch();
+  window.addEventListener('hashchange', route);
+  route();
+  try { if (window.performance && performance.mark) performance.mark('lore:first-render'); } catch (e) { /* 性能标记失败不影响页面 */ }
+  void loadDeferredBootData();
+}
+
+// 首屏之后才需要的读数据：不阻塞 route()/首屏首字节（2026-12-23 本地加载实测 >10s 的元凶）。
+async function loadDeferredBootData() {
   // 失败账（只读）：页面右栏据此明示「自动重试已停 / 退避中」；端点不可用只是没有这条提示。
   try {
     const body = await fetchJson(BASE + FAILURES_ENDPOINT);
@@ -2405,6 +2433,13 @@ async function boot() {
     const body = await fetchJson(BASE + HOME_FAILURE_ENDPOINT);
     HOME_FAILURE = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
   } catch (e) { HOME_FAILURE = null; }
+  // 只有首页确实存在需要展示的失败详情 / 失败账时，才重绘首页补上横幅（保留当前滚动位置）。
+  if (CURRENT_KEY === 'home' && document.body.dataset.view === 'home'
+    && ((HOME_FAILURE && HOME_FAILURE.entry) || (Array.isArray(FAILURES) && FAILURES.length > 0))) {
+    const y = window.scrollY || 0;
+    renderHome('home');
+    window.scrollTo({ top: y });
+  }
   // 写手下拉数据源（计划 §7.26-4）：mcode 缺失 / 超时 → 端点回空列表 → 设置页两个字段回退文本框。
   // 失败不写错误条：设置页仍能保存（文本框行为与改动前一致），只是没有下拉。
   try {
@@ -2412,9 +2447,6 @@ async function boot() {
     WRITER_OPTIONS = body && Array.isArray(body.models) && body.models.length ? body : null;
   } catch (e) { WRITER_OPTIONS = null; }
   await loadSyncStatus();
-  wireRepoSwitch();
-  window.addEventListener('hashchange', route);
-  route();
 }
 
 boot();

@@ -59,8 +59,20 @@ test('writeSyncMode: 切档保留既有参数（不把 debounce/max_pages 抹回
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-import { readSyncConfig, writeSyncConfig, writeAutoPending, readAutoPending, clearAutoPending,
+import { readSyncConfig, readWriterSelection, writeSyncConfig, writeAutoPending, readAutoPending, clearAutoPending,
   writeRunnerPid, readRunnerPid, clearRunnerPid, runnerAlive, appendAutoRun, readAutoRuns } from '../lib/syncstate.js';
+
+test('readWriterSelection: 单独读取设置页的 model / effort，不改变 readSyncConfig 的六键形状', () => {
+  const dir = tmp();
+  try {
+    assert.deepEqual(readWriterSelection(dir), { model: null, effort: null });
+    writeFileSync(join(dir, 'sync.json'), JSON.stringify({ mode: 'notify', backend: 'dsh', model: ' deepseek-official/deepseek-flash ', effort: 'high' }));
+    assert.deepEqual(readWriterSelection(dir), { model: 'deepseek-official/deepseek-flash', effort: 'high' });
+    assert.deepEqual(Object.keys(readSyncConfig(dir)).sort(), ['backend', 'debounce_minutes', 'max_pages', 'mode', 'schedule', 'stale_threshold']);
+    writeFileSync(join(dir, 'sync.json'), JSON.stringify({ model: '', effort: 123 }));
+    assert.deepEqual(readWriterSelection(dir), { model: null, effort: null });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test('readSyncConfig: 默认值兜底 + B1 形状向后兼容 + 扩展字段', () => {
   const dir = tmp();

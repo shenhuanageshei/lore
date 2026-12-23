@@ -103,11 +103,26 @@ node lib/host.js status                   # 查状态；node lib/host.js uninsta
 
 **工作台看板**：装好后 DSH 侧栏多一个「Lore」入口，主区直接嵌入当前仓的 wiki（`iframe` 直连 lore 自己的源，刷新/重试/保存与浏览器一致）；仓库下拉来自 `~/.lore/repos.json` × `servers.json`，没在跑的仓会给出启动命令。设计见计划 §7.21。
 
+#### DSH 斜杠命令（官方生成路线入口）
+
+DSH 插件用 `@deepseek-ai/dsh-commands` 的 `ctx.commands.register()` 注册了四条全局命令（输入 `/` 自动出现在候选菜单，直接执行、不创建模型消息）：
+
+| DSH 命令 | 对应 Claude Code 命令 | 行为 |
+|---|---|---|
+| `/lore [仓名]` | 新增（状态/指南） | 经官方插件桥读取流水线状态；`/lore help` 打印命令与红线 |
+| `/lore-sync [force] [仓名]` | `/lore:sync` | `POST /dsh-lore/pipeline/step` → 设置页同款官方流水线（按配置的 writer、时段/预算闸执行）；未运行时先经 `/dsh-lore/start` 自动启动再重试一次 |
+| `/lore-stop [仓名]` | 新增 | `POST /dsh-lore/pipeline/stop`（当前页/批完成后停） |
+| `/lore-ask <问题>` | `/lore:ask` | 只读检索 wiki 命中页与节切片（不写盘；给 agent 综合回答请直接在对话里问） |
+
+> **命名差异**：DSH 的 `parseCommand` 只接受 `/^[a-z][a-z0-9_-]*$/` 的命令名，**冒号不是合法字符**——所以 Claude Code 的 `/lore:sync` 在 DSH 叫 `/lore-sync`。`/lore:init`、`/lore:mine`、`/lore:note`、`/lore:serve`、`/lore:portal`、`/lore:lint` 暂未注册为 DSH 命令（仍走原 CLI / 侧栏）。
+
+**官方生成路线（硬约束，工具描述与插件注入的 agent 指引同源）**：在 DSH 里生成/重写 wiki 只能走 **Lore 侧栏/设置页里配置的生成器与流水线**（或等价的 `/lore-sync`、插件桥 `/dsh-lore/pipeline*`）；`writer=dsh` 由宿主 LLM 写手桥（`/dsh-lore/write`）承担，不需要 CLI。**禁止读取 `~/.dsh/.credentials.yaml` 或任何凭据文件；禁止自写脚本绕过生成器；禁止迁移 `.lore` 目录**；官方路线不可用时如实报告原因并停在原处。八个 `lore_*` 工具描述末尾都带这条红线，插件还通过 `ctx.systemPrompt.section()` 给每个会话注入常驻指引（`lore:generation-route`）。
+
 - **全局命令**（由 `commands/*.md` 单一真源生成，带 lore 版本标记）：codex → `~/.codex/prompts/lore-*.md`（调 `/prompts:lore-*`）；opencode → `~/.config/opencode/commands/lore-*.md`（调 `/lore-*`）。
 - **全局 MCP 注册**：codex → `~/.codex/config.toml` `[mcp_servers.lore]`；opencode → `~/.config/opencode/opencode.json` `mcp.lore`。改全局配置前自动留 `*.lore.bak` 备份。
 - 启用后 `init` 的 repo 会同时注入 `AGENTS.md`（与 CLAUDE.md 同一 LORE_RESIDENT 机制）。
 
-> 实际使用走 slash 命令（`/lore:init`、`/lore:sync` …，定义在 `commands/`）；上面的 `node lib/*.js` 是其底层 CLI。
+> Claude Code 实际使用走 slash 命令（`/lore:init`、`/lore:sync` …，定义在 `commands/`）；DSH 内对应的是 `/lore`、`/lore-sync`、`/lore-stop`、`/lore-ask`（见上文 DSH 斜杠命令）。上面的 `node lib/*.js` 是其底层 CLI。
 
 ## 命令
 
@@ -183,3 +198,7 @@ node --test                       # 全部测试（995 项，零外部依赖）
 ## 变更
 
 见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+## 许可证
+
+本项目采用 **MIT + NO ANTHROPIC License（MITNA-1.0）**（SPDX：`LicenseRef-MITNA-1.0`），取代此前的 MIT。完整条款见 [`LICENSE`](LICENSE)。该许可是源码可用许可（非 OSI 批准的开源许可）：Anthropic 及其关联方、使用 Anthropic 模型/服务的处理链路不在授权范围内。

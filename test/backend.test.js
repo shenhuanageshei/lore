@@ -1039,6 +1039,20 @@ test('resolveBackendChain: 桥模式下显式 dsh 与 auto 都带回 via=plugin-
   assert.equal(auto[0].via, 'plugin-bridge');
 });
 
+test('resolveBackendChain: 设置页保存的 model 透传到 dsh 写手桥的请求体（不是会话默认模型）', async () => {
+  const { fetchFn, calls } = fakeBridgeFetch([{ payload: { ok: true, text: '=== summary\nok' } }]);
+  const chain = await resolveBackendChain('dsh', {
+    env: bridgeEnv(), fetchFn, model: 'deepseek-official/deepseek-flash', effort: 'high',
+  });
+  assert.equal(chain.length, 1);
+  await chain[0].rewriteSegments({ prompt: 'x', repoRoot: '/r' });
+  assert.equal(calls.at(-1).body.model, 'deepseek-official/deepseek-flash');
+  assert.equal(calls.at(-1).body.effort, 'high');
+  // 空 model 不覆盖环境变量默认（不传空串给后端）。
+  const noModel = await resolveBackendChain('dsh', { env: bridgeEnv(), fetchFn, model: '', effort: '' });
+  assert.equal(noModel[0].name, 'dsh');
+});
+
 test('POST /api/backend/probe: backend=auto 等价 enabled 全档（不再 400）；未知值仍 400', async () => {
   // 服务器端断言放在 backend 测试里：本轮允许改的测试文件只有 test/backend.test.js。
   const { createServer } = await import('../server.js');

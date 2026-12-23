@@ -97,7 +97,7 @@ test('写手桥成功路径：type:text 块按序拼接；请求形状照抄宿�
     ],
   });
   const res = await callWrite({ llm }, fakeReq({
-    body: okBody({ prompt: '请写四段', system: '你是写手', model: 'deepseek-official/deepseek-flash' }),
+    body: okBody({ prompt: '请写四段', system: '你是写手', model: 'deepseek-official/deepseek-flash', effort: 'high' }),
   }));
 
   assert.equal(res.statusCode, 200);
@@ -108,6 +108,7 @@ test('写手桥成功路径：type:text 块按序拼接；请求形状照抄宿�
   assert.equal(request.purpose, 'lore-write');
   assert.equal(request.provider, 'deepseek-official', 'model 形如 provider/model → 拆成两段');
   assert.equal(request.model, 'deepseek-flash');
+  assert.equal(request.reasoningEffort, 'high', '设置页的思考强度透传为宿主的 reasoningEffort');
   assert.equal(request.system, '你是写手');
   assert.deepEqual(request.messages, [{
     role: 'user',
@@ -771,10 +772,10 @@ test('llm/models：成功 → provider/model 去重 + 稳定排序；单个 prov
   assert.equal(res.statusCode, 200);
   assert.equal(res.json().ok, true);
   assert.deepEqual(res.json().models, [
-    { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek Flash' },
-    { value: 'deepseek-official/deepseek-pro', label: 'DeepSeek Pro' },
-    { value: 'proxy/m1', label: 'm1' },
-  ], '去重（重复 provider 不重复列）+ 按 value 稳定排序 + label 退回 id');
+    { value: 'deepseek-official/deepseek-flash', label: 'DeepSeek · DeepSeek Flash' },
+    { value: 'deepseek-official/deepseek-pro', label: 'DeepSeek · DeepSeek Pro' },
+    { value: 'proxy/m1', label: 'proxy · m1' },
+  ], '去重（重复 provider 不重复列）+ 按 value 稳定排序 + label 带 provider 展示名（缺省退回 provider id）');
 
   // 某个 provider 的 listModels 抛错 → 只跳过它，其余照常（不整份失败）。
   const partial = fakeCatalog({
@@ -785,7 +786,7 @@ test('llm/models：成功 → provider/model 去重 + 稳定排序；单个 prov
     },
   });
   const kept = await callModels({ llm: partial.llm }, fakeReq({ method: 'GET', url: LLM_MODELS_ROUTE_PATH, headers: {} }));
-  assert.deepEqual(kept.json().models, [{ value: 'b/only', label: 'only' }]);
+  assert.deepEqual(kept.json().models, [{ value: 'b/only', label: 'b · only' }]);
 
   // 上限 200：多出来的截掉（下拉不该被一个巨型 provider 撑爆）。
   const many = Array.from({ length: 205 }, (_, i) => ({ id: 'm' + String(i).padStart(3, '0') }));
@@ -803,4 +804,3 @@ test('llm/models：非 GET → 405；非本路径 → 404', async () => {
   const wrongPath = await callModels({ llm: catalog.llm }, fakeReq({ method: 'GET', url: '/dsh-lore/llm', headers: {} }));
   assert.equal(wrongPath.statusCode, 404);
 });
-

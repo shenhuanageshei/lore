@@ -8,7 +8,7 @@ import { writeSyncMode, readSyncMode, writeBudgetConfig } from '../lib/syncstate
 import { appendCost } from '../lib/cost.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl,
+import { createServer, createPortalServer, HOME_REFRESH_TTL_MS, homeRefreshKey, hostModelsUrl, parseWriterModels,
   askHits, clampAskLimit, buildAskPrompt, ASK_PROMPT_SLICE_BUDGET, ASK_NEEDS_WRITER_MESSAGE,
   ASK_EMPTY_ANSWER_MESSAGE } from '../server.js';
 import {
@@ -21,6 +21,19 @@ import { buildHomeMaterial, homeFailureKey, materialHash } from '../lib/homeseg.
 function listen(server) {
   return new Promise(res => server.listen(0, '127.0.0.1', () => res(server.address().port)));
 }
+
+test('parseWriterModels: mcode JSON 后跟带 ANSI 的日志也能完整解析 configured custom_provider 模型', () => {
+  const stdout = JSON.stringify({ minimaxModelSource: 'token_plan', providers: [
+    { providerId: 'custom_provider:llmqax', models: [{ modelId: 'glm-5.3', displayName: 'GLM 5.3' }, { modelId: 'deepseek-v4-pro' }] },
+    { providerId: 'minimax_oauth', models: [] },
+  ] }) + '\n[2026-12-23T14:21:00.000Z] \u001b[32mINFO\u001b[39m: [] Subagent model rules reloaded {"ok":true}\n';
+  assert.deepEqual(parseWriterModels(stdout), [
+    { value: 'custom_provider:llmqax/glm-5.3', label: 'GLM 5.3' },
+    { value: 'custom_provider:llmqax/deepseek-v4-pro', label: 'deepseek-v4-pro' },
+  ]);
+  assert.deepEqual(parseWriterModels('not json'), []);
+  assert.deepEqual(parseWriterModels('{"providers":[]}'), []);
+});
 
 test('serves a file with correct mime', async () => {
   const root = mkdtempSync(join(tmpdir(), 'lore-srv-'));

@@ -366,14 +366,21 @@ test('handleReposRoute：真实默认路径（不注入 reposPath/serversPath）
 function fakeApplyCtx({ routeThrows = false } = {}) {
   const tools = [];
   const routes = [];
-  const state = { disposed: 0, effects: 0 };
+  const state = { disposed: 0, toolsDisposed: 0, effects: 0 };
   return {
     tools,
     routes,
     state,
     ctx: {
       tools: {
-        register(tool) { tools.push(tool); },
+        register(tool) {
+          tools.push(tool);
+          return () => {
+            const at = tools.indexOf(tool);
+            if (at !== -1) tools.splice(at, 1);
+            state.toolsDisposed += 1;
+          };
+        },
       },
       webServer: {
         register(options) {
@@ -485,12 +492,39 @@ test('apply：释放后同一 ctx 重新 apply → 工具与路由重新注册�
 
   first();
   assert.equal(state.disposed, 11, '释放时十一条路由的 disposer 都被调用');
+  assert.equal(state.toolsDisposed, 8, '释放时八个工具的注册 disposer 也都被调用');
+  assert.equal(tools.length, 0, '释放后旧工具注册必须清空（DSH 0.4 宿主按名字拒绝重复注册）');
 
   const second = apply(ctx);
   assert.notEqual(second, first, '释放后必须产生新的 disposer');
-  assert.equal(tools.length, 16, '释放后重新 apply 必须重新注册八个工具');
+  assert.equal(tools.length, 8, '释放后重新 apply 只保留新注册的八个工具（无旧注册残留）');
   assert.equal(routes.length, 22, '释放后重新 apply 必须重新挂载十一条路由');
   assert.equal(state.effects, 2, '两次装配各注册一次清理器');
+});
+
+test('apply：DSH 0.4 同名工具拒绝重注册时，dispose 后热重载仍能成功装配', () => {
+  const active = new Map();
+  const state = { effects: 0 };
+  const ctx = {
+    tools: {
+      register(tool) {
+        if (active.has(tool.name)) throw new Error('name collision: ' + tool.name);
+        active.set(tool.name, tool);
+        return () => { if (active.get(tool.name) === tool) active.delete(tool.name); };
+      },
+    },
+    webServer: { register() { return () => {}; } },
+    effect(fn) { state.effects += 1; return fn(); },
+  };
+  const first = captureWarn(() => apply(ctx));
+  assert.deepEqual(first, []);
+  assert.equal(active.size, 8);
+  const disposeFirst = apply(ctx);
+  disposeFirst();
+  assert.equal(active.size, 0);
+  const warns = captureWarn(() => { apply(ctx); });
+  assert.deepEqual(warns, [], '旧注册释放后同名重注册不得冲突');
+  assert.equal(active.size, 8);
 });
 
 // —— S2 客户端 bundle：wrapper 形状 / 两个槽位 / 内联 SVG 图标 ——

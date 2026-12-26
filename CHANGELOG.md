@@ -36,6 +36,19 @@ All notable changes to **lore** are documented here. Format loosely follows
 - 本仓 `doctor` 的 2 条自指金丝雀仍红：post-commit hook 缺失 + journal 断流（环境事实，非代码回归）；装上 hook 并恢复捕获后转绿。
 ## [Unreleased]
 
+### 2026-12-27 — DSH 0.4 适配（v0.4.0-rc.1）
+
+**修复（DSH 0.4 兼容性）**
+
+- **工具 schema 收敛到 DSH 0.4 支持的 JSON Schema 子集**（`plugin/dsh/lib/tools.mjs`）：`lore_impact` 的 `depth` / `limit` 去掉 0.4 `assertSupportedJsonSchema` 会拒绝的 `minimum`；正整数约束仍写在参数说明并由执行层校验（非正整数继续返回 `depth/limit must be a positive integer` 错误文本，原有测试锁定）。
+- **工具注册 disposer 随插件释放**（`plugin/dsh/lib/index.mjs`）：`apply` 记录每个 `ctx.tools.register()` 返回的 disposer，`dispose()` 时注销八个工具；修复 DSH 0.4 热重载/重装时旧注册残留导致同名注册失败（`name collision`）。
+- **声明兼容版本**（`plugin/dsh/package.json`）：新增 `engines.dsh: ">=0.3.0-rc.2 <0.5.0"`（通过 DSH 的 `includePrerelease` 判定，同时覆盖当前 0.3.0-rc.2 与 0.4.0-rc.1）。
+
+**验证**
+
+- 在 DSH v0.4.0-rc.1 源码 checkout 启动临时 host profile 真实加载本插件：`/dsh-lore/selfcheck` 报告 `applyCount=1`、八个工具 8/8 ok、十一条路由、`warnings=[]`；另实测 `lore_map` / `lore_impact` 经 0.4 `ctx.tools.execute` 实际执行返回正常文本、四条斜杠命令可从 `ctx.commands` 查到、`lore:generation-route` 系统提示段存在、`collectLlmChunks` / `collectHostLlmModels` / `firstHostLlmModel` 对真实 0.4 `LlmRuntime`（假 adapter）通过；8 个工具参数/输出 schema 通过 0.4 `assertSupportedJsonSchema`，PTC SDK 对 `lore_impact` 生成有类型的参数（不再退化 `unknown`）。
+- 插件单测新增 `schema-subset.test.mjs`（八个工具的 parameters / output schema 全部落在 0.4 支持的子集内；清单 `engines.dsh` 与 bundle/client 声明），并更新 `panel-route.test.mjs` 覆盖释放后同名重注册。
+
 ### 2026-12-23 — DSH 命令与官方路线、写手模型对齐、wiki 首屏提速、MITNA 许可
 
 **新增**

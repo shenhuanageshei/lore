@@ -82,15 +82,15 @@ const requiredModuleParam = {
   description: '模块 id（必填，如 lib/hook.js）',
 };
 
+// DSH 0.4 起工具 schema 必须落在宿主支持的 JSON Schema 子集内（不支持 minimum）：
+// 正整数约束写在参数说明里，并由执行层 impactPayload 实际校验（非正整数仍回错误文本）。
 const depthParam = {
   type: 'integer',
-  minimum: 1,
   description: '影响面跳数上限（正整数；缺省 ' + DEFAULT_IMPACT_DEPTH + '）',
 };
 
 const limitParam = {
   type: 'integer',
-  minimum: 1,
   description: '影响面最多返回多少个模块（正整数；缺省 ' + DEFAULT_IMPACT_LIMIT + '）',
 };
 

@@ -526,6 +526,9 @@ export function apply(ctx, config = {}) {
   // 工具面与看板端点是**两条独立的装配线**（t-63 收口）：工具面缺失只缺八个工具——这里**不再早退**，
   // 免得把十一个看板端点一起带走（旧实现 return 掉，端点静默消失，与文件头「不受牵连」矛盾）。
   const register = ctx?.tools?.register;
+  // 工具注册的 disposer 必须由本插件持有并在释放时调用：DSH 0.4 的 ToolsService 按名字拒绝重复注册，
+  // 热重载/禁用再启用若只靠路由清理、不注销工具，第二次 apply 会全部报 name collision。
+  const toolDisposers = [];
   // 工具服务面形状（自检字段）：present = ctx.tools 这个服务对象**存在**（不管形状对不对），
   // registerType = typeof ctx.tools.register。两者分开才能区分「宿主没给工具面」与「给了但形状不对」。
   SELFCHECK.toolsService = {
@@ -538,7 +541,8 @@ export function apply(ctx, config = {}) {
     const tools = makeLoreTools({ loreRoot });
     for (const tool of tools) {
       try {
-        register.call(ctx.tools, tool);
+        const disposeTool = register.call(ctx.tools, tool);
+        if (typeof disposeTool === 'function') toolDisposers.push(disposeTool);
         SELFCHECK.tools.push({ name: tool.name, ok: true, error: null });
       } catch (e) {
         // 异常**原文**必须留下（计划 §7.27：不要只 console.warn 后丢弃）——宿主日志读不到，
@@ -572,6 +576,9 @@ export function apply(ctx, config = {}) {
     // 已释放的 disposer 直接返回，工具与路由都不重建（同一 ctx 只认**活着**的那一份装配）。
     // 用身份比较而不是无条件 delete：别的装配若已覆盖该条目，不得被这一份的释放误删。
     if (ctx && typeof ctx === 'object' && APPLIED.get(ctx) === dispose) APPLIED.delete(ctx);
+    for (const disposeTool of toolDisposers) {
+      try { disposeTool(); } catch { /* 已经释放 */ }
+    }
     for (const disposeRoute of routeDisposers) {
       try { disposeRoute(); } catch { /* 已经释放 */ }
     }

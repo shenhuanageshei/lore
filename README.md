@@ -101,6 +101,8 @@ node lib/host.js status                   # 查状态；node lib/host.js uninsta
 
 回滚：删掉上面两行 → `pnpm install` → 重载。设计见计划文档 §7.19。
 
+**DSH 版本兼容**：`plugin/dsh/package.json` 声明 `engines.dsh` 为 `>=0.3.0-rc.2 <0.5.0`（兼容当前 0.3 与 0.4 系列）。针对 **DSH v0.4.0-rc.1**：八个工具的 schema 已收敛到 0.4 支持的 JSON Schema 子集（`lore_impact` 的 `depth` / `limit` 不再使用 `minimum`，正整数约束仍在执行层校验）；插件释放时会调用工具注册返回的 disposer，覆盖 DSH 0.4 热重载/重装时按名字重注册工具的契约（有 dispose 后同名重注册单测）。已在 DSH v0.4.0-rc.1 源码启动的临时 host profile 验证：八个工具注册、`lore_map` / `lore_impact` 经 0.4 `ctx.tools.execute` 实际执行、四条斜杠命令注册、`lore:generation-route` 系统提示段存在；LLM 写手桥与模型目录函数对真实 0.4 `LlmRuntime`（假 adapter）通过。
+
 **工作台看板**：装好后 DSH 侧栏多一个「Lore」入口，主区直接嵌入当前仓的 wiki（`iframe` 直连 lore 自己的源，刷新/重试/保存与浏览器一致）；仓库下拉来自 `~/.lore/repos.json` × `servers.json`，没在跑的仓会给出启动命令。设计见计划 §7.21。
 
 #### DSH 斜杠命令（官方生成路线入口）

@@ -1,10 +1,10 @@
 ---
 title: lib/manifest.js
 summary: 扫描 wiki 目录，把每页元数据汇成一份 manifest 投影
-last_updated: 2026-12-16
+last_updated: 2026-12-26
 code_sha: b52fbe1
-atoms: 27
-commits: 27
+atoms: 28
+commits: 28
 map_fp: c6af1064fa1c499857866eeb02aeb713542373a49d0aaf2da5d9155021edb4e3
 glossary_fp: 15e090d95b3d18e3ac55c95a7ea24f6fd571c24bcdc18b18216adde3202ab932
 module: lib/manifest.js
@@ -64,6 +64,7 @@ manifest.js 把 wiki 目录扫一遍，逐页读 .md 的 frontmatter，拼成一
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat: DSH 斜杠命令、写手模型修复与 wiki 提速；改用 MITNA 许可** (f752598, 2026-12-23)
 - **feat(manifest): theme child optional fields (kind/parent/group/sources) + theme ordering + orphan nav exclusion** — emitManifest 新增 themeOrder/themeDeepMeta/themeDeepActive 三个可选参数 (c04c19b, 2026-08-06)
 - **feat(lint,manifest,shell): two-tier quality gate — deep pages missing 机制详解 become visible** — Companion to missing-diagram. Deep pages (config deep submodules) must (c72c8a7, 2026-06-13)
 - **feat(lint,manifest,shell): missing-diagram quality gate — component/flow 缺架构图变可见** — sync 的架构图是执行 agent 写的、会漏（jpm 6 页全漏，浏览才发现）。 (06f1046, 2026-06-13)

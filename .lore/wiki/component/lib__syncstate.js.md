@@ -1,10 +1,10 @@
 ---
 title: lib/syncstate.js
 summary: 同步控制的本地状态层：档位、队列、预算、runner 存活
-last_updated: 2026-12-16
+last_updated: 2026-12-26
 code_sha: b52fbe1
-atoms: 13
-commits: 13
+atoms: 14
+commits: 14
 map_fp: 8d0b16f13dc1de681ee3402e2dc64373a1100ad4f4c8d4661a6d8db8d4530cac
 glossary_fp: 9e628779de294c99a3397ae93c4d1d60d62afd50301a3a0888a840f7ab1df064
 module: lib/syncstate.js
@@ -47,8 +47,8 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 
 - 源文件：`lib/syncstate.js`
 - 解析：已抽取（js）
-- 对外出口：`BUDGET_DEFAULTS` · `RUNNER_STALE_MS` · `appendAutoRun` · `appendRewriteRequest` · `clearAutoPending` · `clearRunnerPid` · `readAutoPending` · `readAutoRuns` · `readBudgetConfig` · `readRewriteRequests` · `readRunnerPid` · `readSyncConfig` …共 19 个（已列前 12 个）
-- 符号规模：函数 17 · 常量 11 · 共 28 个符号
+- 对外出口：`BUDGET_DEFAULTS` · `RUNNER_STALE_MS` · `appendAutoRun` · `appendRewriteRequest` · `clearAutoPending` · `clearRunnerPid` · `readAutoPending` · `readAutoRuns` · `readBudgetConfig` · `readRewriteRequests` · `readRunnerPid` · `readSyncConfig` …共 20 个（已列前 12 个）
+- 符号规模：函数 18 · 常量 11 · 共 29 个符号
 - 入口分：1（一层深）
 - 外部依赖：`fs` · `path`（共 2 个）
 - 未解析的引用：无
@@ -64,6 +64,7 @@ lib/syncstate.js 是 lore 的本地状态中枢：状态都落在 .state/ 目录
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat: DSH 斜杠命令、写手模型修复与 wiki 提速；改用 MITNA 许可** (f752598, 2026-12-23)
 - **fix(syncstate): backend 白名单补上 dsh —— 「钉死 dsh」此前被静默吃掉** — 白名单是 auto|claude|codex|opencode，漏了 dsh。于是「钉死 dsh」这条诉求 (b9eb5cc, 2026-10-20)
 - **fix(cost,budget,human,atom): 审计修复轮 C —— D3/D4 预算闸可触发且有出口 / D6 清除 CLI / D9 语义** — D3：预算维度支持 tokens|calls|ms，未配置 tokens 时用 calls 兜底——此前 used 恒 0， (f4ed36c, 2026-09-09)
 - **feat(doctor,cost): ⓪ 期 S5+S6 —— 体检与捕获召回率 + 成本账本与预算闸** — S5 体检（lib/doctor.js + test/doctor.test.js，8/8）： (58b7958, 2026-09-09)

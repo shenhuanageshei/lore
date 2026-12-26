@@ -1,10 +1,10 @@
 ---
 title: lib/sync.js
 summary: 同步三步：算工单、AI写页、盖章组装
-last_updated: 2026-12-16
+last_updated: 2026-12-26
 code_sha: 8afcd10
-atoms: 56
-commits: 56
+atoms: 57
+commits: 57
 map_fp: 770be4b904811f4337c79b07acd0151c1abf16ba2f6fe55cd0248ec646b72fa4
 glossary_fp: ae13f4b0996ffa645d2ae2144fdd80d6eada2b5df05da57bc91e6688dc45823e
 module: lib/sync.js
@@ -70,6 +70,7 @@ tour_step: 13
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat: DSH 斜杠命令、写手模型修复与 wiki 提速；改用 MITNA 许可** (f752598, 2026-12-23)
 - **fix(t-91): t-90 评审意见 5 条 —— plan --out 缺值用法错；write 数值旗标校验；runProcess 改 close 采样；plan 校验拒绝非对象(要求 worklist 数组)；usage 补参数** — sync + 插件 260/260。真机：plan --out 缺值 exit 1 + stderr 人话；write --timeout 缺值 exit 1。 (9564671, 2026-12-15)
 - **fix(t-90): 大仓写页不再被 stdout 截断 —— sync.js plan 支持 --out <file>（完整 JSON 原子写 + stdout 小回执），插件 syncRun(plan) 走 --out 临时文件解析并在 finally 删除，失败回落 stdout** — sync 49/49、插件 206/206。真机：mal plan --out → 文件 265,833 字节合法 JSON（worklist=763 ai=763），stdout 回执 {worklist:763,ai:763}。 (5f1246c, 2026-12-15)
 - **feat(t-82): 首页防编造 owner 裁决 A+B+C —— 两段式（仅中文覆盖超阈值才自动回退复用原句，latin 不重试）、中文闸放宽（整体 20%、prose 40%、通用词表）、人工放行（home-reject + /api/home/accept + 审计行 + 页面按钮）** — homeseg 33/33、server+shell+failures 180/180；真实 fixture a1/a2 issues=0、latin-fabricated 仍被拒；真机两段式：第1次 47s ok:false、第2次 15s ok:true → .home.json fallback=false。 (c8a7b36, 2026-12-12)

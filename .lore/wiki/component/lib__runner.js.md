@@ -1,10 +1,10 @@
 ---
 title: lib/runner.js
 summary: 自动重写调度中枢：判定何时跑、派谁写、何时组装
-last_updated: 2026-12-16
+last_updated: 2026-12-26
 code_sha: b52fbe1
-atoms: 26
-commits: 26
+atoms: 27
+commits: 27
 map_fp: 5d506a52b0e282904f7d2944a6c63e48bf3aab19e500b1739cdcbc9587f8bf0c
 glossary_fp: 32db19ba6dee667e417e8e8cd9492e7f93d04dd0dfbb7e0488faa43daa235d0d
 module: lib/runner.js
@@ -64,6 +64,7 @@ lib/runner.js 是自动档的调度中枢。shouldRunAuto 是纯函数，判断�
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat: DSH 斜杠命令、写手模型修复与 wiki 提速；改用 MITNA 许可** (f752598, 2026-12-23)
 - **fix(t-95/t-89/t-61/t-64): 引擎评审 12 条修订（轮询缓存/批满不误判/aborted/portal 恢复/自动档计入日上限/schedule-invalid fail-closed/时区归一/单飞/nextOffPeakAt null/glossary 派生/派生视图/started 预检）+ 桥对账死进程直接重启与超时 30s + requireModuleArg trim + serve.js 预检/字面量锁/loadRepos 清理** — 窄测试：schedule 14/14、pipeline 22/22、pipeline-server+server+runner 138/138、插件 215/215、payloads 16/16。 (a40548d, 2026-12-16)
 - **feat(t-92/t-93 引擎侧): 生成流水线 + 分批写页 + 峰谷时段 —— lib/schedule.js（dsh DeepSeek 官方模板/mcode 无峰/内置 2026-2027 节假日/nextOffPeakAt/配置校验）；lib/pipeline.js（六步状态机/skip-reset/recoverOnce/批次预算/术语表批次/首页计数）；server.js 五个 /api/pipeline* 端点 + 后台任务表 + 启动 recoverOnce；runner 峰谷闸与自动档每批 pages** — 窄测试：schedule 11/11、pipeline 16/16、pipeline-server+server+runner 134/134。 (eee5b7f, 2026-12-16)
 - **fix(runner): 深度页的「机制档」字面量对齐 lint —— auto 档不再把机制档削掉** — prompt 只说「机制档」，而 lint（lintMissingMechanism）认的是字面量 `## 机制详解`—— (08b09f4, 2026-10-23)

@@ -1,10 +1,10 @@
 ---
 title: lib/doctor.js
 summary: 只读体检 lore：把「没记下来」变成可读数字
-last_updated: 2026-12-16
+last_updated: 2026-12-26
 code_sha: b52fbe1
-atoms: 10
-commits: 10
+atoms: 11
+commits: 11
 map_fp: c5cb21f9dc530a61fb75134f1a33705810b77316a2b2d3581cff9407c2c44f45
 glossary_fp: 7bfceeb531c8533235c10e730ce88893a70bd3549f4168e30c99378d6cf850cd
 module: lib/doctor.js
@@ -64,6 +64,7 @@ lib/doctor.js 是 lore 的只读体检工具，位于编排层第 2 层。它把
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat: DSH 斜杠命令、写手模型修复与 wiki 提速；改用 MITNA 许可** (f752598, 2026-12-23)
 - **feat(shell,doctor,server): 壳阶段 A+B —— 浅色精密工作台视觉地基 + 状态行燃料读数** — 阶段 A（site/index.html）：旧视觉语言换成设计 §5.2 tokens（弱色 #6B7280 达标 ≥4.5:1）、 (7472cdb, 2026-09-10)
 - **fix(atom,confirm,doctor,journal,note,hook,cli): ① 期遗留清零** — 审计 D5：deriveStatus 遇未知 verdict 回退内联 status（实测 {status:'draft',from:'inline'}）， (2464e8f, 2026-09-10)
 - **fix(confirm,doctor,evidence): ① 期审计修复 —— 🔴D1 确认来源可证 + D2/D3/D4/D9** — 🔴D1：lore confirm 的 confirmed_by 默认从 'owner' 改为 'unattributed'，新增 via 字段； (70534bc, 2026-09-09)

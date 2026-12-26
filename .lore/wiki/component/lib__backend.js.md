@@ -1,10 +1,10 @@
 ---
 title: lib/backend.js
 summary: 把重写页面的活派给外部 CLI 写手，并管好 spawn、引号、超时与故障分类。
-last_updated: 2026-12-16
+last_updated: 2026-12-26
 code_sha: 85d0c7e
-atoms: 16
-commits: 16
+atoms: 17
+commits: 17
 map_fp: 7fb9890699ea1b33c4a334ec25e09360d5ea6687083974a0af7f9d97b403e7e0
 glossary_fp: 29559c8e487028624f280ebb53ba0a70852f48d7d7f184e1219d81a43ecc5622
 module: lib/backend.js
@@ -49,8 +49,8 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 
 - 源文件：`lib/backend.js`
 - 解析：已抽取（js）
-- 对外出口：`BACKEND_ORDER` · `BackendError` · `DEFAULT_ENABLED` · `DIAG_KEEP` · `PROBE_REASON_KINDS` · `WRITER_BRIDGE_ENV` · `WRITER_BRIDGE_PROBE_TIMEOUT_MS` · `WRITER_BRIDGE_VIA` · `WRITER_TOKEN_ENV` · `WRITER_TOKEN_HEADER` · `axisPrompt` · `backendFor` …共 33 个（已列前 12 个）
-- 符号规模：函数 37 · 常量 14 · 类 1 · 共 52 个符号
+- 对外出口：`BACKEND_ORDER` · `BackendError` · `DEFAULT_ENABLED` · `DIAG_KEEP` · `PROBE_REASON_KINDS` · `WRITER_BRIDGE_ENV` · `WRITER_BRIDGE_PROBE_TIMEOUT_MS` · `WRITER_BRIDGE_VIA` · `WRITER_TOKEN_ENV` · `WRITER_TOKEN_HEADER` · `axisPrompt` · `backendFor` …共 34 个（已列前 12 个）
+- 符号规模：函数 38 · 常量 14 · 类 1 · 共 53 个符号
 - 入口分：1（一层深）
 - 外部依赖：`child_process` · `fs` · `os` · `path`（共 4 个）
 - 未解析的引用：无
@@ -71,6 +71,7 @@ lib/backend.js 是写手后端层：lore 不自己写页面，把「重写这一
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **feat: DSH 斜杠命令、写手模型修复与 wiki 提速；改用 MITNA 许可** (f752598, 2026-12-23)
 - **fix(t-88): 空答案自证字段名 —— engine /api/ask/ai 原样透传 detail（stopReason/sampleChunkKeys/textDeltaKeys/chars）；插件对 text-delta 恒带 textDeltaKeys（前3块键名并集，绝不含值）** — 插件 202/202、server 80/80；真机待重启后读取真实键名。 (3591ad7, 2026-12-12)
 - **fix(t-80): 切写手立即重渲染（模型下拉当场按新写手重算）+ 空答案不再当成功（桥统计块类型，reasoning-only/空白→empty-answer；/api/ask/ai 绝不 ok:true+空串）** — shell 79/79、server+backend 129/129、插件 162/162。 (bce2992, 2026-12-12)
 - **fix(t-78): dsh 探测分类补 bin-missing（空输出/本地化文案收敛，文案含 dsh+PATH）；壳资源自动版本化（index.html 注入 shell.mjs 指纹，改壳后刷新即生效，EOF 无占位符时退化无参数）** — backend+server+shell 196/196；真机 probe dsh → kind=bin-missing；服务端已注入 shellModuleUrl(013f18e3)。 (18cc00e, 2026-12-12)

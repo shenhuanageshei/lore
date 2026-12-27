@@ -1,7 +1,7 @@
 ---
 title: lib/doctor.js
 summary: 只读体检 lore：把「没记下来」变成可读数字
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 code_sha: b52fbe1
 atoms: 11
 commits: 11

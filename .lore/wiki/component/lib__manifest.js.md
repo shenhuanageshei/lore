@@ -1,7 +1,7 @@
 ---
 title: lib/manifest.js
 summary: 扫描 wiki 目录，把每页元数据汇成一份 manifest 投影
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 code_sha: b52fbe1
 atoms: 28
 commits: 28

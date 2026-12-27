@@ -1,10 +1,10 @@
 ---
 title: lib/serve.js
 summary: 起停本地 wiki 服务：探端口、认自己子进程、对齐 site/
-last_updated: 2026-12-26
+last_updated: 2026-12-27
 code_sha: b52fbe1
-atoms: 18
-commits: 17
+atoms: 19
+commits: 18
 map_fp: 5beb976f852512b432565ed5967f70e9d9a3710b16f9041ea71853bffccae0ee
 glossary_fp: 4a4d8175b4739183e06ab8e4743dbc1be44074077d7e454c5ba45ad277a1d297
 module: lib/serve.js
@@ -48,7 +48,7 @@ serve.js 是本地 wiki 服务器的开关层。start 先把仓库 site/ 对齐�
 - 源文件：`lib/serve.js`
 - 解析：已抽取（js）
 - 对外出口：`clearPid` · `ensureSite` · `findPort` · `isAlive` · `killPid` · `listRunning` · `probeRuntime` · `readPid` · `readServePort` · `stablePort` · `start` · `stop` …共 15 个（已列前 12 个）
-- 符号规模：函数 19 · 常量 5 · 共 24 个符号
+- 符号规模：函数 19 · 常量 7 · 共 26 个符号
 - 入口分：1（一层深）
 - 外部依赖：`child_process` · `crypto` · `fs` · `net` · `path` · `url`（共 6 个）
 - 未解析的引用：无
@@ -63,6 +63,7 @@ serve.js 是本地 wiki 服务器的开关层。start 先把仓库 site/ 对齐�
 ## 07 决策史
 
 <!-- LORE_JOURNAL:START -->
+- **fix: DSH 0.4 真机验收修复（孤儿 servers 对账 / wiki 慢预热启动超时）** (2d9ff14, 2026-12-27)
 - **fix(serve,server): child-aware readiness kills idempotent-test port race** — start() waitForPort only checked that something was listening on the port, not that OUR spawned child was alive. Under parallel node --test, many sibling tests call listen(0), so the ephemeral port findPort just released gets stolen before the detached child binds it; the child crashed on EADDRINUSE (server.js had no listen-error handler) while waitForPort connected to the thief. start() then returned a dead pid, so the next start() saw it dead and restarted instead of reusing (a.pid != b.pid). Flaky only under parallel load; serve.test.js alone stayed stable. (696509e, 2026-06-15)
 - **feat(serve): node by default — python demoted to explicit --python opt-in** — Python static mode silently broke the console (no API), auto tier (no (028ea35, 2026-06-12)
 - **fix(serve): default to Node server — Python http.server lacks .mjs MIME** — probeRuntime previously preferred Python static server, which returns (299cd40, 2026-06-11)

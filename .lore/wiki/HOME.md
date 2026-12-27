@@ -2,14 +2,14 @@
 title: Home
 summary: 五屏讲清这个项目：是什么 / 业务图 / 整体架构 / 为什么这么设计 / 怎么达成
 last_updated: 2026-12-27
-code_sha: 2d9ff14
-atoms: 622
-commits: 600
+code_sha: 497ce9d
+atoms: 623
+commits: 601
 ---
 
 # lore
 
-> **首页介绍已过期**（变了：readme / modules） —— 跑 `lore home` 或点页面上的「现在刷新」。
+> **首页介绍已过期**（变了：readme / version / modules） —— 跑 `lore home` 或点页面上的「现在刷新」。
 
 ## 1 这是什么
 
@@ -101,5 +101,5 @@ commits: 600
 <!-- LORE_HOME_STATUS:START -->
 ## 状态
 
-- 代码版本 `2d9ff14` · 最后更新 `2026-12-27` · 模块 `59` · 依赖边 `172`
+- 代码版本 `497ce9d` · 最后更新 `2026-12-27` · 模块 `59` · 依赖边 `172`
 <!-- LORE_HOME_STATUS:END -->

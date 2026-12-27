@@ -108,8 +108,9 @@
   "stale": true,
   "staleReason": [
     "readme",
+    "version",
     "modules"
   ],
   "generatedAt": "2026-12-06T16:25:59.316Z",
-  "checkedAt": "2026-12-12T02:04:53.812Z"
+  "checkedAt": "2026-12-27T09:13:57.134Z"
 }

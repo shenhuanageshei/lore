@@ -475,11 +475,13 @@ test('对账③：桥不可用（无 llm）/ 端口不可知 → 零动作且不
   resetBridgeReconcileState();
   const fs = memoryFs({
     'servers.json': JSON.stringify([{ loreDir: LORE_A, pid: 111, port: 7001, bridgePort: OLD_PORT }]),
+    'repos.json': JSON.stringify([{ name: 'a', loreDir: LORE_A }]),
   });
   const calls = { kill: 0, spawn: 0 };
   const living = new Set([111]);
   const deps = {
     serversPath: 'servers.json',
+    reposPath: 'repos.json',
     readFile: fs.readFile,
     writeFile: fs.writeFile,
     mkdir: fs.mkdir,
@@ -523,8 +525,8 @@ test('对账③：桥不可用（无 llm）/ 端口不可知 → 零动作且不
   assert.deepEqual(bridgeReconcileState(), {
     reconciled: true,
     // 条目没有 bridgeTokenHash（旧格式）→ 端口与令牌都 stale → 合并成一次重启 reason:'both'
-    restarts: [{ repo: LORE_A, from: OLD_PORT, to: HOST_PORT, reason: 'both', at: NOW.toISOString() }],
-  }, 'restarts 只报本进程做过的（无仓名时用 loreDir 作 label，不编造）');
+    restarts: [{ repo: 'a', from: OLD_PORT, to: HOST_PORT, reason: 'both', at: NOW.toISOString() }],
+  }, 'restarts 只报本进程做过的（已登记仓用仓名作 label）');
   assert.equal(bridgeReconcileTick(ready, deps), null, '每进程生命周期只跑一次（失败也不重试）');
   resetBridgeReconcileState();
 });
@@ -604,6 +606,27 @@ test('对账④d（t-89）：相对 loreDir ".lore" 条目 → 归一为绝对�
   assert.equal(isAbsolute(entry.loreDir), true);
   assert.equal(entry.bridgePort, HOST_PORT);
   assert.equal(entry.bridgeTokenHash, TOKEN_HASH);
+});
+
+test('对账：servers.json 里未登记的孤儿条目不重启、不告警，已登记仓照常对账', async () => {
+  const ORPHAN = join(process.cwd(), 'bridge-repo-orphan', '.lore');
+  const h = bridgeHarness({
+    servers: [
+      { loreDir: ORPHAN, pid: 111, port: 7001, bridgePort: OLD_PORT },
+      { loreDir: LORE_A, pid: 222, port: 7002, bridgePort: OLD_PORT },
+    ],
+    repos: [{ name: 'a', loreDir: LORE_A }],
+    alive: [],
+    onSpawn: () => [{ loreDir: LORE_A, pid: 9002, port: 7102, started: 'now' }],
+  });
+  const result = await reconcileBridgePorts(reconcileOptions(h));
+  assert.equal(h.calls.spawn.length, 1, '只重启已登记仓；孤儿条目零 spawn');
+  assert.deepEqual(h.calls.spawn[0].args.slice(1), ['start', '--lore', LORE_A]);
+  assert.equal(h.calls.spawn.some((call) => call.args.includes(ORPHAN)), false);
+  assert.equal(h.calls.kill.length, 0);
+  assert.equal(result.restarted.length, 1);
+  assert.equal(result.restarted[0].repo, 'a');
+  assert.deepEqual(result.skipped, [], '孤儿条目不产生 skipped 告警');
 });
 
 test('t-89 / S1：启动等待默认值 START_TIMEOUT_MS ≥ 30000（30 秒）', () => {

@@ -43,6 +43,8 @@ All notable changes to **lore** are documented here. Format loosely follows
 - **工具 schema 收敛到 DSH 0.4 支持的 JSON Schema 子集**（`plugin/dsh/lib/tools.mjs`）：`lore_impact` 的 `depth` / `limit` 去掉 0.4 `assertSupportedJsonSchema` 会拒绝的 `minimum`；正整数约束仍写在参数说明并由执行层校验（非正整数继续返回 `depth/limit must be a positive integer` 错误文本，原有测试锁定）。
 - **工具注册 disposer 随插件释放**（`plugin/dsh/lib/index.mjs`）：`apply` 记录每个 `ctx.tools.register()` 返回的 disposer，`dispose()` 时注销八个工具；修复 DSH 0.4 热重载/重装时旧注册残留导致同名注册失败（`name collision`）。
 - **声明兼容版本**（`plugin/dsh/package.json`）：新增 `engines.dsh: ">=0.3.0-rc.2 <0.5.0"`（通过 DSH 的 `includePrerelease` 判定，同时覆盖当前 0.3.0-rc.2 与 0.4.0-rc.1）。
+- **wiki 服务启动就绪等待放宽到 ~20s**（`lib/serve.js`）：`server.js` 在 `listen` 前同步预热 `pipelineStatus`（本仓实测 ~5.7s），原 ~3s（50×60ms）会把仍在正常预热的子进程误判 `did not bind` 并 kill，导致 DSH 面板自动启动 30 秒超时；等待预算改为 333×60ms≈20s（`readyTries` 可注入用于测试）。新增慢预热 >3s 的真实子进程回归用例。
+- **桥端口对账只处理已登记仓**（`plugin/dsh/lib/panel-route.mjs`）：`servers.json` 中未在 `repos.json` 登记的孤儿条目（如历史 `profiles/desktop/.lore`）不再触发 `startRepo` 重启与 30 秒超时告警；修复 DSH 0.4 真机启动后自检出现 4 条重复 `restart-failed` 告警、拖慢桥恢复约 2 分钟的问题（与 `/dsh-lore/start` 的登记白名单同口径）。
 
 **验证**
 

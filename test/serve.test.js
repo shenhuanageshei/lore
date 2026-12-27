@@ -227,12 +227,36 @@ test('start throws if the server never binds within timeout', async () => {
       return spawned;
     };
     await assert.rejects(
-      () => start({ loreDir: pjoin(root, '.lore'), port: 0, canRun: () => false, spawnFn: fakeSpawn, now: 't' }),
+      () => start({ loreDir: pjoin(root, '.lore'), port: 0, canRun: () => false, spawnFn: fakeSpawn, now: 't', readyTries: 2 }),
       /did not bind/,
     );
     assert.equal(readPid(pjoin(root, '.lore', '.state')), null);
   } finally {
     if (spawned) { try { spawned.kill('SIGKILL'); } catch {} }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('start waits through slow pipelineStatus preheat (>3s) instead of killing a healthy child', async () => {
+  const root = mkdtempSync(pjoin(tmpdir(), 'lore-slow-preheat-'));
+  let child = null;
+  try {
+    const wiki = pjoin(root, '.lore', 'wiki');
+    mkd(wiki, { recursive: true });
+    wf(pjoin(wiki, '.manifest.json'), '{"axes":[]}');
+    const slowSpawn = (cmd, args) => {
+      const chosen = Number(args[args.length - 1]);
+      const code = "setTimeout(()=>require('http').createServer((q,s)=>s.end('ok')).listen(Number(process.argv[1]),'127.0.0.1'),3500)";
+      child = spawn(process.execPath, ['-e', code, String(chosen)], { stdio: 'ignore', windowsHide: true });
+      return child;
+    };
+    const info = await start({ loreDir: pjoin(root, '.lore'), port: 0, canRun: () => false, spawnFn: slowSpawn, now: 't' });
+    assert.equal(isAlive(info.pid), true);
+    const res = await fetch(info.url);
+    assert.equal(res.status, 200);
+    await stop({ loreDir: pjoin(root, '.lore') });
+  } finally {
+    if (child) { try { child.kill('SIGKILL'); } catch {} }
     rmSync(root, { recursive: true, force: true });
   }
 });

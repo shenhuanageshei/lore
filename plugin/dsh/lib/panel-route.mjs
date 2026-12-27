@@ -2200,7 +2200,10 @@ export async function reconcileBridgePorts({
   for (const entry of servers) {
     if (!entry || typeof entry !== 'object' || typeof entry.loreDir !== 'string' || entry.loreDir.trim() === '') continue;
     const key = loreKey(entry.loreDir);
-    const label = (key !== null && names.get(key)) || entry.loreDir;
+    // 只对账 repos.json 里已登记的仓：servers.json 可能留着被移除/历史遗留的孤儿条目（如旧的 profile/.lore），
+    // 它们不在白名单内，绝不该触发重启、30 秒超时与自检告警（与 /dsh-lore/start 的登记白名单同一口径）。
+    if (key === null || !names.has(key)) continue;
+    const label = names.get(key) || entry.loreDir;
     const recorded = bridgePortOf(entry);
     const recordedHash = bridgeTokenHashRecorded(entry);
     const portMismatch = recorded !== result.hostPort;
